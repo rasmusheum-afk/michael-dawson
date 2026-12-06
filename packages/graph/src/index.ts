@@ -1,3 +1,5 @@
 // @md/graph: the render graph, cache keys, the scheduler and render states.
 // See the package table in docs/spec/systems/architecture.md for what this package may import.
 export const PACKAGE = "graph" as const;
+export * from "./key.ts";
+export * from "./graph.ts";

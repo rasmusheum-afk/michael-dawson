@@ -23,6 +23,15 @@ importers:
 
   apps/web:
     dependencies:
+      '@md/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@md/engine-wasm':
+        specifier: workspace:*
+        version: link:../../packages/engine-wasm
+      '@md/graph':
+        specifier: workspace:*
+        version: link:../../packages/graph
       '@md/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -58,6 +67,8 @@ importers:
         specifier: workspace:*
         version: link:../project
 
+  packages/engine-wasm: {}
+
   packages/features:
     dependencies:
       '@md/project':
@@ -66,6 +77,9 @@ importers:
 
   packages/graph:
     dependencies:
+      '@md/engine-wasm':
+        specifier: workspace:*
+        version: link:../engine-wasm
       '@md/project':
         specifier: workspace:*
         version: link:../project

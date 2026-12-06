@@ -2,6 +2,12 @@
   "name": "@md/audio",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": {"@md/project": "workspace:*", "@md/graph": "workspace:*"}
+  "exports": {
+    ".": "./src/index.ts",
+    "./player.worklet.js": "./src/player.worklet.js"
+  },
+  "dependencies": {
+    "@md/project": "workspace:*",
+    "@md/graph": "workspace:*"
+  }
 }

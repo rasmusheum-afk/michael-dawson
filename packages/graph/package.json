@@ -2,6 +2,11 @@
   "name": "@md/graph",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": {"@md/project": "workspace:*"}
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@md/project": "workspace:*",
+    "@md/engine-wasm": "workspace:*"
+  }
 }

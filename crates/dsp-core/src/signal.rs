@@ -32,3 +32,8 @@ pub fn test_signal(out: &mut [f32], rate: f64, seed: u64) {
         *s = v as f32;
     }
 }
+
+/// libm's sine, re-exported so crates above dsp-core never reach for platform maths.
+pub fn sin(x: f64) -> f64 {
+    libm::sin(x)
+}

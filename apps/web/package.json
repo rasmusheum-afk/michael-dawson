@@ -9,7 +9,10 @@
   "dependencies": {
     "@md/ui": "workspace:*",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@md/graph": "workspace:*",
+    "@md/audio": "workspace:*",
+    "@md/engine-wasm": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

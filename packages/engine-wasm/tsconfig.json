@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "../../node_modules/.tsbuild/engine-wasm", "tsBuildInfoFile": "../../node_modules/.tsbuild/engine-wasm.tsbuildinfo", "types": [] },
+  "include": ["src"]
+}

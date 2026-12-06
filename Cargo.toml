@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dsp-core", "crates/modules"]
+members = ["crates/dsp-core", "crates/modules", "crates/engine-wasm"]
 
 [workspace.package]
 edition = "2021"

@@ -3,7 +3,9 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "../../node_modules/.tsbuild/audio",
-    "tsBuildInfoFile": "../../node_modules/.tsbuild/audio.tsbuildinfo"
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/audio.tsbuildinfo",
+    "allowJs": true,
+    "checkJs": false
   },
   "include": [
     "src"

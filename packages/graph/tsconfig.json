@@ -11,6 +11,9 @@
   "references": [
     {
       "path": "../project"
+    },
+    {
+      "path": "../engine-wasm"
     }
   ]
 }

@@ -10,3 +10,4 @@ playwright-report/
 # Generated audio is never committed, except the golden renders.
 *.wav
 !tests/golden/**/*.wav
+packages/engine-wasm/src/generated/

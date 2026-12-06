@@ -1,0 +1,13 @@
+[package]
+name = "engine-wasm"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The thin WebAssembly boundary: plain C-ABI exports over dsp-core and modules. The only crate allowed unsafe."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dsp-core = { path = "../dsp-core" }
+modules = { path = "../modules" }
