@@ -24,4 +24,8 @@ Read at the start of every session; update at the end. Keep it short.
 - Then Phase 2, the recording spike.
 
 ## Waiting on the owner
-- Phase 1 checks: the hash suite in Edge and on a second OS; listen to the tone and the 60 s play for clicks.
+- Phase 1 checks still open: Edge, and Windows.
+
+## Owner's results
+- 2026-12-07, Mac, Chrome: hash 9c7604b34e946e2e (matches), 60 s play 0 underruns 0 dropped,
+  no clicks in the play or the tone; installed as a Chrome app with the same results.
