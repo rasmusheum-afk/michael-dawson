@@ -2,3 +2,4 @@
 // See the package table in docs/spec/systems/architecture.md for what this package may import.
 export const PACKAGE = "project" as const;
 export * from "./samples.ts";
+export * from "./takes.ts";
