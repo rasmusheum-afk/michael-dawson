@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/project" },
+    { "path": "packages/features" },
+    { "path": "packages/graph" },
+    { "path": "packages/audio" },
+    { "path": "packages/ui" },
+    { "path": "apps/web" }
+  ]
+}

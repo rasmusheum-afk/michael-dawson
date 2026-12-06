@@ -1,0 +1,4 @@
+// @md/project: the document model, integer-sample positions, recipes, history, migrations and resolve.
+// See the package table in docs/spec/systems/architecture.md for what this package may import.
+export const PACKAGE = "project" as const;
+export * from "./samples.ts";

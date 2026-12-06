@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+.env
+.claude/settings.local.json
+# Generated audio is never committed, except the golden renders.
+*.wav
+!tests/golden/**/*.wav

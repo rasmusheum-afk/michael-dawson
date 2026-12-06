@@ -1,0 +1,18 @@
+{
+  "name": "@md/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@md/project": "workspace:*",
+    "@md/features": "workspace:*",
+    "@md/graph": "workspace:*",
+    "@md/audio": "workspace:*",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0"
+  }
+}

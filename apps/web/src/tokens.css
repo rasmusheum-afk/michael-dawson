@@ -1,0 +1,10 @@
+/* Design tokens. The main background is #271126 and the app is dark only (build prompt section 3).
+   Every other colour is derived from it; Phase 3 fills in the full token set. */
+:root {
+  color-scheme: dark;
+  --md-bg: #271126;
+  --md-text: #f3e9f2;
+  --md-text-dim: #b79fb4;
+}
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--md-bg); color: var(--md-text); font: 14px/1.4 system-ui, sans-serif; }

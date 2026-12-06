@@ -1,0 +1,23 @@
+{
+  "name": "michael-dawson",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "test": "pnpm run test:rust && pnpm run test:boundaries && pnpm run typecheck && pnpm run test:unit",
+    "test:rust": "cargo test --workspace --quiet",
+    "test:unit": "vitest run",
+    "test:boundaries": "node scripts/check-boundaries.mjs",
+    "typecheck": "tsc -b",
+    "dev": "pnpm --filter @md/web dev",
+    "build": "pnpm --filter @md/web build",
+    "serve": "node apps/web/serve.mjs",
+    "e2e": "pnpm build && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

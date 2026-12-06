@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "../../node_modules/.tsbuild/audio",
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/audio.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../project"
+    },
+    {
+      "path": "../graph"
+    }
+  ]
+}

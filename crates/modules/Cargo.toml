@@ -1,0 +1,9 @@
+[package]
+name = "modules"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "One Rust module per entry of the module table, each with a recipe type and a render function."
+
+[dependencies]
+dsp-core = { path = "../dsp-core" }

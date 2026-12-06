@@ -1,0 +1,9 @@
+[package]
+name = "dsp-core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Maths, filters, FFT, K-weighted loudness and resampling. Imports nothing from the project."
+
+[dependencies]
+libm = "0.2.16"

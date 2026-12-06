@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "../../node_modules/.tsbuild/ui",
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/ui.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../project"
+    },
+    {
+      "path": "../features"
+    },
+    {
+      "path": "../graph"
+    },
+    {
+      "path": "../audio"
+    }
+  ]
+}

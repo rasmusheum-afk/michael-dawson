@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "../../node_modules/.tsbuild/project",
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/project.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "references": []
+}
