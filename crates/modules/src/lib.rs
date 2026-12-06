@@ -1,5 +1,8 @@
 //! modules: one module per entry of the module table (docs/spec/modules/).
 //! May import only dsp-core.
 #![forbid(unsafe_code)]
+#![no_std]
+
+pub mod test_node;
 
 pub use dsp_core::ENGINE_VERSION;
