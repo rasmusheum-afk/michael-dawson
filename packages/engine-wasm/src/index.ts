@@ -4,6 +4,7 @@ import { ENGINE_WASM_BASE64 } from "./generated/engine-wasm.ts";
 
 export interface TestNodeRecipe {
   readonly kind: "test-node";
+  /** A whole number from 0 to 2^53 − 1, stored in the recipe (engine rule 4). */
   readonly seed: number;
   readonly rate: number;
   /** Length in samples (engine rule 1). */
@@ -24,7 +25,7 @@ interface Exports {
   md_engine_version(): number;
   md_alloc(len: number): number;
   md_free(ptr: number, len: number): void;
-  md_render_test_node(out: number, len: number, seed: bigint, rate: number, length: number, kind: number, freq: number, q: number, fgain: number, gain: number): void;
+  md_render_test_node(out: number, len: number, seed: bigint, rate: number, length: number, kind: number, freq: number, q: number, fgain: number, gain: number): number;
   md_hash(ptr: number, len: number): bigint;
   md_sine(i: number, freq: number, rate: number): number;
 }
@@ -60,10 +61,15 @@ export class Engine {
   }
 
   renderTestNode(r: TestNodeRecipe): Float32Array<ArrayBuffer> {
+    const kind = FILTER_KINDS.indexOf(r.filter.kind);
+    if (kind < 0) throw new RangeError(`"${r.filter.kind}" is not a filter kind. Use one of: ${FILTER_KINDS.join(", ")}.`);
+    if (!Number.isSafeInteger(r.seed) || r.seed < 0) throw new RangeError(`The seed must be a whole number from 0 to 2^53 − 1, got ${r.seed}.`);
+    if (!Number.isSafeInteger(r.length) || r.length < 0) throw new RangeError(`The length must be a whole number of samples, got ${r.length}.`);
     const x = this.#x;
     const ptr = x.md_alloc(r.length);
     try {
-      x.md_render_test_node(ptr, r.length, BigInt(r.seed), r.rate, r.length, FILTER_KINDS.indexOf(r.filter.kind), r.filter.freq, r.filter.q, r.filter.gainDb, r.gainDb);
+      const status = x.md_render_test_node(ptr, r.length, BigInt(r.seed), r.rate, r.length, kind, r.filter.freq, r.filter.q, r.filter.gainDb, r.gainDb);
+      if (status !== 0) throw new Error(`The engine refused the recipe (code ${status}).`);
       // Copy out: the view must be taken after the call, because memory may have grown.
       return new Float32Array(x.memory.buffer, ptr, r.length).slice();
     } finally {

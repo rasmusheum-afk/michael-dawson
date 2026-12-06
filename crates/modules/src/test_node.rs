@@ -72,7 +72,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "waiting for the owner to approve tests/golden/test-node.golden"]
     fn matches_the_golden_for_this_engine_version() {
         assert_eq!(
             golden_field("engine="),

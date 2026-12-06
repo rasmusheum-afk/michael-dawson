@@ -4,9 +4,13 @@ export declare class Ring {
   readonly capacity: number;
   available(): number;
   free(): number;
-  write(src: Float32Array): number;
+  write(src: Float32Array, from?: number): number;
   end(): void;
   readonly ended: boolean;
   readonly underruns: number;
+  readonly dropped: number;
+  addDropped(n: number): void;
+  reset(): void;
   readInto(out: Float32Array): number;
 }
+export declare function fadeTail(out: Float32Array, have: number, n: number): void;

@@ -16,4 +16,12 @@ describe("the engine as WebAssembly", () => {
     for (let i = 0; i < 9; i++) expect(a.hash(a.renderTestNode(GOLDEN_TEST_NODE))).toBe(first);
     expect(b.hash(b.renderTestNode(GOLDEN_TEST_NODE))).toBe(first);
   });
+
+  it("refuses an unknown filter kind or an unsafe seed with a plain message", async () => {
+    const engine = Engine.fromModule(await compileEngine());
+    const bad = { ...GOLDEN_TEST_NODE, filter: { ...GOLDEN_TEST_NODE.filter, kind: "bandpass" } } as unknown as typeof GOLDEN_TEST_NODE;
+    expect(() => engine.renderTestNode(bad)).toThrow(/not a filter kind/);
+    expect(() => engine.renderTestNode({ ...GOLDEN_TEST_NODE, seed: 2 ** 60 })).toThrow(/seed must be a whole number/);
+    expect(() => engine.renderTestNode({ ...GOLDEN_TEST_NODE, seed: 1.5 })).toThrow(/seed must be a whole number/);
+  });
 });

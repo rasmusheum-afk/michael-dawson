@@ -20,6 +20,6 @@ From the game plan (`reference/game-plan.pdf`). Each phase ends with a test Clau
 
 1. **Spec cut**: 35 spec files, each citing pages; gaps in `docs/spec/gaps.md`. *(Done 2026-12-06.)*
 2. **Scaffold and gates**: layout, CLAUDE.md, rules, skills, subagents, hooks, boundary test. *(Done 2026-12-06.)*
-3. **One-file build and local script**: inline workers, worklet and WebAssembly; CSP hashes; isolation headers. *(Single file and headers done; inlining and CSP remain.)*
-4. **Deterministic DSP crate**: gain and biquad with libm; first golden hash.
-5. **Render, cache, play**: worker render into OPFS, worklet playback, out-of-date marking.
+3. **One-file build and local script**: inline workers, worklet and WebAssembly; CSP hashes; isolation headers. *(Done 2026-12-07.)*
+4. **Deterministic DSP crate**: gain and biquad with libm; first golden hash. *(Done 2026-12-07.)*
+5. **Render, cache, play**: worker render into OPFS, worklet playback, out-of-date marking. *(Done 2026-12-07.)*

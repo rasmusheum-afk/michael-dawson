@@ -1,0 +1,8 @@
+# Golden: the Phase 1 test node (generated signal, peaking biquad, gain).
+# Recipe: modules::test_node::Recipe::GOLDEN = seed 42, 48000 Hz, 48000 samples,
+#         peaking 1000 Hz, Q 0.707, +6 dB, then gain -3 dB.
+# Hash: FNV-1a 64 over the little-endian f32 samples (dsp_core::hash::fnv1a_f32).
+# Approved by the owner on 2026-12-07 (decision card in the project thread).
+# Change only with a new ENGINE_VERSION and the owner's yes.
+engine=1
+hash=9c7604b34e946e2e

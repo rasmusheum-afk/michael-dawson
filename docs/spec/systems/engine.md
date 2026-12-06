@@ -1,6 +1,6 @@
 # Engine and render graph
 
-**Status:** Phase 0: `crates/dsp-core` exists with libm and `ENGINE_VERSION`. Phase 1 builds the first node, cache and worklet playback.
+**Status:** Phase 1 spike built (2026-12-07): libm gain and biquad, test node, golden hash, WebAssembly engine shared by page, worker and worklet, cache keys and marking (`packages/graph`), OPFS cache in a render worker, player worklet in both memory modes. Proofs in `tests/browser/engine-spike.spec.ts`.
 **Sources:** draft pp. 3–4, 23–24, 38–39, 67–68, 78; build prompt §5 (engine rules), §7; revision plan, "Where the features must meet", "One render-state vocabulary"; game plan, "The engine".
 
 ## Purpose

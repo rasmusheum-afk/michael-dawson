@@ -1,6 +1,6 @@
 # Architecture and code conventions
 
-**Status:** Partly built (Phase 0): package layout, boundary check, one-file build, local script with headers. Phase 1 adds inlined workers, worklet and WebAssembly, and the CSP hashes.
+**Status:** Built through Phase 1: package layout, boundary check, one-file build with the worker, worklet and WebAssembly inlined, CSP hashed after inlining, local script with headers (and `--no-isolation`). Open: the offline installed app.
 **Sources:** draft p. 2; build prompt §4–5; game plan, "Where the DAW runs", "The stack and the repository", "The engine".
 
 ## Purpose

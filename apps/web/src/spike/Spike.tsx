@@ -94,7 +94,7 @@ export function Spike() {
     }
     const seconds = Number(new URLSearchParams(location.search).get("seconds") ?? "60");
     setStats(null);
-    p.play(r.samples, seconds * 48_000);
+    await p.play(r.samples, seconds * 48_000);
     setMessage(`Playing ${seconds} s.`);
     const poll = setInterval(async () => {
       const s = await p.stats();
@@ -127,6 +127,8 @@ export function Spike() {
         <dd data-testid="memory">{self.crossOriginIsolated ? "shared" : "message transfer"}</dd>
         <dt>Underruns</dt>
         <dd data-testid="underruns">{stats ? String(stats.underruns) : "–"}</dd>
+        <dt>Dropped</dt>
+        <dd data-testid="dropped">{stats ? String(stats.dropped) : "–"}</dd>
         <dt>Playback</dt>
         <dd data-testid="playback">{stats ? (stats.ended ? "ended" : "playing") : "–"}</dd>
       </dl>

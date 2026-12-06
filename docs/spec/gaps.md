@@ -55,3 +55,6 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Delay.** The whole layout is provisional (build prompt §13).
 - **Free module order, follow-ups.** Smart-rider's Leveler reads the Compressor's output only when it sits after it; the module card must say what it reads in any order. The clip chain order (Noise editor and Pitch first) is not covered by the owner's answer and stays as built (build prompt §16).
 - **Snap-to-clips key.** S is proposed because it is free at every focus; confirm against the key map in Phase 3.
+- **CSP, two allowances.** `script-src` carries `blob:` because the AudioWorklet module loads from a blob URL under script-src, and `'wasm-unsafe-eval'` so the engine can compile. Both are needed by design; the network ban is untouched (game plan risks).
+- **Offline installed app (Phase 1, not yet spiked).** The installed app needs COOP/COEP without the script; a service worker is a second file. Until decided, the app runs from the local script and works without shared memory (both modes pass).
+- **Message-transfer feeding.** The page estimates playback from the AudioContext clock, which can run ahead of the worklet; the worklet queues early chunks (bounded at two ring lengths) instead of dropping them. Phase 3 may replace the estimate with worklet-reported position.

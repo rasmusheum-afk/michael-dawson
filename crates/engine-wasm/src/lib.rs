@@ -28,17 +28,23 @@ pub unsafe extern "C" fn md_free(ptr: *mut f32, len: usize) {
     drop(Vec::from_raw_parts(ptr, len, len));
 }
 
-fn kind(k: u32) -> Kind {
+fn kind(k: u32) -> Option<Kind> {
     match k {
-        0 => Kind::LowPass,
-        1 => Kind::HighPass,
-        2 => Kind::Peaking,
-        3 => Kind::LowShelf,
-        _ => Kind::HighShelf,
+        0 => Some(Kind::LowPass),
+        1 => Some(Kind::HighPass),
+        2 => Some(Kind::Peaking),
+        3 => Some(Kind::LowShelf),
+        4 => Some(Kind::HighShelf),
+        _ => None,
     }
 }
 
-/// Render the Phase 1 test node into `out[..len]`.
+/// Returned by renders: 0 rendered, 1 unknown filter kind (nothing written).
+pub const MD_OK: i32 = 0;
+pub const MD_BAD_FILTER_KIND: i32 = 1;
+
+/// Render the Phase 1 test node into `out[..len]`. Returns `MD_OK`, or `MD_BAD_FILTER_KIND`
+/// and changes nothing.
 ///
 /// # Safety
 /// `out` must point to at least `len` f32 samples from `md_alloc`.
@@ -55,10 +61,12 @@ pub unsafe extern "C" fn md_render_test_node(
     q: f64,
     filter_gain_db: f64,
     gain_db: f64,
-) {
+) -> i32 {
+    let Some(kind) = kind(filter_kind) else { return MD_BAD_FILTER_KIND };
     let buf = std::slice::from_raw_parts_mut(out, len);
-    let r = Recipe { seed, rate, length, filter: Params { kind: kind(filter_kind), freq, q, gain_db: filter_gain_db }, gain_db };
+    let r = Recipe { seed, rate, length, filter: Params { kind, freq, q, gain_db: filter_gain_db }, gain_db };
     test_node::render(&r, buf);
+    MD_OK
 }
 
 /// FNV-1a 64 of `buf[..len]` as little-endian f32 bytes.

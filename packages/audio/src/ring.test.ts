@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Ring } from "./player.worklet.js";
+import { fadeTail, Ring } from "./player.worklet.js";
 
 describe("the worklet's ring buffer", () => {
   for (const mode of ["shared", "transfer"] as const) {
@@ -43,5 +43,24 @@ describe("the worklet's ring buffer", () => {
       expect(r.write(new Float32Array(100))).toBe(63);
       expect(r.free()).toBe(0);
     });
+
+    it(`resets on the consumer side so a new play starts clean (${mode})`, () => {
+      const r = make(256);
+      r.write(new Float32Array(50).fill(1));
+      r.end();
+      r.reset();
+      expect(r.available()).toBe(0);
+      expect(r.ended).toBe(false);
+      r.readInto(new Float32Array(128));
+      expect(r.underruns).toBe(1);
+    });
   }
+
+  it("fades a short block's tail to silence", () => {
+    const out = new Float32Array(128).fill(1);
+    fadeTail(out, 100, 10);
+    expect(out[89]).toBe(1);
+    expect(out[90]).toBeCloseTo(0.9);
+    expect(out[99]).toBe(0);
+  });
 });

@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 0, Ground. **Updated:** 2026-12-06.
+**Phase:** 1, Engine spike (built; waiting on the owner's gate checks). **Updated:** 2026-12-06.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -13,9 +13,15 @@ Read at the start of every session; update at the end. Keep it short.
 - `reference/` holds the draft, revision plan, build prompt, game plan and 14 demos.
 - The spec cut: 35 files in `docs/spec/`, the draft's open questions in `docs/spec/gaps.md`.
 
+- Phase 1: libm gain and biquad (`crates/dsp-core`), the test node and first golden
+  (`tests/golden/test-node.golden`, 9c7604b34e946e2e, approved by the owner), the
+  WebAssembly engine compiled once and shared, the render graph with cache keys and
+  marking, a render worker caching in OPFS, the player worklet (shared memory and
+  message transfer), the CSP hashed after inlining. Browser gate tests pass.
+
 ## Next
-- Phase 0 gate: the owner reads three module specs and answers what they can in `docs/spec/gaps.md`.
-- Then Phase 1, the engine spike (game plan, sessions 3 to 5).
+- Decide how the offline installed app gets the isolation headers (gaps.md).
+- Then Phase 2, the recording spike.
 
 ## Waiting on the owner
-- The Phase 0 check above.
+- Phase 1 checks: the hash suite in Edge and on a second OS; listen to the tone and the 60 s play for clicks.

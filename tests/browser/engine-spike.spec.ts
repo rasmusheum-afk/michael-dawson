@@ -78,6 +78,7 @@ for (const [mode, url, seconds] of [
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect(page.getByTestId("playback")).toHaveText("ended", { timeout: (seconds + 20) * 1000 });
     await expect(page.getByTestId("underruns")).toHaveText("0");
+    await expect(page.getByTestId("dropped")).toHaveText("0");
     expect(trouble).toEqual([]);
   });
 }
