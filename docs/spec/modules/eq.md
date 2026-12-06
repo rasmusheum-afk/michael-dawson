@@ -1,0 +1,48 @@
+# EQ
+
+**Status:** Not started. Phase P3.
+**Sources:** draft pp. 42–47; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/graph-eq.html`.
+**Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
+
+## Purpose
+A graph EQ on every channel type where you add a point and drag it, and everything else appears only when a point is selected (p. 42).
+
+## Controls
+As laid out on pp. 42–47: bands on a frequency or Bark axis, Mid/Side and Left/Right placement, dynamic nodes, resonance finding (Sweep), snap, A/B, Delta and loudness-matched comparison (pp. 42–47). Changes (build prompt §12): the toolbar moves into the window header and context strip; the dynamic option moves to the context strip because D is the difference; drop the host pass-through, private top bar, A/B, Delta, Match-level, Undo, Redo, History buttons and Advanced.
+
+The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building.
+
+## Runs on
+Clip, set and channel (build prompt §13).
+
+## Version-one depth
+Bands on a frequency or Bark axis, A/B, Delta and loudness-matched comparison (game plan).
+
+**Must connect to** (build prompt §12): One band engine shared with Master EQ. Node moves are drawn lanes. Mid/Side placement follows the global format.
+
+## Tests
+- Each band type matches its analytic magnitude response, and bypass is bit-exact (game plan).
+- Connection proof (build prompt §12): One band set gives identical output in the channel EQ and the Master EQ.
+- Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
+
+## Gaps
+None logged.
+
+## Module card (build prompt §12)
+Filled in when the module is built; a card that runs long means the module is not yet fitted into the chain.
+
+| Field | Answer |
+| --- | --- |
+| Reads / Feeds | after Utility in the fixed order |
+| Context class | Tailed |
+| Runs on | Clip, set and channel |
+| Controls and Detail | see Controls |
+| Context strip | to fill |
+| Lanes | node moves as drawn and ridden lanes |
+| Render behaviour | Live path |
+| Format behaviour | to fill |
+| Library roles | Presets/ |
+| States | live |
+| Keys and exceptions | D is the difference, not dynamic on/off |
+| Guide and tour | to fill |
+| Demo versus build | see below |

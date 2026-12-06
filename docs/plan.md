@@ -18,7 +18,7 @@ From the game plan (`reference/game-plan.pdf`). Each phase ends with a test Clau
 
 ## First five sessions
 
-1. **Spec cut**: 35 spec files, each citing pages; gaps in `docs/spec/gaps.md`.
+1. **Spec cut**: 35 spec files, each citing pages; gaps in `docs/spec/gaps.md`. *(Done 2026-12-06.)*
 2. **Scaffold and gates**: layout, CLAUDE.md, rules, skills, subagents, hooks, boundary test. *(Done 2026-12-06.)*
 3. **One-file build and local script**: inline workers, worklet and WebAssembly; CSP hashes; isolation headers. *(Single file and headers done; inlining and CSP remain.)*
 4. **Deterministic DSP crate**: gain and biquad with libm; first golden hash.

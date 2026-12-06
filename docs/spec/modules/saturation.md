@@ -1,0 +1,48 @@
+# Saturation (S)
+
+**Status:** Not started. Phase P9.
+**Sources:** draft pp. 50–52; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/saturator-demo.html`.
+**Context class:** Local (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
+
+## Purpose
+Saturation where Amount, Color and Odd/Even Balance do almost everything, and the display is a mirror, not an editor (p. 50).
+
+## Controls
+As laid out on pp. 50–52: Amount, Color, Balance, Mix, Output; Wave, Curve and Harmonics views; quality Eco to Max; auto-gain and Delta as part of the main design (p. 51). Changes (build prompt §12): A/B is X and Delta is D; the demo signal (T) is demo only; options go into Detail; Saturation's "Reference" input is called Calibration level.
+
+The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building.
+
+## Runs on
+Clip, set and channel (build prompt §13).
+
+## Version-one depth
+Hardness and oversampling from Eco to Max, with latency shown (game plan).
+
+**Must connect to** (build prompt §12): Oversampling adds latency and pre-roll. Its stereo rule is stated against EQ's boundary.
+
+## Tests
+- A sine's harmonics match the curve's expected series, and aliasing falls as oversampling rises (game plan).
+- Connection proof (build prompt §12): The added latency is compensated, and an edit shows no step.
+- Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
+
+## Gaps
+None logged.
+
+## Module card (build prompt §12)
+Filled in when the module is built; a card that runs long means the module is not yet fitted into the chain.
+
+| Field | Answer |
+| --- | --- |
+| Reads / Feeds | in the channel's fixed order |
+| Context class | Local |
+| Runs on | Clip, set and channel |
+| Controls and Detail | see Controls |
+| Context strip | to fill |
+| Lanes | every control |
+| Render behaviour | Live path |
+| Format behaviour | to fill |
+| Library roles | Presets/ |
+| States | live |
+| Keys and exceptions | 1/2/3 views from the demo must be checked against the key map |
+| Guide and tour | to fill |
+| Demo versus build | see below |

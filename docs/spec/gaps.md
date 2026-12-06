@@ -25,8 +25,17 @@ default built and where. Provisional defaults may be overturned by the owner.
 
 ## The draft's own open questions
 
-To be filled in from the draft in session 1: the fade interpretation, the magnet targets,
-and the fixed order of modules.
+| Question | Source | Default built | Status |
+| --- | --- | --- | --- |
+| Scope of "per channel": rendered per channel, with groups, auxes and master computed at play and export? ⌘Z follows all changes in order, with per-channel undo in History? | p. 9 | Yes to both, as written (build prompt §7, §9) | Settled by the build prompt |
+| History across sessions: is `.history.json` saved with the project? | p. 9 | Saved (build prompt §6) | Settled by the build prompt |
+| Export formats: is WAV enough for version one? | p. 9 | WAV and Opus first; others tested before promising (build prompt §16) | Provisional |
+| How it starts: is a one-time local script acceptable? | p. 9 | Yes, the local-script route; Phase 1 tests offline and folder permission | Provisional |
+| Fades: pulled outwards past the clip edge, crossfade and MXF ends independent; may a fade also pass through the clip it fades? | p. 40 | Build as the draft describes; log the answer (build prompt §10) | Open for the owner |
+| Magnet targets: does a trimmed edge also snap to neighbouring clips' edges? | p. 40 | Grid lines only (build prompt §10) | Open for the owner |
+| Section sets: does dissolving leave the pieces cut apart? | p. 40 | Left cut apart, as written (build prompt §10) | Provisional |
+| Follow the music source: Drums by default, or the clearest percussive channel found automatically? | p. 40 | Drums; Shift on the button follows the selected channel (build prompt §10) | Provisional |
+| The fixed order of channel modules, and the master order | pp. 12–13 | As drawn; master is Master EQ, Master Compressor, Maximizer, Metering (build prompt §11) | Open for the owner |
 
 ## Unconfirmed proposals
 
@@ -37,3 +46,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Offline app and the isolation headers.** The installed app must get COOP/COEP when the
   local script is not running; a service worker is a second file. Phase 1 decides how the
   one-file promise is kept. Until then every feature must also work through message transfer.
+- **Colour meanings.** Orange is both the Compressor family and warnings; green is both aux faders and success. Settle at the Phase 1 specimen sheet (build prompt §8).
+- **Listening setups.** How Mix Cubes, NS10s and the three rooms sound is not specified (build prompt §11).
+- **Utility.** Its layout is empty in the draft (p. 40); the soft-limiter has no parameters.
+- **Path to decide.** Spectral Attenuator, Chorus, Delay and Aux: live or rendered (game plan, module table).
+- **Key collisions to check.** Chorus needs a letter; the Choir's R re-roll (p. 63), Saturation's 1/2/3 views (p. 52), the Master Compressor's 1/2/3 and M (p. 72), and Smart-rider's N/P (p. 69) must be checked against the key map (build prompt §9).
+- **Aliases.** Spectral Tamer = Spectral Attenuator; Spectrogram Editor = Noise editor; LUFS Compressor+ = the Leveler; Master Metrics = Metering (p. 1; build prompt §12).
+- **Delay.** The whole layout is provisional (build prompt §13).

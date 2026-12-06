@@ -8,4 +8,4 @@ Source documents. Read-only: never edit them.
 | `game-plan.pdf` | Michael Dawson: game-plan for coding version one in Claude (18 pp.) | Present |
 | `draft.pdf` | The 79-page draft ("Daw first draft"); cite it as "p. N" | Present |
 | `revision-plan.pdf` | Michael Dawson: revision plan after the first draft | Present |
-| `demos/` | 14 demos: The Desk, Clip Desk and one per module (Graph EQ, Saturator, Quad Chorus, Quad Reverb, Bloom, IPA Pitch Studio, Spectrogram Noise Editor, High-End Tamer, PAN+, Master EQ, Maximizer, Master Metrics) | Present, **except the Deck demo** |
+| `demos/` | 14 demos: The Desk, Clip Desk and one per module (Graph EQ, Saturator, Quad Chorus, Quad Reverb, Bloom, IPA Pitch Studio, Spectrogram Noise Editor, High-End Tamer, PAN+, Master EQ, Maximizer, Master Metrics) | Present. `clip-desk.html` is the Deck demo (owner, 2026-12-06) |

@@ -1,0 +1,48 @@
+# PAN+
+
+**Status:** Not started. Phase P6.
+**Sources:** draft pp. 71–72; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/pan-channel-panner.html`.
+**Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
+
+## Purpose
+Advanced panning and a binaural processor: mono, stereo and binaural panners chosen by format tabs, with live recording of the binaural position (pp. 71–72).
+
+## Controls
+As laid out on pp. 71–72: format tabs with loudness matched across them (p. 71); the scene for angle and distance, with height on its own strip, and the Motion button (p. 72). Changes (build prompt §12): its live position recording is shared with Automation's stage; Motion and Link become the global format Link.
+
+The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building.
+
+## Runs on
+Channel only, as the fixed Pan+ tile (build prompt §11, §13).
+
+## Version-one depth
+Binaural angle, distance and height, with recorded motion thinned to breakpoints (game plan).
+
+**Must connect to** (build prompt §12): Three bounces follow the global format. Height stays on its own strip.
+
+## Tests
+- A recorded path thins within an error bound, and the same recipe renders identical bits (game plan).
+- Connection proof (build prompt §12): All three bounces render, and the gap between stand-in and final is measured.
+- Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
+
+## Gaps
+- The stand-in gap during riding must be accepted or rejected by the owner (game plan P6).
+
+## Module card (build prompt §12)
+Filled in when the module is built; a card that runs long means the module is not yet fitted into the chain.
+
+| Field | Answer |
+| --- | --- |
+| Reads / Feeds | end of the channel chain |
+| Context class | Whole-clip |
+| Runs on | Channel only, as the fixed Pan+ tile |
+| Controls and Detail | see Controls |
+| Context strip | to fill |
+| Lanes | position on the stage and as a ribbon of sublanes (azimuth, elevation, distance) |
+| Render behaviour | Rendered path |
+| Format behaviour | to fill |
+| Library roles | none |
+| States | all four |
+| Keys and exceptions | none |
+| Guide and tour | to fill |
+| Demo versus build | see below |

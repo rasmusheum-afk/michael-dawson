@@ -1,0 +1,28 @@
+# Audio Library panel
+
+**Status:** Not started. Phase 3 (import), Phase 10 (roles).
+**Sources:** draft pp. 9–12; build prompt §6 (Audio Library rules), §12 (Library roles); revision plan, "Library roles".
+
+## Purpose
+A view of the real `AudioLibrary/` folder, where originals live once each and edits are recorded on uses (pp. 10–12).
+
+## Controls
+Folder tree exactly `AudioLibrary/` (renames and moves change the real folder and vice versa); per-file use count ("3 uses" or "unused") and a second count for other projects; per-folder totals ("4 files · 6 uses"); filters All / Used in this project / Unused; sort by name, date, length or uses; search across the library; Go → scrolls and zooms to a use. On a clip: Show in library, Select all uses, Replace source; hover reads "kick.wav · use 2 of 3" (pp. 10–12).
+
+## Runs on
+Panel over any room in the module window's frame (build prompt §8); disk worker for reads.
+
+## Version-one depth
+- Files and uses are separate; an edit never creates a library entry (p. 10).
+- A dropped-in file is placed once; audio already there is recognised by fingerprint and reused.
+- A missing file marks its clips red and opens Relink, which finds renamed files by fingerprint; a file changed on disk is marked.
+- Folder roles replace per-module file pickers: `References/` (Master EQ, Metering), `Impulses/` (Reverb), `Presets/` (one subfolder per module) (build prompt §6, §12).
+- Recorded takes are written here as new sources (build prompt §13).
+
+## Tests
+- Phase 3: importing the same audio twice creates one file and two uses.
+- Phase 3: a renamed file is relinked by fingerprint.
+- Phase 10: Reverb lists impulses only from `Impulses/`.
+
+## Gaps
+None logged.

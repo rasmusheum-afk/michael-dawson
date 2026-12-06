@@ -1,0 +1,30 @@
+# Guide panel (H), shortcut sheet and tour
+
+**Status:** Not started. Phase 3 (resolver and Deck entries); every later feature adds entries.
+**Sources:** draft pp. 5–6, 37; build prompt §8 ("Help, messages and the egg"), §9 (Help); revision plan.
+
+## Purpose
+Help is attached to the interface itself, so nothing needs a manual (p. 37).
+
+## Controls
+- H or F1 toggles the Guide; while on, pointing at anything shows a card naming it, saying what it does in one or two sentences, listing its keys, sometimes a tip. Nothing is clicked or changed while reading (p. 37).
+- ? opens the shortcut sheet: a modal with a search field filtering by key or word; Esc closes and returns focus (p. 37).
+- The tour: 15 tasks for the Deck (p. 37); each sets the session up, waits for the real action, is marked done by the feature itself, and never blocks the interface.
+
+## Runs on
+Panel over any room (build prompt §8).
+
+## Version-one depth
+- One resolver walks from the element under the pointer to the nearest entry; on canvas it asks the smart tool's zone function, so text matches the zone. An element with no entry is described from its own label, never silent (build prompt §9).
+- The card is 400 px wide at the right edge, at the bottom, or the top when the pointer is in the lower 45% of the window (build prompt §9).
+- Every module ends with its Guide entries and tour steps (build prompt §8, §12).
+- The egg's entry is "An egg. Press it." and nothing more (p. 8).
+- The notes chord is never listed (build prompt §13).
+
+## Tests
+- Phase 3: every element in the Deck has an entry or a label-derived description (no silent element).
+- Phase 3: the card never overlaps the pointer position.
+- Phase 3: a tour step is marked done by performing the action, not by a button.
+
+## Gaps
+None logged.
