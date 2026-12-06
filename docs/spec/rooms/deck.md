@@ -54,7 +54,10 @@ Demo versus build (build prompt §10): inside the app frame, not its own header;
 ## Tests
 As in the table, plus the draft's healed-cut, fade and undo tests (p. 39) at the Phase 3 gate, and MXF, Follow, Sync and undo tests at the Phase 4 gate (game plan).
 
+**Owner's decisions** (`docs/decisions.md`, 2026-12-06):
+- **Fade behaviours as chips.** While a fade is selected, the context strip offers the alternatives: the draft's reading (default) and passing through the clip it fades. Choosing one is one named undo step.
+- **Snap to neighbouring clips with a key.** Trimming snaps to grid lines; holding S (provisional) while trimming adds neighbouring clip edges as targets. ⌘ still frees the edge.
+
 ## Gaps
-- Does a trimmed edge also snap to neighbouring clips' edges? Build grid lines only (build prompt §10).
-- May a fade pass through the clip it fades? Build as the draft describes (build prompt §10).
+- The snap-to-clips key S is provisional; check it against the key map.
 - Placements for controls with no layout (Follow source, resolution, anchor reset, pinned-beat list, tempo-change drawing, ride-with-grid, sync context, consolidate): log each in `docs/decisions.md` when built (build prompt §10, p. 39).

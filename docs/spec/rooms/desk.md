@@ -37,6 +37,10 @@ Demo versus build: the demo follows the system light/dark setting (p. 14); the b
 - Phase 3: Utility at 0 dB is bit-exact; bypass via ⌥-click is one undo step.
 - Phase 3: browser test adds a strip from the ghost, opens a module window, bypasses and removes it.
 
+**Owner's decision** (`docs/decisions.md`, 2026-12-06): no fixed module order. Added modules can be dragged anywhere in a channel, bus, aux or master chain; a new module drops at the drawn default position (this replaces "modules drop into the fixed order rather than being draggable", p. 12). Utility, Send and Pan+ stay fixed tiles. A reorder is one named undo step and marks the chain out of date from the earlier of the two positions.
+
+## Tests (owner's decision)
+- Phase 3: dragging a module tile to a new position is one undo step, changes the render, and undo restores the exact previous chain.
+
 ## Gaps
-- Master order and the fixed order of channel modules: built as drawn, owner to confirm (build prompt §11, §16).
 - How the listening setups (Mix Cubes, NS10s, rooms) actually sound is not specified (build prompt §11).

@@ -33,7 +33,7 @@ Filled in when the module is built; a card that runs long means the module is no
 
 | Field | Answer |
 | --- | --- |
-| Reads / Feeds | in the channel's fixed order |
+| Reads / Feeds | in the channel's default order (user may reorder) |
 | Context class | Local |
 | Runs on | Clip, set and channel |
 | Controls and Detail | see Controls |

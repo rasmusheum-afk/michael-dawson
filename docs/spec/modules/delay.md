@@ -13,7 +13,7 @@ Outline only (build prompt §13): Time in ms or a tempo note per side; Feedback 
 The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building.
 
 ## Runs on
-Clip, set, channel and send (build prompt §13). After the Chorus and before the Reverb in the fixed order.
+Clip, set, channel and send (build prompt §13). After the Chorus and before the Reverb in the default order (the user may reorder; `docs/decisions.md`).
 
 ## Version-one depth
 Time or tempo note, feedback with cuts, mono, stereo or ping-pong (game plan).

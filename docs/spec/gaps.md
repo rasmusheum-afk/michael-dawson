@@ -31,11 +31,11 @@ default built and where. Provisional defaults may be overturned by the owner.
 | History across sessions: is `.history.json` saved with the project? | p. 9 | Saved (build prompt §6) | Settled by the build prompt |
 | Export formats: is WAV enough for version one? | p. 9 | WAV and Opus first; others tested before promising (build prompt §16) | Provisional |
 | How it starts: is a one-time local script acceptable? | p. 9 | Yes, the local-script route; Phase 1 tests offline and folder permission | Provisional |
-| Fades: pulled outwards past the clip edge, crossfade and MXF ends independent; may a fade also pass through the clip it fades? | p. 40 | Build as the draft describes; log the answer (build prompt §10) | Open for the owner |
-| Magnet targets: does a trimmed edge also snap to neighbouring clips' edges? | p. 40 | Grid lines only (build prompt §10) | Open for the owner |
+| Fades: pulled outwards past the clip edge, crossfade and MXF ends independent; may a fade also pass through the clip it fades? | p. 40 | The alternatives as chips on the context strip; the draft's reading is the default | Decided by the owner (`docs/decisions.md`) |
+| Magnet targets: does a trimmed edge also snap to neighbouring clips' edges? | p. 40 | Grid lines by default; hold an extra key (proposed S) to add neighbouring clip edges | Decided by the owner; the key is provisional |
 | Section sets: does dissolving leave the pieces cut apart? | p. 40 | Left cut apart, as written (build prompt §10) | Provisional |
 | Follow the music source: Drums by default, or the clearest percussive channel found automatically? | p. 40 | Drums; Shift on the button follows the selected channel (build prompt §10) | Provisional |
-| The fixed order of channel modules, and the master order | pp. 12–13 | As drawn; master is Master EQ, Master Compressor, Maximizer, Metering (build prompt §11) | Open for the owner |
+| The fixed order of channel modules, and the master order | pp. 12–13 | No fixed order: added modules are draggable; new ones drop at the drawn default position | Decided by the owner (`docs/decisions.md`) |
 
 ## Unconfirmed proposals
 
@@ -53,3 +53,5 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Key collisions to check.** Chorus needs a letter; the Choir's R re-roll (p. 63), Saturation's 1/2/3 views (p. 52), the Master Compressor's 1/2/3 and M (p. 72), and Smart-rider's N/P (p. 69) must be checked against the key map (build prompt §9).
 - **Aliases.** Spectral Tamer = Spectral Attenuator; Spectrogram Editor = Noise editor; LUFS Compressor+ = the Leveler; Master Metrics = Metering (p. 1; build prompt §12).
 - **Delay.** The whole layout is provisional (build prompt §13).
+- **Free module order, follow-ups.** Smart-rider's Leveler reads the Compressor's output only when it sits after it; the module card must say what it reads in any order. The clip chain order (Noise editor and Pitch first) is not covered by the owner's answer and stays as built (build prompt §16).
+- **Snap-to-clips key.** S is proposed because it is free at every focus; confirm against the key map in Phase 3.

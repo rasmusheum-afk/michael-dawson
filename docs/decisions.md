@@ -17,6 +17,14 @@ a hook asks before any edit to this file. Rank: below the owner's instruction, a
 | Chords and MIDI | MIDI file import and typed symbols first, into one shared chord lane. No host sync. The lane may grow more complex | Decided |
 | Panels | Library, History, Guide and Export open over any room, in the module window's frame | Decided |
 
+## Owner's answers to the draft's open questions (2026-12-06)
+
+| Question | Owner's answer | What it means for the build |
+| --- | --- | --- |
+| May a fade pass through the clip it fades? (p. 40) | Give the user the alternatives as chips | While a fade is selected, the context strip offers the fade behaviours as chips (the draft's reading, and passing through the clip). The draft's reading is the default chip. Choosing one is one named undo step |
+| Does a trimmed edge also snap to neighbouring clips' edges? (p. 40) | Offer it with an extra key | Trimming snaps to grid lines by default. Holding an extra key while trimming adds neighbouring clip edges as snap targets. The key is proposed as S (free in every focus); the owner may overturn it |
+| Fixed order of channel modules and the master order (pp. 12–13) | Not a fixed order; the user's discretion | Added modules can be dragged to any position in a channel, bus, aux or master chain. A new module still drops in at the drawn default position. Utility (first), Send and Pan+ stay as the strip's fixed tiles. Reordering is one named undo step and marks the chain out of date from the earlier of the two positions |
+
 ## Proposals not yet confirmed by the owner
 
 Working plan; each is also flagged in `docs/spec/gaps.md`.

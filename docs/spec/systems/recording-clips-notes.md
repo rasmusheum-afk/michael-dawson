@@ -38,7 +38,7 @@ Limits: build for the first two inputs; latency comes only from calibration.
 | Channel only | Utility, Send, PAN+ |
 | Master only | Master Compressor, Master EQ, Maximizer, Metering |
 
-A clip's effects belong to its recipe and render into the clip's own cache; an edit re-renders that span and marks the channel chain out of date over the same span. Clip chain order: Noise editor and Pitch, then tape and polarity, then the channel's fixed order. A set effect applies to each member with one linked setting. A clip edit belongs to the clip's channel's history.
+A clip's effects belong to its recipe and render into the clip's own cache; an edit re-renders that span and marks the channel chain out of date over the same span. Clip chain order: Noise editor and Pitch, then tape and polarity, then the channel's order. A set effect applies to each member with one linked setting. A clip edit belongs to the clip's channel's history.
 
 **Small tools**: tape stop/start (edge treatment beside fades; shares the Chorus Tape engine, p. 61); polarity inversion (a chip; reversing already exists, p. 10); dither (clip bounce to a lower depth; Export applies it whenever it lowers depth).
 
