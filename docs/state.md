@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 1, Engine spike (built; waiting on the owner's gate checks). **Updated:** 2026-12-06.
+**Phase:** 2, Recording spike (starting). Phase 1 gate passed on the owner's Mac. **Updated:** 2026-12-06.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -20,8 +20,7 @@ Read at the start of every session; update at the end. Keep it short.
   message transfer), the CSP hashed after inlining. Browser gate tests pass.
 
 ## Next
-- Owner to confirm the offline install route (gaps.md) after trying Install in Chrome.
-- Then Phase 2, the recording spike.
+- Phase 2, the recording spike (docs/spec/systems/recording-clips-notes.md, panels/audio-input.md).
 
 ## Waiting on the owner
 - Phase 1 checks still open: Edge, and Windows.

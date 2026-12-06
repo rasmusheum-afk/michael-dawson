@@ -25,6 +25,10 @@ a hook asks before any edit to this file. Rank: below the owner's instruction, a
 | Does a trimmed edge also snap to neighbouring clips' edges? (p. 40) | Offer it with an extra key | Trimming snaps to grid lines by default. Holding an extra key while trimming adds neighbouring clip edges as snap targets. The key is proposed as S (free in every focus); the owner may overturn it |
 | Fixed order of channel modules and the master order (pp. 12–13) | Not a fixed order; the user's discretion | Added modules can be dragged to any position in a channel, bus, aux or master chain. A new module still drops in at the drawn default position. Utility (first), Send and Pan+ stay as the strip's fixed tiles. Reordering is one named undo step and marks the chain out of date from the earlier of the two positions |
 
+## Offline installed app (owner, 2026-12-07)
+
+The app stays one HTML file. The local script also serves a service worker, a manifest and an icon from text inside the script. After one visit the service worker keeps a copy of the app and re-serves it with COOP/COEP when the script is not running; navigation is network-first, so running the script with a new file updates the app. Proved by `tests/browser/offline.spec.ts`, and by the owner on a Mac: installed as a Chrome app with the script closed, it rendered the golden hash and played without clicks.
+
 ## Proposals not yet confirmed by the owner
 
 Working plan; each is also flagged in `docs/spec/gaps.md`.
