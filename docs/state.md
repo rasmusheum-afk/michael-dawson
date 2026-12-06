@@ -20,7 +20,7 @@ Read at the start of every session; update at the end. Keep it short.
   message transfer), the CSP hashed after inlining. Browser gate tests pass.
 
 ## Next
-- Decide how the offline installed app gets the isolation headers (gaps.md).
+- Owner to confirm the offline install route (gaps.md) after trying Install in Chrome.
 - Then Phase 2, the recording spike.
 
 ## Waiting on the owner

@@ -1,6 +1,6 @@
 # Architecture and code conventions
 
-**Status:** Built through Phase 1: package layout, boundary check, one-file build with the worker, worklet and WebAssembly inlined, CSP hashed after inlining, local script with headers (and `--no-isolation`). Open: the offline installed app.
+**Status:** Built through Phase 1: package layout, boundary check, one-file build with the worker, worklet and WebAssembly inlined, CSP hashed after inlining, local script with headers (and `--no-isolation`). Offline install spiked: the local script serves a service worker that re-serves the app with the headers offline (`tests/browser/offline.spec.ts`).
 **Sources:** draft p. 2; build prompt §4–5; game plan, "Where the DAW runs", "The stack and the repository", "The engine".
 
 ## Purpose
@@ -45,5 +45,5 @@ Packages and the one-way import rule (build prompt §4), enforced by `scripts/bo
 - Phase 1: the whole suite passes with and without SharedArrayBuffer (game plan, engine rules).
 
 ## Gaps
-- Offline installed app must receive the headers when the script is not running; a service worker is a second file. Phase 1 decides (build prompt §4; game plan risks).
+- Offline installed app: spiked; the service worker lives in the local script, not as a second app file. Owner to confirm (gaps.md).
 - Whether the browser keeps folder permission between launches (build prompt §16).

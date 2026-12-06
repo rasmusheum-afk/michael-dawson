@@ -16,9 +16,11 @@ export function policyFor(html: string): string {
     // blob: is for the AudioWorklet module, which addModule loads under script-src
     // (logged in docs/spec/gaps.md). 'wasm-unsafe-eval' allows compiling the engine.
     `script-src ${scripts.join(" ")} 'wasm-unsafe-eval' blob:`,
-    "worker-src blob:",
+    // 'self' is the service worker that the local script serves (offline install).
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
     `style-src ${styles.join(" ")}`,
-    "img-src data: blob:",
+    "img-src 'self' data: blob:",
     "font-src data:",
     "media-src blob:",
     "connect-src 'none'",

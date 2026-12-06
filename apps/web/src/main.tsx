@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@md/ui";
 import { unsupportedReason } from "./browser.ts";
 import { Spike } from "./spike/Spike.tsx";
+import { registerOffline } from "./offline.ts";
 import "./tokens.css";
 
 const root = document.getElementById("root");
@@ -14,3 +15,5 @@ createRoot(root).render(
     </App>
   </StrictMode>,
 );
+
+registerOffline();

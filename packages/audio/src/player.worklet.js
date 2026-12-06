@@ -93,6 +93,7 @@ class PlayerProcessor extends Base {
     const o = options.processorOptions;
     this.rampN = Math.max(1, Math.round((RAMP_MS / 1000) * sampleRate));
     this.playing = false;
+    this.primed = false;
     this.gain = 0;
     this.target = 0;
     this.toneTotal = 0;
@@ -123,6 +124,8 @@ class PlayerProcessor extends Base {
         this.pendingOffset = 0;
         this.pendingSamples = 0;
         this.playing = true;
+        // Wait for the producer's first block before playing, so the start is not an underrun.
+        this.primed = false;
         this.gain = 0;
         this.target = 1;
         this.port.postMessage({ type: "ready", gen: m.gen });
@@ -171,6 +174,14 @@ class PlayerProcessor extends Base {
       }
     } else if (this.playing) {
       if (this.pending.length > 0) this.drain();
+      if (!this.primed) {
+        if (this.ring.available() < ch0.length && !this.ring.ended) {
+          ch0.fill(0);
+          for (let c = 1; c < out.length; c++) out[c].fill(0);
+          return true;
+        }
+        this.primed = true;
+      }
       const have = this.ring.readInto(ch0);
       const step = 1 / this.rampN;
       for (let i = 0; i < have; i++) {
