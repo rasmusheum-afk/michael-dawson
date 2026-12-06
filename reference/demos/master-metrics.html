@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Master Metrics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+
+:root{
+ --bg:#eceff3;--surface:#ffffff;--surface2:#f2f4f8;--ink:#12161d;--ink2:#566070;--line:#d3d9e2;--focus:#2f66d6;
+ --c0:#c9701a;--c1:#2f66d6;--c2:#0e9277;--c3:#b83f84;--c4:#7a5bd1;--c5:#8f7200;--c6:#5b6b7d;--warn:#d49a00;--bad:#d0392e;
+ --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --bg:#0e1116;--surface:#161a21;--surface2:#1c212a;--ink:#e8ebf0;--ink2:#9aa4b2;--line:#2b323d;--focus:#8fb0ff;
+ --c0:#f0a45a;--c1:#77a1ff;--c2:#3fd1b0;--c3:#f07cba;--c4:#b39bff;--c5:#e0c050;--c6:#a9b8c9;--warn:#f2b93b;--bad:#ff6b5e;color-scheme:dark}}
+:root[data-theme="dark"]{
+ --bg:#0e1116;--surface:#161a21;--surface2:#1c212a;--ink:#e8ebf0;--ink2:#9aa4b2;--line:#2b323d;--focus:#8fb0ff;
+ --c0:#f0a45a;--c1:#77a1ff;--c2:#3fd1b0;--c3:#f07cba;--c4:#b39bff;--c5:#e0c050;--c6:#a9b8c9;--warn:#f2b93b;--bad:#ff6b5e;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+#app{max-width:1040px;margin:0 auto;padding:16px 16px 36px;display:flex;flex-direction:column;gap:12px}
+h1{font:600 14px/1 var(--font);letter-spacing:.16em;text-transform:uppercase;margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.btn{font:500 13px var(--font);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px;min-height:36px;cursor:pointer}
+.btn:hover:not(:disabled):not([aria-pressed="true"]):not(.primary){background:var(--surface2)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn[aria-pressed="true"],.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.sm{min-height:28px;padding:3px 10px;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;color:var(--ink2);font:500 13px var(--font);padding:7px 14px;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:7px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{opacity:.4;cursor:default}
+.seg.mini button{padding:3px 10px;font-size:12px;min-height:28px}
+.seg kbd{font:500 10px var(--mono);opacity:.65}
+select{font:500 12px var(--font);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-height:28px}
+header.top{display:flex;flex-direction:column;gap:3px}
+header.top span{font-size:12px;color:var(--ink2)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px 16px;position:relative}
+.bar .btn.primary{min-width:84px}
+#heard{font-size:12px;color:var(--ink2);flex:1 1 150px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{font:500 12px var(--mono);color:var(--ink2);padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);margin-left:auto;width:210px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.status[data-s="busy"]{color:var(--ink)}
+.status[data-s="busy"]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:var(--ink);animation:pulse 1s ease-in-out infinite}
+.status[data-s="err"]{color:var(--ink);border-color:var(--bad)}
+@keyframes pulse{50%{opacity:.25}}
+.time{font:500 12px var(--mono);color:var(--ink2)}
+#prog{position:absolute;left:12px;right:12px;bottom:0;height:8px;cursor:pointer;touch-action:none}
+#prog::before{content:"";position:absolute;left:0;right:0;bottom:2px;height:3px;border-radius:2px;background:var(--line)}
+#prog i{position:absolute;left:0;bottom:2px;height:3px;border-radius:2px;background:var(--c1);width:0}
+.fdot{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2);flex:none;display:inline-block}
+.seg button[aria-pressed="true"] .fdot{border-color:var(--bg)}
+.fdot[data-s="busy"]{background:var(--warn);border-color:var(--warn);animation:pulse 1s ease-in-out infinite}
+.fdot[data-s="draft"]{background:linear-gradient(90deg,var(--warn) 50%,transparent 50%);border-color:var(--warn)}
+.fdot[data-s="final"]{background:var(--c2);border-color:var(--c2)}
+.fdot[data-s="stale"]{background:var(--ink2);border-color:var(--ink2);opacity:.55}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.tbg{display:inline-flex;align-items:center;gap:6px}
+.lab{font:600 11px var(--font);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.lab.sp{margin-left:10px}
+.amt{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}
+.amt input{width:110px;accent-color:var(--c1)}
+.amt span{font:500 12px var(--mono);color:var(--ink);min-width:3.6ch}
+.cnote,.lkdesc{margin:0;font-size:12px;color:var(--ink2)}
+.warnchip{margin:0;font-size:12px;padding:5px 10px;border:1px solid var(--warn);border-radius:8px;background:var(--surface2)}
+.gwrap{position:relative;border-radius:8px;background:var(--surface2);overflow:hidden}
+.gwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ro{margin:0;font-size:12px;color:var(--ink2);min-height:18px}
+.ro b{color:var(--ink);font-weight:500}
+.knobs{display:flex;flex-wrap:wrap;gap:6px 6px;align-items:flex-start}
+.knob{width:70px;display:flex;flex-direction:column;align-items:center;cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:8px;padding:2px 0}
+.knob svg{width:48px;height:48px;display:block}
+.knob .tr{fill:none;stroke:var(--line);stroke-width:4;stroke-linecap:round}
+.knob .va{fill:none;stroke:var(--kc,var(--c1));stroke-width:4;stroke-linecap:round}
+.knob .dot{fill:var(--ink)}
+.kv{font:500 11px var(--mono);color:var(--ink);margin-top:-2px;white-space:nowrap}
+.kl{font-size:11px;color:var(--ink2);text-align:center;line-height:1.2}
+.strip{border-radius:8px;background:var(--surface2);height:168px}
+.strip canvas{width:100%;height:100%;display:block;cursor:pointer}
+.bottom{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.tiles{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 420px;min-width:0}
+.tile{display:flex;flex-direction:column;gap:1px;min-width:128px;flex:1 1 128px;background:var(--surface2);border-radius:8px;padding:8px 10px}
+.tl{font-size:11px;color:var(--ink2)}
+.tv{font:500 15px var(--mono)}
+.ts{font-size:12px;color:var(--ink2)}
+.ts.warn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--warn)}
+.ts.warn{color:var(--ink)}
+.outbox{display:flex;align-items:center;gap:8px;background:var(--surface2);border-radius:8px;padding:6px 12px;font-size:12px;color:var(--ink2)}
+.outbox label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.help{font-size:12px;color:var(--ink2);display:flex;flex-wrap:wrap;gap:4px 16px}
+.help kbd{font:500 11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--surface);color:var(--ink)}
+@media (max-width:760px){.status{margin-left:0}}
+@media (max-width:520px){.lt .c100{display:none}#mixsel{display:grid;grid-template-columns:1fr 1fr;width:100%}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#app{padding:12px 12px 28px}.card{padding:12px}.knob{width:64px}.gwrap.pk{height:230px}}
+@media (prefers-reduced-motion:reduce){.status[data-s="busy"]::before,.fdot[data-s="busy"]{animation:none}}
+
+.mm{display:flex;flex-direction:column;gap:12px;border-top:3px solid var(--c2)}
+:root{--mx:var(--c2);--rf:var(--c4)}
+.scopelab{font-size:12px;color:var(--ink2);margin-left:auto}
+.look{margin:0;font-size:13px;color:var(--ink2)}
+.top2{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px;align-items:start}
+.pnl{background:var(--surface2);border-radius:8px;padding:10px 12px;min-width:0}
+.pnl h3,.sph h3{margin:0 0 6px;font:600 11px var(--font);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.sph h3{margin:0}
+.tw{overflow-x:auto}
+.lt{width:100%;border-collapse:collapse}
+.lt th{font:600 11px var(--font);letter-spacing:.03em;color:var(--ink2);text-align:right;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.lt td{font:500 12.5px var(--mono);text-align:right;padding:5px 6px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.lt th:first-child,.lt td:first-child{text-align:left}
+.lt td:first-child{font:500 12px var(--font);color:var(--ink2);white-space:normal;min-width:96px}
+.lt tr.div td{border-top:2px solid var(--line)}
+.lt td.tot{font-weight:600;color:var(--ink)}
+.lt td.rf{color:var(--rf);font-weight:500}
+.lt td.tk{text-align:center;padding:5px 4px}
+.trk{display:inline-block;position:relative;width:64px;height:8px;vertical-align:middle;border-radius:4px;background:var(--line)}
+.trk .z{position:absolute;top:0;bottom:0;background:var(--ink2);opacity:.5;border-radius:2px}
+.trk .d{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--mx);border:2px solid var(--mx);box-sizing:border-box}
+.trk .d.out{background:var(--surface2);border-color:var(--warn)}
+.trk .d.na{display:none}
+.cnote{margin:6px 0 0;font-size:12px;color:var(--ink2)}
+.ster canvas{display:block}
+#cg{width:100%;max-width:230px;aspect-ratio:1/1;margin:0 auto;background:var(--surface);border-radius:50%;touch-action:none}
+#cb{width:100%;height:44px;margin-top:6px}
+.chips3{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
+.chip3{flex:1 1 70px;background:var(--surface);border-radius:8px;padding:4px 8px;display:flex;flex-direction:column}
+.chip3 .tl{font-size:11px;color:var(--ink2)}
+.chip3 .tv{font:500 13px var(--mono)}
+.chip3 .tv.out{color:var(--ink);text-decoration:underline;text-decoration-color:var(--warn);text-decoration-thickness:2px;text-underline-offset:3px}
+.tile .trk{margin-top:4px;width:100%}
+.lcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tiles{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:none!important}
+.tiles .tile{min-width:0}
+.legend i.w{border-top:3px solid var(--warn)}
+.amt input[type=checkbox]{width:auto;margin:0}
+.stack{display:flex;flex-direction:column;gap:10px}
+.sp{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sph{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;min-height:28px}
+.sph .sub{font-size:12px;color:var(--ink2)}
+.sph .push{margin-left:auto}
+.sp canvas{display:block;width:100%;background:var(--surface2);border-radius:8px;touch-action:pan-y}
+#ct{height:172px}#cd{height:210px}#cr{height:124px}#cx{height:24px;background:transparent!important}
+.ro{margin:0;font-size:12px;color:var(--ink2);min-height:36px}
+.ro b{color:var(--ink);font-weight:500}
+.reslist{display:flex;flex-wrap:wrap;gap:6px}
+.rchip{display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer;color:var(--ink);text-align:left;min-height:36px}
+.rchip:hover{background:var(--surface)}
+.rchip[aria-pressed="true"]{border-color:var(--mx)}
+.rchip .pin{flex:none;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--mx);display:inline-flex;align-items:center;justify-content:center;font:600 11px var(--mono)}
+.rchip.steady .pin{background:var(--mx);color:var(--surface)}
+.rchip b{font-weight:500;font-family:var(--mono)}
+.rchip span.s{color:var(--ink2);display:block;font-size:11px}
+.tlh{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+#cl{height:178px;display:block;width:100%;background:var(--surface2);border-radius:8px;touch-action:pan-y;cursor:crosshair}
+.legend{display:inline-flex;align-items:center;gap:12px;font-size:12px;color:var(--ink2);flex-wrap:wrap}
+.legend i{display:inline-block;width:16px;height:0;border-top:2px solid var(--mx);vertical-align:middle;margin-right:5px}
+.legend i.r{border-top:2px dotted var(--rf)}
+.legend i.t{height:9px;border:0;background:var(--ink2);opacity:.35;border-radius:2px;width:14px}
+.legend i.o{width:9px;height:9px;border:2px solid var(--warn);border-radius:50%;background:var(--surface2)}
+@media (max-width:820px){.top2{grid-template-columns:1fr}.scopelab{margin-left:0}}
+@media (max-width:520px){.lt .c100{display:none}#mixsel{display:grid;grid-template-columns:1fr 1fr;width:100%}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#app{padding:12px 12px 28px}.card{padding:12px}#cd{height:230px}.lt td,.lt th{padding-left:3px;padding-right:3px}.trk{width:48px}}
+</style>
+</head>
+<body>
+<div id="app">
+ <header class="top"><h1>Master Metrics</h1><span>A meter for the end of a master chain: loudness over several windows, balance, tonal balance, dynamics per band, resonances and stereo. Every number is set against a typical range, never judged</span></header>
+
+ <section class="card bar" aria-label="Transport and mix">
+  <button class="btn primary" id="play" type="button" disabled>Play</button>
+  <div class="seg" id="mixsel" role="group" aria-label="Mix to measure"></div>
+  <div class="seg" id="hear" role="group" aria-label="What you hear" hidden><button type="button" data-v="mix" aria-pressed="true">Mix</button><button type="button" data-v="ref" aria-pressed="false">Reference</button></div>
+  <span id="heard">Playback is level-matched; the meters show the real numbers.</span>
+  <span class="time" id="time">0:00.0 / 0:19.2</span>
+  <div class="status" id="status" role="status" data-s="busy">Starting…</div>
+  <div id="prog" role="presentation" title="Click to seek"><i></i></div>
+ </section>
+
+ <section class="card mm" aria-label="Metrics">
+  <div class="tb">
+   <span class="tbg"><span class="lab">Profile</span><select id="profile" aria-label="Typical ranges to compare with"></select></span>
+   <span class="tbg"><span class="lab">Reference</span><select id="refsel" aria-label="Reference mix, level-matched"></select></span>
+   <span class="tbg"><span class="lab">Scope</span><div class="seg mini" id="scope" role="group" aria-label="What the numbers cover"><button type="button" data-v="live" aria-pressed="false">Live</button><button type="button" data-v="sel" aria-pressed="false">Selection</button><button type="button" data-v="whole" aria-pressed="true">Whole loop</button></div></span>
+   <span class="scopelab" id="scopelab"></span>
+  </div>
+  <p class="look" id="look"></p>
+
+  <div class="top2">
+   <div class="lcol"><div class="pnl"><h3>Level and balance</h3><div class="tw"><table class="lt" id="lt"></table></div><p class="cnote" id="ltnote"></p></div>
+    <div class="tiles" id="tiles" aria-label="Other readings"></div>
+   </div>
+   <div class="pnl ster"><h3>Stereo</h3>
+    <canvas id="cg" role="img" aria-label="Goniometer: left and right plotted at 45 degrees. A vertical line is mono, a horizontal spread is out of phase."></canvas>
+    <canvas id="cb" role="img" aria-label="Correlation meter from minus one to plus one"></canvas>
+    <div class="chips3" id="chips3"></div>
+    <div class="tbg" style="margin-top:6px"><span class="lab">Bands show</span><div class="seg mini" id="chipmode" role="group" aria-label="What the band chips show"><button type="button" data-v="corr" aria-pressed="true">Correlation</button><button type="button" data-v="lr" aria-pressed="false">L − R</button><button type="button" data-v="sm" aria-pressed="false">S − M</button></div></div>
+   </div>
+  </div>
+
+  <div class="stack" id="stack">
+   <div class="sp"><div class="sph"><h3>Tonal balance</h3><label class="amt" style="gap:6px"><input type="checkbox" id="tilt" checked> Compensate for the typical curve</label><span class="legend push"><span><i></i>mix</span><span><i class="r"></i>reference</span><span><i class="t"></i>typical range</span><span><i class="w"></i>outside it</span></span></div><canvas id="ct" tabindex="0" role="img" aria-label="Tonal balance per third octave. Arrow keys move the shared frequency cursor."></canvas></div>
+   <div class="sp"><div class="sph"><h3>Dynamics per band</h3><span class="tbg"><span class="lab">Peak per</span><select id="dwin" aria-label="Window"><option value="1">100 ms</option><option value="4" selected>400 ms</option><option value="30">3 s</option></select></span><div class="seg mini" id="dmode" role="group" aria-label="Peak or RMS"><button type="button" data-v="pk" aria-pressed="true">Peak</button><button type="button" data-v="rms" aria-pressed="false">RMS</button></div><span class="sub" id="dsub">Each shape is how the level moves over time. Tall means dynamic, flat means held. The number is the spread in dB.</span></div><canvas id="cd" role="img" aria-label="Distribution of the level per window in eight frequency bands"></canvas></div>
+   <div class="sp"><div class="sph"><h3>Resonances</h3><span class="tbg"><span class="lab">Show peaks above</span><select id="sens" aria-label="Sensitivity"><option value="3">3 dB</option><option value="5" selected>5 dB</option><option value="8">8 dB</option></select></span><span class="sub">Narrow peaks of the long-term spectrum against their surroundings</span></div><canvas id="cr" role="img" aria-label="Resonance excess in dB over frequency"></canvas></div>
+   <canvas id="cx" aria-hidden="true"></canvas>
+   <p class="ro" id="ro"></p>
+   <div class="reslist" id="reslist" aria-label="Resonances found"></div>
+  </div>
+
+  <div class="sp">
+   <div class="tlh"><h3 style="margin:0;font:600 11px var(--font);letter-spacing:.08em;text-transform:uppercase">Timeline</h3><span class="lab" style="margin-left:10px">Select</span>
+    <button type="button" class="btn sm" data-sec="0,2">Intro</button><button type="button" class="btn sm" data-sec="2,4">Verse</button><button type="button" class="btn sm" data-sec="4,7">Chorus</button><button type="button" class="btn sm" data-sec="7,8">Outro</button><button type="button" class="btn sm" id="selclear">Clear</button>
+    <span class="sub" style="font-size:12px;color:var(--ink2)">or drag on the timeline. Click to seek.</span></div>
+   <canvas id="cl" tabindex="0" role="application" aria-label="Timeline of short-term loudness, vocal against the rest, and correlation. Drag to select a range, click to seek."></canvas>
+   <p class="ro" id="tlro"></p>
+  </div>
+ </section>
+
+ <div class="help"><span><kbd>Space</kbd> play</span><span><kbd>1</kbd>–<kbd>4</kbd> mix</span><span><kbd>B</kbd> mix or reference</span><span><kbd>L</kbd> <kbd>S</kbd> <kbd>W</kbd> scope</span><span>Arrow keys move the frequency cursor</span><span>Everything is measured offline over the whole loop of a synthetic demo mix, with its vocal as a separate feed. The typical ranges are illustrative placeholders for this demo, not measured from real releases. Loudness follows ITU-R BS.1770 (K-weighted, gated); true peak is an 8× oversampled estimate. Tonal balance is per third octave, aligned on the 250 Hz to 4 kHz average. The page loads its fonts from Google Fonts.</span></div>
+</div>
+<script type="text/plain" id="matsrc">
+// ================= demo material: five channels (three mono, two stereo), 8 bars at 100 bpm =================
+const FS=48000,BPM=100,BEAT=60/BPM,BAR=4*BEAT,NS=Math.round(8*BAR*FS);
+const NOTE=n=>440*Math.pow(2,(n-69)/12);
+const CHORDS=[[57,60,64],[53,57,60],[48,52,55],[55,59,62]];
+function normRms(chs,target,peak){let e=0,n=0,pk=0;for(const c of chs){for(let i=0;i<c.length;i++){e+=c[i]*c[i];n++;const a=Math.abs(c[i]);if(a>pk)pk=a}}
+ const g=Math.min(target/Math.sqrt(e/n+1e-20),peak/(pk+1e-20));for(const c of chs)for(let i=0;i<c.length;i++)c[i]*=g}
+function edgeFade(chs){const n=Math.round(.004*FS);for(const c of chs)for(let i=0;i<n;i++){const g=i/n;c[i]*=g;c[c.length-1-i]*=g}}
+// oscillator with envelope using the two-term recurrence (cheap)
+function osc(buf,i0,n,f,amp,ph,env){const w=2*Math.PI*f/FS,k=2*Math.cos(w);let s1=Math.sin(ph-w),s0=Math.sin(ph);
+ for(let i=0;i<n;i++){const j=i0+i;if(j>=buf.length)break;buf[j]+=s0*amp*env(i);const s2=k*s0-s1;s1=s0;s0=s2}}
+function synthVoice(){
+ const x=new Float32Array(NS),rnd=D.rng(3),V={a:[[800,90,1],[1150,110,.5],[2900,140,.2]],o:[[450,80,1],[800,90,.45],[2830,140,.15]],e:[[400,70,1],[1600,100,.5],[2700,130,.2]],i:[[270,60,1],[2140,100,.4],[2950,140,.2]],u:[[325,70,1],[700,80,.35],[2700,140,.1]]};
+ const ph=[[[220,'a',.8],[262,'o',1.05]],[[294,'e',.9],[262,'a',.95]],[[330,'a',.6],[294,'e',.6],[262,'o',.65]],[[220,'u',.9],[247,'a',.95]],[[262,'o',.9],[330,'e',.95]],[[392,'a',.9],[330,'i',.95]],[[330,'o',.6],[294,'a',.6],[262,'o',.65]],[[220,'a',1.85]]];
+ for(let p=0;p<8;p++){const t0=p*BAR+.02,notes=ph[p],total=notes.reduce((s,n)=>s+n[2],0),f0n=notes.map(n=>n[0]),i0=Math.round(t0*FS),n=Math.round(total*FS);let phase=0;const y1=[0,0,0],y2=[0,0,0];
+  for(let i=0;i<n;i++){const t=i/FS;let acc=0,k=0;for(;k<notes.length-1&&t>=acc+notes[k][2];k++)acc+=notes[k][2];
+   const prev=k>0?f0n[k-1]:f0n[k],gl=k>0?clamp((t-acc)/.07,0,1):1,f0=prev*(1-gl)+f0n[k]*gl,f=f0*(1+.0115*Math.min(1,t/.35)*Math.sin(2*Math.PI*5.5*t+p)),dt=f/FS;phase+=dt;phase-=Math.floor(phase);
+   let s=2*phase-1;if(phase<dt){const q=phase/dt;s-=q+q-q*q-1}else if(phase>1-dt){const q=(phase-1)/dt;s-=q*q+q+q+1}
+   const vw=V[notes[k][1]],vp=k>0?V[notes[k-1][1]]:vw;let out=0;
+   for(let r=0;r<3;r++){const fr=vp[r][0]*(1-gl)+vw[r][0]*gl,bw=vw[r][1],rr=Math.exp(-Math.PI*bw/FS),a1=-2*rr*Math.cos(2*Math.PI*fr/FS),a2=rr*rr,y=(1-rr)*s-a1*y1[r]-a2*y2[r];y2[r]=y1[r];y1[r]=y;out+=y*vw[r][2]}
+   let v=out*Math.min(1,t/.03)*Math.min(1,(total-t)/.09);if(p%2===0&&t<.05)v+=(rnd()-.5)*Math.exp(-t*70)*.06;const j=i0+i;if(j<NS)x[j]+=v}}
+ edgeFade([x]);normRms([x],.11,.8);return{x}}
+function synthGuitar(){
+ const x=new Float32Array(NS),rnd=D.rng(9),ch=[[57,60,64,69,64,60,64,60],[53,57,60,65,60,57,60,57],[48,52,55,60,55,52,55,52],[55,59,62,67,62,59,62,59]];
+ for(let b=0;b<8;b++){const c=ch[Math.floor(b/2)];for(let k=0;k<8;k++){const f=NOTE(c[k]+(b%2&&k===3?12:0)),P=Math.max(2,Math.round(FS/f)),buf=new Float32Array(P);for(let i=0;i<P;i++)buf[i]=rnd()*2-1;
+   const i0=Math.round((b*BAR+k*BEAT/2)*FS),n=Math.round(1.6*FS);let pi=0;for(let i=0;i<n;i++){const o=buf[pi],nx=buf[(pi+1)%P];buf[pi]=.5*(o+nx)*.998;pi=(pi+1)%P;const j=i0+i;if(j<NS)x[j]+=o}}}
+ edgeFade([x]);normRms([x],.08,.8);return{x}}
+function synthBass(){
+ const x=new Float32Array(NS),roots=[45,41,36,43].map(n=>NOTE(n)),pat=[[0,1.4,1],[2,.9,1],[3.5,.45,2]];
+ for(let b=0;b<8;b++){const f0=roots[Math.floor(b/2)];for(const[bt,dur,oct]of pat){const f=f0*oct,i0=Math.round((b*BAR+bt*BEAT)*FS),n=Math.round(dur*BEAT*FS+.08*FS);let lp=0;const a=1-Math.exp(-2*Math.PI*420/FS),w=f/FS;let phs=0;
+   for(let i=0;i<n;i++){const t=i/FS,env=Math.min(1,t/.008)*Math.exp(-t*2.2)*Math.min(1,(n-i)/(.06*FS));phs+=w;phs-=Math.floor(phs);lp+=a*((2*phs-1)-lp);const v=(.55*lp+.7*Math.sin(2*Math.PI*phs))*env,j=i0+i;if(j<NS)x[j]+=v}}}
+ edgeFade([x]);normRms([x],.12,.8);return{x}}
+function synthPad(){
+ const L=new Float32Array(NS),R=new Float32Array(NS),part=[[1,1],[2,.5],[3,.32],[4,.2]];
+ for(let c=0;c<4;c++){const i0=Math.round(c*2*BAR*FS),n=Math.round(2*BAR*FS)+Math.round(.25*FS),ev=i=>{const t=i/FS;return Math.min(1,t/.35)*Math.min(1,(n-i)/(.3*FS))};
+  CHORDS[c].forEach((mn,ni)=>{const f=NOTE(mn);part.forEach(([h,a],pi)=>{
+   osc(L,i0,n,f*h*(1-.0014),a*.05,ni+pi,ev);osc(L,i0,n,f*h*(1+.0006),a*.03,ni*2+pi,ev);
+   osc(R,i0,n,f*h*(1+.0014),a*.05,ni*3+pi+1,ev);osc(R,i0,n,f*h*(1-.0006),a*.03,ni+pi*2,ev);
+   const cm=a*.055,ph0=ni*5+pi;osc(L,i0,n,f*h,cm,ph0,ev);osc(R,i0,n,f*h,cm,ph0,ev)})})}
+ // slow shimmer: opposite-phase amplitude motion left and right
+ for(let i=0;i<NS;i++){const t=i/FS,m=1+.18*Math.sin(2*Math.PI*.25*t);L[i]*=m;R[i]*=2-m}
+ edgeFade([L,R]);normRms([L,R],.07,.8);return{L,R}}
+function synthDrums(){
+ const L=new Float32Array(NS),R=new Float32Array(NS),rnd=D.rng(21);
+ const add=(i0,buf,gl,gr)=>{for(let i=0;i<buf.length;i++){const j=i0+i;if(j<NS){L[j]+=buf[i]*gl;R[j]+=buf[i]*gr}}};
+ const kick=(()=>{const n=Math.round(.35*FS),b=new Float32Array(n);let ph=0;for(let i=0;i<n;i++){const t=i/FS,f=45+110*Math.exp(-t/.03);ph+=2*Math.PI*f/FS;b[i]=Math.sin(ph)*Math.exp(-t/.13)*1.1+(i<60?.5*(1-i/60)*(rnd()-.5):0)}return b})();
+ const snare=(()=>{const n=Math.round(.3*FS),b=new Float32Array(n);let p=0;for(let i=0;i<n;i++){const t=i/FS,nz=rnd()*2-1,hp=nz-p;p=nz*.6;b[i]=hp*Math.exp(-t/.09)*.9+Math.sin(2*Math.PI*188*t)*Math.exp(-t/.06)*.5}return b})();
+ const hat=(open)=>{const n=Math.round((open?.22:.07)*FS),b=new Float32Array(n);let p1=0,p2=0;for(let i=0;i<n;i++){const t=i/FS,nz=rnd()*2-1,h1=nz-p1;p1=nz;const h2=h1-p2;p2=h1;b[i]=h2*Math.exp(-t/(open?.09:.018))*.5}return b};
+ const tom=(f)=>{const n=Math.round(.3*FS),b=new Float32Array(n);let ph=0;for(let i=0;i<n;i++){const t=i/FS;ph+=2*Math.PI*(f+f*.5*Math.exp(-t/.04))/FS;b[i]=Math.sin(ph)*Math.exp(-t/.14)*.9}return b};
+ const hc=hat(false),ho=hat(true),pl=(p)=>[Math.cos((p+1)*Math.PI/4),Math.sin((p+1)*Math.PI/4)];
+ for(let b=0;b<8;b++){const T=b*BAR;
+  for(const bt of[0,2,2.5])add(Math.round((T+bt*BEAT)*FS),kick,.7,.7);
+  for(const bt of[1,3]){const i0=Math.round((T+bt*BEAT)*FS);add(i0,snare,.62,.62);
+   // snare room: decorrelated noise, wide
+   const n=Math.round(.35*FS);for(let i=0;i<n;i++){const t=i/FS,e=Math.exp(-t/.12)*.10,j=i0+i;if(j<NS){L[j]+=(rnd()*2-1)*e;R[j]+=(rnd()*2-1)*e}}}
+  for(let k=0;k<8;k++){const g=pl(k%2?.55:-.55),open=k===7;add(Math.round((T+k*BEAT/2)*FS),open?ho:hc,g[0]*(k%2?.7:1),g[1]*(k%2?.7:1))}
+  if(b===7){[[3,150],[3.25,125],[3.5,100],[3.75,80]].forEach(([bt,f],q)=>{const g=pl(-.7+q*.46);add(Math.round((T+bt*BEAT)*FS),tom(f),g[0]*.9,g[1]*.9)})}}
+ edgeFade([L,R]);normRms([L,R],.1,.85);return{L,R}}
+function synthAll(){return[synthVoice(),synthGuitar(),synthBass(),synthPad(),synthDrums()]}
+
+// ================= demo material: five stems with a real arrangement (quiet intro to loud chorus), 8 bars at 100 bpm =================
+// Uses synth.js (five channels) and D (DSP). Pure functions; the pool and state live in core.js.
+const ARR=[
+ [-12,-9,-4,-3,0,0,-1,-8],      // voice
+ [-26,-16,-9,-6,-3,0,0,-8],     // guitar
+ [-24,-22,-8,-5,0,0,-1,-7],     // bass
+ [-13,-12,-9,-10,-11,-11,-8,-5],// pad
+ [-30,-28,-14,-12,0,0,0,-4]];   // drums
+const ss_=t=>{t=t<0?0:t>1?1:t;return t*t*(3-2*t)};
+function arrDb(lv,i){const t=i/FS,b=Math.floor(t/BAR),u=t-b*BAR,n=lv.length,h=.15,cur=lv[b%n];
+ if(u<h){const w=ss_(.5+.5*u/h);return lv[(b+n-1)%n]*(1-w)+cur*w}
+ if(u>BAR-h){const w=ss_(.5*(u-(BAR-h))/h);return cur*(1-w)+lv[(b+1)%n]*w}
+ return cur}
+const SYNTHS=()=>[synthVoice,synthGuitar,synthBass,synthPad,synthDrums];
+function shapeOne(i,o){const n=NS,env=new Float32Array(n),lv=ARR[i];for(let k=0;k<n;k++)env[k]=Math.pow(10,arrDb(lv,k)/20);
+ const chs=o.x?[o.x]:[o.L,o.R];for(const c of chs)for(let k=0;k<n;k++)c[k]*=env[k];return o}
+function makeSource(i){return shapeOne(i,SYNTHS()[i]())}
+
+</script>
+<script>
+// DSP core for the PAN+ demo. Evaluated on the main thread and, through toString(), inside workers.
+// Binaural rendering is offline: one composite impulse response per virtual source (direct + early reflections + diffuse tail),
+// applied to the whole loop by circular FFT convolution, so loops wrap seamlessly.
+function DSP(){
+"use strict";
+const TAU=Math.PI*2,C_AIR=343,D2R=Math.PI/180,LN10=Math.LN10;
+const NB=257,NFFT=512,FSR=48000,LIR=192;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const ss=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+function randn(r){let u=0;while(u===0)u=r();const v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v)}
+
+// ---------- FFT (radix 2, Float32 storage) ----------
+const twc={};
+function tw(n){let t=twc[n];if(t)return t;const h=n>>1,c=new Float32Array(h),s=new Float32Array(h);for(let i=0;i<h;i++){const a=-TAU*i/n;c[i]=Math.cos(a);s[i]=Math.sin(a)}return twc[n]=[c,s]}
+function fft(re,im,inv){const n=re.length;
+ for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ const[c,s]=tw(n);
+ for(let len=2;len<=n;len<<=1){const half=len>>1,step=n/len;
+  for(let i=0;i<n;i+=len){for(let k=0,ti=0;k<half;k++,ti+=step){const wr=c[ti],wi=inv?-s[ti]:s[ti],a=i+k,b=a+half,xr=re[b]*wr-im[b]*wi,xi=re[b]*wi+im[b]*wr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi}}}
+ if(inv){const f=1/n;for(let i=0;i<n;i++){re[i]*=f;im[i]*=f}}}
+
+// ---------- biquads ----------
+function biquad(type,fc,fs,Q){const w=TAU*fc/fs,cw=Math.cos(w),sw=Math.sin(w),al=sw/(2*Q);let b0,b1,b2;
+ if(type==='lp'){b0=(1-cw)/2;b1=1-cw;b2=b0}else{b0=(1+cw)/2;b1=-(1+cw);b2=b0}const a0=1+al;return[b0/a0,b1/a0,b2/a0,-2*cw/a0,(1-al)/a0]}
+function biquadRun(x,c){let x1=0,x2=0,y1=0,y2=0;for(let i=0;i<x.length;i++){const xi=x[i],y=c[0]*xi+c[1]*x1+c[2]*x2-c[3]*y1-c[4]*y2;x2=x1;x1=xi;y2=y1;y1=y;x[i]=y}return x}
+function zeroPhase(x,c){biquadRun(x,c);x.reverse();biquadRun(x,c);x.reverse();return x}
+
+// ---------- HRTF sets: magnitude (dB, 257 bins @ 48 kHz / 512) and interaural time difference per direction ----------
+const azn=a=>((a%360)+360)%360;
+const TAPER=(()=>{const t=new Float32Array(NB);for(let k=0;k<NB;k++){const f=k*FSR/NFFT;t[k]=ss((f-100)/300)*(1-ss((f-17000)/3000))}return t})();
+const b64u8=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+function finishSet(S){const n=S.n,els=[...new Set(Array.from(S.el))].sort((a,b)=>a-b);
+ S.ringEl=Float32Array.from(els);
+ S.rings=els.map(e=>{const idx=[];for(let i=0;i<n;i++)if(S.el[i]===e)idx.push(i);idx.sort((a,b)=>azn(S.az[a])-azn(S.az[b]));return{idx:Int32Array.from(idx),azs:Float32Array.from(idx.map(i=>azn(S.az[i])))}});
+ // frontal reference and area-weighted diffuse-field mean (power), both ears
+ let fi=0,bd=1e9;for(let i=0;i<n;i++){const d=Math.abs(azn(S.az[i]+180)-180)+Math.abs(S.el[i]);if(d<bd){bd=d;fi=i}}
+ S.F=new Float32Array(NB);S.DF=new Float32Array(NB);const P=new Float64Array(NB);let wsum=0;
+ for(let k=0;k<NB;k++)S.F[k]=(S.db[(fi*2)*NB+k]+S.db[(fi*2+1)*NB+k])/2;
+ for(let r=0;r<S.rings.length;r++){const e=S.ringEl[r],band=Math.sin(Math.min(e+5,90)*D2R)-Math.sin(Math.max(e-5,-90)*D2R),m=S.rings[r].idx.length,w=band/m;
+  for(let j=0;j<m;j++){const i=S.rings[r].idx[j];wsum+=w;for(let k=0;k<NB;k++)P[k]+=w*(Math.pow(10,S.db[(i*2)*NB+k]/10)+Math.pow(10,S.db[(i*2+1)*NB+k]/10))/2}}
+ for(let k=0;k<NB;k++)S.DF[k]=10*Math.log10(P[k]/wsum+1e-12);
+ return S}
+function buildKemar(raw){const n=raw.n,u=b64u8(raw.db),i8=new Int8Array(u.buffer,u.byteOffset,u.length),db=new Float32Array(n*2*NB);for(let i=0;i<db.length;i++)db[i]=i8[i]/2;
+ const t=b64u8(raw.itd),i16=new Int16Array(t.buffer.slice(t.byteOffset,t.byteOffset+t.length)),itd=new Float32Array(n);for(let i=0;i<n;i++)itd[i]=i16[i]/32;
+ return finishSet({n,az:Float32Array.from(raw.az),el:Float32Array.from(raw.el),db,itd})}
+// Spherical head (Brown and Duda head shadow, Woodworth ITD): the duplex cues alone, with no pinna cues
+function buildSphere(raw){const n=raw.n,db=new Float32Array(n*2*NB),itd=new Float32Array(n),a=0.0875,w0=C_AIR/a;
+ for(let i=0;i<n;i++){const az=raw.az[i],el=raw.el[i],sl=clamp(Math.sin(az*D2R)*Math.cos(el*D2R),-1,1),phi=Math.asin(sl),thR=Math.acos(sl)/D2R;
+  itd[i]=-(a/C_AIR)*(phi+Math.sin(phi))*FSR;
+  for(let e=0;e<2;e++){const th=e===1?thR:180-thR,al=1.05+0.95*Math.cos(th*Math.PI/150);
+   for(let k=0;k<NB;k++){const x=TAU*(k*FSR/NFFT)/(2*w0);db[(i*2+e)*NB+k]=10*Math.log10((1+al*al*x*x)/(1+x*x))}}}
+ return finishSet({n,az:Float32Array.from(raw.az),el:Float32Array.from(raw.el),db,itd})}
+const setCache={};
+function getSet(name,data){if(!setCache[name])setCache[name]=name==='sphere'?buildSphere(data):buildKemar(data);return setCache[name]}
+
+function ringAt(S,r,a,L,R,w){const ring=S.rings[r],m=ring.idx.length,azs=ring.azs;let i0,i1,t;
+ if(m===1){i0=i1=ring.idx[0];t=0}
+ else{let j,aj,an,jn;if(a<azs[0]){j=m-1;aj=azs[m-1]-360;an=azs[0];jn=0}else{j=0;while(j<m-1&&azs[j+1]<=a)j++;aj=azs[j];if(j===m-1){an=azs[0]+360;jn=0}else{an=azs[j+1];jn=j+1}}
+  t=(a-aj)/(an-aj);i0=ring.idx[j];i1=ring.idx[jn]}
+ const o0=i0*2*NB,o1=i1*2*NB,db=S.db,s=1-t;
+ for(let k=0;k<NB;k++){L[k]+=w*(s*db[o0+k]+t*db[o1+k]);R[k]+=w*(s*db[o0+NB+k]+t*db[o1+NB+k])}
+ return w*(s*S.itd[i0]+t*S.itd[i1])}
+function interpAt(S,az,el,L,R){L.fill(0);R.fill(0);el=clamp(el,S.ringEl[0],S.ringEl[S.ringEl.length-1]);const E=S.ringEl;let r=0;while(r<E.length-2&&E[r+1]<=el)r++;
+ const u=E.length>1?clamp((el-E[r])/(E[r+1]-E[r]),0,1):0,a=azn(az);let it=ringAt(S,r,a,L,R,1-u);if(u>0)it+=ringAt(S,r+1,a,L,R,u);return it}
+function normDb(S,L,R,c){for(let k=0;k<NB;k++){const ref=(1-c)*S.F[k]+c*S.DF[k],w=TAPER[k];L[k]=(L[k]-ref)*w;R[k]=(R[k]-ref)*w}}
+function smoothLog(a){const s=Float32Array.from(a);for(let k=1;k<NB;k++){const hw=Math.max(1,Math.round(k*.12));let t=0,n=0;for(let j=Math.max(0,k-hw);j<=Math.min(NB-1,k+hw);j++){t+=s[j];n++}a[k]=t/n}}
+function warp(a,s){const o=Float32Array.from(a);for(let k=0;k<NB;k++){const p=k/s,i=Math.floor(p);a[k]=i>=NB-1?o[NB-1]*0:o[i]*(1-(p-i))+o[i+1]*(p-i)}}
+const lpDb=(a,fc)=>{for(let k=0;k<NB;k++){const f=k*FSR/NFFT;a[k]-=10*Math.log10(1+(f/fc)*(f/fc))}};
+// Everything the listener controls, applied to one direction. Returns per-ear dB spectra and the interaural delay (samples, right minus left).
+function hrtfShape(S,az,el,P,dist,wall){
+ const L=new Float32Array(NB),R=new Float32Array(NB);let it=interpAt(S,az,el,L,R);normDb(S,L,R,P.colour);
+ if(Math.abs(P.fb-1)>.01){const Lm=new Float32Array(NB),Rm=new Float32Array(NB);interpAt(S,180-az,el,Lm,Rm);normDb(S,Lm,Rm,P.colour);
+  for(let k=0;k<NB;k++){Lm[k]=L[k]-Lm[k];Rm[k]=R[k]-Rm[k]}smoothLog(Lm);smoothLog(Rm);const g=(P.fb-1)/2;for(let k=0;k<NB;k++){L[k]+=g*Lm[k];R[k]+=g*Rm[k]}}
+ const sl=Math.abs(Math.sin(az*D2R)*Math.cos(el*D2R));let a=P.ild;if(P.near&&dist<1)a*=1+0.9*(1-Math.max(dist,.25))*sl;
+ if(Math.abs(a-1)>1e-3)for(let k=0;k<NB;k++){const m=(L[k]+R[k])/2,d=(L[k]-R[k])/2;L[k]=m+a*d;R[k]=m-a*d}
+ if(Math.abs(P.pinna-1)>1e-3){warp(L,P.pinna);warp(R,P.pinna)}
+ if(P.air){const fc=22000/(1+.25*dist);lpDb(L,fc);lpDb(R,fc)}
+ if(wall){const fc=15000/wall;lpDb(L,fc);lpDb(R,fc)}
+ return{L,R,itd:clamp(it*P.itd*P.head,-72,72)}}
+// Minimum-phase impulse response from a dB magnitude (cepstral folding), 512-point
+function minPhaseIR(db){const n=NFFT,re=new Float32Array(n),im=new Float32Array(n),k0=LN10/20;
+ for(let k=0;k<NB;k++){re[k]=db[k]*k0;if(k>0&&k<n/2)re[n-k]=db[k]*k0}
+ fft(re,im,true);for(let i=1;i<n/2;i++)re[i]*=2;for(let i=n/2+1;i<n;i++)re[i]=0;im.fill(0);
+ fft(re,im,false);for(let k=0;k<n;k++){const m=Math.exp(re[k]),a=im[k];re[k]=m*Math.cos(a);im[k]=m*Math.sin(a)}
+ fft(re,im,true);const ir=new Float32Array(LIR);for(let i=0;i<LIR;i++){let g=1;if(i>LIR-48)g=0.5+0.5*Math.cos(Math.PI*(i-(LIR-48))/48);ir[i]=re[i]*g}return ir}
+// sinc-interpolated insertion of an impulse response at a fractional delay (>= 4 samples)
+function addIR(tgt,ir,delay,gain){const id=Math.floor(delay),f=delay-id,w=new Float32Array(8);let s=0;
+ for(let k=0;k<8;k++){const x=(k-3)-f,sc=Math.abs(x)<1e-9?1:Math.sin(Math.PI*x)/(Math.PI*x);w[k]=sc*(0.5+0.5*Math.cos(Math.PI*x/4));s+=w[k]}
+ for(let k=0;k<8;k++)w[k]/=s;const n=tgt.length;
+ for(let m=0;m<ir.length;m++){const v=ir[m]*gain;if(v===0)continue;const b=id+m-3;if(b<0||b+7>=n)continue;for(let k=0;k<8;k++)tgt[b+k]+=v*w[k]}}
+
+// ---------- room ----------
+function roomOf(size){return{W:4+10*size,D:3.5+8*size,H:2.6+2.2*size,RT:.2+.6*size}}
+function earlyImages(R,az,el,dist){const lis=[R.W*.45,R.D*.42,1.2],dg=Math.min(dist,.42*Math.min(R.W,R.D)),ce=Math.cos(el*D2R),
+  s=[clamp(lis[0]+dg*Math.sin(az*D2R)*ce,.2,R.W-.2),clamp(lis[1]+dg*Math.cos(az*D2R)*ce,.2,R.D-.2),clamp(lis[2]+dg*Math.sin(el*D2R),.2,R.H-.2)],out=[];
+ const dd=Math.hypot(s[0]-lis[0],s[1]-lis[1],s[2]-lis[2]);
+ for(let nx=-1;nx<=1;nx++)for(let ny=-1;ny<=1;ny++)for(let nz=-1;nz<=1;nz++)for(let qx=0;qx<2;qx++)for(let qy=0;qy<2;qy++)for(let qz=0;qz<2;qz++){
+  const m=Math.abs(2*nx-qx)+Math.abs(2*ny-qy)+Math.abs(2*nz-qz);if(m<1||m>2)continue;
+  const dx=(1-2*qx)*s[0]+2*nx*R.W-lis[0],dy=(1-2*qy)*s[1]+2*ny*R.D-lis[1],dz=(1-2*qz)*s[2]+2*nz*R.H-lis[2],r=Math.hypot(dx,dy,dz);
+  out.push({r,m,az:Math.atan2(dx,dy)/D2R,el:Math.asin(dz/r)/D2R})}
+ return{imgs:out,dd}}
+function makeTail(R,amount,seed,fs){const rn=rng(seed),t0=Math.round(.04*fs),len=Math.min(Math.round(R.RT*fs*1.05),Math.round(.9*fs)),n=len,c=.3;
+ const nz=()=>{const a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=randn(rn);return a};const n1=nz(),n2=nz(),L=new Float32Array(t0+n),Rr=new Float32Array(t0+n);
+ const mk=(src)=>{const lo=Float32Array.from(src),hi=Float32Array.from(src);biquadRun(lo,biquad('lp',400,fs,.707));biquadRun(hi,biquad('hp',3000,fs,.707));const mid=new Float32Array(n);for(let i=0;i<n;i++)mid[i]=src[i]-lo[i]-hi[i];return[lo,mid,hi]};
+ const e1=new Float32Array(n),e2=new Float32Array(n);for(let i=0;i<n;i++){e1[i]=n1[i];e2[i]=c*n1[i]+Math.sqrt(1-c*c)*n2[i]}
+ const bands=[mk(e1),mk(e2)],rt=[R.RT*1.25,R.RT,R.RT*.5],am=[1,1,.7];
+ for(let b=0;b<3;b++)for(let i=0;i<n;i++){const env=Math.exp(-6.9078*(i/fs)/rt[b])*am[b];L[t0+i]+=bands[0][b][i]*env;Rr[t0+i]+=bands[1][b][i]*env}
+ let e=0;for(let i=0;i<L.length;i++)e+=L[i]*L[i]+Rr[i]*Rr[i];const g=e>0?Math.sqrt(amount*amount*.12/e):0;for(let i=0;i<L.length;i++){L[i]*=g;Rr[i]*=g}
+ return{L,R:Rr}}
+
+// ---------- virtual source -> composite impulse responses ----------
+const BASE=40;
+function composite(S,v,P,Lh,fs){// v: {az,el}; returns {hL,hR}
+ const hL=new Float32Array(Lh),hR=new Float32Array(Lh),dist=P.dist,gdist=P.dcue?1/Math.max(dist,.3):1,sh=hrtfShape(S,v.az,v.el,P,dist,0);
+ const irL=minPhaseIR(sh.L),irR=minPhaseIR(sh.R);let e=0;for(let i=0;i<LIR;i++)e+=irL[i]*irL[i]+irR[i]*irR[i];const gN=e>0?1/Math.sqrt(e):1;
+ addIR(hL,irL,BASE-sh.itd/2,gN*gdist);addIR(hR,irR,BASE+sh.itd/2,gN*gdist);
+ if(P.room>.01){const R=roomOf(P.roomSize),rho=Math.sqrt(1-clamp(.161*R.W*R.D*R.H/(2*(R.W*R.D+R.W*R.H+R.D*R.H)*R.RT),.08,.9)),{imgs,dd}=earlyImages(R,v.az,v.el,dist);
+  for(const im of imgs){const s2=hrtfShape(S,im.az,im.el,P,im.r,im.m),a=minPhaseIR(s2.L),b=minPhaseIR(s2.R),g=gN*P.room*Math.pow(rho,im.m)/im.r,d=(im.r-dd)*fs/C_AIR;
+   if(g<1e-4||d<0)continue;addIR(hL,a,BASE+d-s2.itd/2,g);addIR(hR,b,BASE+d+s2.itd/2,g)}}
+ return{hL,hR}}
+
+// ---------- circular convolution of the whole loop with packed real FFTs ----------
+function sepAt(zr,zi,k,k2){return[(zr[k]+zr[k2])/2,(zi[k]-zi[k2])/2,(zi[k]+zi[k2])/2,-(zr[k]-zr[k2])/2]}
+function genBinaural(m){
+ const fs=m.fs,p=m.p,src=m.src,st=!!src.L,N=(st?src.L:src.x).length,S=getSet(m.set,m.setData),stereo=st;
+ const anchor=p.anchor>41?p.anchor:0,hasLp=anchor>0;let xs=stereo?[src.L,src.R]:[src.x],lows=null;
+ if(hasLp){const c=biquad('lp',anchor,fs,.707);lows=xs.map(x=>zeroPhase(Float32Array.from(x),c));xs=xs.map((x,i)=>{const o=new Float32Array(N);for(let j=0;j<N;j++)o[j]=x[j]-lows[i][j];return o})}
+ const R=roomOf(p.roomSize),maxD=Math.round((p.room>.01?.12:0)*fs)+LIR+BASE+16,tailLen=p.room>.01?Math.min(Math.round(R.RT*fs*1.05),Math.round(.9*fs))+Math.round(.04*fs):0,Lh=Math.max(maxD,tailLen+8);
+ let Nf=1;while(Nf<N+Lh)Nf<<=1;
+ const vs=stereo?[{az:p.az-p.spread/2,el:p.el},{az:p.az+p.spread/2,el:p.el}]:[{az:p.az,el:p.el}],comps=vs.map(v=>composite(S,v,p,Lh,fs));
+ if(p.room>.01){const tl=makeTail(R,p.room,p.seed|0,fs),g=stereo?Math.SQRT1_2:1;for(const c of comps)for(let i=0;i<tl.L.length&&i<Lh;i++){c.hL[i]+=tl.L[i]*g;c.hR[i]+=tl.R[i]*g}}
+ const mask=Nf-1,Yr=new Float32Array(Nf),Yi=new Float32Array(Nf);
+ // packed spectra
+ const zxr=new Float32Array(Nf),zxi=new Float32Array(Nf);for(let i=0;i<N;i++){zxr[i]=xs[0][i];if(stereo)zxi[i]=xs[1][i]}fft(zxr,zxi,false);
+ const hz=comps.map(c=>{const r=new Float32Array(Nf),i=new Float32Array(Nf);r.set(c.hL);i.set(c.hR);fft(r,i,false);return[r,i]});
+ for(let k=0;k<Nf;k++){const k2=(Nf-k)&mask;let xl_r,xl_i,xr_r,xr_i;
+  if(stereo){const a=sepAt(zxr,zxi,k,k2);xl_r=a[0];xl_i=a[1];xr_r=a[2];xr_i=a[3]}else{xl_r=zxr[k];xl_i=zxi[k];xr_r=0;xr_i=0}
+  // source 0 -> ears
+  let a=sepAt(hz[0][0],hz[0][1],k,k2);const h0Lr=a[0],h0Li=a[1],h0Rr=a[2],h0Ri=a[3];
+  let yLr=xl_r*h0Lr-xl_i*h0Li,yLi=xl_r*h0Li+xl_i*h0Lr,yRr=xl_r*h0Rr-xl_i*h0Ri,yRi=xl_r*h0Ri+xl_i*h0Rr;
+  if(stereo){a=sepAt(hz[1][0],hz[1][1],k,k2);const h1Lr=a[0],h1Li=a[1],h1Rr=a[2],h1Ri=a[3];
+   yLr+=xr_r*h1Lr-xr_i*h1Li;yLi+=xr_r*h1Li+xr_i*h1Lr;yRr+=xr_r*h1Rr-xr_i*h1Ri;yRi+=xr_r*h1Ri+xr_i*h1Rr}
+  // Y = Y_L + i*Y_R
+  Yr[k]=yLr-yRi;Yi[k]=yLi+yRr}
+ fft(Yr,Yi,true);
+ // circular wrap of the convolution tail, then advance by BASE so the direct sound lines up with the unprocessed signal
+ for(let n=0;n+N<Nf&&n<Lh;n++){Yr[n]+=Yr[n+N];Yi[n]+=Yi[n+N]}
+ const L=new Float32Array(N),Rr=new Float32Array(N);for(let n=0;n<N;n++){const j=(n+BASE)%N;L[n]=Yr[j];Rr[n]=Yi[j]}
+ if(hasLp){const c=Math.SQRT1_2;for(let n=0;n<N;n++){const l=stereo?(lows[0][n]+lows[1][n])/2:lows[0][n]*c;L[n]+=l;Rr[n]+=l}}
+ return{L,R:Rr,iacc:iacc(L,Rr,fs)}}
+
+// interaural cross-correlation (below roughly 6 kHz), half-second windows, +-1 ms lags
+function iacc(L,R,fs){const dec=4,n=Math.floor(L.length/dec),a=new Float32Array(n),b=new Float32Array(n);
+ for(let i=0;i<n;i++){let s=0,t=0;for(let j=0;j<dec;j++){s+=L[i*dec+j];t+=R[i*dec+j]}a[i]=s/dec;b[i]=t/dec}
+ const f2=fs/dec,lag=Math.round(.001*f2),win=Math.round(.5*f2);let res=0,ws=0;
+ for(let s0=0;s0+win<=n;s0+=win){let eA=0,eB=0;for(let i=s0;i<s0+win;i++){eA+=a[i]*a[i];eB+=b[i]*b[i]}if(eA*eB<1e-14)continue;let best=0;
+  for(let l=-lag;l<=lag;l++){let c=0;const i0=Math.max(s0,-l),i1=Math.min(s0+win,n-l);for(let i=i0;i<i1;i++)c+=a[i]*b[i+l];c=Math.abs(c);if(c>best)best=c}
+  const w=eA+eB;res+=Math.min(1,best/Math.sqrt(eA*eB))*w;ws+=w}
+ return ws>0?res/ws:1}
+
+// ---------- live readouts for the interface (main thread, instant) ----------
+const CF=(()=>{const f=new Float32Array(48);for(let i=0;i<48;i++)f[i]=100*Math.pow(160,i/47);return f})();
+const sampleCurve=(arr,f)=>{const p=clamp(f*NFFT/FSR,0,NB-1.001),i=Math.floor(p);return arr[i]*(1-(p-i))+arr[i+1]*(p-i)};
+function shapeMeta(S,p,az,el){const sh=hrtfShape(S,az,el,p,p.dist,0),ild=new Float32Array(48),col=new Float32Array(48);
+ for(let i=0;i<48;i++){const l=sampleCurve(sh.L,CF[i]),r=sampleCurve(sh.R,CF[i]);ild[i]=l-r;col[i]=(l+r)/2}
+ const mi=hrtfShape(S,180-az,el,p,p.dist,0);let s=0,n=0;for(let k=Math.round(2000/(FSR/NFFT));k<=Math.round(10000/(FSR/NFFT));k++){s+=Math.abs(sh.L[k]-mi.L[k])+Math.abs(sh.R[k]-mi.R[k]);n+=2}
+ return{itd:sh.itd/FSR*1e6,ild,col,fbc:s/n,L:sh.L,R:sh.R}}
+
+function job(m){switch(m.kind){case'bin':return genBinaural(m)}throw new Error('unknown job '+m.kind)}
+return{fft,job,getSet,hrtfShape,shapeMeta,minPhaseIR,genBinaural,iacc,biquad,biquadRun,zeroPhase,rng,CF,NB,NFFT,earlyImages,roomOf,TAPER}
+}
+// Runner wraps D.job with an asset store. It is serialised into each worker, and used directly if workers are unavailable.
+function Runner(D){const store={};
+ return function(m){
+  if(m.assets)for(const a of m.assets)store[a.key]=a.data;
+  if(m.kind==='bin'){m.src=store[m.srcKey];m.setData=store['hrtf:data']}
+  return D.job(m)}}
+function collectBuffers(o,t){if(!o||typeof o!=='object')return;if(ArrayBuffer.isView(o)){if(t.indexOf(o.buffer)<0)t.push(o.buffer);return}if(Array.isArray(o)){for(const v of o)collectBuffers(v,t);return}for(const k in o)collectBuffers(o[k],t)}
+
+
+// Maximizer engine for the demo. Evaluated on the main thread (instant predictions) and, through toString(), inside workers (renders).
+// Whole-loop offline processing, circular indexing, so the loop wraps seamlessly.
+//   Lift    upward compression of quiet material, in the loudness domain (K-weighted level over a sliding window)
+//   Squeeze downward compression of loud material, same domain
+//   Limit   look-ahead soft limiter on true peaks (4x oversampled), with a push gain in front, or a target loudness solved offline
+function MAXDSP(D){
+"use strict";
+const FS=48000,SEG=4800,HOP=960;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const ss=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+const KW1=[1.53512485958697,-2.69169618940638,1.19839281085285,-1.69065929318241,0.73248077421585],KW2=[1,-2,1,-1.99004745483398,0.99007225036621];
+const dbOf=p=>-0.691+10*Math.log10(p+1e-12);
+const FEEL={tight:{win:.2,rel:.04},natural:{win:.4,rel:.1},slow:{win:1,rel:.25}};
+const KNEE=6,LIFTMAX=12;
+
+// ---------- loudness ----------
+// BS.1770 K-weighting, run circularly (the filter is warmed up on the end of the loop)
+function kwCirc(x){const N=x.length,y=new Float32Array(N);let x1=0,x2=0,y1=0,y2=0,u1=0,u2=0,z1=0,z2=0;
+ const run=(i0,i1,wr)=>{for(let i=i0;i<i1;i++){const v=x[i],s=KW1[0]*v+KW1[1]*x1+KW1[2]*x2-KW1[3]*y1-KW1[4]*y2;x2=x1;x1=v;y2=y1;y1=s;
+  const o=KW2[0]*s+KW2[1]*u1+KW2[2]*u2-KW2[3]*z1-KW2[4]*z2;u2=u1;u1=s;z2=z1;z1=o;if(wr)y[i]=o}};
+ run(Math.max(0,N-24000),N,false);run(0,N,true);return y}
+// per-sample K-weighted power, channels summed; mono (R null or R===L) counts as dual mono
+function powK(L,R){const N=L.length,a=kwCirc(L),pw=new Float64Array(N);
+ if(!R||R===L){for(let i=0;i<N;i++)pw[i]=2*a[i]*a[i]}else{const b=kwCirc(R);for(let i=0;i<N;i++)pw[i]=a[i]*a[i]+b[i]*b[i]}return pw}
+// mean power per 100 ms
+function segOf(pw){const n=Math.floor(pw.length/SEG),o=new Float64Array(n);for(let k=0;k<n;k++){let t=0;for(let i=k*SEG,e=i+SEG;i<e;i++)t+=pw[i];o[k]=t/SEG}return o}
+const blocks=seg=>{const n=seg.length,z=new Float64Array(n);for(let k=0;k<n;k++)z[k]=(seg[k]+seg[(k+1)%n]+seg[(k+2)%n]+seg[(k+3)%n])/4;return z};
+// gated integrated loudness over circular 400 ms blocks
+function integ(seg){const z=blocks(seg);let s=0,c=0;for(let k=0;k<z.length;k++)if(dbOf(z[k])>-70){s+=z[k];c++}if(!c)return-70;
+ const thr=dbOf(s/c)-10;let s2=0,c2=0;for(let k=0;k<z.length;k++)if(dbOf(z[k])>thr){s2+=z[k];c2++}return c2?dbOf(s2/c2):-70}
+function momentary(seg){const z=blocks(seg),o=new Float32Array(z.length);for(let k=0;k<z.length;k++)o[k]=dbOf(z[k]);return o}
+// loudness range (EBU 3342): 3 s windows, relative gate -20 LU, 10th to 95th percentile
+function lra(seg){const n=seg.length,w=30,z=[];for(let k=0;k<n;k++){let t=0;for(let j=0;j<w;j++)t+=seg[(k+j)%n];z.push(t/w)}
+ let s=0,c=0;for(const v of z)if(dbOf(v)>-70){s+=v;c++}if(c<2)return 0;const thr=dbOf(s/c)-20,a=[];for(const v of z){const d=dbOf(v);if(d>thr)a.push(d)}
+ if(a.length<2)return 0;a.sort((p,q)=>p-q);const at=q=>{const i=q*(a.length-1),j=Math.floor(i),f=i-j;return a[j]*(1-f)+(a[Math.min(j+1,a.length-1)])*f};return at(.95)-at(.1)}
+// sliding-window loudness (dB): window [c-(win-ahead), c+ahead) around each frame centre c = k*hop; the circular prefix sum handles the wrap
+function levOf(pw,hop,win,ahead){const N=pw.length,P=new Float64Array(N+1);for(let i=0;i<N;i++)P[i+1]=P[i]+pw[i];const T=P[N],nf=Math.floor(N/hop),o=new Float32Array(nf);
+ const ps=i=>{const q=Math.floor(i/N);return q*T+P[i-q*N]};
+ for(let k=0;k<nf;k++){const c=k*hop;o[k]=dbOf((ps(c+ahead)-ps(c-(win-ahead)))/win)}return o}
+const aheadOf=win=>Math.min(Math.round(win*.25),4800);
+
+// ---------- Lift and Squeeze: static curve in the loudness domain ----------
+// quadratic knee: 0 for u <= -K/2, u for u >= K/2
+const kneeUp=(u,K)=>u<=-K/2?0:u>=K/2?u:(u+K/2)*(u+K/2)/(2*K);
+// boost limit: linear up to 60% of the maximum, then a smooth approach (tanh) to it
+const softcap=(x,M)=>{const m=.6*M;return x<=m?x:m+(M-m)*Math.tanh((x-m)/(M-m))};
+// p: {lift:{on,amt,thr,floor}, sq:{on,amt,thr}}. Returns gains in dB for a level in dB.
+function liftAt(L,l){if(!l.on||l.amt<=0)return 0;return softcap(.75*l.amt*kneeUp(l.thr-L,KNEE),LIFTMAX)*ss((L-(l.floor-6))/6)}
+function squeezeAt(L,s){if(!s.on||s.amt<=0)return 0;return-.75*s.amt*kneeUp(L-s.thr,KNEE)}
+function lsGain(lev,p){const n=lev.length,gl=new Float32Array(n),gs=new Float32Array(n);for(let i=0;i<n;i++){gl[i]=liftAt(lev[i],p.lift);gs[i]=squeezeAt(lev[i],p.sq)}return{gl,gs}}
+const curveAt=(L,p)=>L+liftAt(L,p.lift)+squeezeAt(L,p.sq);
+// apply a per-frame dB gain with linear-in-dB interpolation between frames (circular)
+function applyGain(L,R,gdb,hop,oL,oR){const nf=gdb.length,N=L.length;
+ for(let k=0;k<nf;k++){const g0=gdb[k],g1=gdb[(k+1)%nf],G0=Math.pow(10,g0/20),r=Math.pow(10,(g1-g0)/20/hop);let g=G0;const i0=k*hop,i1=Math.min(N,i0+hop);
+  for(let i=i0;i<i1;i++){oL[i]=L[i]*g;if(R)oR[i]=R[i]*g;g*=r}}}
+
+// ---------- limiter ----------
+// reduction (dB) for a peak (dB) with a quadratic knee of width K centred on the ceiling C: the output never exceeds C
+function limRed(pk,C,K){if(K<.05)return Math.max(0,pk-C);const o=pk-(C-K/2);return o<=0?0:o<K?o*o/(2*K):o-K/2}
+// 8x oversampled peak (true peak): 48-tap Hann-windowed sinc, seven inter-sample phases. Samples whose neighbourhood is far below the level of interest are skipped.
+const TPH=24,TPT=2*TPH,TPO=8;
+const TPW=(()=>{const w=[];for(let p=1;p<TPO;p++){const f=p/TPO,a=new Float64Array(TPT);let s=0;for(let j=0;j<TPT;j++){const t=(j-(TPH-1))-f,sc=Math.abs(t)<1e-9?1:Math.sin(Math.PI*t)/(Math.PI*t);a[j]=sc*(.5+.5*Math.cos(Math.PI*t/TPH));s+=a[j]}for(let j=0;j<TPT;j++)a[j]/=s;w.push(a)}return w})();
+function tpAccum(x,out,skip){const N=x.length,xp=new Float32Array(N+TPT),c=TPH-1;for(let j=0;j<N+TPT;j++)xp[j]=x[((j-c)%N+N)%N];
+ for(let n=0;n<N;n++){let m=Math.abs(xp[n+c]);
+  const h=Math.max(Math.abs(xp[n+c-2]),Math.abs(xp[n+c-1]),m,Math.abs(xp[n+c+1]),Math.abs(xp[n+c+2]),Math.abs(xp[n+c+3]));
+  if(h>=skip){for(let p=0;p<TPO-1;p++){const w=TPW[p];let a=0;for(let j=0;j<TPT;j++)a+=w[j]*xp[n+j];a=Math.abs(a);if(a>m)m=a}}
+  if(m>out[n])out[n]=m}}
+function tpSeries(L,R,skip){skip=skip==null?.01:skip;const o=new Float32Array(L.length);tpAccum(L,o,skip);if(R&&R!==L)tpAccum(R,o,skip);return o}
+function samplePk(L,R){const N=L.length,o=new Float32Array(N);for(let i=0;i<N;i++){let m=Math.abs(L[i]);if(R){const r=Math.abs(R[i]);if(r>m)m=r}o[i]=m}return o}
+// circular sliding minimum over +-W samples
+function slidingMin(a,W){const N=a.length,M=N+2*W,ext=new Float64Array(M),o=new Float64Array(N),dq=new Int32Array(M);
+ for(let j=0;j<M;j++)ext[j]=a[(((j-W)%N)+N)%N];let h=0,t=0;
+ for(let j=0;j<M;j++){const v=ext[j];while(t>h&&ext[dq[t-1]]>=v)t--;dq[t++]=j;if(dq[h]<j-2*W)h++;if(j>=2*W)o[j-2*W]=ext[dq[h]]}return o}
+function boxCirc(a,r){const N=a.length,o=new Float64Array(N),w=2*r+1;let s=0;for(let k=-r;k<=r;k++)s+=a[(k+N)%N];
+ for(let n=0;n<N;n++){o[n]=s/w;s+=a[(n+r+1)%N]-a[(((n-r)%N)+N)%N]}return o}
+// release: the gain may only recover toward 1 at a limited rate (exponential). Two passes around the loop settle the state.
+function release(g,rc){const N=g.length,o=new Float64Array(N);let prev=1;for(let p=0;p<2;p++)for(let n=0;n<N;n++){let v=g[n];const r=prev+(1-prev)*rc;if(r<v)v=r;prev=v;if(p===1)o[n]=v}return o}
+// linear gain per sample (<= 1), or null if nothing reaches the knee. pk: linear peak per sample before the push gain Gp.
+// Required gain -> min over +-3r -> three boxes of radius r (so the result never exceeds the requirement) -> release.
+function limGain(pk,Gp,C,K,r,rc){const N=pk.length,thr=Math.pow(10,(K<.05?C:C-K/2)/20),req=new Float64Array(N);let any=false;
+ for(let n=0;n<N;n++){const v=pk[n]*Gp;if(v>thr){const red=limRed(20*Math.log10(v),C,K);if(red>0){req[n]=Math.pow(10,-red/20);any=true;continue}}req[n]=1}
+ if(!any)return null;const m=slidingMin(req,3*r);let g=boxCirc(m,r);g=boxCirc(g,r);g=boxCirc(g,r);return release(g,rc)}
+const limParams=(lim,fe)=>{const soft=clamp(lim.soft,0,1),W=Math.round((.0015+.0085*soft)*FS);return{C:lim.ceil,K:10*soft,r:Math.floor(W/3),rc:1-Math.exp(-1/(fe.rel*FS))}};
+
+// ---------- render ----------
+// m.src: {x} | {L,R}; m.p: {feel, lift, sq, lim:{on,mode:'push'|'target',push,target,ceil,soft}}; m.quality: 'draft' | 'final'
+function render(m){
+ const src=m.src,mono=!src.L,L=mono?src.x:src.L,R=mono?null:src.R,N=L.length,p=m.p,draft=m.quality==='draft',fe=FEEL[p.feel]||FEEL.natural,lim=p.lim;
+ const win=Math.round(fe.win*FS),ahead=aheadOf(win),pw=powK(L,R),lev=levOf(pw,HOP,win,ahead),g=lsGain(lev,p),nf=lev.length,tot=new Float32Array(nf);
+ for(let k=0;k<nf;k++)tot[k]=g.gl[k]+g.gs[k];
+ const yL=new Float32Array(N),yR=mono?null:new Float32Array(N);applyGain(L,R,tot,HOP,yL,yR);
+ const oL=new Float32Array(N),oR=mono?null:new Float32Array(N);let push=0,reached=true,gl2=null,pkIn=null;
+ const glim=new Float32Array(nf);let limMax=0,limAvg=0;
+ if(!lim.on){oL.set(yL);if(oR)oR.set(yR)}
+ else{
+  const P=limParams(lim,fe),pkT=draft?samplePk(yL,yR):tpSeries(yL,yR),pwY=powK(yL,yR),nS=Math.floor(N/SEG);
+  // loudness of the limited output without re-filtering: K-weighted power of y times the squared gain
+  const ev=(pu)=>{const Gp=Math.pow(10,pu/20),gg=limGain(pkT,Gp,P.C,P.K,P.r,P.rc),seg=new Float64Array(nS);
+   for(let k=0;k<nS;k++){let t=0;const i0=k*SEG,i1=i0+SEG;if(gg){for(let i=i0;i<i1;i++)t+=pwY[i]*gg[i]*gg[i]}else{for(let i=i0;i<i1;i++)t+=pwY[i]}seg[k]=t/SEG*Gp*Gp}
+   return{g:gg,l:integ(seg)}};
+  let cur=null;
+  if(lim.mode==='target'){
+   const T=lim.target,base=integ(segOf(pwY)),tol=draft?.15:.04,maxIt=draft?2:7;let pa=clamp(T-base,-12,24),r=ev(pa),fa=r.l-T,pb=pa,fb=fa,it=0;cur={p:pa,g:r.g};
+   while(it<maxIt&&Math.abs(fa)>tol){let pn;const d=fa-fb;pn=Math.abs(d)>1e-4&&pa!==pb?pa-fa*(pa-pb)/d:pa-fa/.8;pn=clamp(pn,-12,24);if(pn===pa)break;pb=pa;fb=fa;pa=pn;r=ev(pa);fa=r.l-T;cur={p:pa,g:r.g};it++}
+   push=cur.p;reached=Math.abs(fa)<=Math.max(tol,.1)}
+  else{push=clamp(lim.push,-12,24);cur={p:push,g:limGain(pkT,Math.pow(10,push/20),P.C,P.K,P.r,P.rc)}}
+  const write=(c)=>{const Gp=Math.pow(10,c.p/20),gg=c.g;if(gg){for(let i=0;i<N;i++){const k=Gp*gg[i];oL[i]=yL[i]*k;if(oR)oR[i]=yR[i]*k}}else{for(let i=0;i<N;i++){oL[i]=yL[i]*Gp;if(oR)oR[i]=yR[i]*Gp}}};
+  write(cur);
+  // exact check of the target on the real output, and one correction
+  if(lim.mode==='target'&&!draft){const e=integ(segOf(powK(oL,oR)))-lim.target;
+   if(Math.abs(e)>.05){const pn=clamp(cur.p-e/.8,-12,24);if(pn!==cur.p){cur={p:pn,g:limGain(pkT,Math.pow(10,pn/20),P.C,P.K,P.r,P.rc)};push=pn;write(cur);const e2=integ(segOf(powK(oL,oR)))-lim.target;reached=Math.abs(e2)<=.15}}}
+  gl2=cur.g;
+  // traces: reduction per frame (mean dB), peak into the limiter per 100 ms
+  if(gl2){let sum=0;for(let k=0;k<nf;k++){let t=0;for(let i=k*HOP,e=i+HOP;i<e;i++){const v=gl2[i];if(v<1)t+=20*Math.log10(v)}glim[k]=t/HOP;sum+=t;if(-glim[k]>limMax)limMax=-glim[k]}limAvg=-sum/N;
+   // the true maximum reduction (not the frame mean)
+   let mn=1;for(let i=0;i<N;i++)if(gl2[i]<mn)mn=gl2[i];limMax=Math.max(limMax,-20*Math.log10(mn))}
+  pkIn=new Float32Array(Math.floor(N/SEG));const Gp=Math.pow(10,push/20);for(let k=0;k<pkIn.length;k++){let mx=0;for(let i=k*SEG,e=i+SEG;i<e;i++){const v=pkT[i];if(v>mx)mx=v}pkIn[k]=20*Math.log10(mx*Gp+1e-9)}
+ }
+ // measurements on the real output
+ const pwO=powK(oL,oR),segO=segOf(pwO),outLev=levOf(pwO,HOP,win,ahead),pkO=draft?samplePk(oL,oR):tpSeries(oL,oR,lim.on?.3*Math.pow(10,lim.ceil/20):.01);
+ let tp=0;const pkOut=new Float32Array(Math.floor(N/SEG));for(let k=0;k<pkOut.length;k++){let mx=0;for(let i=k*SEG,e=i+SEG;i<e;i++){const v=pkO[i];if(v>mx)mx=v}if(mx>tp)tp=mx;pkOut[k]=20*Math.log10(mx+1e-9)}
+ return{out:mono?{x:oL}:{L:oL,R:oR},push,reached,integOut:integ(segO),seg:Float32Array.from(segO),outLev,glim,limMax,limAvg,pkIn,pkOut,tpOut:20*Math.log10(tp+1e-9),tpExact:!draft}}
+function job(m){switch(m.kind){case'max':return render(m)}throw new Error('unknown job '+m.kind)}
+return{FS,SEG,HOP,FEEL,KNEE,LIFTMAX,kwCirc,powK,segOf,integ,momentary,lra,levOf,aheadOf,kneeUp,softcap,liftAt,squeezeAt,lsGain,curveAt,applyGain,limRed,limParams,tpSeries,samplePk,slidingMin,boxCirc,release,limGain,render,job,dbOf}}
+// Runner for the worker: asset store, then dispatch. 'bin' (binaural stems) goes to the DSP core, 'max' to the maximizer.
+function RunnerM(D,X){const store={};
+ return function(m){
+  if(m.assets)for(const a of m.assets)store[a.key]=a.data;
+  if(m.kind==='bin'){m.src=store[m.srcKey];m.setData=store['hrtf:data'];return D.job(m)}
+  if(m.srcKey)m.src=store[m.srcKey];
+  return X.job(m)}}
+
+
+// Master Metrics engine. Evaluated on the main thread (statistics for any scope) and, through toString(), inside workers (mixing and analysis).
+// Everything is offline over the whole loop, circular, so the loop wraps seamlessly. All time series have one value per 100 ms.
+function METDSP(D,X){
+"use strict";
+const FS=48000,SEG=4800,NS=921600,NSEG=192,HOP=960;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const dbOf=p=>-0.691+10*Math.log10(p+1e-12);   // K-weighted power to LUFS
+const dbp=p=>10*Math.log10(p+1e-14);            // plain power to dB
+
+// ---------- the demo mixes ----------
+// gain: per stem (voice, guitar, bass, pad, drums). pan: per mono stem. bassInv: polarity-flipped copy of the bass in the right channel.
+// eq: the master EQ before the maximizer chain. lift/sq/lim: the chain in front of the meter (same engine as the Maximizer demo).
+const CLEAN=[{t:'hp',f:20},{t:'lp',f:15000},{t:'hs',f:6000,g:-2},{t:'peak',f:330,q:1.4,g:-5}];
+const MIXES=[
+ {id:'balanced',name:'Balanced master',look:'A tidy master at streaming loudness. Most numbers sit inside the typical ranges.',
+  gain:[.9,.8,1,.9,.9],pan:[0,-.35,0,0,0],eq:CLEAN,
+  lift:{on:true,amt:.85,thr:-24,floor:-45},sq:{on:true,amt:.5,thr:-18},lim:{target:-14,ceil:-1,soft:.4}},
+ {id:'hot',name:'Hot and harsh',look:'Pushed to about -9 LUFS with a bright top and a narrow ring near 3.9 kHz. Look at loudness range, overs, tonal balance and the resonance pins.',
+  gain:[.9,.8,1,.9,1.25],pan:[0,-.35,0,0,0],eq:[{t:'hp',f:20},{t:'lp',f:15000},{t:'hs',f:3000,g:4},{t:'peak',f:3900,q:8,g:14}],
+  lift:{on:true,amt:.9,thr:-24,floor:-46},sq:{on:true,amt:.8,thr:-22},lim:{target:-9,ceil:-.3,soft:.15}},
+ {id:'boomy',name:'Boomy, wide low end',look:'Heavy bass with a ring near 48 Hz, and the bass is polarity-flipped between the channels. Look at the low band in the stereo panel and the mono fold.',
+  gain:[.9,.8,1.9,.9,.9],pan:[0,-.35,0,0,0],bassInv:.9,eq:[...CLEAN,{t:'ls',f:120,g:4},{t:'peak',f:48,q:7,g:12}],
+  lift:{on:true,amt:.85,thr:-24,floor:-45},sq:{on:true,amt:.5,thr:-18},lim:{target:-13,ceil:-1,soft:.4}},
+ {id:'buried',name:'Buried vocal',look:'The same balance with the vocal about 9 dB down. Look at the vocal rows and the 1 to 4 kHz reading.',
+  gain:[.3,.8,1,.9,.9],pan:[0,-.35,0,0,0],eq:CLEAN,
+  lift:{on:true,amt:.85,thr:-24,floor:-45},sq:{on:true,amt:.5,thr:-18},lim:{target:-14,ceil:-1,soft:.4}}];
+
+// typical ranges per profile. These are illustrative placeholders for the demo, not measured from real catalogues.
+// tonal: level per 1/3-octave band relative to the 250 Hz to 4 kHz average, at the anchor frequencies; tw: half width of the typical band (dB)
+const BANDS=[20,60,150,300,600,1200,2500,6000,20000],NBAND=8,BNAME=['Sub','Bass','Low mid','Mid','Upper mid','Presence','Brilliance','Air'];
+const T3=31,t3f=j=>1000*Math.pow(2,(j-17)/3);
+const TONAL_STD=[[20,-28],[25,-22],[31.5,-15],[40,-7],[50,-1],[63,3],[80,5],[100,6],[125,6.5],[160,6],[200,5],[250,3.5],[315,2.5],[400,1.5],[500,1],[630,.5],[800,0],[1000,0],[1250,-.5],[1600,-1.2],[2000,-1.8],[2500,-2.5],[3150,-3],[4000,-3.7],[5000,-4.5],[6300,-5.5],[8000,-7],[10000,-9],[12500,-12],[16000,-17],[20000,-24]];
+const PROFILES={
+ stream:{name:'Streaming',lufs:[-15,-12],rms:[-18,-14],peak:[-2,-.9],corr:[.3,1],gcorr:[[.85,1],[.4,1],[.1,1]],lr:[-1.2,1.2],sm:[-16,-6],vr:[-4,0],vbr:[-6,-1],plr:[8,13.5],lra:[4,10],crest:[10,17],overs:[0,0],fold:[-1.5,0],
+  spread:[[12,36],[10,26],[6,16],[6,15],[8,17],[10,21],[12,26],[12,28]],tonal:TONAL_STD,tw:3},
+ loud:{name:'Loud pop',lufs:[-10,-7],rms:[-13,-9],peak:[-1.2,-.1],corr:[.3,1],gcorr:[[.85,1],[.4,1],[.1,1]],lr:[-1.2,1.2],sm:[-16,-6],vr:[-4,0],vbr:[-6,-1],plr:[6,9.5],lra:[2,6],crest:[8,12],overs:[0,3],fold:[-1.5,0],
+  spread:[[7,22],[6,16],[4,10],[4,10],[5,11],[6,13],[7,16],[7,17]],tonal:TONAL_STD.map(([f,v])=>[f,v+(f>3000?1.2:0)]),tw:3},
+ dyn:{name:'Dynamic and acoustic',lufs:[-21,-15],rms:[-24,-18],peak:[-6,-1],corr:[.2,1],gcorr:[[.8,1],[.3,1],[0,1]],lr:[-1.5,1.5],sm:[-18,-5],vr:[-5,1],vbr:[-7,0],plr:[12,20],lra:[7,16],crest:[14,22],overs:[0,0],fold:[-2,0],
+  spread:[[16,46],[13,34],[9,22],[9,21],[11,23],[13,28],[16,34],[16,36]],tonal:TONAL_STD.map(([f,v])=>[f,v-(f<100?2.5:0)]),tw:4}};
+const typicalWidth=(p,f)=>p.tw+(f<40?4:f<63||f>10000?3:f<100||f>6300?1.5:0);
+function typicalCurve(p){const a=p.tonal,o=new Float64Array(T3);for(let j=0;j<T3;j++){const f=t3f(j);let k=0;while(k<a.length-2&&f>a[k+1][0])k++;const[f0,v0]=a[k],[f1,v1]=a[k+1],u=clamp(Math.log(f/f0)/Math.log(f1/f0),0,1);o[j]=v0+(v1-v0)*u}
+ let s=0,c=0;for(let j=11;j<=23;j++){s+=o[j];c++}const m=s/c;for(let j=0;j<T3;j++)o[j]-=m;return o}
+
+// ---------- filters ----------
+const peakCoef=(fc,Q,g)=>{const A=Math.pow(10,g/40),w=2*Math.PI*fc/FS,cw=Math.cos(w),al=Math.sin(w)/(2*Q),a0=1+al/A;return[(1+al*A)/a0,-2*cw/a0,(1-al*A)/a0,-2*cw/a0,(1-al/A)/a0]};
+function shelfCoef(type,fc,g){const S=1,A=Math.pow(10,g/40),w=2*Math.PI*fc/FS,cw=Math.cos(w),sw=Math.sin(w),al=sw/2*Math.sqrt((A+1/A)*(1/S-1)+2),be=2*Math.sqrt(A)*al;let b0,b1,b2,a0,a1,a2;
+ if(type==='hs'){b0=A*((A+1)+(A-1)*cw+be);b1=-2*A*((A-1)+(A+1)*cw);b2=A*((A+1)+(A-1)*cw-be);a0=(A+1)-(A-1)*cw+be;a1=2*((A-1)-(A+1)*cw);a2=(A+1)-(A-1)*cw-be}
+ else{b0=A*((A+1)-(A-1)*cw+be);b1=2*A*((A-1)-(A+1)*cw);b2=A*((A+1)-(A-1)*cw-be);a0=(A+1)+(A-1)*cw+be;a1=-2*((A-1)+(A+1)*cw);a2=(A+1)+(A-1)*cw-be}
+ return[b0/a0,b1/a0,b2/a0,a1/a0,a2/a0]}
+const coefsOf=e=>e.t==='peak'?[peakCoef(e.f,e.q,e.g)]:e.t==='lp'?[D.biquad('lp',e.f,FS,.7071),D.biquad('lp',e.f,FS,.7071)]:e.t==='hp'?[D.biquad('hp',e.f,FS,.7071)]:[shelfCoef(e.t,e.f,e.g)];
+// biquad run around the loop: warmed up on the end of the loop, so the loop has no seam
+function runCirc(x,c){const N=x.length;let x1=0,x2=0,y1=0,y2=0;const f=(i0,i1,wr)=>{for(let i=i0;i<i1;i++){const xi=x[i],y=c[0]*xi+c[1]*x1+c[2]*x2-c[3]*y1-c[4]*y2;x2=x1;x1=xi;y2=y1;y1=y;if(wr)x[i]=y}};
+ f(Math.max(0,N-24000),N,false);f(0,N,true);return x}
+
+// ---------- mixing ----------
+function mixStems(srcs,spec){const L=new Float32Array(NS),R=new Float32Array(NS),VL=new Float32Array(NS),VR=new Float32Array(NS);
+ srcs.forEach((s,i)=>{const g=spec.gain[i];
+  if(s.x){const a=(spec.pan[i]+1)*Math.PI/4;const gl=Math.cos(a)*g;let gr=Math.sin(a)*g;if(i===2&&spec.bassInv)gr*=-spec.bassInv;
+   for(let j=0;j<NS;j++){const v=s.x[j];L[j]+=v*gl;R[j]+=v*gr}
+   if(i===0)for(let j=0;j<NS;j++){const v=s.x[j];VL[j]=v*gl;VR[j]=v*gr}}
+  else for(let j=0;j<NS;j++){L[j]+=s.L[j]*g;R[j]+=s.R[j]*g}});
+ for(const e of spec.eq)for(const c of coefsOf(e)){runCirc(L,c);runCirc(R,c);runCirc(VL,c);runCirc(VR,c)}
+ return{L,R,VL,VR}}
+// Lift, Squeeze and a true-peak soft limiter with a loudness target (the Maximizer engine). The same gain is applied to the mix and to the vocal feed, so vocal + rest still equals the mix.
+function chain(m,spec){const{L,R,VL,VR}=m,N=L.length,fe=X.FEEL.natural,win=Math.round(fe.win*FS),p={lift:spec.lift,sq:spec.sq};
+ const pw=X.powK(L,R),lev=X.levOf(pw,HOP,win,X.aheadOf(win)),g=X.lsGain(lev,p),nf=lev.length,tot=new Float32Array(nf);for(let k=0;k<nf;k++)tot[k]=g.gl[k]+g.gs[k];
+ const gls=new Float32Array(N),ones=new Float32Array(N).fill(1);X.applyGain(ones,null,tot,HOP,gls,null);
+ const yL=new Float32Array(N),yR=new Float32Array(N);for(let i=0;i<N;i++){yL[i]=L[i]*gls[i];yR[i]=R[i]*gls[i]}
+ const lim=spec.lim,P=X.limParams({ceil:lim.ceil,soft:lim.soft},fe),pkT=X.tpSeries(yL,yR),pwY=X.powK(yL,yR),nS=N/SEG;
+ const ev=pu=>{const Gp=Math.pow(10,pu/20),gg=X.limGain(pkT,Gp,P.C,P.K,P.r,P.rc),seg=new Float64Array(nS);
+  for(let k=0;k<nS;k++){let t=0;const i0=k*SEG,i1=i0+SEG;if(gg){for(let i=i0;i<i1;i++)t+=pwY[i]*gg[i]*gg[i]}else for(let i=i0;i<i1;i++)t+=pwY[i];seg[k]=t/SEG*Gp*Gp}
+  return{g:gg,l:X.integ(seg)}};
+ const T=lim.target,base=X.integ(X.segOf(pwY));let pa=clamp(T-base,-12,24),r=ev(pa),fa=r.l-T,pb=pa,fb=fa,it=0,cur={p:pa,g:r.g};
+ while(it<8&&Math.abs(fa)>.03){const d=fa-fb;let pn=Math.abs(d)>1e-4&&pa!==pb?pa-fa*(pa-pb)/d:pa-fa/.8;pn=clamp(pn,-12,24);if(pn===pa)break;pb=pa;fb=fa;pa=pn;r=ev(pa);fa=r.l-T;cur={p:pa,g:r.g};it++}
+ const apply=c=>{const Gp=Math.pow(10,c.p/20),gg=c.g,oL=new Float32Array(N),oR=new Float32Array(N),oVL=new Float32Array(N),oVR=new Float32Array(N);
+  for(let i=0;i<N;i++){const k=gls[i]*Gp*(gg?gg[i]:1);oL[i]=L[i]*k;oR[i]=R[i]*k;oVL[i]=VL[i]*k;oVR[i]=VR[i]*k}return{L:oL,R:oR,VL:oVL,VR:oVR}};
+ let out=apply(cur),got=X.integ(X.segOf(X.powK(out.L,out.R)));
+ if(Math.abs(got-T)>.05){const pn=clamp(cur.p-(got-T)/.8,-12,24);if(pn!==cur.p){cur={p:pn,g:X.limGain(pkT,Math.pow(10,pn/20),P.C,P.K,P.r,P.rc)};out=apply(cur);got=X.integ(X.segOf(X.powK(out.L,out.R)))}}
+ out.push=cur.p;out.integ=got;out.reached=Math.abs(got-T)<=.15;return out}
+
+// ---------- analysis (heavy, in a worker) ----------
+const SN=32768,SHOP=16384,SNFR=NS/SHOP|0,SNB=SN/2+1;
+const hann=(()=>{const w=new Float64Array(SN);for(let i=0;i<SN;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/SN);return w})();
+function analyse(L,R,VL,VR){const N=L.length,ns=N/SEG,f64=()=>new Float64Array(ns);
+ const kL=X.kwCirc(L),kR=X.kwCirc(R),kVL=X.kwCirc(VL),kVR=X.kwCirc(VR);
+ const pKL=f64(),pKR=f64(),pKM=f64(),pKS=f64(),pUL=f64(),pUR=f64(),cLR=f64(),pV=f64(),pRest=f64(),spk=new Float32Array(ns);
+ for(let k=0;k<ns;k++){let a=0,b=0,m=0,s=0,ul=0,ur=0,lr=0,v=0,r=0,pk=0;
+  for(let i=k*SEG,e=i+SEG;i<e;i++){const x=kL[i],y=kR[i],mm=(x+y)*.5,sd=(x-y)*.5;a+=x*x;b+=y*y;m+=mm*mm;s+=sd*sd;
+   const l=L[i],rg=R[i];ul+=l*l;ur+=rg*rg;lr+=l*rg;const al=Math.abs(l),ar=Math.abs(rg);if(al>pk)pk=al;if(ar>pk)pk=ar;
+   const vx=kVL[i],vy=kVR[i];v+=vx*vx+vy*vy;const rx=x-vx,ry=y-vy;r+=rx*rx+ry*ry}
+  pKL[k]=a/SEG;pKR[k]=b/SEG;pKM[k]=m/SEG;pKS[k]=s/SEG;pUL[k]=ul/SEG;pUR[k]=ur/SEG;cLR[k]=lr/SEG;pV[k]=v/SEG;pRest[k]=r/SEG;spk[k]=pk}
+ // vocal and the rest in the 1 to 4 kHz range (unweighted)
+ const hp=D.biquad('hp',1000,FS,.7071),lp=D.biquad('lp',4000,FS,.7071),bp=x=>{runCirc(x,hp);runCirc(x,lp);return x};
+ const vbL=bp(Float32Array.from(VL)),vbR=bp(Float32Array.from(VR)),rbL=new Float32Array(N),rbR=new Float32Array(N);for(let i=0;i<N;i++){rbL[i]=L[i]-VL[i];rbR[i]=R[i]-VR[i]}bp(rbL);bp(rbR);
+ const pVb=f64(),pRb=f64();for(let k=0;k<ns;k++){let v=0,r=0;for(let i=k*SEG,e=i+SEG;i<e;i++){v+=vbL[i]*vbL[i]+vbR[i]*vbR[i];r+=rbL[i]*rbL[i]+rbR[i]*rbR[i]}pVb[k]=v/SEG;pRb[k]=r/SEG}
+ // true peak per segment, and over-runs above -1 dBTP
+ const tp=X.tpSeries(L,R,.03),tpSeg=new Float32Array(ns),ovr1=new Int16Array(ns),thr=Math.pow(10,-.95/20);let clips=0,run=0,gap=1e9;
+ for(let k=0;k<ns;k++){let mx=0;for(let i=k*SEG,e=i+SEG;i<e;i++){const v=tp[i];if(v>mx)mx=v;if(v>=thr){if(gap>480)ovr1[k]++;gap=0}else gap++;if(Math.abs(L[i])>=.9999||Math.abs(R[i])>=.9999)clips++}tpSeg[k]=mx}
+ let dcL=0,dcR=0;for(let i=0;i<N;i++){dcL+=L[i];dcR+=R[i]}
+ // eight bands: peak and power per segment, and the stereo sums for correlation
+ const bk={pk:[],pw:[],LL:[],RR:[],LR:[]},xl=new Float32Array(N),xr=new Float32Array(N);
+ for(let b=0;b<NBAND;b++){xl.set(L);xr.set(R);
+  const cs=[];cs.push(D.biquad('hp',b===0?20:BANDS[b],FS,.7071));if(b>0)cs.push(D.biquad('hp',BANDS[b],FS,.7071));if(b<NBAND-1){cs.push(D.biquad('lp',BANDS[b+1],FS,.7071));cs.push(D.biquad('lp',BANDS[b+1],FS,.7071))}
+  for(const c of cs){runCirc(xl,c);runCirc(xr,c)}
+  const pk=new Float32Array(ns),pw=f64(),ll=f64(),rr=f64(),lr=f64();
+  for(let k=0;k<ns;k++){let m=0,a=0,b2=0,c=0;for(let i=k*SEG,e=i+SEG;i<e;i++){const l=xl[i],r=xr[i],al=Math.abs(l),ar=Math.abs(r);if(al>m)m=al;if(ar>m)m=ar;a+=l*l;b2+=r*r;c+=l*r}
+   pk[k]=m;ll[k]=a/SEG;rr[k]=b2/SEG;lr[k]=c/SEG;pw[k]=(a+b2)/2/SEG}
+  bk.pk.push(pk);bk.pw.push(pw);bk.LL.push(ll);bk.RR.push(rr);bk.LR.push(lr)}
+ // long-window spectrum frames: power of L plus R per bin, and 1/3-octave band energy
+ const P=new Float32Array(SNFR*SNB),bandE=new Float32Array(SNFR*T3),re=new Float64Array(SN),im=new Float64Array(SN),df=FS/SN;
+ const edges=[];for(let j=0;j<T3;j++){const fc=t3f(j);edges.push([fc*Math.pow(2,-1/6)/df,fc*Math.pow(2,1/6)/df])}
+ for(let f=0;f<SNFR;f++){const i0=f*SHOP;for(let i=0;i<SN;i++){const j=(i0+i)%N,w=hann[i];re[i]=L[j]*w;im[i]=R[j]*w}
+  D.fft(re,im,false);const o=f*SNB;
+  for(let k=0;k<SNB;k++){const k2=(SN-k)%SN;P[o+k]=(re[k]*re[k]+im[k]*im[k]+re[k2]*re[k2]+im[k2]*im[k2])/2}
+  for(let j=0;j<T3;j++){const[lo,hi]=edges[j];let s=0;for(let i=Math.max(0,Math.floor(lo)-1);i<=Math.min(SNB-1,Math.ceil(hi)+1);i++){const w=Math.max(0,Math.min(i+.5,hi)-Math.max(i-.5,lo));s+=P[o+i]*w}bandE[f*T3+j]=s}}
+ return{nseg:ns,pKL,pKR,pKM,pKS,pUL,pUR,cLR,pV,pRest,pVb,pRb,spk,tpSeg,ovr1,clips,dc:[dcL/N,dcR/N],bands:bk,spec:{N:SN,hop:SHOP,nfr:SNFR,nb:SNB,P,bandE}}}
+
+// the whole job: mix, chain, analyse. srcs: the five stems. Returns the stereo mix and its analysis.
+function mixJob(m){const spec=MIXES[m.i],mx=mixStems(m.srcs,spec),o=chain(mx,spec),A=analyse(o.L,o.R,o.VL,o.VR);
+ return{i:m.i,L:o.L,R:o.R,A,info:{push:o.push,integ:o.integ,reached:o.reached}}}
+function job(m){switch(m.kind){case'mix':return mixJob(m)}throw new Error('unknown job '+m.kind)}
+
+// ---------- statistics for any scope (main thread) ----------
+// A scope is {k0,k1,circ,live,t}: segments k0..k1-1 (100 ms each); circ means the whole loop (windows wrap). Live: k1-1 is the segment under the playhead.
+const WS=[1,4,30];   // 100 ms, 400 ms and 3 s windows, in segments
+function trail(arr,W){const n=arr.length,o=new Float64Array(n);let s=0;for(let j=0;j<W;j++)s+=arr[((0-j)%n+n)%n];o[0]=s/W;for(let k=1;k<n;k++){s+=arr[k]-arr[((k-W)%n+n)%n];o[k]=s/W}return o}
+function trailMax(arr,W){const n=arr.length,o=new Float64Array(n);for(let k=0;k<n;k++){let m=0;for(let j=0;j<W;j++){const v=arr[((k-j)%n+n)%n];if(v>m)m=v}o[k]=m}return o}
+const ratioDb=(a,b,g)=>g<-70?NaN:dbp(a)-dbp(b);
+// all windowed series of one analysis, cached
+function derive(A){if(A.der)return A.der;const n=A.nseg,d={W:{}},seg=new Float64Array(n);for(let k=0;k<n;k++)seg[k]=A.pKL[k]+A.pKR[k];d.seg=seg;
+ const fold=new Float64Array(n);for(let k=0;k<n;k++)fold[k]=2*A.pKM[k];d.fold=fold;
+ // stereo groups: low (bands 0-1), mid (2-5), high (6-7), and everything
+ const GR=[[0,1],[2,3,4,5],[6,7]];d.groups=GR;
+ const bandSum=(bs,key)=>{const o=new Float64Array(n);for(const b of bs){const a=A.bands[key][b];for(let k=0;k<n;k++)o[k]+=a[k]}return o};
+ d.gLL=GR.map(g=>bandSum(g,'LL'));d.gRR=GR.map(g=>bandSum(g,'RR'));d.gLR=GR.map(g=>bandSum(g,'LR'));
+ const allLL=A.pUL,allRR=A.pUR,allLR=A.cLR;
+ const corr=(ll,rr,lr,W)=>{const a=trail(ll,W),b=trail(rr,W),c=trail(lr,W),o=new Float64Array(n);for(let k=0;k<n;k++)o[k]=a[k]*b[k]>1e-18?clamp(c[k]/Math.sqrt(a[k]*b[k]),-1,1):NaN;return o};
+ d.corr=corr(allLL,allRR,allLR,10);d.gcorr=GR.map((g,i)=>corr(d.gLL[i],d.gRR[i],d.gLR[i],10));
+ // per-group L-R and S-M (unweighted power): S=(L-R)/2, M=(L+R)/2
+ d.gLRdb=GR.map((g,i)=>{const a=trail(d.gLL[i],10),b=trail(d.gRR[i],10),o=new Float64Array(n);for(let k=0;k<n;k++)o[k]=a[k]+b[k]>1e-18?dbp(a[k])-dbp(b[k]):NaN;return o});
+ d.gSMdb=GR.map((g,i)=>{const a=trail(d.gLL[i],10),b=trail(d.gRR[i],10),c=trail(d.gLR[i],10),o=new Float64Array(n);for(let k=0;k<n;k++){const M=(a[k]+b[k]+2*c[k])/4,S=(a[k]+b[k]-2*c[k])/4;o[k]=M+S>1e-18?dbp(S)-dbp(M):NaN}return o});
+ for(const W of WS){const sKL=trail(A.pKL,W),sKR=trail(A.pKR,W),sKM=trail(A.pKM,W),sKS=trail(A.pKS,W),uL=trail(A.pUL,W),uR=trail(A.pUR,W),sV=trail(A.pV,W),sR=trail(A.pRest,W),sVb=trail(A.pVb,W),sRb=trail(A.pRb,W),pk=trailMax(A.tpSeg,W);
+  const w={lufs:new Float64Array(n),rms:new Float64Array(n),peak:new Float64Array(n),lr:new Float64Array(n),sm:new Float64Array(n),vr:new Float64Array(n),vbr:new Float64Array(n)};
+  for(let k=0;k<n;k++){const tot=sKL[k]+sKR[k],g=dbOf(tot);w.lufs[k]=g;w.rms[k]=dbp((uL[k]+uR[k])/2);w.peak[k]=20*Math.log10(pk[k]+1e-9);
+   w.lr[k]=ratioDb(sKL[k],sKR[k],g);w.sm[k]=ratioDb(sKS[k],sKM[k],g);w.vr[k]=ratioDb(sV[k],sR[k],dbOf(sV[k]));w.vbr[k]=dbp(sVb[k])<-80?NaN:dbp(sVb[k])-dbp(sRb[k])}
+  d.W[W]=w}
+ // running values from the loop start to each segment (the Live "Integrated" column)
+ const cum=a=>{const o=new Float64Array(n+1);for(let k=0;k<n;k++)o[k+1]=o[k]+a[k];return o};
+ d.cum={seg:cum(seg),uL:cum(A.pUL),uR:cum(A.pUR),kL:cum(A.pKL),kR:cum(A.pKR),kM:cum(A.pKM),kS:cum(A.pKS),v:cum(A.pV),r:cum(A.pRest),vb:cum(A.pVb),rb:cum(A.pRb)};
+ d.pkCum=new Float64Array(n);let m=0;for(let k=0;k<n;k++){if(A.tpSeg[k]>m)m=A.tpSeg[k];d.pkCum[k]=m}
+ d.run={};return A.der=d}
+// gated integrated loudness of segments k0..k1-1 (circ: the whole loop with wrapping blocks)
+function integSeg(seg,k0,k1,circ){const n=seg.length,z=[];
+ if(circ){for(let k=0;k<n;k++)z.push((seg[k]+seg[(k+1)%n]+seg[(k+2)%n]+seg[(k+3)%n])/4)}
+ else{if(k1-k0<4){let s=0;for(let k=k0;k<k1;k++)s+=seg[k];return dbOf(s/Math.max(1,k1-k0))}for(let k=k0;k+4<=k1;k++)z.push((seg[k]+seg[k+1]+seg[k+2]+seg[k+3])/4)}
+ let s=0,c=0;for(const v of z)if(dbOf(v)>-70){s+=v;c++}if(!c)return-70;const thr=dbOf(s/c)-10;let s2=0,c2=0;for(const v of z)if(dbOf(v)>thr){s2+=v;c2++}return c2?dbOf(s2/c2):-70}
+// loudness range of segments k0..k1-1 (EBU 3342: 3 s windows, relative gate -20 LU, 10th to 95th percentile); null if shorter than 3 s
+function lraSeg(seg,k0,k1,circ){const n=seg.length,w=30,z=[];if(circ){for(let k=0;k<n;k++){let t=0;for(let j=0;j<w;j++)t+=seg[(k+j)%n];z.push(t/w)}}
+ else{if(k1-k0<w)return null;for(let k=k0;k+w<=k1;k++){let t=0;for(let j=0;j<w;j++)t+=seg[k+j];z.push(t/w)}}
+ let s=0,c=0;for(const v of z)if(dbOf(v)>-70){s+=v;c++}if(c<2)return 0;const thr=dbOf(s/c)-20,a=[];for(const v of z){const g=dbOf(v);if(g>thr)a.push(g)}if(a.length<2)return 0;
+ a.sort((p,q)=>p-q);return pct(a,.95)-pct(a,.1)}
+function pct(a,q){if(!a.length)return NaN;const i=q*(a.length-1),j=Math.floor(i),f=i-j;return a[j]*(1-f)+a[Math.min(j+1,a.length-1)]*f}
+const sortedFinite=arr=>{const o=[];for(const v of arr)if(v===v&&v>-200)o.push(v);o.sort((a,b)=>a-b);return o};
+// indexes at which a window of W segments is fully inside the scope (the whole loop wraps)
+function idxOf(sc,W){const n=NSEG,o=[];if(sc.circ){for(let k=0;k<n;k++)o.push(k);return o}const a=sc.k0+W-1,b=sc.k1;if(b<=a){o.push(Math.max(sc.k0,sc.k1-1));return o}for(let k=a;k<b;k++)o.push(k);return o}
+
+// The numbers of the table. Live: the value now for each window, and a running total since the loop start. Selection and whole loop: loudest window for the level rows, typical (median) for the balance rows, and the total over the scope.
+// Returns rows[key]=[v100ms,v400ms,v3s,vTotal], each a number or NaN.
+const ROWKEYS=['lufs','rms','peak','lr','sm','vr','vbr'],LEVELROWS={lufs:1,rms:1,peak:1};
+function tableOf(A,sc){const d=derive(A),n=A.nseg,rows={};
+ const tot=(k0,k1,circ,lastK)=>{ // totals over segments k0..k1-1
+  const c=d.cum,sum=a=>circ?a[n]:a[k1]-a[k0],cnt=circ?n:k1-k0,o={};
+  const seg=d.seg;o.lufs=integSeg(seg,k0,k1,circ);o.rms=dbp((sum(c.uL)+sum(c.uR))/2/cnt);
+  let pk=0;for(let k=k0;k<k1;k++)if(A.tpSeg[k]>pk)pk=A.tpSeg[k];if(circ){pk=0;for(let k=0;k<n;k++)if(A.tpSeg[k]>pk)pk=A.tpSeg[k]}o.peak=20*Math.log10(pk+1e-9);
+  const kl=sum(c.kL),kr=sum(c.kR),km=sum(c.kM),ks=sum(c.kS),v=sum(c.v),r=sum(c.r),vb=sum(c.vb),rb=sum(c.rb),g=dbOf((kl+kr)/cnt);
+  o.lr=ratioDb(kl,kr,g);o.sm=ratioDb(ks,km,g);o.vr=ratioDb(v,r,dbOf(v/cnt));o.vbr=dbp(vb/cnt)<-80?NaN:dbp(vb)-dbp(rb);return o};
+ let T;
+ if(sc.live){const k=sc.k1-1;T=tot(0,k+1,false);for(const key of ROWKEYS)rows[key]=[d.W[1][key][k],d.W[4][key][k],d.W[30][key][k],T[key]]}
+ else{T=tot(sc.k0,sc.k1,sc.circ);for(const key of ROWKEYS){const r=[];for(const W of WS){const vals=idxOf(sc,W).map(k=>d.W[W][key][k]).filter(v=>v===v);
+   if(!vals.length)r.push(NaN);else if(LEVELROWS[key])r.push(Math.max(...vals));else{vals.sort((a,b)=>a-b);r.push(pct(vals,.5))}}r.push(T[key]);rows[key]=r}}
+ return rows}
+// tiles: loudness range, peak to loudness, crest, overs, DC, mono fold, clipped samples
+function tilesOf(A,sc){const d=derive(A),n=A.nseg,k0=sc.live?0:sc.k0,k1=sc.live?sc.k1:sc.k1,circ=!sc.live&&sc.circ;
+ const li=integSeg(d.seg,k0,k1,circ),lra=lraSeg(d.seg,k0,k1,circ);let pk=0,spk=0,ov=0;const lo=circ?0:k0,hi=circ?n:k1;for(let k=lo;k<hi;k++){if(A.tpSeg[k]>pk)pk=A.tpSeg[k];if(A.spk[k]>spk)spk=A.spk[k];ov+=A.ovr1[k]}
+ const tp=20*Math.log10(pk+1e-9),sp=20*Math.log10(spk+1e-9);let u=0;for(let k=lo;k<hi;k++)u+=(A.pUL[k]+A.pUR[k])/2;const rms=dbp(u/(hi-lo));
+ const fold=integSeg(d.fold,k0,k1,circ)-li;
+ return{lufs:li,lra,plr:tp-li,crest:sp-rms,overs:ov,dc:20*Math.log10(Math.max(Math.abs(A.dc[0]),Math.abs(A.dc[1]))+1e-9),fold,tp,clips:A.clips}}
+// stereo panel: correlation and balance for the three groups and the whole signal. Live: now (1 s window). Otherwise the median over the scope, with the 5th to 95th percentile.
+function stereoOf(A,sc){const d=derive(A),W=10,pick=(arr)=>{if(sc.live){const v=arr[sc.k1-1];return{v,lo:v,hi:v,min:v}}const vals=sortedFinite(idxOf(sc,W).map(k=>arr[k]));return{v:pct(vals,.5),lo:pct(vals,.05),hi:pct(vals,.95),min:vals.length?vals[0]:NaN}};
+ const out={corr:pick(d.corr),groups:[]};for(let g=0;g<3;g++)out.groups.push({corr:pick(d.gcorr[g]),lr:pick(d.gLRdb[g]),sm:pick(d.gSMdb[g])});return out}
+// sorted series of one band, for the dynamics distribution. mode: 'pk' peak per window, 'rms' power per window (dB)
+function bandSeries(A,b,W,mode,sc){const arr=mode==='pk'?A.bands.pk[b]:A.bands.pw[b],n=arr.length,idx=idxOf(sc,W),o=[];
+ for(const k of idx){let v;if(mode==='pk'){let m=0;for(let j=0;j<W;j++){const x=arr[((k-j)%n+n)%n];if(x>m)m=x}v=20*Math.log10(m+1e-9)}else{let s=0;for(let j=0;j<W;j++)s+=arr[((k-j)%n+n)%n];v=dbp(s/W)}o.push(v)}
+ o.sort((a,b2)=>a-b2);return o}
+function distOf(A,W,mode,sc){const bands=[];for(let b=0;b<NBAND;b++){const v=bandSeries(A,b,W,mode,sc);bands.push({v,q:[.05,.25,.5,.75,.95].map(p=>pct(v,p)),spread:pct(v,.95)-pct(v,.1)})}return bands}
+// tonal balance over frames f0..f1: level per 1/3-octave band in dB, aligned on the 250 Hz to 4 kHz average
+function framesOf(A,t0,t1){const sp=A.spec,hop=sp.hop,nfr=sp.nfr,tc=f=>(f*hop+sp.N/2)/FS;let f0=-1,f1=-1;for(let f=0;f<nfr;f++){const c=tc(f);if(c>=t0&&c<=t1){if(f0<0)f0=f;f1=f}}
+ if(f0<0){const mid=(t0+t1)/2;let best=0,bd=1e9;for(let f=0;f<nfr;f++){const dd=Math.abs(tc(f)-mid);if(dd<bd){bd=dd;best=f}}f0=f1=best}return[f0,f1]}
+function tonalOf(A,f0,f1){const sp=A.spec,o=new Float64Array(T3);for(let j=0;j<T3;j++){let s=0;for(let f=f0;f<=f1;f++)s+=sp.bandE[f*T3+j];o[j]=dbp(s/(f1-f0+1))}
+ let m=0;for(let j=11;j<=23;j++)m+=o[j];m/=13;for(let j=0;j<T3;j++)o[j]-=m;return o}
+const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function noteOf(f){const m=69+12*Math.log2(f/440),r=Math.round(m),c=Math.round((m-r)*100);return NOTES[(r%12+12)%12]+(Math.floor(r/12)-1)+(Math.abs(c)<=20?'':(c>0?' +':' ')+c+'c')}
+// resonances: peaks of the long-term spectrum against their surroundings (power in a 1/6 octave window against the rest of a 2/3 octave window),
+// and how steadily each one is present from frame to frame
+function resonancesOf(A,f0,f1,sens){const sp=A.spec,nb=sp.nb,df=FS/sp.N,nf=f1-f0+1,P=sp.P,avg=new Float64Array(nb);
+ for(let f=f0;f<=f1;f++){const o=f*nb;for(let i=0;i<nb;i++)avg[i]+=P[o+i]}
+ const cs=new Float64Array(nb+1);for(let i=0;i<nb;i++){avg[i]/=nf;cs[i+1]=cs[i]+avg[i]}
+ const RF=Math.pow(2,1/12),RC=Math.pow(2,1/3),exc=new Float32Array(nb),lo=(i,r,m)=>Math.max(0,Math.min(Math.floor(i/r),i-m)),hi=(i,r,m)=>Math.min(nb-1,Math.max(Math.ceil(i*r),i+m));
+ for(let i=1;i<nb;i++){const a=lo(i,RF,2),b=hi(i,RF,2),c=lo(i,RC,6),d=hi(i,RC,6),fs=cs[b+1]-cs[a],fn=b-a+1,bs=cs[d+1]-cs[c]-fs,bn=d-c+1-fn;exc[i]=bn>0?dbp(fs/fn)-dbp(bs/bn):0}
+ const i0=Math.ceil(40/df),i1=Math.floor(16000/df),cand=[];
+ for(let i=i0;i<=i1;i++){const e=exc[i];if(e<sens)continue;const w=Math.max(3,Math.ceil(i*(RF-1)));let top=true;for(let j=Math.max(1,i-w);j<=Math.min(nb-1,i+w);j++)if(j!==i&&exc[j]>e){top=false;break}if(!top)continue;
+  let l=i,r=i;while(l>1&&exc[l]>e-3)l--;while(r<nb-2&&exc[r]>e-3)r++;const wo=Math.log2(Math.max(r,i+1)/Math.max(l,1));cand.push({i,f:i*df,exc:e,wo,q:Math.max(1,1.44/Math.max(wo,.05))})}
+ cand.sort((a,b)=>b.exc-a.exc);const keep=[];for(const c of cand){if(keep.every(k=>Math.abs(Math.log2(c.f/k.f))>1/6))keep.push(c);if(keep.length>=10)break}
+ for(const c of keep){const a=lo(c.i,RF,2),b=hi(c.i,RF,2),cc=lo(c.i,RC,6),d=hi(c.i,RC,6),need=Math.max(2,c.exc*.5);let cnt=0;
+  for(let f=f0;f<=f1;f++){const o=f*nb;let fs=0,all=0;for(let i=cc;i<=d;i++){const v=P[o+i];all+=v;if(i>=a&&i<=b)fs+=v}const fn=b-a+1,bn=d-cc+1-fn;if(bn>0&&dbp(fs/fn)-dbp((all-fs)/bn)>=need)cnt++}
+  c.pers=cnt/nf;c.note=noteOf(c.f)}
+ keep.sort((a,b)=>(b.pers>=.6)-(a.pers>=.6)||b.exc-a.exc);
+ return{exc,df,list:keep}}
+
+return{FS,SEG,NS,NSEG,HOP,MIXES,PROFILES,BANDS,NBAND,BNAME,T3,t3f,typicalCurve,typicalWidth,WS,ROWKEYS,LEVELROWS,SN,SHOP,SNFR,
+ peakCoef,shelfCoef,runCirc,mixStems,chain,analyse,mixJob,job,derive,integSeg,lraSeg,pct,idxOf,tableOf,tilesOf,stereoOf,bandSeries,distOf,framesOf,tonalOf,resonancesOf,noteOf,dbOf,dbp}}
+// Runner for the worker: asset store, then dispatch. 'mix' takes the five stems from the store.
+function RunnerN(D,X,M){const store={};
+ return function(m){
+  if(m.assets)for(const a of m.assets)store[a.key]=a.data;
+  if(m.kind==='mix')m.srcs=[0,1,2,3,4].map(i=>store['src:'+i]);
+  return M.job(m)}}
+
+
+// ================= core: state, worker pool, mixes and their analyses, scopes, statistics, playback =================
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const $=(s,r)=>(r||document).querySelector(s);
+const $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
+const D=DSP(),X=MAXDSP(D),M=METDSP(D,X);
+const FS=48000,NS=921600,DUR=NS/FS,NSEG=192,SEGT=.1;
+const IDS=M.MIXES.map(m=>m.id),MIXDEF=Object.fromEntries(M.MIXES.map(m=>[m.id,m]));
+const MATSRC=document.getElementById('matsrc').textContent;
+const MATRET=';return{makeSource}';
+const MAT=new Function('D','clamp',MATSRC+MATRET)(D,clamp);
+const UI={boot:'Starting…',err:''};
+
+// ---------- worker pool: assets are sent once per worker; queued jobs can be cancelled by tag ----------
+const assets=new Map();
+const Pool=(function(){
+ const code='const D=('+DSP.toString()+')();const X=('+MAXDSP.toString()+')(D);const M=('+METDSP.toString()+')(D,X);const collectBuffers='+collectBuffers.toString()+';'+
+  'const MAT=new Function("D","clamp",'+JSON.stringify(MATSRC+MATRET)+')(D,function(v,a,b){return v<a?a:v>b?b:v});'+
+  'const run0=('+RunnerN.toString()+')(D,X,M);const run=function(m){if(m.kind==="mat")return MAT.makeSource(m.i);return run0(m)};'+
+  'onmessage=function(e){const m=e.data;try{const r=run(m),t=[];collectBuffers(r,t);postMessage({id:m.id,r:r},t)}catch(err){postMessage({id:m.id,err:String(err&&err.stack||err)})}};';
+ const ws=[],q=[],pend=new Map();let nid=1,local=null,busyLocal=false;
+ const runLocalFns=()=>{const run0=RunnerN(D,X,M);return m=>m.kind==='mat'?MAT.makeSource(m.i):run0(m)};
+ try{const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),n=clamp((navigator.hardwareConcurrency||4)-1,2,4);
+  for(let i=0;i<n;i++){const w=new Worker(url);w.has=new Set();w.busy=false;
+   w.onmessage=e=>{const m=e.data,p=pend.get(m.id);pend.delete(m.id);w.busy=false;if(p){m.err?p.rej(new Error(m.err)):p.res(m.r)}pump()};
+   w.onerror=e=>{console.error('worker error',e.message)};ws.push(w)}}catch(err){ws.length=0}
+ if(!ws.length)local=runLocalFns();
+ function pump(){
+  if(local){if(busyLocal||!q.length)return;busyLocal=true;const j=q.shift();setTimeout(()=>{try{const m=j.msg;m.assets=(j.needs||[]).map(k=>({key:k,data:assets.get(k)}));j.res(local(m))}catch(err){j.rej(err)}busyLocal=false;pump()},0);return}
+  while(q.length){let best=null,bs=-1;for(const w of ws){if(w.busy)continue;let s=0;for(const k of q[0].needs||[])if(w.has.has(k))s++;if(s>bs){bs=s;best=w}}
+   if(!best)return;const j=q.shift(),w=best,m=j.msg;m.id=nid++;m.assets=[];
+   for(const k of j.needs||[])if(!w.has.has(k)){w.has.add(k);m.assets.push({key:k,data:assets.get(k)})}
+   w.busy=true;pend.set(m.id,j);w.postMessage(m)}}
+ return{run(msg,needs,tag,prio){return new Promise((res,rej)=>{const j={msg,needs,res,rej,tag};if(prio)q.unshift(j);else q.push(j);pump()})},get n(){return ws.length||1}}})();
+
+// ---------- state ----------
+const S={mix:'balanced',ref:null,profile:'stream',scope:'whole',sel:null,hear:'mix',dwin:4,dmode:'pk',tilt:true,sens:5,cur:null,lock:null,chip:'corr'};
+const MIX={};   // id -> {i,L,R,A,info,state}
+const profile=()=>M.PROFILES[S.profile];
+const mixReady=id=>!!(MIX[id]&&MIX[id].A);
+const mixHas=()=>mixReady(S.mix);
+function audioBuf(L,R){const u=new AudioBuffer({length:L.length,sampleRate:FS,numberOfChannels:2});u.copyToChannel(L,0);u.copyToChannel(R,1);return u}
+
+async function boot(){
+ UI.boot='Building the stems…';uiStatus();
+ await Promise.all([0,1,2,3,4].map(i=>Pool.run({kind:'mat',i},[],'boot').then(s=>{assets.set('src:'+i,s);return s})));
+ UI.boot='Mixing and measuring…';uiStatus();
+ const order=[S.mix,...IDS.filter(x=>x!==S.mix)],need=[0,1,2,3,4].map(i=>'src:'+i);
+ await Promise.all(order.map((id,n)=>{MIX[id]={state:'busy'};uiMixDots();
+  return Pool.run({kind:'mix',i:IDS.indexOf(id)},need,'mix',n===0).then(r=>{M.derive(r.A);MIX[id]=Object.assign(r,{state:'final'});
+   Play.setBuf(id,audioBuf(r.L,r.R));uiMixDots();onMixReady(id)}).catch(err=>{MIX[id]={state:'err'};UI.err='Analysis failed: '+err.message;console.error(err);uiStatus()})}));
+ UI.boot='';uiStatus()}
+function onMixReady(id){uiStatus();if(id===S.mix||id===S.ref)refresh()}
+
+// ---------- scopes ----------
+// sc: the scope of the table and tiles. sw: the window of the frequency and dynamics panels (the last 6 s when live).
+function scopes(){
+ if(S.scope==='live'){const t=Play.pos(),k=clamp(Math.floor(t/SEGT),0,NSEG-1);return{live:true,sc:{live:true,circ:false,k0:0,k1:k+1},sw:{circ:false,k0:Math.max(0,k+1-60),k1:k+1},t0:Math.max(0,t-6),t1:Math.max(t,.1),label:'Live, last 6 s'}}
+ if(S.scope==='sel'&&S.sel){const{k0,k1}=S.sel,sc={live:false,circ:false,k0,k1};return{live:false,sc,sw:sc,t0:k0*SEGT,t1:k1*SEGT,label:'Selection '+(k0*SEGT).toFixed(1)+' to '+(k1*SEGT).toFixed(1)+' s'}}
+ const sc={live:false,circ:true,k0:0,k1:NSEG};return{live:false,sc,sw:sc,t0:0,t1:DUR,label:'Whole loop'}}
+// all statistics of one mix for a scope
+function statsFor(id,sx){const m=MIX[id];if(!m||!m.A)return null;const A=m.A,[f0,f1]=M.framesOf(A,sx.t0,sx.t1);
+ return{id,table:M.tableOf(A,sx.sc),tiles:M.tilesOf(A,sx.sc),stereo:M.stereoOf(A,sx.sc),dist:M.distOf(A,S.dwin,S.dmode,sx.sw),tonal:M.tonalOf(A,f0,f1),res:M.resonancesOf(A,f0,f1,S.sens),f0,f1}}
+let V=null;
+function computeView(){const sx=scopes(),cur=statsFor(S.mix,sx),ref=S.ref&&S.ref!==S.mix?statsFor(S.ref,sx):null;V={sx,cur,ref,typ:M.typicalCurve(profile())};return V}
+
+// ---------- playback: one looping source per mix, switched by gain; playback is level-matched to -16 LUFS ----------
+const Play={ctx:null,g:{},cur:{},buf:{},lv:{},playing:false,off:0,t0:0,
+ ensure(){if(this.ctx)return this.ctx;let c;try{c=new AudioContext({sampleRate:FS})}catch(e){c=new AudioContext()}this.ctx=c;const m=c.createGain();m.gain.value=.9;m.connect(c.destination);
+  for(const id of IDS){const g=c.createGain();g.gain.value=0;g.connect(m);this.g[id]=g}this.gains(true);return c},
+ target(){return S.hear==='ref'&&S.ref&&this.buf[S.ref]?S.ref:S.mix},
+ levels(){for(const id of IDS){const m=MIX[id];if(!m||!m.A)continue;let pk=0;for(let k=0;k<NSEG;k++)if(m.A.tpSeg[k]>pk)pk=m.A.tpSeg[k];const g=Math.pow(10,(-16-m.info.integ)/20);this.lv[id]=Math.min(g,.97/Math.max(pk,.01))}this.gains(false)},
+ gains(now){if(!this.ctx)return;const t=this.target(),ct=this.ctx.currentTime;for(const k in this.g){const v=k===t?(this.lv[k]==null?1:this.lv[k]):0,p=this.g[k].gain;if(now){p.cancelScheduledValues(ct);p.setValueAtTime(v,ct)}else p.setTargetAtTime(v,ct,.012)}},
+ pos(){if(!this.playing||!this.ctx)return this.off;return((this.off+this.ctx.currentTime-this.t0)%DUR+DUR)%DUR},
+ mk(k,off,ct,fade){const b=this.buf[k];if(!b)return;const s=this.ctx.createBufferSource(),sg=this.ctx.createGain();s.buffer=b;s.loop=true;
+  if(fade){sg.gain.setValueAtTime(0,ct);sg.gain.linearRampToValueAtTime(1,ct+.04)}s.connect(sg);sg.connect(this.g[k]);s.start(ct,off%b.duration);
+  const old=this.cur[k];this.cur[k]={s,sg};
+  if(old){old.sg.gain.cancelScheduledValues(ct);old.sg.gain.setValueAtTime(old.sg.gain.value,ct);old.sg.gain.linearRampToValueAtTime(0,ct+.04);try{old.s.stop(ct+.05)}catch(e){}}},
+ start(off){const c=this.ensure();if(c.state!=='running')c.resume();const ct=c.currentTime+.005;this.off=off;this.t0=ct;this.playing=true;for(const k in this.buf)this.mk(k,off,ct,false);this.levels();this.gains(true)},
+ stop(){if(this.ctx){for(const k of Object.keys(this.cur)){try{this.cur[k].s.stop()}catch(e){}}this.cur={}}this.off=this.pos();this.playing=false},
+ toggle(){if(!Object.keys(this.buf).length)return;if(this.playing)this.stop();else this.start(this.off);uiPlay()},
+ seek(t){t=clamp(t,0,DUR-.01);if(this.playing){const c=this.ctx,ct=c.currentTime+.005;this.off=t;this.t0=ct;for(const k in this.buf)this.mk(k,t,ct,true)}else this.off=t;uiTick(true)},
+ setBuf(k,b){this.buf[k]=b||null;if(this.playing&&b){const ct=this.ctx.currentTime+.005,p=(this.pos()+.005)%DUR;this.mk(k,p,ct,true)}this.levels()}};
+
+// ================= interface: table, tiles, stereo, frequency stack, timeline, controls =================
+const MINUS='−';
+const rnd=(v,d)=>{const f=Math.pow(10,d);return Math.round(v*f)/f};
+const fmt=(v,d=1)=>{if(v==null||v!==v)return'—';const r=rnd(v,d);return(r<0?MINUS:'')+Math.abs(r).toFixed(d)};
+const sgn=(v,d=1)=>{if(v==null||v!==v)return'—';const r=rnd(v,d);return(r<0?MINUS:'+')+Math.abs(r).toFixed(d)};
+const hz=f=>f>=1000?rnd(f/1000,f>=10000?1:2)+' kHz':Math.round(f)+' Hz';
+const inR=(v,r)=>v>=r[0]-1e-9&&v<=r[1]+1e-9;
+let CC=null;
+function colors(){const s=getComputedStyle(document.documentElement),g=n=>s.getPropertyValue(n).trim();return CC={ink:g('--ink'),ink2:g('--ink2'),line:g('--line'),s1:g('--surface'),s2:g('--surface2'),mx:g('--c2'),rf:g('--c4'),warn:g('--warn')}}
+function fit(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(10,Math.round(r.width)),h=Math.max(10,Math.round(r.height));
+ if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);return{g,w,h}}
+const FONT='11px "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace',FONTS='11px "IBM Plex Sans",system-ui,sans-serif';
+function alphaOf(col,a){if(col[0]==='#'){const n=parseInt(col.slice(1),16);return'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'}return col}
+function msg(g,w,h,t){g.fillStyle=CC.ink2;g.font=FONTS;g.textAlign='center';g.fillText(t,w/2,h/2);g.textAlign='left'}
+
+// shared frequency axis of the three stacked panels: 20 Hz to 20 kHz, logarithmic
+const LP=46,RP=12,FMIN=20,FMAX=20000;
+const px=(f,w)=>LP+Math.log10(f/FMIN)/3*(w-LP-RP);
+const fAt=(x,w)=>FMIN*Math.pow(10,clamp((x-LP)/(w-LP-RP),0,1)*3);
+const bandOfF=f=>{for(let b=0;b<M.NBAND;b++)if(f<M.BANDS[b+1])return b;return M.NBAND-1};
+const t3of=f=>clamp(Math.round(3*Math.log2(f/1000))+17,0,M.T3-1);
+const curF=()=>S.lock||S.cur;
+const BSHORT=['Sub','Bass','Low mid','Mid','Upper mid','Presence','Brilliance','Air'],BTINY=['Sub','Bass','LM','Mid','UM','Pres','Bril','Air'];
+
+// ---------- the table ----------
+const ROWS=[
+ {k:'lufs',l:'LUFS',t:'Loudness, K-weighted (ITU-R BS.1770). 100 ms, 400 ms (momentary) and 3 s (short-term) windows. Integrated is gated.',r:[-24,-4]},
+ {k:'rms',l:'RMS, dBFS',t:'Unweighted mean power per channel, in dB below full scale.',r:[-26,-6]},
+ {k:'peak',l:'Peak, dBTP',t:'True peak (8× oversampled): the loudest peak inside each window. Integrated shows the highest peak overall.',r:[-6,0]},
+ {k:'lr',l:'L '+MINUS+' R, dB',sg:1,div:1,t:'Loudness of the left channel minus the right (K-weighted). Positive means the left is louder.',r:[-4,4]},
+ {k:'sm',l:'S '+MINUS+' M, dB',sg:1,t:'Loudness of the side signal minus the mid signal. Higher means wider.',r:[-24,6]},
+ {k:'vr',l:'Vocal '+MINUS+' rest, LU',sg:1,t:'Loudness of the vocal feed minus everything else, full band.',r:[-16,4]},
+ {k:'vbr',l:'Vocal '+MINUS+' rest, 1–4 kHz',sg:1,t:'The same between 1 and 4 kHz, where the low end of the rest does not swamp the reading.',r:[-18,4]}];
+const TILES=[
+ {k:'lra',l:'Loudness range',u:' LU',r:[0,20],d:1,t:'EBU 3342 loudness range: the spread of short-term loudness, 10th to 95th percentile.'},
+ {k:'plr',l:'Peak to loudness',u:' dB',r:[4,22],d:1,t:'Highest true peak minus integrated loudness.'},
+ {k:'crest',l:'Crest factor',u:' dB',r:[4,24],d:1,t:'Highest sample peak minus RMS.'},
+ {k:'overs',l:'Overs above '+MINUS+'1 dBTP',u:'',r:[0,20],d:0,t:'How many separate times the true peak goes above '+MINUS+'1 dBTP (with 0.05 dB of tolerance).'},
+ {k:'dc',l:'DC offset',u:' dBFS',r:[-100,-40],d:0,t:'Mean level of the strongest channel, in dB below full scale.'},
+ {k:'fold',l:'Mono fold',u:' LU',r:[-8,1],d:1,t:'Loudness of the mono sum minus the stereo mix. Negative means the mix loses level when folded to mono.'}];
+const TR={};   // element refs
+function trackHtml(){return'<span class="trk"><i class="z"></i><b class="d na"></b></span>'}
+function setTrack(t,v,r,typ){const z=$('.z',t),d=$('.d',t),sp=r[1]-r[0];z.style.left=clamp((typ[0]-r[0])/sp,0,1)*100+'%';z.style.width=(clamp((typ[1]-r[0])/sp,0,1)-clamp((typ[0]-r[0])/sp,0,1))*100+'%';
+ if(v==null||v!==v){d.classList.add('na');return}d.classList.remove('na');d.style.left=clamp((v-r[0])/sp,0,1)*100+'%';d.classList.toggle('out',!inR(v,typ));d.title=inR(v,typ)?'inside the typical range':'outside the typical range'}
+function buildTable(){const t=$('#lt');let h='<thead><tr><th></th><th class="c100">100 ms</th><th>400 ms</th><th>3 s</th><th>Integrated</th><th style="text-align:center">Typical</th><th class="refc" hidden>Ref</th></tr></thead><tbody>';
+ for(const r of ROWS)h+='<tr'+(r.div?' class="div"':'')+' data-k="'+r.k+'"><td title="'+r.t+'">'+r.l+'</td><td class="c100"></td><td></td><td></td><td class="tot"></td><td class="tk">'+trackHtml()+'</td><td class="rf refc" hidden></td></tr>';
+ t.innerHTML=h+'</tbody>';
+ for(const r of ROWS){const tr=$('tr[data-k="'+r.k+'"]',t);TR[r.k]={cells:$$('td',tr)}}
+ const tl=$('#tiles');for(const x of TILES){const d=el('div','tile','<span class="tl" title="'+x.t+'">'+x.l+'</span><span class="tv">—</span>'+trackHtml());tl.appendChild(d);x.e=d}}
+function uiTable(){if(!V||!V.cur)return;const p=profile(),T=V.cur.table,Rf=V.ref&&V.ref.table;
+ for(const r of ROWS){const c=TR[r.k].cells,v=T[r.k],f=r.sg?sgn:fmt;for(let i=0;i<4;i++)c[1+i].textContent=f(v[i]);
+  setTrack($('.trk',c[5]),v[3],r.r,p[r.k]);const rc=c[6];rc.hidden=!Rf;if(Rf)rc.textContent=f(Rf[r.k][3])}
+ $$('.refc').forEach(e=>{e.hidden=!Rf});
+ const live=V.sx.live;$('#ltnote').textContent=live?'Each window ends at the playhead. Integrated runs from the start of the loop. The dot sits on the typical range for the Integrated value.':
+  'Level rows show the loudest window in the scope, balance rows the typical (median) window. Integrated covers the whole scope. The dot sits on the typical range; a hollow dot is outside it.';
+ const tl=V.cur.tiles;for(const x of TILES){let v=tl[x.k];const typ=x.k==='dc'?[-130,-60]:p[x.k];x.e.querySelector('.tv').textContent=v==null||v!==v?'—':(x.k==='dc'?(v<-99?'< '+MINUS+'99':fmt(v,0)):x.d===0?String(Math.round(v)):fmt(v,x.d))+x.u;
+  setTrack($('.trk',x.e),v==null?NaN:v,x.r,typ)}}
+
+// ---------- stereo ----------
+const GN=['Low <150 Hz','Mid 150 Hz–2.5 kHz','High >2.5 kHz'];
+function buildChips(){const c=$('#chips3');for(let g=0;g<3;g++)c.appendChild(el('div','chip3','<span class="tl">'+GN[g]+'</span><span class="tv">—</span>'))}
+function uiChips(){if(!V||!V.cur)return;const st=V.cur.stereo,p=profile();$$('.chip3').forEach((e,g)=>{const q=st.groups[g],tv=$('.tv',e);
+ if(S.chip==='corr'){tv.textContent=sgn(q.corr.v,2);tv.classList.toggle('out',q.corr.v===q.corr.v&&!inR(q.corr.v,p.gcorr[g]))}
+ else{const v=S.chip==='lr'?q.lr.v:q.sm.v;tv.textContent=sgn(v,1)+' dB';tv.classList.remove('out')}})}
+function drawCorr(){const{g,w,h}=fit($('#cb'));const c=colors();if(!V||!V.cur)return;const st=V.cur.stereo.corr,p=profile(),x0=12,x1=w-12,X=v=>x0+(v+1)/2*(x1-x0);
+ g.font=FONTS;g.fillStyle=c.ink2;g.fillText('Correlation',x0,11);g.textAlign='right';g.fillStyle=c.ink;g.font=FONT;g.fillText(sgn(st.v,2),x1,11);g.textAlign='left';
+ const y=20,bh=10;g.fillStyle=c.line;g.fillRect(x0,y,x1-x0,bh);g.fillStyle=alphaOf(c.warn,.35);g.fillRect(x0,y,X(0)-x0,bh);
+ if(st.v===st.v){g.fillStyle=alphaOf(c.mx,.3);g.fillRect(X(st.lo),y-1,Math.max(2,X(st.hi)-X(st.lo)),bh+2);
+  if(st.min===st.min){g.fillStyle=c.ink2;g.fillRect(X(st.min)-1,y-3,2,bh+6)}
+  g.fillStyle=c.mx;g.fillRect(X(st.v)-2,y-4,4,bh+8)}
+ g.fillStyle=alphaOf(c.ink2,.7);g.fillRect(X(p.corr[0]),y+bh+3,X(p.corr[1])-X(p.corr[0]),3);
+ g.fillStyle=c.ink2;g.font=FONTS;g.textAlign='center';g.fillText(MINUS+'1',x0+4,h-3);g.fillText('0',X(0),h-3);g.fillText('+1',x1-5,h-3);g.textAlign='left'}
+// goniometer: left and right rotated 45 degrees. Vertical is mono, horizontal is out of phase.
+const GON={dens:null,key:''};
+function gonPts(g,L,R,i0,n,stride,R0,a){const k=R0/1.414*1.9,cx=g.cx,cy=g.cy;g.ctx.fillStyle=a;
+ for(let j=0;j<n;j+=stride){const i=((i0+j)%L.length+L.length)%L.length,l=L[i],r=R[i];let x=(l-r)*.7071*k,y=(l+r)*.7071*k;const d=Math.hypot(x,y);if(d>R0*.98){x*=R0*.98/d;y*=R0*.98/d}g.ctx.fillRect(cx+x-.8,cy-y-.8,1.6,1.6)}}
+function drawGon(){const cv=$('#cg'),{g,w,h}=fit(cv),c=colors(),m=MIX[S.mix];const cx=w/2,cy=h/2,R0=w/2-6;
+ g.strokeStyle=c.line;g.lineWidth=1;g.beginPath();g.arc(cx,cy,R0,0,7);g.stroke();g.beginPath();g.arc(cx,cy,R0/2,0,7);g.stroke();
+ g.beginPath();g.moveTo(cx,cy-R0);g.lineTo(cx,cy+R0);g.moveTo(cx-R0,cy);g.lineTo(cx+R0,cy);
+ const q=R0*.7071;g.moveTo(cx-q,cy+q);g.lineTo(cx+q,cy-q);g.moveTo(cx-q,cy-q);g.lineTo(cx+q,cy+q);g.stroke();
+ g.fillStyle=c.ink2;g.font=FONTS;g.textAlign='center';g.fillText('M',cx,13);g.fillText('L',cx-q-2,cy-q+4);g.fillText('R',cx+q+2,cy-q+4);g.textAlign='left';
+ if(!m||!m.L)return;const o={ctx:g,cx,cy};
+ // the scope: a scatter of the samples in it (the last 6 s when live)
+ const sx=V?V.sx:scopes();const key=[S.mix,sx.t0.toFixed(1),sx.t1.toFixed(1),w].join();
+ if(GON.key!==key){const off=document.createElement('canvas');off.width=cv.width;off.height=cv.height;const og=off.getContext('2d');og.setTransform(cv.width/w,0,0,cv.height/h,0,0);
+  const i0=Math.round(sx.t0*FS),n=Math.max(1,Math.round((sx.t1-sx.t0)*FS)),stride=Math.max(1,Math.floor(n/14000));gonPts({ctx:og,cx,cy},m.L,m.R,i0,n,stride,R0,alphaOf(c.mx,.13));GON.dens=off;GON.key=key}
+ g.save();g.setTransform(1,0,0,1,0,0);g.drawImage(GON.dens,0,0);g.restore();
+ if(Play.playing){const i0=Math.floor(Play.pos()*FS)-2400;gonPts(o,m.L,m.R,i0,2400,1,R0,alphaOf(c.ink,.55))}}
+
+// ---------- the frequency stack ----------
+function kde(v){const n=v.length;if(!n)return null;const lo=v[0]-3,hi=v[n-1]+3,step=.5,m=Math.max(2,Math.ceil((hi-lo)/step)),d=new Float32Array(m+1);let mean=0;for(const x of v)mean+=x;mean/=n;let sd=0;for(const x of v)sd+=(x-mean)*(x-mean);sd=Math.sqrt(sd/n);
+ const bw=Math.max(.9,1.06*sd*Math.pow(n,-.2));let mx=0;for(let j=0;j<=m;j++){const y=lo+j*step;let s=0;for(let i=0;i<n;i++){const z=(y-v[i])/bw;if(z>-3.5&&z<3.5)s+=Math.exp(-.5*z*z)}d[j]=s;if(s>mx)mx=s}
+ for(let j=0;j<=m;j++)d[j]/=mx;return{lo,step,d}}
+function prepDist(st){if(!st)return;for(const b of st.dist)b.k=b.v.length?kde(b.v):null}
+function cursorLine(g,w,h,c){const f=curF();if(!f)return;const x=px(f,w);g.strokeStyle=c.ink;g.globalAlpha=.55;g.setLineDash([4,3]);g.lineWidth=1;g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();g.setLineDash([]);g.globalAlpha=1}
+function gridX(g,w,h,c){g.strokeStyle=c.line;g.lineWidth=1;g.beginPath();for(const f of[50,100,200,500,1000,2000,5000,10000]){const x=Math.round(px(f,w))+.5;g.moveTo(x,0);g.lineTo(x,h)}g.stroke()}
+function drawTonal(){const{g,w,h}=fit($('#ct')),c=colors();if(!V||!V.cur){msg(g,w,h,'Measuring…');return}
+ const T=V.typ,p=profile(),tn=V.cur.tonal,rn=V.ref&&V.ref.tonal,comp=S.tilt,n=M.T3,tw=j=>M.typicalWidth(p,M.t3f(j));
+ const mv=Array.from(tn,(v,j)=>comp?v-T[j]:v),rv=rn?Array.from(rn,(v,j)=>comp?v-T[j]:v):null,bl=[],bh=[];for(let j=0;j<n;j++){const ce=comp?0:T[j];bl.push(ce-tw(j));bh.push(ce+tw(j))}
+ let lo=Math.min(...mv,...bl),hi=Math.max(...mv,...bh);if(rv){lo=Math.min(lo,...rv);hi=Math.max(hi,...rv)}
+ let y0=Math.floor((lo-2)/6)*6,y1=Math.ceil((hi+2)/6)*6;if(comp){y0=Math.min(y0,-12);y1=Math.max(y1,12)}else if(y1-y0<30)y0=y1-30;
+ const pt=10,pb=6,Y=v=>pt+(y1-v)/(y1-y0)*(h-pt-pb);
+ gridX(g,w,h,c);g.font=FONT;g.textAlign='right';
+ for(let v=Math.ceil(y0/6)*6;v<=y1;v+=6){const y=Math.round(Y(v))+.5;g.strokeStyle=v===0&&comp?c.ink2:c.line;g.beginPath();g.moveTo(LP,y);g.lineTo(w-RP,y);g.stroke();g.fillStyle=c.ink2;g.fillText((v>0&&comp?'+':v<0?MINUS:'')+Math.abs(v),LP-6,y+4)}
+ g.textAlign='left';g.fillStyle=c.ink2;g.font=FONTS;g.fillText(comp?'dB against the typical curve':'dB, aligned on the midrange',LP+6,h-pb-4);
+ // typical band
+ g.fillStyle=alphaOf(c.ink2,.3);g.beginPath();for(let j=0;j<n;j++){const x=px(M.t3f(j),w);j?g.lineTo(x,Y(bh[j])):g.moveTo(x,Y(bh[j]))}for(let j=n-1;j>=0;j--)g.lineTo(px(M.t3f(j),w),Y(bl[j]));g.closePath();g.fill();
+ const line=(a,col,wd,dash)=>{g.strokeStyle=col;g.lineWidth=wd;g.setLineDash(dash||[]);g.beginPath();for(let j=0;j<n;j++){const x=px(M.t3f(j),w);j?g.lineTo(x,Y(a[j])):g.moveTo(x,Y(a[j]))}g.stroke();g.setLineDash([])};
+ if(rv)line(rv,c.rf,1.6,[2,3]);line(mv,c.mx,2);
+ g.lineWidth=3.5;g.strokeStyle=c.warn;for(let j=0;j<n-1;j++){const a=mv[j],b=mv[j+1];if((a>bh[j]&&b>bh[j+1])||(a<bl[j]&&b<bl[j+1])){g.beginPath();g.moveTo(px(M.t3f(j),w),Y(a));g.lineTo(px(M.t3f(j+1),w),Y(b));g.stroke()}}g.lineWidth=1;
+ const f=curF();if(f){const j=t3of(f),x=px(M.t3f(j),w);g.fillStyle=c.mx;g.beginPath();g.arc(x,Y(mv[j]),4,0,7);g.fill()}
+ cursorLine(g,w,h,c)}
+function drawDyn(){const{g,w,h}=fit($('#cd')),c=colors();if(!V||!V.cur){msg(g,w,h,'Measuring…');return}
+ const ds=V.cur.dist,rd=V.ref&&V.ref.dist,p=profile();let lo=1e9,hi=-1e9;for(const b of[...ds,...(rd||[])]){if(b.q[0]<lo)lo=b.q[0];if(b.q[4]>hi)hi=b.q[4]}if(!(lo<hi)){msg(g,w,h,'Nothing to show in this scope');return}
+ let y1=Math.min(6,Math.ceil((hi+2)/6)*6),y0=Math.floor((lo-3)/6)*6;if(y1-y0<24)y0=y1-24;const pt=22,pb=26,Y=v=>pt+(y1-v)/(y1-y0)*(h-pt-pb);
+ g.font=FONT;g.textAlign='right';for(let v=Math.ceil(y0/6)*6;v<=y1;v+=6){const y=Math.round(Y(v))+.5;g.strokeStyle=c.line;g.beginPath();g.moveTo(LP,y);g.lineTo(w-RP,y);g.stroke();g.fillStyle=c.ink2;g.fillText((v<0?MINUS:'')+Math.abs(v),LP-6,y+4)}g.textAlign='left';
+ g.strokeStyle=c.line;g.setLineDash([2,3]);g.beginPath();for(let b=1;b<M.NBAND;b++){const x=Math.round(px(M.BANDS[b],w))+.5;g.moveTo(x,pt-6);g.lineTo(x,h-pb+6)}g.stroke();g.setLineDash([]);
+ g.fillStyle=c.ink2;g.font=FONTS;g.fillText('dB',4,13);
+ for(let b=0;b<M.NBAND;b++){const xl=px(M.BANDS[b],w),xr=px(M.BANDS[b+1],w),cx=(xl+xr)/2,half=Math.min(34,(xr-xl)*.42),d=ds[b],k=d.k;
+  g.fillStyle=c.ink2;g.font=FONTS;g.textAlign='center';g.fillText((xr-xl)<66?BTINY[b]:BSHORT[b],cx,13);
+  if(k){g.beginPath();for(let j=0;j<k.d.length;j++){const y=Y(k.lo+j*k.step),x=cx+k.d[j]*half;j?g.lineTo(x,y):g.moveTo(x,y)}for(let j=k.d.length-1;j>=0;j--)g.lineTo(cx-k.d[j]*half,Y(k.lo+j*k.step));g.closePath();g.fillStyle=alphaOf(c.mx,.22);g.fill();g.strokeStyle=c.mx;g.lineWidth=1.2;g.stroke();
+   g.fillStyle=alphaOf(c.mx,.6);g.fillRect(cx-3,Y(d.q[3]),6,Math.max(1,Y(d.q[1])-Y(d.q[3])));g.strokeStyle=c.ink;g.lineWidth=2;g.beginPath();g.moveTo(cx-8,Y(d.q[2]));g.lineTo(cx+8,Y(d.q[2]));g.stroke();g.lineWidth=1}
+  if(rd&&rd[b].v.length){const r=rd[b];g.strokeStyle=c.rf;g.lineWidth=1.6;g.setLineDash([2,3]);g.beginPath();g.moveTo(cx-12,Y(r.q[2]));g.lineTo(cx+12,Y(r.q[2]));g.moveTo(cx,Y(r.q[0]));g.lineTo(cx,Y(r.q[4]));g.stroke();g.setLineDash([]);g.lineWidth=1}
+  const sp=d.spread,out=sp===sp&&!inR(sp,p.spread[b]);g.fillStyle=out?c.ink:c.ink2;g.font=FONT;const txt=(sp===sp?Math.round(sp):'—')+(out?(sp>p.spread[b][1]?' ↑':' ↓'):'');
+  if(out){g.fillStyle=c.warn;g.beginPath();g.arc(cx-g.measureText(txt).width/2-7,h-8,3.5,0,7);g.fill();g.fillStyle=c.ink}
+  g.fillText(txt,cx,h-5);g.textAlign='left'}
+ cursorLine(g,w,h,c)}
+const PINS=[];
+function drawRes(){const cv=$('#cr'),{g,w,h}=fit(cv),c=colors();PINS.length=0;if(!V||!V.cur){msg(g,w,h,'Measuring…');return}
+ const r=V.cur.res,rr=V.ref&&V.ref.res,df=r.df,W=w-LP-RP,trace=e=>{const o=new Float32Array(W+1);for(let x=0;x<=W;x++){const f0=FMIN*Math.pow(10,x/W*3),f1=FMIN*Math.pow(10,Math.min(W,x+1)/W*3);let m=-9;const a=Math.max(1,Math.floor(f0/df)),e1=Math.min(e.length-1,Math.max(a+1,Math.floor(f1/df)));for(let i=a;i<=e1;i++)if(e[i]>m)m=e[i];o[x]=m}return o};
+ const tr=trace(r.exc),tq=rr?trace(rr.exc):null;let mx=0;for(const v of tr)if(v>mx)mx=v;const y1=Math.max(12,Math.ceil((mx+4)/6)*6),y0=-6,pt=24,pb=8,Y=v=>pt+(y1-v)/(y1-y0)*(h-pt-pb);
+ gridX(g,w,h,c);g.font=FONT;g.textAlign='right';for(let v=0;v<=y1;v+=6){const y=Math.round(Y(v))+.5;g.strokeStyle=v===0?c.ink2:c.line;g.beginPath();g.moveTo(LP,y);g.lineTo(w-RP,y);g.stroke();g.fillStyle=c.ink2;g.fillText((v>0?'+':'')+v,LP-6,y+4)}g.textAlign='left';
+ g.fillStyle=alphaOf(c.mx,.18);g.beginPath();g.moveTo(LP,Y(0));for(let x=0;x<=W;x++)g.lineTo(LP+x,Y(Math.max(0,tr[x])));g.lineTo(LP+W,Y(0));g.closePath();g.fill();
+ g.strokeStyle=c.mx;g.lineWidth=1.5;g.beginPath();for(let x=0;x<=W;x++){const y=Y(tr[x]);x?g.lineTo(LP+x,y):g.moveTo(LP+x,y)}g.stroke();
+ if(tq){g.strokeStyle=c.rf;g.lineWidth=1.5;g.setLineDash([2,3]);g.beginPath();for(let x=0;x<=W;x++){const y=Y(tq[x]);x?g.lineTo(LP+x,y):g.moveTo(LP+x,y)}g.stroke();g.setLineDash([])}g.lineWidth=1;
+ g.strokeStyle=c.ink2;g.setLineDash([4,3]);g.beginPath();g.moveTo(LP,Y(S.sens));g.lineTo(w-RP,Y(S.sens));g.stroke();g.setLineDash([]);g.font=FONTS;g.textAlign='right';const lt='dB above the surroundings',lw=g.measureText(lt).width;g.fillStyle=alphaOf(c.s2,.85);g.fillRect(w-RP-lw-10,h-pb-17,lw+8,16);g.fillStyle=c.ink2;g.fillText(lt,w-RP-4,h-pb-5);g.textAlign='left';
+ const list=r.list.slice(0,6);list.forEach((it,n)=>{const x=px(it.f,w),yt=Y(it.exc),yc=Math.max(11,yt-14),steady=it.pers>=.6;g.strokeStyle=c.mx;g.lineWidth=1;g.beginPath();g.moveTo(x,yc+8);g.lineTo(x,yt);g.stroke();
+  g.beginPath();g.arc(x,yc,9,0,7);g.fillStyle=steady?c.mx:c.s2;g.fill();g.strokeStyle=c.mx;g.lineWidth=1.5;g.stroke();g.fillStyle=steady?c.s1:c.ink;g.font=FONT;g.textAlign='center';g.fillText(n+1,x,yc+4);g.textAlign='left';PINS.push({x,y:yc,f:it.f})});
+ g.lineWidth=1;cursorLine(g,w,h,c)}
+function drawAxis(){const{g,w,h}=fit($('#cx')),c=colors();g.font=FONT;g.fillStyle=c.ink2;g.textAlign='center';
+ for(const[f,t]of[[20,'20'],[50,'50'],[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k'],[20000,'20k']]){const x=Math.min(w-12,Math.max(LP+4,px(f,w)));g.fillText(t,x,13)}
+ g.textAlign='left';g.fillText('Hz',4,13);const f=curF();if(f){const x=px(f,w),t=hz(f),tw=g.measureText(t).width+10;g.fillStyle=c.ink;g.fillRect(clamp(x-tw/2,0,w-tw),h-14,tw,14);g.fillStyle=c.s1;g.textAlign='center';g.fillText(t,clamp(x,tw/2,w-tw/2),h-3);g.textAlign='left'}}
+function drawStack(){drawTonal();drawDyn();drawRes();drawAxis()}
+function uiRes(){const L=$('#reslist');L.innerHTML='';if(!V||!V.cur)return;const list=V.cur.res.list.slice(0,6);
+ if(!list.length){L.appendChild(el('span','cnote','No peaks above '+S.sens+' dB in this scope.'));return}
+ list.forEach((it,n)=>{const steady=it.pers>=.6,b=el('button','rchip'+(steady?' steady':''),'<span class="pin">'+(n+1)+'</span><span><b>'+hz(it.f)+'</b> '+sgn(it.exc,1)+' dB<span class="s">'+it.note+' · Q '+Math.round(it.q)+' · '+(steady?'steady, ':'comes and goes, ')+Math.round(it.pers*100)+'% of the time</span></span>');
+  b.type='button';b.setAttribute('aria-pressed',S.lock&&Math.abs(Math.log2(S.lock/it.f))<.01?'true':'false');b.title='Hold the frequency cursor at '+hz(it.f);b.onclick=()=>{S.lock=S.lock&&Math.abs(Math.log2(S.lock/it.f))<.01?null:it.f;uiCursor()};L.appendChild(b)})}
+function uiRead(){const f=curF(),ro=$('#ro');if(!V||!V.cur){ro.textContent='';return}
+ if(!f){ro.innerHTML='Move the pointer over any panel to read all three at one frequency. Click a numbered pin, or a resonance below, to hold the cursor there.';return}
+ const j=t3of(f),b=bandOfF(f),T=V.typ,p=profile(),dev=V.cur.tonal[j]-T[j],bd=V.cur.dist[b],i=Math.round(f/V.cur.res.df),ex=V.cur.res.exc[clamp(i,1,V.cur.res.exc.length-1)];
+ let s='<b>'+hz(f)+'</b> · third octave at '+hz(M.t3f(j))+': <b>'+sgn(dev,1)+' dB</b> against typical'+(V.ref?' (reference '+sgn(V.ref.tonal[j]-T[j],1)+')':'')+' · '+BSHORT[b]+' band '+hz(M.BANDS[b])+' to '+hz(M.BANDS[b+1])+': median <b>'+fmt(bd.q[2],0)+' dB</b>, spread <b>'+fmt(bd.spread,0)+' dB</b>'+(V.ref?' (reference '+fmt(V.ref.dist[b].spread,0)+')':'')+' · resonance excess <b>'+sgn(ex,1)+' dB</b>';
+ ro.innerHTML=s}
+function uiCursor(){drawStack();uiRead();uiRes()}
+
+// ---------- timeline ----------
+const TL={LG:92,RG:10,ruler:20,lane:44,gap:6};
+const tlX=(t,w)=>TL.LG+t/DUR*(w-TL.LG-TL.RG),tlT=(x,w)=>clamp((x-TL.LG)/(w-TL.LG-TL.RG)*DUR,0,DUR);
+function lanesOf(id){const m=MIX[id];if(!m||!m.A)return null;const d=M.derive(m.A);return{lufs:d.W[30].lufs,vr:d.W[30].vr,corr:d.corr}}
+function drawTimeline(){const{g,w,h}=fit($('#cl')),c=colors(),ln=lanesOf(S.mix);if(!ln){msg(g,w,h,'Measuring…');return}
+ const rf=S.ref&&S.ref!==S.mix?lanesOf(S.ref):null,p=profile(),pw=w-TL.LG-TL.RG,X=t=>tlX(t,w);
+ g.font=FONTS;g.fillStyle=c.ink2;g.textAlign='center';for(let b=0;b<8;b++){const t0=b*2.4;g.fillText(String(b+1),X(t0+1.2),13);g.strokeStyle=c.line;g.beginPath();g.moveTo(Math.round(X(t0))+.5,TL.ruler-3);g.lineTo(Math.round(X(t0))+.5,h-2);g.stroke()}g.textAlign='left';g.fillText('bar',4,13);
+ const defs=[['lufs','Short-term LUFS',p.lufs,v=>{let lo=1e9,hi=-1e9;for(const x of v)if(x>-70){lo=Math.min(lo,x);hi=Math.max(hi,x)}return[Math.floor(Math.min(lo,p.lufs[0])-2),Math.ceil(Math.max(hi,p.lufs[1])+2)]}],['vr','Vocal '+MINUS+' rest, LU',p.vr,()=>[-18,6]],['corr','Correlation',p.corr,()=>[-1,1]]];
+ const rangeOf=[];
+ defs.forEach(([k,lab,typ,rg],n)=>{const y0=TL.ruler+n*(TL.lane+TL.gap),[lo,hi]=rg(ln[k]),Y=v=>y0+TL.lane-(clamp(v,lo,hi)-lo)/(hi-lo)*TL.lane;rangeOf.push([lo,hi,y0]);
+  g.fillStyle=alphaOf(c.ink2,.22);g.fillRect(TL.LG,Y(typ[1]),pw,Math.max(1,Y(typ[0])-Y(typ[1])));
+  g.fillStyle=c.ink2;g.font=FONTS;g.fillText(lab,4,y0+13);
+  const line=(a,col,wd,dash)=>{g.strokeStyle=col;g.lineWidth=wd;g.setLineDash(dash||[]);g.beginPath();let on=false;for(let i=0;i<a.length;i++){const v=a[i];if(v!==v){on=false;continue}const x=X((i+.5)*SEGT),y=Y(v);on?g.lineTo(x,y):g.moveTo(x,y);on=true}g.stroke();g.setLineDash([])};
+  if(rf)line(rf[k],c.rf,1.5,[2,3]);line(ln[k],c.mx,1.8)});
+ g.lineWidth=1;
+ if(S.sel){const x0=X(S.sel.k0*SEGT),x1=X(S.sel.k1*SEGT);g.fillStyle=alphaOf(c.mx,.14);g.fillRect(x0,TL.ruler-2,x1-x0,h-TL.ruler);g.strokeStyle=c.mx;g.lineWidth=2;g.beginPath();g.moveTo(x0,TL.ruler-2);g.lineTo(x0,h);g.moveTo(x1,TL.ruler-2);g.lineTo(x1,h);g.stroke();g.lineWidth=1}
+ if(S.scope==='live'){const t=Play.pos(),x0=X(Math.max(0,t-6)),x1=X(t);g.fillStyle=alphaOf(c.ink2,.12);g.fillRect(x0,TL.ruler-2,x1-x0,h-TL.ruler)}
+ const x=X(Play.pos());g.strokeStyle=c.ink;g.lineWidth=1.5;g.beginPath();g.moveTo(x,TL.ruler-3);g.lineTo(x,h-1);g.stroke();g.lineWidth=1;TL.rangeOf=rangeOf}
+function tlHover(t){const ln=lanesOf(S.mix);if(!ln||t==null){$('#tlro').innerHTML=S.sel?'Selection <b>'+(S.sel.k0*SEGT).toFixed(1)+' to '+(S.sel.k1*SEGT).toFixed(1)+' s</b>. Drag its edges to adjust, double-click to clear.':'Drag across the timeline to select a section; every panel then reads it.';return}
+ const k=clamp(Math.floor(t/SEGT),0,NSEG-1);$('#tlro').innerHTML='<b>'+t.toFixed(1)+' s</b>, bar '+(Math.floor(t/2.4)+1)+' · short-term <b>'+fmt(ln.lufs[k])+' LUFS</b> · vocal '+MINUS+' rest <b>'+sgn(ln.vr[k])+' LU</b> · correlation <b>'+sgn(ln.corr[k],2)+'</b>'}
+function setSel(k0,k1,go){k0=clamp(Math.round(k0),0,NSEG-5);k1=clamp(Math.round(k1),k0+5,NSEG);S.sel={k0,k1};if(go!==false)setScope('sel');else refresh()}
+function bindTimeline(){const cv=$('#cl');let mode=null,x0=0,t0=0,moved=false,raf=0;
+ const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,r.width]};
+ const edgeAt=(x,w)=>{if(!S.sel)return null;const a=tlX(S.sel.k0*SEGT,w),b=tlX(S.sel.k1*SEGT,w);if(Math.abs(x-a)<=7)return'l';if(Math.abs(x-b)<=7)return'r';return null};
+ const apply=(e)=>{const[x,w]=pos(e),t=tlT(x,w),k=t/SEGT;if(mode==='l')setSel(k,S.sel.k1);else if(mode==='r')setSel(S.sel.k0,k);else if(mode==='new'){const a=t0/SEGT;setSel(Math.min(a,k),Math.max(a,k))}};
+ cv.addEventListener('pointerdown',e=>{if(!mixHas())return;const[x,w]=pos(e);cv.setPointerCapture(e.pointerId);x0=x;t0=tlT(x,w);moved=false;const ed=edgeAt(x,w);mode=ed||'maybe'});
+ cv.addEventListener('pointermove',e=>{const[x,w]=pos(e);if(mode){if(!moved&&Math.abs(x-x0)>4){moved=true;if(mode==='maybe')mode='new'}if(moved){if(!raf)raf=requestAnimationFrame(()=>{raf=0;apply(e)});apply(e)}}
+  else{cv.style.cursor=edgeAt(x,w)?'ew-resize':'crosshair';tlHover(x>=TL.LG?tlT(x,w):null)}});
+ cv.addEventListener('pointerup',e=>{if(mode==='maybe'&&!moved){const[x,w]=pos(e);Play.seek(tlT(x,w))}mode=null});
+ cv.addEventListener('pointercancel',()=>{mode=null});
+ cv.addEventListener('pointerleave',()=>{if(!mode)tlHover(null)});
+ cv.addEventListener('dblclick',()=>{clearSel()});
+ cv.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){Play.seek(Play.pos()-.5);e.preventDefault()}else if(e.key==='ArrowRight'){Play.seek(Play.pos()+.5);e.preventDefault()}})}
+function clearSel(){S.sel=null;if(S.scope==='sel')S.scope='whole';uiScope();refresh()}
+
+// ---------- the controls ----------
+const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+function uiPlay(){$('#play').textContent=Play.playing?'Pause':'Play';$('#play').disabled=!Object.keys(Play.buf).length}
+function uiMixDots(){$$('#mixsel button').forEach(b=>{const m=MIX[b.dataset.id],s=m?(m.A?'final':m.state==='err'?'stale':'busy'):'wait';$('.fdot',b).dataset.s=s;b.disabled=s!=='final'});
+ const rs=$('#refsel');if(rs)for(const o of rs.options)if(o.value)o.disabled=!mixReady(o.value);uiPlay()}
+function uiStatus(){const st=$('#status'),done=Object.values(MIX).filter(m=>m.A).length;let t,s;
+ if(UI.err){t=UI.err;s='err'}else if(UI.boot){t=UI.boot;s='busy'}else if(done<IDS.length){t='Measuring '+done+'/'+IDS.length+'…';s='busy'}else{t='Ready';s='ok'}
+ st.textContent=t;st.dataset.s=s;st.title=t;uiPlay()}
+function uiScope(){$$('#scope button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S.scope)))}
+function setScope(s){S.scope=s;uiScope();refresh()}
+function setMix(id){if(!mixReady(id))return;S.mix=id;if(S.ref===id)S.ref=null;$$('#mixsel button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));fillRef();Play.gains(false);GON.key='';refresh();uiHear()}
+function fillRef(){const rs=$('#refsel');rs.innerHTML='<option value="">None</option>'+M.MIXES.filter(m=>m.id!==S.mix).map(m=>'<option value="'+m.id+'"'+(S.ref===m.id?' selected':'')+(mixReady(m.id)?'':' disabled')+'>'+m.name+'</option>').join('')}
+function uiHear(){const on=!!(S.ref&&S.ref!==S.mix);$('#hear').hidden=!on;if(!on)S.hear='mix';$$('#hear button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S.hear)));Play.gains(false);
+ $('#heard').textContent=on&&S.hear==='ref'?'Hearing the reference: '+MIXDEF[S.ref].name+'. Level-matched.':'Playback is level-matched; the meters show the real numbers.'}
+function refresh(){if(!mixHas())return;computeView();prepDist(V.cur);prepDist(V.ref);GON.key='';
+ $('#look').textContent=MIXDEF[S.mix].look;$('#scopelab').textContent=V.sx.label+(S.scope==='sel'&&!S.sel?' (drag on the timeline to select)':'');
+ uiTable();uiChips();drawCorr();drawGon();drawStack();uiRead();uiRes();drawTimeline();tlHover(null)}
+function uiTick(force){const t=Play.pos();$('#time').textContent=fmtT(t)+' / '+fmtT(DUR);$('#prog i').style.width=t/DUR*100+'%';if(!V)return;
+ drawTimeline();if(Play.playing||force)drawGon();
+ if(S.scope==='live'){const k=Math.floor(t/SEGT),now=performance.now();if(force||(k!==uiTick.k&&now-uiTick.t>200)){uiTick.k=k;uiTick.t=now;refresh()}}}
+uiTick.k=-1;uiTick.t=0;
+function loop(){if(Play.playing||uiTick.dirty){uiTick(false);uiTick.dirty=false}requestAnimationFrame(loop)}
+
+function bindControls(){
+ const ms=$('#mixsel');M.MIXES.forEach((m,i)=>{const b=el('button',null,'<kbd>'+(i+1)+'</kbd>'+m.name+'<i class="fdot" data-s="wait"></i>');b.type='button';b.dataset.id=m.id;b.disabled=true;b.setAttribute('aria-pressed',String(m.id===S.mix));b.onclick=()=>setMix(m.id);ms.appendChild(b)});
+ $('#profile').innerHTML=Object.entries(M.PROFILES).map(([k,v])=>'<option value="'+k+'">'+v.name+'</option>').join('');$('#profile').onchange=e=>{S.profile=e.target.value;refresh()};
+ fillRef();$('#refsel').onchange=e=>{S.ref=e.target.value||null;if(!S.ref)S.hear='mix';uiHear();refresh()};
+ $$('#scope button').forEach(b=>b.onclick=()=>setScope(b.dataset.v));
+ $$('#hear button').forEach(b=>b.onclick=()=>{S.hear=b.dataset.v;uiHear()});
+ $$('#chipmode button').forEach(b=>b.onclick=()=>{S.chip=b.dataset.v;$$('#chipmode button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));uiChips()});
+ $('#tilt').onchange=e=>{S.tilt=e.target.checked;drawTonal()};
+ $('#dwin').onchange=e=>{S.dwin=+e.target.value;refresh()};
+ $$('#dmode button').forEach(b=>b.onclick=()=>{S.dmode=b.dataset.v;$$('#dmode button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh()});
+ $('#sens').onchange=e=>{S.sens=+e.target.value;refresh()};
+ $$('[data-sec]').forEach(b=>b.onclick=()=>{const[a,c]=b.dataset.sec.split(',').map(Number);setSel(a*24,c*24)});
+ $('#selclear').onclick=clearSel;
+ $('#play').onclick=()=>Play.toggle();
+ $('#prog').addEventListener('pointerdown',e=>{const r=e.currentTarget.getBoundingClientRect();Play.seek((e.clientX-r.left)/r.width*DUR)});
+ // shared frequency cursor over the three panels
+ for(const id of['ct','cd','cr']){const cv=$('#'+id);
+  cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left;S.cur=x>=LP&&x<=r.width-RP?fAt(x,r.width):null;uiCursor()});
+  cv.addEventListener('pointerleave',()=>{S.cur=null;uiCursor()});
+  cv.addEventListener('click',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(id==='cr'){const pin=PINS.find(p=>Math.hypot(p.x-x,p.y-y)<=11);if(pin){S.lock=S.lock&&Math.abs(Math.log2(S.lock/pin.f))<.01?null:pin.f;uiCursor();return}}
+   if(S.lock){S.lock=null;uiCursor()}});
+  cv.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const f=curF()||1000;S.cur=clamp(f*Math.pow(2,(e.key==='ArrowRight'?1:-1)/6),FMIN,FMAX);uiCursor();e.preventDefault()}else if(e.key==='Escape'){S.cur=null;S.lock=null;uiCursor()}})}
+ $('#ct').tabIndex=0;$('#cd').tabIndex=0;$('#cr').tabIndex=0;
+ bindTimeline();
+ document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('select,input,textarea'))return;if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();
+  if(e.key===' '&&!(e.target.tagName==='BUTTON')){Play.toggle();e.preventDefault()}
+  else if(k>='1'&&k<='4'){const id=IDS[+k-1];if(id)setMix(id)}
+  else if(k==='b'){if(S.ref){S.hear=S.hear==='ref'?'mix':'ref';uiHear()}}
+  else if(k==='l')setScope('live');else if(k==='s')setScope('sel');else if(k==='w')setScope('whole')});
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>refresh());
+ new ResizeObserver(()=>{if(V){drawStack();drawTimeline();drawCorr();GON.key='';drawGon()}}).observe($('#app'))}
+function bootUi(){buildTable();buildChips();bindControls();uiScope();uiHear();uiStatus();uiMixDots();requestAnimationFrame(loop)}
+bootUi();
+
+boot();
+</script>
+</body>
+</html>

@@ -17,4 +17,4 @@ Read at the start of every session; update at the end. Keep it short.
 - Then Phase 1, the engine spike (game plan, sessions 3 to 5).
 
 ## Waiting on the owner
-- `reference/draft.pdf` and `reference/demos/`.
+- `reference/draft.pdf` and the Deck demo (`reference/demos/`).

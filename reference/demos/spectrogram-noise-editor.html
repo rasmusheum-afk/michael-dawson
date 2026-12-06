@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Spectrogram Noise Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+
+
+:root{
+ --bg:#eceff3;--surface:#ffffff;--surface2:#f2f4f8;--ink:#12161d;--ink2:#566070;--line:#d3d9e2;--focus:#2f66d6;
+ --c0:#c9701a;--c1:#2f66d6;--c2:#0e9277;--c3:#b83f84;--c4:#7a5bd1;--c5:#8f7200;--c6:#5b6b7d;--warn:#d49a00;--bad:#d0392e;
+ --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --bg:#0e1116;--surface:#161a21;--surface2:#1c212a;--ink:#e8ebf0;--ink2:#9aa4b2;--line:#2b323d;--focus:#8fb0ff;
+ --c0:#f0a45a;--c1:#77a1ff;--c2:#3fd1b0;--c3:#f07cba;--c4:#b39bff;--c5:#e0c050;--c6:#a9b8c9;--warn:#f2b93b;--bad:#ff6b5e;color-scheme:dark}}
+:root[data-theme="dark"]{
+ --bg:#0e1116;--surface:#161a21;--surface2:#1c212a;--ink:#e8ebf0;--ink2:#9aa4b2;--line:#2b323d;--focus:#8fb0ff;
+ --c0:#f0a45a;--c1:#77a1ff;--c2:#3fd1b0;--c3:#f07cba;--c4:#b39bff;--c5:#e0c050;--c6:#a9b8c9;--warn:#f2b93b;--bad:#ff6b5e;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+#app{max-width:1040px;margin:0 auto;padding:16px 16px 36px;display:flex;flex-direction:column;gap:12px}
+h1{font:600 14px/1 var(--font);letter-spacing:.16em;text-transform:uppercase;margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.btn{font:500 13px var(--font);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px;min-height:36px;cursor:pointer}
+.btn:hover:not(:disabled):not([aria-pressed="true"]):not(.primary){background:var(--surface2)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn[aria-pressed="true"],.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.sm{min-height:28px;padding:3px 10px;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;color:var(--ink2);font:500 13px var(--font);padding:7px 14px;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:7px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{opacity:.4;cursor:default}
+.seg.mini button{padding:3px 10px;font-size:12px;min-height:28px}
+.seg kbd{font:500 10px var(--mono);opacity:.65}
+select{font:500 12px var(--font);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-height:28px}
+header.top{display:flex;flex-direction:column;gap:3px}
+header.top span{font-size:12px;color:var(--ink2)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px 16px;position:relative}
+.bar .btn.primary{min-width:84px}
+#heard{font-size:12px;color:var(--ink2);flex:1 1 150px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{font:500 12px var(--mono);color:var(--ink2);padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);margin-left:auto;width:210px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.status[data-s="busy"]{color:var(--ink)}
+.status[data-s="busy"]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:var(--ink);animation:pulse 1s ease-in-out infinite}
+.status[data-s="err"]{color:var(--ink);border-color:var(--bad)}
+@keyframes pulse{50%{opacity:.25}}
+.time{font:500 12px var(--mono);color:var(--ink2)}
+#prog{position:absolute;left:12px;right:12px;bottom:0;height:8px;cursor:pointer;touch-action:none}
+#prog::before{content:"";position:absolute;left:0;right:0;bottom:2px;height:3px;border-radius:2px;background:var(--line)}
+#prog i{position:absolute;left:0;bottom:2px;height:3px;border-radius:2px;background:var(--c1);width:0}
+.fdot{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2);flex:none;display:inline-block}
+.seg button[aria-pressed="true"] .fdot{border-color:var(--bg)}
+.fdot[data-s="busy"]{background:var(--warn);border-color:var(--warn);animation:pulse 1s ease-in-out infinite}
+.fdot[data-s="draft"]{background:linear-gradient(90deg,var(--warn) 50%,transparent 50%);border-color:var(--warn)}
+.fdot[data-s="final"]{background:var(--c2);border-color:var(--c2)}
+.fdot[data-s="stale"]{background:var(--ink2);border-color:var(--ink2);opacity:.55}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.tbg{display:inline-flex;align-items:center;gap:6px}
+.lab{font:600 11px var(--font);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.lab.sp{margin-left:10px}
+.amt{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}
+.amt input{width:110px;accent-color:var(--c1)}
+.amt span{font:500 12px var(--mono);color:var(--ink);min-width:3.6ch}
+.cnote,.lkdesc{margin:0;font-size:12px;color:var(--ink2)}
+.warnchip{margin:0;font-size:12px;padding:5px 10px;border:1px solid var(--warn);border-radius:8px;background:var(--surface2)}
+.gwrap{position:relative;border-radius:8px;background:var(--surface2);overflow:hidden}
+.gwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ro{margin:0;font-size:12px;color:var(--ink2);min-height:18px}
+.ro b{color:var(--ink);font-weight:500}
+.outbox{display:flex;align-items:center;gap:8px;background:var(--surface2);border-radius:8px;padding:6px 12px;font-size:12px;color:var(--ink2)}
+.outbox label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.help{font-size:12px;color:var(--ink2);display:flex;flex-wrap:wrap;gap:4px 16px}
+.help kbd{font:500 11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--surface);color:var(--ink)}
+@media (max-width:760px){.status{margin-left:0}}
+@media (max-width:520px){.lt .c100{display:none}#mixsel{display:grid;grid-template-columns:1fr 1fr;width:100%}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#app{padding:12px 12px 28px}.card{padding:12px}.knob{width:64px}.gwrap.pk{height:230px}}
+@media (prefers-reduced-motion:reduce){.status[data-s="busy"]::before,.fdot[data-s="busy"]{animation:none}}
+
+
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;gap:1px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.tl{font-size:11px;color:var(--ink2)}
+.tv{font:500 15px var(--mono);white-space:nowrap}
+.ts{font-size:12px;color:var(--ink2);line-height:1.35}
+.ts.warn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--warn)}
+.ts.warn{color:var(--ink)}
+:root{--nz:#4cc9f0;--ap:#ffc83d}
+.ed{display:flex;flex-direction:column;gap:10px;border-top:3px solid var(--c2)}
+.look{margin:0;font-size:13px;color:var(--ink2)}
+.look b{color:var(--ink);font-weight:500}
+.edwrap{display:flex;gap:8px;align-items:stretch}
+.sgc{position:relative;flex:1 1 auto;min-width:0;height:min(58vw,410px);min-height:270px;border-radius:8px;overflow:hidden;background:var(--surface2)}
+.sgc canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#sgo{outline-offset:-2px;cursor:crosshair;touch-action:none}
+#sgo.pan{touch-action:pan-y}
+.spc{flex:0 0 auto;width:clamp(96px,17%,168px);min-height:270px;border-radius:8px;background:var(--surface2);overflow:hidden;position:relative}
+.spc canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.disp{gap:8px 16px}
+.cbar{width:120px;height:10px;border-radius:5px;border:1px solid var(--line)}
+.leg{display:inline-flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2);margin-left:auto}
+.leg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.leg i.n{border-color:var(--nz);border-top-style:dashed}
+.leg i.a{border-color:var(--ap)}
+.leg i.m{border-color:var(--c1)}
+.leg i.mx{border-color:var(--c1);border-top-style:dotted}
+.leg i.o{border-color:var(--ink2)}
+.leg i.p{border-color:var(--c2)}
+.ctl{display:flex;flex-direction:column;gap:12px;border-top:3px solid var(--c1)}
+.cg2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start}
+.pnl{background:var(--surface2);border-radius:8px;padding:10px 12px;min-width:0}
+.pnl h3{margin:0 0 8px;font:600 11px var(--font);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.sl{display:grid;grid-template-columns:minmax(86px,.8fr) minmax(0,1.6fr) 62px;align-items:center;gap:2px 10px;padding:4px 0}
+.sl label{font-size:12.5px}
+.sl input[type=range]{width:100%;min-width:0;accent-color:var(--c1);margin:0;height:28px}
+.sl output{font:500 12px var(--mono);text-align:right;color:var(--ink)}
+.sl .d{grid-column:1/-1;font-size:11.5px;color:var(--ink2);margin-top:-3px}
+.sl.row2{grid-template-columns:minmax(86px,.8fr) 1fr}
+.tw{overflow-x:auto}
+.at{width:100%;border-collapse:collapse}
+.at th{font:600 11px var(--font);letter-spacing:.03em;color:var(--ink2);text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.at td{padding:3px 4px;border-bottom:1px solid var(--line);font:500 12.5px var(--mono)}
+.at tr.sel td{background:var(--surface)}
+.at tr:last-child td{border-bottom:0}
+.at input{width:7.2ch;font:500 12.5px var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 5px;min-height:28px}
+.at input.hzf{width:8.2ch}
+.at .nm{font:600 12px var(--font);white-space:nowrap}
+.at .nm i{display:inline-block;width:12px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.at .nm i.n{border-color:var(--nz);border-top-style:dashed}
+.at .nm i.a{border-color:var(--ap)}
+.at .nm button{all:unset;cursor:pointer;border-radius:4px;padding:2px 4px}
+.at .nm button:focus-visible{outline:2px solid var(--focus)}
+.at .x{font:500 12px var(--font);min-height:28px;padding:2px 8px}
+.empty{margin:0;font-size:12.5px;color:var(--ink2);padding:6px 2px}
+.vs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:center}
+@media (max-width:860px){.cg2{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.spc{display:none}.sl{grid-template-columns:78px minmax(0,1fr) 54px}.tiles{grid-template-columns:1fr}.leg{margin-left:0}#hear{display:grid;grid-template-columns:1fr 1fr;width:100%}.at th:nth-child(1),.at td:nth-child(1){position:sticky;left:0;background:var(--surface2)}.at tr.sel td:nth-child(1){background:var(--surface)}}
+.swn,.swa{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:2px}
+.swn{border-top-style:dashed;border-color:var(--nz)}
+.swa{border-color:var(--ap)}
+.seg button[aria-pressed="true"] .swn{border-color:#4cc9f0}
+.seg button[aria-pressed="true"] .swa{border-color:#c98a00}
+#heard{white-space:normal;overflow:visible;text-overflow:clip;flex:1 1 140px}
+.status{width:170px}.srcn{font-size:12px;color:var(--ink2)}.srcn b{color:var(--ink);font-weight:500}
+.src{gap:6px 12px}
+.ed.drop{outline:2px dashed var(--c2);outline-offset:3px}
+</style>
+</head>
+<body>
+<div id="app">
+ <header class="top"><h1>Spectrogram Noise Editor</h1><span id="sub">Mark where the noise is alone, and the editor subtracts that noise from the rest of the recording. A short piece recorded in a noisy room is loaded: hiss, 50 Hz hum, a fan, rumble and a 15.7 kHz whine.</span></header>
+
+ <section class="card bar" aria-label="Transport and audition">
+  <button class="btn primary" id="play" type="button" disabled>Play</button>
+  <div class="seg" id="hear" role="group" aria-label="What you hear and see">
+   <button type="button" data-v="orig" aria-pressed="true">Original</button>
+   <button type="button" data-v="proc" aria-pressed="false" disabled><span class="fdot" id="fdot" data-s="none"></span>Processed</button>
+   <button type="button" data-v="rem" aria-pressed="false" disabled>Removed noise</button>
+   <button type="button" data-v="clean" aria-pressed="false" disabled title="Demo only: the music as it was before the room noise was added">Clean source</button>
+  </div>
+  <span id="heard">The spectrogram shows what you are hearing.</span>
+  <span class="time" id="time">0:00.0 / 0:19.2</span>
+  <div class="status" id="status" role="status" data-s="busy">Starting…</div>
+  <div id="prog" role="presentation" title="Click to seek"><i></i></div>
+ </section>
+
+ <section class="card ed" aria-label="Spectrogram">
+  <div class="tb src"><span class="lab">Recording</span><span class="srcn" id="srcname"><b>Demo piece</b> (synthetic)</span><button type="button" class="btn sm" id="openb" disabled>Open your own audio…</button><button type="button" class="btn sm" id="backb" hidden>Back to the demo</button><input type="file" id="fileIn" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.oga,.flac,.opus" hidden><span class="srcn" id="srcnote">Or drop a file here. It is decoded in your browser and never uploaded.</span></div>
+  <div class="tb">
+   <span class="tbg"><span class="lab">Draw</span><div class="seg mini" id="tool" role="group" aria-label="Kind of area to draw"><button type="button" data-v="noise" aria-pressed="true"><span class="swn"></span>Noise sample <kbd>N</kbd></button><button type="button" data-v="apply" aria-pressed="false"><span class="swa"></span>Apply to <kbd>A</kbd></button></div></span>
+   <span class="tbg"><button type="button" class="btn sm" id="undo" disabled>Undo</button><button type="button" class="btn sm" id="redo" disabled>Redo</button><button type="button" class="btn sm" id="del" disabled>Delete area</button><button type="button" class="btn sm" id="touch" hidden aria-pressed="false">Draw with touch</button></span>
+   <span class="tbg" id="exwrap"><span class="lab sp">Try</span><div class="seg mini" id="ex" role="group" aria-label="Example set-ups"></div></span>
+  </div>
+  <p class="look" id="look"></p>
+  <div class="edwrap">
+   <div class="sgc"><canvas id="sg" aria-hidden="true"></canvas><canvas id="sgo" tabindex="0" role="application" aria-label="Spectrogram, time across and pitch up. Drag to draw an area, click an area to select it, drag its edges to resize it. With an area selected the arrow keys move it, shift and the arrow keys resize it, Delete removes it. The same areas are listed in the table below."></canvas></div>
+   <div class="spc"><canvas id="sp" role="img" aria-label="Spectrum at the playhead: original, processed and the measured noise model"></canvas></div>
+  </div>
+  <div class="tb disp">
+   <span class="tbg amt"><label for="floor" class="lab">Floor</label><input type="range" id="floor" min="-120" max="-60" step="1" value="-108"><span id="floorv">-108</span></span>
+   <span class="tbg amt"><label for="ceil" class="lab">Ceiling</label><input type="range" id="ceil" min="-60" max="0" step="1" value="-28"><span id="ceilv">-28</span></span>
+   <canvas class="cbar" id="cbar" aria-hidden="true" width="120" height="10"></canvas><span class="time">dB re a full-scale sine</span>
+   <span class="leg"><span><i class="n"></i>noise sample</span><span><i class="a"></i>apply to</span><span class="spl"><i class="o"></i>original</span><span class="spl"><i class="p"></i>shown</span><span class="spl"><i class="m"></i>noise model</span><span class="spl"><i class="mx"></i>extended</span></span>
+  </div>
+  <p class="ro" id="ro">Move over the spectrogram for the pitch and level under the pointer.</p>
+ </section>
+
+ <section class="card ctl" aria-label="Settings and results">
+  <div class="cg2">
+   <div class="pnl"><h3>Subtraction</h3><div id="sliders"></div></div>
+   <div><div class="tiles" id="tiles" aria-label="Results"></div></div>
+  </div>
+  <div class="pnl"><h3>Areas</h3><div class="tw" id="atw"></div></div>
+ </section>
+
+ <div class="help"><span><kbd>Space</kbd> play</span><span><kbd>N</kbd> <kbd>A</kbd> tool</span><span><kbd>1</kbd>–<kbd>4</kbd> audition</span><span><kbd>Delete</kbd> remove area</span><span><kbd>Ctrl</kbd> <kbd>Z</kbd> undo</span><span>The demo recording is synthetic and rendered in the page, offline: every change re-renders the whole 19 s file with a long-window STFT (a quick draft first, then the final). The “Clean source” and the signal-to-noise figure use the music as it was before the noise was added, which a real recording would not have. The page loads its fonts from Google Fonts.</span></div>
+</div>
+<script type="text/plain" id="matsrc">
+// ================= demo material: five channels (three mono, two stereo), 8 bars at 100 bpm =================
+const FS=48000,BPM=100,BEAT=60/BPM,BAR=4*BEAT,NS=Math.round(8*BAR*FS);
+const NOTE=n=>440*Math.pow(2,(n-69)/12);
+const CHORDS=[[57,60,64],[53,57,60],[48,52,55],[55,59,62]];
+function normRms(chs,target,peak){let e=0,n=0,pk=0;for(const c of chs){for(let i=0;i<c.length;i++){e+=c[i]*c[i];n++;const a=Math.abs(c[i]);if(a>pk)pk=a}}
+ const g=Math.min(target/Math.sqrt(e/n+1e-20),peak/(pk+1e-20));for(const c of chs)for(let i=0;i<c.length;i++)c[i]*=g}
+function edgeFade(chs){const n=Math.round(.004*FS);for(const c of chs)for(let i=0;i<n;i++){const g=i/n;c[i]*=g;c[c.length-1-i]*=g}}
+// oscillator with envelope using the two-term recurrence (cheap)
+function osc(buf,i0,n,f,amp,ph,env){const w=2*Math.PI*f/FS,k=2*Math.cos(w);let s1=Math.sin(ph-w),s0=Math.sin(ph);
+ for(let i=0;i<n;i++){const j=i0+i;if(j>=buf.length)break;buf[j]+=s0*amp*env(i);const s2=k*s0-s1;s1=s0;s0=s2}}
+function synthVoice(){
+ const x=new Float32Array(NS),rnd=D.rng(3),V={a:[[800,90,1],[1150,110,.5],[2900,140,.2]],o:[[450,80,1],[800,90,.45],[2830,140,.15]],e:[[400,70,1],[1600,100,.5],[2700,130,.2]],i:[[270,60,1],[2140,100,.4],[2950,140,.2]],u:[[325,70,1],[700,80,.35],[2700,140,.1]]};
+ const ph=[[[220,'a',.8],[262,'o',1.05]],[[294,'e',.9],[262,'a',.95]],[[330,'a',.6],[294,'e',.6],[262,'o',.65]],[[220,'u',.9],[247,'a',.95]],[[262,'o',.9],[330,'e',.95]],[[392,'a',.9],[330,'i',.95]],[[330,'o',.6],[294,'a',.6],[262,'o',.65]],[[220,'a',1.85]]];
+ for(let p=0;p<8;p++){const t0=p*BAR+.02,notes=ph[p],total=notes.reduce((s,n)=>s+n[2],0),f0n=notes.map(n=>n[0]),i0=Math.round(t0*FS),n=Math.round(total*FS);let phase=0;const y1=[0,0,0],y2=[0,0,0];
+  for(let i=0;i<n;i++){const t=i/FS;let acc=0,k=0;for(;k<notes.length-1&&t>=acc+notes[k][2];k++)acc+=notes[k][2];
+   const prev=k>0?f0n[k-1]:f0n[k],gl=k>0?clamp((t-acc)/.07,0,1):1,f0=prev*(1-gl)+f0n[k]*gl,f=f0*(1+.0115*Math.min(1,t/.35)*Math.sin(2*Math.PI*5.5*t+p)),dt=f/FS;phase+=dt;phase-=Math.floor(phase);
+   let s=2*phase-1;if(phase<dt){const q=phase/dt;s-=q+q-q*q-1}else if(phase>1-dt){const q=(phase-1)/dt;s-=q*q+q+q+1}
+   const vw=V[notes[k][1]],vp=k>0?V[notes[k-1][1]]:vw;let out=0;
+   for(let r=0;r<3;r++){const fr=vp[r][0]*(1-gl)+vw[r][0]*gl,bw=vw[r][1],rr=Math.exp(-Math.PI*bw/FS),a1=-2*rr*Math.cos(2*Math.PI*fr/FS),a2=rr*rr,y=(1-rr)*s-a1*y1[r]-a2*y2[r];y2[r]=y1[r];y1[r]=y;out+=y*vw[r][2]}
+   let v=out*Math.min(1,t/.03)*Math.min(1,(total-t)/.09);if(p%2===0&&t<.05)v+=(rnd()-.5)*Math.exp(-t*70)*.06;const j=i0+i;if(j<NS)x[j]+=v}}
+ edgeFade([x]);normRms([x],.11,.8);return{x}}
+function synthGuitar(){
+ const x=new Float32Array(NS),rnd=D.rng(9),ch=[[57,60,64,69,64,60,64,60],[53,57,60,65,60,57,60,57],[48,52,55,60,55,52,55,52],[55,59,62,67,62,59,62,59]];
+ for(let b=0;b<8;b++){const c=ch[Math.floor(b/2)];for(let k=0;k<8;k++){const f=NOTE(c[k]+(b%2&&k===3?12:0)),P=Math.max(2,Math.round(FS/f)),buf=new Float32Array(P);for(let i=0;i<P;i++)buf[i]=rnd()*2-1;
+   const i0=Math.round((b*BAR+k*BEAT/2)*FS),n=Math.round(1.6*FS);let pi=0;for(let i=0;i<n;i++){const o=buf[pi],nx=buf[(pi+1)%P];buf[pi]=.5*(o+nx)*.998;pi=(pi+1)%P;const j=i0+i;if(j<NS)x[j]+=o}}}
+ edgeFade([x]);normRms([x],.08,.8);return{x}}
+function synthBass(){
+ const x=new Float32Array(NS),roots=[45,41,36,43].map(n=>NOTE(n)),pat=[[0,1.4,1],[2,.9,1],[3.5,.45,2]];
+ for(let b=0;b<8;b++){const f0=roots[Math.floor(b/2)];for(const[bt,dur,oct]of pat){const f=f0*oct,i0=Math.round((b*BAR+bt*BEAT)*FS),n=Math.round(dur*BEAT*FS+.08*FS);let lp=0;const a=1-Math.exp(-2*Math.PI*420/FS),w=f/FS;let phs=0;
+   for(let i=0;i<n;i++){const t=i/FS,env=Math.min(1,t/.008)*Math.exp(-t*2.2)*Math.min(1,(n-i)/(.06*FS));phs+=w;phs-=Math.floor(phs);lp+=a*((2*phs-1)-lp);const v=(.55*lp+.7*Math.sin(2*Math.PI*phs))*env,j=i0+i;if(j<NS)x[j]+=v}}}
+ edgeFade([x]);normRms([x],.12,.8);return{x}}
+function synthPad(){
+ const L=new Float32Array(NS),R=new Float32Array(NS),part=[[1,1],[2,.5],[3,.32],[4,.2]];
+ for(let c=0;c<4;c++){const i0=Math.round(c*2*BAR*FS),n=Math.round(2*BAR*FS)+Math.round(.25*FS),ev=i=>{const t=i/FS;return Math.min(1,t/.35)*Math.min(1,(n-i)/(.3*FS))};
+  CHORDS[c].forEach((mn,ni)=>{const f=NOTE(mn);part.forEach(([h,a],pi)=>{
+   osc(L,i0,n,f*h*(1-.0014),a*.05,ni+pi,ev);osc(L,i0,n,f*h*(1+.0006),a*.03,ni*2+pi,ev);
+   osc(R,i0,n,f*h*(1+.0014),a*.05,ni*3+pi+1,ev);osc(R,i0,n,f*h*(1-.0006),a*.03,ni+pi*2,ev);
+   const cm=a*.055,ph0=ni*5+pi;osc(L,i0,n,f*h,cm,ph0,ev);osc(R,i0,n,f*h,cm,ph0,ev)})})}
+ // slow shimmer: opposite-phase amplitude motion left and right
+ for(let i=0;i<NS;i++){const t=i/FS,m=1+.18*Math.sin(2*Math.PI*.25*t);L[i]*=m;R[i]*=2-m}
+ edgeFade([L,R]);normRms([L,R],.07,.8);return{L,R}}
+function synthDrums(){
+ const L=new Float32Array(NS),R=new Float32Array(NS),rnd=D.rng(21);
+ const add=(i0,buf,gl,gr)=>{for(let i=0;i<buf.length;i++){const j=i0+i;if(j<NS){L[j]+=buf[i]*gl;R[j]+=buf[i]*gr}}};
+ const kick=(()=>{const n=Math.round(.35*FS),b=new Float32Array(n);let ph=0;for(let i=0;i<n;i++){const t=i/FS,f=45+110*Math.exp(-t/.03);ph+=2*Math.PI*f/FS;b[i]=Math.sin(ph)*Math.exp(-t/.13)*1.1+(i<60?.5*(1-i/60)*(rnd()-.5):0)}return b})();
+ const snare=(()=>{const n=Math.round(.3*FS),b=new Float32Array(n);let p=0;for(let i=0;i<n;i++){const t=i/FS,nz=rnd()*2-1,hp=nz-p;p=nz*.6;b[i]=hp*Math.exp(-t/.09)*.9+Math.sin(2*Math.PI*188*t)*Math.exp(-t/.06)*.5}return b})();
+ const hat=(open)=>{const n=Math.round((open?.22:.07)*FS),b=new Float32Array(n);let p1=0,p2=0;for(let i=0;i<n;i++){const t=i/FS,nz=rnd()*2-1,h1=nz-p1;p1=nz;const h2=h1-p2;p2=h1;b[i]=h2*Math.exp(-t/(open?.09:.018))*.5}return b};
+ const tom=(f)=>{const n=Math.round(.3*FS),b=new Float32Array(n);let ph=0;for(let i=0;i<n;i++){const t=i/FS;ph+=2*Math.PI*(f+f*.5*Math.exp(-t/.04))/FS;b[i]=Math.sin(ph)*Math.exp(-t/.14)*.9}return b};
+ const hc=hat(false),ho=hat(true),pl=(p)=>[Math.cos((p+1)*Math.PI/4),Math.sin((p+1)*Math.PI/4)];
+ for(let b=0;b<8;b++){const T=b*BAR;
+  for(const bt of[0,2,2.5])add(Math.round((T+bt*BEAT)*FS),kick,.7,.7);
+  for(const bt of[1,3]){const i0=Math.round((T+bt*BEAT)*FS);add(i0,snare,.62,.62);
+   // snare room: decorrelated noise, wide
+   const n=Math.round(.35*FS);for(let i=0;i<n;i++){const t=i/FS,e=Math.exp(-t/.12)*.10,j=i0+i;if(j<NS){L[j]+=(rnd()*2-1)*e;R[j]+=(rnd()*2-1)*e}}}
+  for(let k=0;k<8;k++){const g=pl(k%2?.55:-.55),open=k===7;add(Math.round((T+k*BEAT/2)*FS),open?ho:hc,g[0]*(k%2?.7:1),g[1]*(k%2?.7:1))}
+  if(b===7){[[3,150],[3.25,125],[3.5,100],[3.75,80]].forEach(([bt,f],q)=>{const g=pl(-.7+q*.46);add(Math.round((T+bt*BEAT)*FS),tom(f),g[0]*.9,g[1]*.9)})}}
+ edgeFade([L,R]);normRms([L,R],.1,.85);return{L,R}}
+function synthAll(){return[synthVoice(),synthGuitar(),synthBass(),synthPad(),synthDrums()]}
+
+// ================= demo material: a short musical piece (five stems from synth.js) recorded in a noisy room =================
+// The piece opens and closes on bare room noise, so there is always a clean place to take a noise sample from.
+// Noise: tape-style hiss, 50 Hz mains hum with harmonics, a fan band, low rumble and a 15.7 kHz whine.
+// Pure functions. makeSource(i) builds one stem, makeMix(srcs) returns the clean mix, the noise and their sum.
+const ARR=[
+ [-120,-120,-14,-6,-3,-22,-2,-120],   // voice
+ [-120,-11,-8,-6,-3,-120,-1,-10],    // guitar
+ [-120,-120,-7,-4,0,-120,-1,-120],    // bass
+ [-120,-12,-12,-10,-11,-9,-9,-6],     // pad
+ [-120,-120,-120,-14,0,-120,0,-120]]; // drums
+const PAN=[0,-.35,0,null,null];       // mono stems; the pad and the drums are already stereo
+const FADE0=17.3,FADE1=18.1;          // the music is gone by 18.1 s, the last second is room only
+const ss_=t=>{t=t<0?0:t>1?1:t;return t*t*(3-2*t)};
+function arrDb(lv,i){const t=i/FS,b=Math.floor(t/BAR),u=t-b*BAR,n=lv.length,h=.15,cur=lv[b%n];
+ if(u<h){const w=ss_(.5+.5*u/h);return lv[(b+n-1)%n]*(1-w)+cur*w}
+ if(u>BAR-h){const w=ss_(.5*(u-(BAR-h))/h);return cur*(1-w)+lv[(b+1)%n]*w}
+ return cur}
+const SYNTHS=()=>[synthVoice,synthGuitar,synthBass,synthPad,synthDrums];
+function makeSource(i){return SYNTHS()[i]()}
+const dbl=d=>Math.pow(10,d/20);
+function normTo(chs,rms){let e=0,n=0;for(const c of chs){for(let i=0;i<c.length;i++)e+=c[i]*c[i];n+=c.length}const g=rms/Math.sqrt(e/n+1e-30);for(const c of chs)for(let i=0;i<c.length;i++)c[i]*=g}
+function whiteN(n,seed){const r=D.rng(seed),x=new Float32Array(n);for(let i=0;i<n;i+=2){let u=r();if(u<1e-9)u=1e-9;const m=Math.sqrt(-2*Math.log(u)),a=2*Math.PI*r();x[i]=m*Math.cos(a);if(i+1<n)x[i+1]=m*Math.sin(a)}return x}
+function noiseBand(n,seed,steps){const x=whiteN(n,seed);for(const[t,f,q]of steps)D.biquadRun(x,D.biquad(t,f,FS,q));return x}
+// stationary room noise: returns {L,R}, all components at fixed levels, no motion
+function makeNoise(n){
+ const hissL=noiseBand(n,101,[['hp',180,.7]]),hissR=noiseBand(n,102,[['hp',180,.7]]);
+ const hiss=[hissL,hissR];normTo(hiss,dbl(-50));
+ // fan: partly shared between the channels
+ const fc=whiteN(n,201),fl=whiteN(n,202),fr=whiteN(n,203),a=Math.SQRT1_2,fanL=new Float32Array(n),fanR=new Float32Array(n);
+ for(let i=0;i<n;i++){fanL[i]=a*fc[i]+a*fl[i];fanR[i]=a*fc[i]+a*fr[i]}
+ for(const x of[fanL,fanR]){D.biquadRun(x,D.biquad('hp',230,FS,.8));D.biquadRun(x,D.biquad('hp',230,FS,.8));D.biquadRun(x,D.biquad('lp',820,FS,1.3));D.biquadRun(x,D.biquad('lp',1100,FS,.9))}
+ normTo([fanL,fanR],dbl(-49));
+ // rumble: below about 50 Hz, nearly mono
+ const rc=whiteN(n,301),rl=whiteN(n,302),rr=whiteN(n,303),rmbL=new Float32Array(n),rmbR=new Float32Array(n);
+ for(let i=0;i<n;i++){rmbL[i]=.95*rc[i]+.31*rl[i];rmbR[i]=.95*rc[i]+.31*rr[i]}
+ for(const x of[rmbL,rmbR]){D.biquadRun(x,D.biquad('lp',55,FS,.7));D.biquadRun(x,D.biquad('lp',55,FS,.7));D.biquadRun(x,D.biquad('hp',14,FS,.7))}
+ normTo([rmbL,rmbR],dbl(-45));
+ const L=new Float32Array(n),R=new Float32Array(n);
+ for(let i=0;i<n;i++){L[i]=hiss[0][i]+fanL[i]+rmbL[i];R[i]=hiss[1][i]+fanR[i]+rmbR[i]}
+ // mains hum: 50 Hz and harmonics (amplitude in dB re full scale), a little weaker and phase shifted in the right channel
+ const hum=[[50,-50],[100,-49],[150,-58],[200,-56],[250,-65],[300,-63],[350,-71],[400,-69],[450,-75],[500,-75]];
+ const humEnv=()=>1;
+ hum.forEach(([f,d],k)=>{osc(L,0,n,f,dbl(d),k*1.7+.3,humEnv);osc(R,0,n,f,dbl(d)*.88,k*1.7+.3+.5,humEnv)});
+ // switching-supply whine at 15.7 kHz and a faint subharmonic
+ osc(L,0,n,15700,dbl(-56),.4,humEnv);osc(R,0,n,15700,dbl(-56),1.1,humEnv);
+ osc(L,0,n,7850,dbl(-71),2.2,humEnv);osc(R,0,n,7850,dbl(-71),2.9,humEnv);
+ return{L,R}}
+function makeMix(srcs){
+ const n=NS,cL=new Float32Array(n),cR=new Float32Array(n);
+ for(let s=0;s<5;s++){const o=srcs[s],lv=ARR[s],env=new Float32Array(n);for(let k=0;k<n;k++)env[k]=dbl(arrDb(lv,k));
+  if(o.x){const p=PAN[s],gl=Math.cos((p+1)*Math.PI/4),gr=Math.sin((p+1)*Math.PI/4);for(let k=0;k<n;k++){const v=o.x[k]*env[k];cL[k]+=v*gl;cR[k]+=v*gr}}
+  else for(let k=0;k<n;k++){cL[k]+=o.L[k]*env[k];cR[k]+=o.R[k]*env[k]}}
+ // the music ends before the file does
+ const f0=Math.round(FADE0*FS),f1=Math.round(FADE1*FS);
+ for(let k=f0;k<n;k++){const g=k>=f1?0:.5+.5*Math.cos(Math.PI*(k-f0)/(f1-f0));cL[k]*=g;cR[k]*=g}
+ // level of the music while it plays: -20 dB RMS between 2.4 s and 17 s, kept below -2 dB peak
+ const a=Math.round(2.4*FS),b=Math.round(17*FS);let e=0,pk=0;for(let k=a;k<b;k++){e+=cL[k]*cL[k]+cR[k]*cR[k]}for(let k=0;k<n;k++)pk=Math.max(pk,Math.abs(cL[k]),Math.abs(cR[k]));
+ const g=Math.min(dbl(-20)/Math.sqrt(e/(2*(b-a))+1e-30),dbl(-2)/(pk+1e-30));
+ for(let k=0;k<n;k++){cL[k]*=g;cR[k]*=g}
+ const N=makeNoise(n),xL=new Float32Array(n),xR=new Float32Array(n);
+ for(let k=0;k<n;k++){xL[k]=cL[k]+N.L[k];xR[k]=cR[k]+N.R[k]}
+ return{cL,cR,nL:N.L,nR:N.R,xL,xR}}
+
+</script>
+<script>
+// Small DSP helpers for the demo material (random numbers and biquads). Evaluated on the main thread and inside workers.
+function DSP(){
+"use strict";
+const TAU=Math.PI*2;
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+function biquad(type,fc,fs,Q){const w=TAU*fc/fs,cw=Math.cos(w),sw=Math.sin(w),al=sw/(2*Q);let b0,b1,b2;
+ if(type==='lp'){b0=(1-cw)/2;b1=1-cw;b2=b0}else{b0=(1+cw)/2;b1=-(1+cw);b2=b0}const a0=1+al;return[b0/a0,b1/a0,b2/a0,-2*cw/a0,(1-al)/a0]}
+function biquadRun(x,c){let x1=0,x2=0,y1=0,y2=0;for(let i=0;i<x.length;i++){const xi=x[i],y=c[0]*xi+c[1]*x1+c[2]*x2-c[3]*y1-c[4]*y2;x2=x1;x1=xi;y2=y1;y1=y;x[i]=y}return x}
+return{rng,biquad,biquadRun}}
+function collectBuffers(o,t){if(!o||typeof o!=='object')return;if(ArrayBuffer.isView(o)){if(t.indexOf(o.buffer)<0)t.push(o.buffer);return}if(Array.isArray(o)){for(const v of o)collectBuffers(v,t);return}for(const k in o)collectBuffers(o[k],t)}
+
+
+// ================= Spectrogram noise editor: DSP =================
+// Offline, whole-file STFT noise subtraction. Evaluated on the main thread and, through toString(), inside workers.
+//  1. noise model: per-bin noise power measured in the user's noise areas (robust mean over frames), tonal-aware light smoothing,
+//     log-frequency interpolation across pitches that were not sampled
+//  2. gain: decision-directed a priori SNR with a time constant, MMSE log-spectral amplitude gain, a second pass (two-step) that removes
+//     the one-frame lag at onsets, gain floor from the chosen reduction, optional frequency smoothing against time aliasing
+//  3. render mask: raised-cosine feathered rectangles in time and pitch; the applied gain is G^M, so the edges fade instead of cutting
+//  4. weighted overlap-add (Hann analysis and synthesis, hop N/8) on a mirror-padded signal; only the change is added back, so audio
+//     outside the mask is returned bit-exact
+function NRDSP(){
+"use strict";
+const TAU=Math.PI*2,FS=48000;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+// ---------- FFT (radix 2, Float64) ----------
+const twc={};
+function tw(n){let t=twc[n];if(t)return t;const h=n>>1,c=new Float64Array(h),s=new Float64Array(h);for(let i=0;i<h;i++){const a=-TAU*i/n;c[i]=Math.cos(a);s[i]=Math.sin(a)}return twc[n]=[c,s]}
+function fft(re,im,inv){const n=re.length;
+ for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ const[c,s]=tw(n);
+ for(let len=2;len<=n;len<<=1){const half=len>>1,step=n/len;
+  for(let i=0;i<n;i+=len){for(let k=0,ti=0;k<half;k++,ti+=step){const wr=c[ti],wi=inv?-s[ti]:s[ti],a=i+k,b=a+half,xr=re[b]*wr-im[b]*wi,xi=re[b]*wi+im[b]*wr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi}}}
+ if(inv){const f=1/n;for(let i=0;i<n;i++){re[i]*=f;im[i]*=f}}}
+const winC={};
+function hann(N){let w=winC[N];if(w)return w;w=new Float64Array(N);for(let i=0;i<N;i++)w[i]=.5-.5*Math.cos(TAU*i/N);return winC[N]=w}
+
+// ---------- exponential integral for the log-spectral amplitude gain (Abramowitz and Stegun 5.1.53 and 5.1.56) ----------
+function e1(x){
+ if(x<=1){return -Math.log(x)+(-.57721566+x*(.99999193+x*(-.24991055+x*(.05519968+x*(-.00976004+x*.00107857)))))}
+ const x2=x*x;return Math.exp(-x)/x*((x2+2.334733*x+.250621)/(x2+3.330657*x+1.681534))}
+function lsaGain(xi,gam){const a=xi/(1+xi),v=a*gam;if(v>40)return a;const g=a*Math.exp(.5*e1(Math.max(v,1e-12)));return g>1?1:g}
+
+// ---------- framing ----------
+// frame m covers padded samples [m*hop, m*hop+N); padded index i is original index i-N, mirrored beyond the ends
+function nFrames(n,N,hop){return Math.floor((N+n-1)/hop)+1}
+function mirrorPad(x,N,nfr,hop){const n=x.length,Lp=(nfr-1)*hop+N,y=new Float32Array(Lp),per=Math.max(1,2*(n-1));
+ for(let i=0;i<Lp;i++){let j=i-N;j=((j%per)+per)%per;if(j>=n)j=per-j;y[i]=x[j]}return y}
+const frameT=(m,N,hop)=>(m*hop+N/2-N)/FS;            // centre time in seconds
+function fwd2(xl,xr,s,N,win,re,im){for(let i=0;i<N;i++){const w=win[i];re[i]=xl[s+i]*w;im[i]=xr[s+i]*w}fft(re,im,false)}
+const smooth=(d,w)=>{if(w<=1e-9)return d>=0?1:0;if(d<=-w*.5)return 0;if(d>=w*.5)return 1;return .5+.5*Math.sin(Math.PI*d/w)};
+
+// ---------- display spectrogram: log frequency rows, dB re a full-scale sine, stored as bytes over -120..0 dB ----------
+const DBMIN=-120;
+function rowMap(rows,Nd,fmin,fmax){const nb=Nd/2+1,df=FS/Nd,k0=new Int32Array(rows),k1=new Int32Array(rows),fr=new Float32Array(rows);
+ for(let r=0;r<rows;r++){const lo=fmin*Math.pow(fmax/fmin,r/rows)/df,hi=fmin*Math.pow(fmax/fmin,(r+1)/rows)/df;
+  const a=Math.max(1,Math.ceil(lo)),b=Math.min(nb-1,Math.ceil(hi)-1);
+  if(b>=a&&hi-lo>=1){k0[r]=a;k1[r]=b;fr[r]=-1}else{const kc=clamp((lo+hi)/2,1,nb-2),i=Math.floor(kc);k0[r]=i;k1[r]=i+1;fr[r]=kc-i}}
+ return{k0,k1,fr}}
+// a minus b (b optional): the removed noise is x minus the processed signal
+function specDisplay(aL,aR,bL,bR,cols,rows,Nd,fmin,fmax){
+ const n=aL.length,win=hann(Nd),nb=Nd/2+1,re=new Float64Array(Nd),im=new Float64Array(Nd),rm=rowMap(rows,Nd,fmin,fmax),out=new Uint8Array(cols*rows),P=new Float64Array(nb),ref=(Nd/4)*(Nd/4),per=Math.max(1,2*(n-1));
+ for(let c=0;c<cols;c++){
+  const s0=Math.round((c+.5)*n/cols-Nd/2);
+  for(let i=0;i<Nd;i++){let j=s0+i;j=((j%per)+per)%per;if(j>=n)j=per-j;const w=win[i];re[i]=(bL?aL[j]-bL[j]:aL[j])*w;im[i]=(bR?aR[j]-bR[j]:aR[j])*w}
+  fft(re,im,false);
+  for(let k=0;k<nb;k++){const k2=(Nd-k)&(Nd-1),xlr=(re[k]+re[k2])*.5,xli=(im[k]-im[k2])*.5,xrr=(im[k]+im[k2])*.5,xri=-(re[k]-re[k2])*.5;P[k]=(xlr*xlr+xli*xli+xrr*xrr+xri*xri)*.5/ref}
+  for(let r=0;r<rows;r++){let db;const a=rm.k0[r],b=rm.k1[r];
+   if(rm.fr[r]<0){let s=0;for(let k=a;k<=b;k++)s+=P[k];db=10*Math.log10(s/(b-a+1)+1e-13)}
+   else{const d0=10*Math.log10(P[a]+1e-13),d1=10*Math.log10(P[b]+1e-13);db=d0+(d1-d0)*rm.fr[r]}
+   out[r*cols+c]=clamp(Math.round((db-DBMIN)/-DBMIN*255),0,255)}}
+ return out}
+
+// ---------- noise model ----------
+// frames lying inside the noise areas, with the bins each of them is allowed to contribute to
+function regionBins(r,N){const nb=N/2+1,df=FS/N;let k0=Math.ceil(r.f0/df),k1=Math.floor(r.f1/df);if(k1<k0){k0=k1=Math.round((r.f0+r.f1)/2/df)}
+ // the bottom and top rows of the display stand for everything below 20 Hz and above 22 kHz
+ if(r.f0<=20.5)k0=0;if(r.f1>=21900)k1=nb-1;return[clamp(k0,0,nb-1),clamp(k1,0,nb-1)]}
+function collectFrames(L,R,regs,N,hop){
+ const n=L.length,nfr=nFrames(n,N,hop),nb=N/2+1,win=hann(N),sel=[],cov=[];
+ const xl=mirrorPad(L,N,nfr,hop),xr=mirrorPad(R,N,nfr,hop),flag=new Int32Array(nfr).fill(-1);
+ const frames=[];   // frame index and the list of regions it belongs to
+ regs.forEach((r,ri)=>{const a=r.t0*FS,b=r.t1*FS;let list=[];
+  for(let m=0;m<nfr;m++){const st=m*hop-N;if(st>=a&&st+N<=b)list.push(m)}
+  if(!list.length){for(let m=0;m<nfr;m++){const tc=m*hop-N/2;if(tc>=a&&tc<=b)list.push(m)}}
+  for(const m of list){if(flag[m]<0){flag[m]=frames.length;frames.push({m,rs:[]})}frames[flag[m]].rs.push(ri)}});
+ let stride=1;if(frames.length>700)stride=Math.ceil(frames.length/700);
+ const use=frames.filter((f,i)=>i%stride===0),nu=use.length,PL=new Float32Array(nu*nb),PR=new Float32Array(nu*nb),C=new Uint8Array(nu*nb),re=new Float64Array(N),im=new Float64Array(N);
+ const rb=regs.map(r=>regionBins(r,N));
+ use.forEach((f,u)=>{fwd2(xl,xr,f.m*hop,N,win,re,im);const o=u*nb;
+  for(let k=0;k<nb;k++){const k2=(N-k)&(N-1),xlr=(re[k]+re[k2])*.5,xli=(im[k]-im[k2])*.5,xrr=(im[k]+im[k2])*.5,xri=-(re[k]-re[k2])*.5;PL[o+k]=xlr*xlr+xli*xli;PR[o+k]=xrr*xrr+xri*xri}
+  for(const ri of f.rs){const[a,b]=rb[ri];for(let k=a;k<=b;k++)C[o+k]=1}});
+ return{nu,nb,PL,PR,C,stride,total:frames.length}}
+const CAPK=4,CAPBIAS=1-Math.exp(-CAPK*Math.LN2);   // exponential data: the median is ln2 times the mean; the cap is 4 medians
+function robustMean(v,cnt){const a=v.slice(0,cnt).sort(),med=cnt&1?a[(cnt-1)>>1]:.5*(a[cnt/2-1]+a[cnt/2]),cap=CAPK*med;let s=0;for(let i=0;i<cnt;i++)s+=a[i]>cap?cap:a[i];return s/cnt/CAPBIAS}
+// returns per-bin power of both channels, which bins were measured, and how many independent frames stand behind them
+function estimate(L,R,regs,N,hop,opt){
+ const nb=N/2+1,minF=opt.minFrames||3,cf=collectFrames(L,R,regs,N,hop),{nu,PL,PR,C}=cf;
+ const lamL=new Float64Array(nb),lamR=new Float64Array(nb),meas=new Uint8Array(nb),neff=new Float32Array(nb),bufL=new Float64Array(nu),bufR=new Float64Array(nu);
+ for(let k=0;k<nb;k++){let c=0;for(let u=0;u<nu;u++)if(C[u*nb+k]){bufL[c]=PL[u*nb+k];bufR[c]=PR[u*nb+k];c++}
+  if(c>=minF){lamL[k]=robustMean(bufL,c);lamR[k]=robustMean(bufR,c);meas[k]=1;neff[k]=c*cf.stride*hop/N}}
+ // tonal-aware smoothing: a bin that agrees with its neighbours (as noise does) is averaged with them, a line or a skirt is left alone
+ const sm=(lam)=>{const o=new Float64Array(nb);
+  for(let k=0;k<nb;k++){if(!meas[k]){o[k]=lam[k];continue}let s=0,w=0;for(let d=-2;d<=2;d++){const j=k+d;if(j<0||j>=nb||!meas[j])continue;const q=3-Math.abs(d);s+=q*lam[j];w+=q}
+   const m=s/w,dd=Math.abs(10*Math.log10((lam[k]+1e-30)/(m+1e-30))),a=clamp((4-dd)/2,0,1);o[k]=Math.exp(a*Math.log(m+1e-30)+(1-a)*Math.log(lam[k]+1e-30))}return o};
+ const sL=sm(lamL),sR=sm(lamR);
+ // extend: log-frequency interpolation in dB between measured bins, flat beyond the outermost ones; off means no model there
+ const act=new Uint8Array(nb),ext=new Uint8Array(nb);let first=-1,last=-1;for(let k=0;k<nb;k++)if(meas[k]){if(first<0)first=k;last=k}
+ if(first>=0){
+  const lf=k=>Math.log2(Math.max(k,.5));
+  const reach=opt.extend>0?opt.extend:0;   // octaves beyond a measured bin that the model may be extended; farther bins are left alone
+  const fill=(lam,mark)=>{let p=-1;for(let k=0;k<nb;k++){if(meas[k]){p=k;continue}
+    let q=-1;for(let j=k+1;j<nb;j++)if(meas[j]){q=j;break}
+    let v;if(p>=0&&q>=0){const a=Math.log(lam[p]),b=Math.log(lam[q]),t=(lf(k)-lf(p))/(lf(q)-lf(p));v=Math.exp(a+(b-a)*t)}else if(p>=0)v=lam[p];else v=lam[q];
+    lam[k]=v;if(mark){const d=Math.min(p>=0?lf(k)-lf(p):1e9,q>=0?lf(q)-lf(k):1e9);if(d<=reach)act[k]=1}}};
+  for(let k=0;k<nb;k++)if(meas[k])act[k]=1;
+  fill(sL,true);fill(sR,false);
+  for(let k=0;k<nb;k++)ext[k]=meas[k]?0:1}
+ let nm=[];for(let k=0;k<nb;k++)if(meas[k])nm.push(neff[k]);nm.sort((a,b)=>a-b);
+ return{lamL:sL,lamR:sR,meas,act,ext,neff:nm.length?nm[nm.length>>1]:0,cover:nm.length/nb,frames:cf.total,used:cf.nu}}
+
+// ---------- the render ----------
+function maskTables(regs,N,P){const nb=N/2+1,df=FS/N,out=[],wS=P.fpitch;
+ for(const r of regs){const ff=new Float32Array(nb);for(let k=0;k<nb;k++){const f=Math.max(k,.5)*df;ff[k]=smooth(12*Math.log2(f/r.f0),wS)*smooth(12*Math.log2(r.f1/f),wS)}out.push({r,ff})}
+ return out}
+function render(L,R,regs,P){
+ const n=L.length,N=P.N,hop=P.hop,nb=N/2+1,nfr=nFrames(n,N,hop),win=hann(N),norm=.375*N/hop;
+ const nreg=regs.filter(r=>r.kind==='noise'),areg=regs.filter(r=>r.kind==='apply');
+ const est=nreg.length?estimate(L,R,nreg,N,hop,P):null;
+ if(!est)return{yL:Float32Array.from(L),yR:Float32Array.from(R),est:null};
+ const xl=mirrorPad(L,N,nfr,hop),xr=mirrorPad(R,N,nfr,hop),oL=new Float64Array(xl.length),oR=new Float64Array(xl.length),re=new Float64Array(N),im=new Float64Array(N);
+ const sens=Math.pow(10,P.sens/10),floor=Math.pow(10,-P.reduction/20),xmin=floor*floor,bk=new Float64Array(nb);for(let k=0;k<nb;k++){const f=Math.max(k,.5)*FS/N;bk[k]=Math.exp(-hop/FS/(P.tau/1000*(1+(P.lfSlow!=null?P.lfSlow:.5)*clamp(Math.log2(400/f),0,3))))}
+ const ex=P.expand!=null?P.expand:Math.max(1,(P.reduction-6)/8),mt=P.scope==='areas'?maskTables(areg,N,P):null,mv=new Float32Array(nb),GL=new Float64Array(nb),GR=new Float64Array(nb),SL=new Float64Array(nb),SR=new Float64Array(nb);
+ const A1=new Float64Array(nb),A2=new Float64Array(nb),act=est.act,lamL=est.lamL,lamR=est.lamR,linked=!!P.linked,tsnr=P.tsnr!==false,smf=P.smoothF===true;
+ const XLr=new Float64Array(nb),XLi=new Float64Array(nb),XRr=new Float64Array(nb),XRi=new Float64Array(nb);
+ for(let m=0;m<nfr;m++){
+  fwd2(xl,xr,m*hop,N,win,re,im);
+  for(let k=0;k<nb;k++){const k2=(N-k)&(N-1);XLr[k]=(re[k]+re[k2])*.5;XLi[k]=(im[k]-im[k2])*.5;XRr[k]=(im[k]+im[k2])*.5;XRi[k]=-(re[k]-re[k2])*.5}
+  // gains
+  for(let k=0;k<nb;k++){
+   if(!act[k]){GL[k]=GR[k]=1;continue}const beta=bk[k];
+   const pl=XLr[k]*XLr[k]+XLi[k]*XLi[k],pr=XRr[k]*XRr[k]+XRi[k]*XRi[k];
+   if(linked){const g=(pl+pr)/((lamL[k]+lamR[k])*sens+1e-30);let xi=beta*A1[k]+(1-beta)*Math.max(g-1,0);if(xi<xmin)xi=xmin;
+    let G=lsaGain(xi,g);if(tsnr){const x2=G*G*g;G=x2/(1+x2)}if(G<.5)G=.5*Math.pow(G*2,ex);if(G<floor)G=floor;A1[k]=G*G*g;GL[k]=GR[k]=G}
+   else{const gl=pl/(lamL[k]*sens+1e-30),gr=pr/(lamR[k]*sens+1e-30);
+    let xl_=beta*A1[k]+(1-beta)*Math.max(gl-1,0),xr_=beta*A2[k]+(1-beta)*Math.max(gr-1,0);if(xl_<xmin)xl_=xmin;if(xr_<xmin)xr_=xmin;
+    let a=lsaGain(xl_,gl),b=lsaGain(xr_,gr);if(tsnr){let x2=a*a*gl;a=x2/(1+x2);x2=b*b*gr;b=x2/(1+x2)}if(a<.5)a=.5*Math.pow(a*2,ex);if(b<.5)b=.5*Math.pow(b*2,ex);if(a<floor)a=floor;if(b<floor)b=floor;A1[k]=a*a*gl;A2[k]=b*b*gr;GL[k]=a;GR[k]=b}}
+  // light smoothing of the gain over frequency (limits the time-domain length of the filter)
+  if(smf){let pl=GL[0],pr=GR[0];for(let k=1;k<nb-1;k++){const cl=GL[k],cr=GR[k];GL[k]=.25*pl+.5*cl+.25*GL[k+1];GR[k]=.25*pr+.5*cr+.25*GR[k+1];pl=cl;pr=cr}}
+  // render mask for this frame
+  const tc=frameT(m,N,hop);let any=false;
+  if(!mt){mv.fill(1);any=true}
+  else{mv.fill(0);for(const t of mt){const ft=smooth(tc-t.r.t0,P.ftime/1000)*smooth(t.r.t1-tc,P.ftime/1000);if(ft<1e-4)continue;const ff=t.ff;for(let k=0;k<nb;k++){const v=ft*ff[k];if(v>mv[k]){mv[k]=v;any=true}}}}
+  if(!any)continue;
+  // change only: (G^M - 1) times the spectrum, packed back into one complex frame (left real, right imaginary)
+  for(let k=0;k<nb;k++){const M=mv[k];let dl=0,dr=0;
+   if(M>0){dl=(M>=.9999?GL[k]:Math.exp(M*Math.log(GL[k])))-1;dr=linked?dl:((M>=.9999?GR[k]:Math.exp(M*Math.log(GR[k])))-1);}
+   const ylr=dl*XLr[k],yli=dl*XLi[k],yrr=dr*XRr[k],yri=dr*XRi[k];
+   re[k]=ylr-yri;im[k]=yli+yrr;if(k>0&&k<nb-1){const k2=N-k;re[k2]=ylr+yri;im[k2]=-yli+yrr}}
+  fft(re,im,true);
+  const s=m*hop;for(let i=0;i<N;i++){const w=win[i];oL[s+i]+=re[i]*w;oR[s+i]+=im[i]*w}}
+ const yL=new Float32Array(n),yR=new Float32Array(n),g=1/norm;
+ for(let i=0;i<n;i++){yL[i]=L[i]+oL[i+N]*g;yR[i]=R[i]+oR[i+N]*g}
+ return{yL,yR,est}}
+
+// ---------- measurements ----------
+function energyDb(a,b,i0,i1){let e=0;for(let i=i0;i<i1;i++){const d=b?a[i]-b[i]:a[i];e+=d*d}return e}
+// energy inside the noise areas, from the STFT of a signal (the same frames and bins the model was taken from)
+function areaEnergy(L,R,regs,N,hop){const cf=collectFrames(L,R,regs,N,hop);let e=0;for(let u=0;u<cf.nu;u++)for(let k=0;k<cf.nb;k++)if(cf.C[u*cf.nb+k])e+=cf.PL[u*cf.nb+k]+cf.PR[u*cf.nb+k];return e/Math.max(1,cf.nu)}
+// the model as display rows (dB re full-scale sine at display size Nd): value, measured flag
+function modelRows(est,N,rows,Nd,fmin,fmax){const nb=N/2+1,df=FS/N,val=new Float32Array(rows),meas=new Uint8Array(rows),cv=new Uint8Array(rows),refd=(Nd/4)*(Nd/4);
+ for(let r=0;r<rows;r++){const fc=fmin*Math.pow(fmax/fmin,(r+.5)/rows),kc=clamp(fc/df,0,nb-1),i=Math.min(nb-2,Math.floor(kc)),t=kc-i;
+  const p=.5*(est.lamL[i]+est.lamR[i]),q=.5*(est.lamL[i+1]+est.lamR[i+1]),a=10*Math.log10(p+1e-30),b=10*Math.log10(q+1e-30),db=a+(b-a)*t;
+  // power per bin scales with the window length; refer it to the display size
+  val[r]=db+10*Math.log10(Nd/N)-10*Math.log10(refd);meas[r]=est.meas[Math.round(kc)]?1:0;cv[r]=est.act[Math.round(kc)]?1:0}
+ return{val,meas,cv}}
+
+// ---------- jobs (worker entry) ----------
+const ROWS=360,COLS=1200,NDISP=4096,FMIN=20,FMAX=22000;
+function job(m,store){
+ if(m.kind==='spec'){const a=store[m.a+':L'],b=store[m.a+':R'],c=m.b?store[m.b+':L']:null,d=m.b?store[m.b+':R']:null;
+  return{q:specDisplay(a,b,c,d,COLS,ROWS,NDISP,FMIN,FMAX),cols:COLS,rows:ROWS}}
+ if(m.kind==='render'){
+  const x=store['x:L'],y=store['x:R'],t0=Date.now(),r=render(x,y,m.regions,m.params),out={yL:r.yL,yR:r.yR};
+  if(r.est){const N=m.params.N,hop=m.params.hop,nreg=m.regions.filter(g=>g.kind==='noise'),mr=modelRows(r.est,N,ROWS,NDISP,FMIN,FMAX);
+   // the reduction is measured where the subtraction really happens: the parts of the samples that lie inside the apply areas
+   let meas=nreg;if(m.params.scope==='areas'){meas=[];for(const n of nreg)for(const a of m.regions)if(a.kind==='apply'){const q={kind:'noise',t0:Math.max(n.t0,a.t0),t1:Math.min(n.t1,a.t1),f0:Math.max(n.f0,a.f0),f1:Math.min(n.f1,a.f1)};if(q.t1-q.t0>.02&&q.f1>q.f0*1.05)meas.push(q)}}
+   out.model={val:mr.val,meas:mr.meas,cv:mr.cv,neff:r.est.neff,cover:r.est.cover,frames:r.est.frames};
+   out.noiseRed=null;if(meas.length){const ein=areaEnergy(x,y,meas,N,hop),eout=areaEnergy(r.yL,r.yR,meas,N,hop);out.noiseRed=10*Math.log10((eout+1e-30)/(ein+1e-30))}}
+  {let ex=0,ey=0;for(let i=0;i<x.length;i++){ex+=x[i]*x[i]+y[i]*y[i];ey+=out.yL[i]*out.yL[i]+out.yR[i]*out.yR[i]}out.lvl=10*Math.log10((ey+1e-20)/(ex+1e-20))}
+  const cl=m.truth?store['c:L']:null,cr=m.truth?store['c:R']:null;
+  if(cl){const n=x.length;let sc=0,e0=0,e1=0,m0=0,m1=0;const a=Math.round(2.4*FS),b=Math.round(17*FS);
+   for(let i=0;i<n;i++){const c=.5*(cl[i]*cl[i]+cr[i]*cr[i]);sc+=c;const d0=.5*((x[i]-cl[i])**2+(y[i]-cr[i])**2),d1=.5*((out.yL[i]-cl[i])**2+(out.yR[i]-cr[i])**2);e0+=d0;e1+=d1;if(i>=a&&i<b){m0+=d0;m1+=d1}}
+   let sm=0;for(let i=a;i<b;i++)sm+=.5*(cl[i]*cl[i]+cr[i]*cr[i]);
+   out.snr0=10*Math.log10(sc/(e0+1e-30));out.snr1=10*Math.log10(sc/(e1+1e-30));out.msnr0=10*Math.log10(sm/(m0+1e-30));out.msnr1=10*Math.log10(sm/(m1+1e-30))}
+  out.specY=specDisplay(out.yL,out.yR,null,null,COLS,ROWS,NDISP,FMIN,FMAX);out.specR=specDisplay(x,y,out.yL,out.yR,COLS,ROWS,NDISP,FMIN,FMAX);
+  out.ms=Date.now()-t0;return out}
+ throw new Error('unknown job '+m.kind)}
+return{fft,hann,e1,lsaGain,nFrames,mirrorPad,specDisplay,rowMap,collectFrames,estimate,render,areaEnergy,modelRows,job,ROWS,COLS,NDISP,FMIN,FMAX,FS}
+}
+// Runner: asset store, then dispatch ('mat' and 'mix' build the demo material). Serialised into each worker and used directly if workers are unavailable.
+function RunnerNR(NR,MAT){const store={};
+ return function(m){if(m.assets)for(const a of m.assets)store[a.key]=a.data;
+  if(m.kind==='mat')return MAT.makeSource(m.i);
+  if(m.kind==='mix')return MAT.makeMix([0,1,2,3,4].map(i=>store['src:'+i]));
+  return NR.job(m,store)}}
+
+
+// ================= core: state, worker pool, render pipeline, playback =================
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const $=(s,r)=>(r||document).querySelector(s);
+const $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
+const D=DSP(),NR=NRDSP();
+const FS=48000,FMIN=NR.FMIN,FMAX=NR.FMAX,COLS=NR.COLS,ROWS=NR.ROWS,MAXSEC=90;
+let NS=921600,DUR=NS/FS;       // the length of the loaded recording
+const MATSRC=document.getElementById('matsrc').textContent;
+const MATRET=';return{makeSource,makeMix}';
+const clampf=function(v,a,b){return v<a?a:v>b?b:v};
+const MAT=new Function('D','clamp',MATSRC+MATRET)(D,clampf);
+const UI={boot:'Starting…',err:''};
+
+// ---------- worker pool: assets are sent once per worker; queued jobs can be cancelled by tag ----------
+const assets=new Map();
+const Pool=(function(){
+ const code='const D=('+DSP.toString()+')();const NR=('+NRDSP.toString()+')();const collectBuffers='+collectBuffers.toString()+';'+
+  'const MAT=new Function("D","clamp",'+JSON.stringify(MATSRC+MATRET)+')(D,function(v,a,b){return v<a?a:v>b?b:v});'+
+  'const run=('+RunnerNR.toString()+')(NR,MAT);'+
+  'onmessage=function(e){const m=e.data;try{const r=run(m),t=[];collectBuffers(r,t);postMessage({id:m.id,r:r},t)}catch(err){postMessage({id:m.id,err:String(err&&err.stack||err)})}};';
+ const ws=[],q=[],pend=new Map();let nid=1,local=null,busyLocal=false;
+ try{const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),n=clamp((navigator.hardwareConcurrency||4)-1,2,4);
+  for(let i=0;i<n;i++){const w=new Worker(url);w.has=new Set();w.busy=false;
+   w.onmessage=e=>{const m=e.data,p=pend.get(m.id);pend.delete(m.id);w.busy=false;if(p){m.err?p.rej(new Error(m.err)):p.res(m.r)}pump()};
+   w.onerror=e=>{console.error('worker error',e.message)};ws.push(w)}}catch(err){ws.length=0}
+ if(!ws.length)local=RunnerNR(NR,MAT);
+ function pump(){
+  if(local){if(busyLocal||!q.length)return;busyLocal=true;const j=q.shift();setTimeout(()=>{try{const m=j.msg;m.assets=(j.needs||[]).map(k=>({key:k,data:assets.get(k)}));j.res(local(m))}catch(err){j.rej(err)}busyLocal=false;pump()},0);return}
+  while(q.length){let best=null,bs=-1;for(const w of ws){if(w.busy)continue;let s=0;for(const k of q[0].needs||[])if(w.has.has(k))s++;if(s>bs){bs=s;best=w}}
+   if(!best)return;const j=q.shift(),w=best,m=j.msg;m.id=nid++;m.assets=[];
+   for(const k of j.needs||[])if(!w.has.has(k)){w.has.add(k);m.assets.push({key:k,data:assets.get(k)})}
+   w.busy=true;pend.set(m.id,j);w.postMessage(m)}}
+ return{run(msg,needs,tag,prio){return new Promise((res,rej)=>{const j={msg,needs,res,rej,tag};if(prio)q.unshift(j);else q.push(j);pump()})},
+  cancel(tag){for(let i=q.length-1;i>=0;i--)if(q[i].tag===tag){const j=q.splice(i,1)[0];j.rej(new Error('cancelled'))}},
+  forget(keys){for(const k of keys){assets.delete(k);for(const w of ws)w.has.delete(k)}},get n(){return ws.length||1}}})();
+
+// ---------- state ----------
+// areas: {id,kind:'noise'|'apply',t0,t1,f0,f1}; the render is limited to the apply areas when there are any, otherwise it covers the whole file
+const DEF={reduction:24,sens:0,tau:150,linked:true,ftime:40,fpitch:.5,extend:1};
+const S={src:'demo',name:'',areas:[],sel:null,tool:'noise',P:Object.assign({},DEF),hear:'orig',floor:-108,ceil:-28,v:0,idc:0,drawTouch:false,hover:null};
+const FULL=[20,22000];
+const demoAreas=()=>[{kind:'noise',t0:.1,t1:2.1,f0:FULL[0],f1:FULL[1]},{kind:'noise',t0:18.3,t1:19.1,f0:FULL[0],f1:FULL[1]}];
+const EXAMPLES={
+ whole:{label:'Whole file',note:'Noise taken from the quiet start and end, removed everywhere',areas:()=>demoAreas()},
+ breakdown:{label:'Quiet part only',note:'Same noise sample, removed only in the quiet breakdown',areas:()=>demoAreas().concat([{kind:'apply',t0:12,t1:14.4,f0:FULL[0],f1:FULL[1]}])},
+ whine:{label:'Whine only',note:'Only the band around the 15.7 kHz whine is processed',areas:()=>demoAreas().concat([{kind:'apply',t0:0,t1:DUR,f0:14800,f1:16700}])},
+ hum:{label:'Hum and rumble',note:'The sample covers only 20 to 600 Hz, so nothing above is touched',areas:()=>[{kind:'noise',t0:.1,t1:2.1,f0:20,f1:600},{kind:'noise',t0:18.3,t1:19.1,f0:20,f1:600},{kind:'apply',t0:0,t1:DUR,f0:20,f1:600}]}};
+function setAreas(list){S.areas=list.map(a=>Object.assign({id:++S.idc},a));S.sel=null}
+setAreas(demoAreas());
+
+// ---------- results of the latest render ----------
+const R={state:'none',q:'',v:-1,model:null,noiseRed:null,snr0:null,snr1:null,msnr0:null,msnr1:null,ms:0,specY:null,specR:null,fresh:{}};
+const SPEC={orig:null,clean:null};
+const DEMO={};                         // the demo recording, kept so that it can be restored     // display spectrograms (bytes, ROWS x COLS)
+const SIG={xL:null,xR:null,yL:null,yR:null,clean:false};
+const regionsOf=()=>S.areas.map(a=>({kind:a.kind,t0:a.t0,t1:a.t1,f0:a.f0,f1:a.f1}));
+const PRESET={draft:{N:4096,hop:1024},final:{N:8192,hop:512}};
+function paramsFor(q){return Object.assign({},S.P,PRESET[q],{scope:S.areas.some(a=>a.kind==='apply')?'areas':'whole',minFrames:3,tsnr:true,smoothF:false})}
+function audioBuf(L,R){const u=new AudioBuffer({length:L.length,sampleRate:FS,numberOfChannels:2});u.copyToChannel(L,0);u.copyToChannel(R,1);return u}
+
+let tmrD=0,tmrF=0;
+// any change of the areas or settings: the old render is stale; a draft follows quickly, the final once things have been quiet for a moment
+function touch(){S.v++;R.state=R.q?'stale':'none';clearTimeout(tmrD);clearTimeout(tmrF);Pool.cancel('render');uiFresh();uiAll();
+ if(!assets.has('x:L'))return;
+ if(!S.areas.some(a=>a.kind==='noise')){clearRender();return}
+ tmrD=setTimeout(()=>startRender('draft'),120);tmrF=setTimeout(()=>startRender('final'),900)}
+function clearRender(){if(S.hear==='proc'||S.hear==='rem')S.hear='orig';R.state='none';R.q='';R.model=null;R.noiseRed=null;R.snr1=null;R.msnr1=null;R.lvl=null;R.specY=null;R.specR=null;Play.setBuf('proc',null);Play.setBuf('rem',null);SIG.yL=SIG.yR=null;uiFresh();uiAll()}
+async function startRender(q){
+ const v=S.v;if(!assets.has('x:L'))return;R.state='busy';R.pq=q;uiFresh();
+ let r;try{r=await Pool.run({kind:'render',regions:regionsOf(),params:paramsFor(q),truth:SIG.clean},SIG.clean?['x:L','x:R','c:L','c:R']:['x:L','x:R'],'render',q==='draft')}
+ catch(err){if(String(err.message)!=='cancelled'){UI.err='Render failed: '+err.message;console.error(err);uiFresh()}return}
+ if(v!==S.v)return;                 // the settings moved on; a newer render is on its way
+ if(q==='draft'&&R.q==='final'&&R.v===v)return;
+ UI.err='';R.v=v;R.q=q;R.state=q;R.model=r.model||null;R.noiseRed=r.noiseRed;R.snr0=r.snr0;R.snr1=r.snr1;R.msnr0=r.msnr0;R.msnr1=r.msnr1;R.lvl=r.lvl;R.ms=r.ms;R.specY=r.specY;R.specR=r.specR;
+ SIG.yL=r.yL;SIG.yR=r.yR;
+ Play.setBuf('proc',audioBuf(r.yL,r.yR));
+ // the removed part, played with make-up gain
+ const rl=new Float32Array(NS),rr=new Float32Array(NS);let pk=0;for(let i=0;i<NS;i++){const a=SIG.xL[i]-r.yL[i],b=SIG.xR[i]-r.yR[i];rl[i]=a;rr[i]=b;const m=Math.max(Math.abs(a),Math.abs(b));if(m>pk)pk=m}
+ Play.lv.rem=Math.min(Math.pow(10,18/20),.9/Math.max(pk,1e-4));Play.remDb=20*Math.log10(Play.lv.rem);
+ Play.setBuf('rem',audioBuf(rl,rr));Play.gains(false);
+ uiFresh();uiAll()}
+
+async function boot(){
+ try{
+  UI.boot='Building the stems…';uiStatus();
+  await Promise.all([0,1,2,3,4].map(i=>Pool.run({kind:'mat',i},[],'boot').then(s=>{assets.set('src:'+i,s)})));
+  UI.boot='Recording it in a noisy room…';uiStatus();
+  const m=await Pool.run({kind:'mix'},[0,1,2,3,4].map(i=>'src:'+i),'boot',true);
+  assets.set('x:L',m.xL);assets.set('x:R',m.xR);assets.set('c:L',m.cL);assets.set('c:R',m.cR);SIG.xL=m.xL;SIG.xR=m.xR;SIG.clean=true;Object.assign(DEMO,{xL:m.xL,xR:m.xR,cL:m.cL,cR:m.cR});
+  for(let i=0;i<5;i++)assets.delete('src:'+i);
+  Play.setBuf('orig',audioBuf(m.xL,m.xR));Play.setBuf('clean',audioBuf(m.cL,m.cR));uiPlay();
+  UI.boot='Drawing the spectrograms…';uiStatus();
+  Pool.run({kind:'spec',a:'c'},['c:L','c:R'],'boot').then(r=>{DEMO.specClean=r.q;if(S.src==='demo'){SPEC.clean=r.q;uiAll()}});
+  const sx=await Pool.run({kind:'spec',a:'x'},['x:L','x:R'],'boot',true);DEMO.specOrig=sx.q;if(S.src==='demo')SPEC.orig=sx.q;uiAll();
+  UI.boot='Rendering…';uiStatus();
+  touch();
+  UI.boot=''
+ }catch(err){UI.err='Could not start: '+err.message;console.error(err)}
+ uiStatus()}
+
+// ---------- your own recording ----------
+// Decoded and resampled to 48 kHz in the browser; nothing is sent anywhere. Long files are cut at MAXSEC seconds.
+async function decodeFile(file){
+ const ab=await file.arrayBuffer(),oc=new OfflineAudioContext(1,1,FS);
+ const buf=await new Promise((res,rej)=>{const p=oc.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)});
+ const n=Math.min(buf.length,MAXSEC*FS),L=buf.getChannelData(0).slice(0,n),R=(buf.numberOfChannels>1?buf.getChannelData(1):buf.getChannelData(0)).slice(0,n);
+ return{L,R,cut:buf.length>n,sec:buf.length/buf.sampleRate,ch:buf.numberOfChannels}}
+let flashT=0;
+function flash(msg){UI.err=msg;uiStatus();clearTimeout(flashT);flashT=setTimeout(()=>{if(UI.err===msg){UI.err='';uiStatus()}},7000)}
+async function openFile(file){
+ if(!file)return;
+ if(file.size>120e6){flash('That file is too large. Try one under 100 MB.');return}
+ UI.boot='Reading '+file.name+'…';uiStatus();
+ try{const d=await decodeFile(file);
+  if(d.L.length<FS){UI.boot='';flash('That recording is shorter than one second.');return}
+  let pk=0;for(let i=0;i<d.L.length;i++){const a=Math.max(Math.abs(d.L[i]),Math.abs(d.R[i]));if(a>pk)pk=a}
+  if(pk<1e-6){UI.boot='';flash('That recording is silent.');return}
+  UI.boot='';useSignal(d.L,d.R,{src:'file',name:file.name,cut:d.cut,sec:d.sec,ch:d.ch})
+ }catch(err){UI.boot='';console.error(err);flash('Could not read that file as audio. WAV, MP3, M4A, OGG and FLAC usually work.')}}
+function backToDemo(){if(S.src==='demo'||!DEMO.xL)return;useSignal(DEMO.xL,DEMO.xR,{src:'demo',clean:{L:DEMO.cL,R:DEMO.cR},specOrig:DEMO.specOrig,specClean:DEMO.specClean,areas:demoAreas(),ex:'whole'})}
+let genId=0;
+function useSignal(xL,xR,o){
+ const gen=++genId;clearTimeout(tmrD);clearTimeout(tmrF);Pool.cancel('render');S.v++;
+ Play.stop();Play.off=0;for(const k of IDS)Play.setBuf(k,null);
+ Pool.forget(['x:L','x:R','c:L','c:R']);
+ NS=xL.length;DUR=NS/FS;SIG.xL=xL;SIG.xR=xR;SIG.yL=SIG.yR=null;SIG.clean=!!o.clean;
+ assets.set('x:L',xL);assets.set('x:R',xR);if(o.clean){assets.set('c:L',o.clean.L);assets.set('c:R',o.clean.R)}
+ S.src=o.src;S.name=o.name||'';S.note=o.cut?'Only the first '+MAXSEC+' s are used.':'';S.hear='orig';S.ex=o.ex||null;S.sel=null;U.undo.length=0;U.redo.length=0;
+ setAreas(o.areas||[]);
+ R.state='none';R.q='';R.model=null;R.noiseRed=R.snr1=R.msnr1=R.lvl=null;R.specY=R.specR=null;
+ SPEC.orig=o.specOrig||null;SPEC.clean=o.specClean||null;
+ Play.setBuf('orig',audioBuf(xL,xR));if(o.clean)Play.setBuf('clean',audioBuf(o.clean.L,o.clean.R));
+ uiSource(o);uiPlay();uiTick(true);uiFresh();uiAll();
+ const done=()=>{if(S.src==='file')autoRange();touch()};
+ if(o.specOrig)touch();
+ else{UI.boot='Drawing the spectrogram…';uiStatus();Pool.run({kind:'spec',a:'x'},['x:L','x:R'],'boot',true).then(r=>{if(gen!==genId)return;UI.boot='';SPEC.orig=r.q;done();uiAll()}).catch(err=>{UI.boot='';flash('Could not draw the spectrogram: '+err.message)})}}
+
+// ---------- playback: one looping source per audition variant, switched by gain ----------
+const IDS=['orig','proc','rem','clean'];
+const Play={ctx:null,g:{},cur:{},buf:{},lv:{orig:1,proc:1,clean:1,rem:1},remDb:18,playing:false,off:0,t0:0,
+ ensure(){if(this.ctx)return this.ctx;let c;try{c=new AudioContext({sampleRate:FS})}catch(e){c=new AudioContext()}this.ctx=c;const m=c.createGain();m.gain.value=.9;m.connect(c.destination);
+  for(const id of IDS){const g=c.createGain();g.gain.value=0;g.connect(m);this.g[id]=g}this.gains(true);return c},
+ target(){return this.buf[S.hear]?S.hear:'orig'},
+ gains(now){if(!this.ctx)return;const t=this.target(),ct=this.ctx.currentTime;for(const k in this.g){const v=k===t?this.lv[k]:0,p=this.g[k].gain;if(now){p.cancelScheduledValues(ct);p.setValueAtTime(v,ct)}else p.setTargetAtTime(v,ct,.012)}},
+ pos(){if(!this.playing||!this.ctx)return this.off;return((this.off+this.ctx.currentTime-this.t0)%DUR+DUR)%DUR},
+ mk(k,off,ct,fade){const b=this.buf[k];if(!b)return;const s=this.ctx.createBufferSource(),sg=this.ctx.createGain();s.buffer=b;s.loop=true;
+  if(fade){sg.gain.setValueAtTime(0,ct);sg.gain.linearRampToValueAtTime(1,ct+.04)}s.connect(sg);sg.connect(this.g[k]);s.start(ct,off%b.duration);
+  const old=this.cur[k];this.cur[k]={s,sg};
+  if(old){old.sg.gain.cancelScheduledValues(ct);old.sg.gain.setValueAtTime(old.sg.gain.value,ct);old.sg.gain.linearRampToValueAtTime(0,ct+.04);try{old.s.stop(ct+.05)}catch(e){}}},
+ start(off){const c=this.ensure();if(c.state!=='running')c.resume();const ct=c.currentTime+.005;this.off=off;this.t0=ct;this.playing=true;for(const k in this.buf)this.mk(k,off,ct,false);this.gains(true)},
+ stop(){if(this.ctx){for(const k of Object.keys(this.cur)){try{this.cur[k].s.stop()}catch(e){}}this.cur={}}this.off=this.pos();this.playing=false},
+ toggle(){if(!this.buf.orig)return;if(this.playing)this.stop();else this.start(this.off);uiPlay()},
+ seek(t){t=clamp(t,0,DUR-.01);if(this.playing){const c=this.ctx,ct=c.currentTime+.005;this.off=t;this.t0=ct;for(const k in this.buf)this.mk(k,t,ct,true)}else this.off=t;uiTick(true)},
+ setBuf(k,b){this.buf[k]=b||null;if(!b){const o=this.cur[k];if(o){try{o.s.stop()}catch(e){}delete this.cur[k]}return}
+  if(this.playing){const ct=this.ctx.currentTime+.005,p=(this.pos()+.005)%DUR;this.mk(k,p,ct,true)}}};
+
+// ================= interface: spectrogram editor, spectrum strip, areas, controls, results =================
+const MINUS='−';
+const rnd=(v,d)=>{const f=Math.pow(10,d);return Math.round(v*f)/f};
+const fmt=(v,d=1)=>{if(v==null||v!==v)return'—';const r=rnd(v,d);return(r<0?MINUS:'')+Math.abs(r).toFixed(d)};
+const hz=f=>f>=1000?rnd(f/1000,f>=10000?1:2)+' kHz':Math.round(f)+' Hz';
+const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+const NOTES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const noteOf=f=>{const n=Math.round(12*Math.log2(f/440)+69);return n<12||n>108?'':NOTES[n%12]+(Math.floor(n/12)-1)};
+let CC=null;
+function colors(){const s=getComputedStyle(document.documentElement),g=n=>s.getPropertyValue(n).trim();return CC={ink:g('--ink'),ink2:g('--ink2'),line:g('--line'),s1:g('--surface'),s2:g('--surface2'),c1:g('--c1'),c2:g('--c2'),c3:g('--c3'),c4:g('--c4'),warn:g('--warn'),nz:g('--nz'),ap:g('--ap')}}
+function fit(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(10,Math.round(r.width)),h=Math.max(10,Math.round(r.height));
+ if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);return{g,w,h}}
+const FONT='11px "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace',FONTS='11px "IBM Plex Sans",system-ui,sans-serif';
+const alpha=(hex,a)=>{const n=parseInt(hex.slice(1),16);return'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'};
+
+// ---------- colour map (magma-like), spectrogram image ----------
+const STOPS=[[0,0,0,4],[.13,28,16,68],[.26,79,18,123],[.39,129,37,129],[.52,181,54,122],[.65,229,80,100],[.78,251,135,97],[.9,254,194,135],[1,252,253,191]];
+const LUT=new Uint8ClampedArray(256*3);
+for(let i=0;i<256;i++){const t=i/255;let k=0;while(k<STOPS.length-2&&t>STOPS[k+1][0])k++;const a=STOPS[k],b=STOPS[k+1],u=(t-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)LUT[i*3+c]=a[c+1]+(b[c+1]-a[c+1])*u}
+const IMG=document.createElement('canvas');IMG.width=COLS;IMG.height=ROWS;let imgKey=null;
+const curSpec=()=>S.hear==='proc'?(R.specY||SPEC.orig):S.hear==='rem'?(R.specR||SPEC.orig):S.hear==='clean'?(SPEC.clean||SPEC.orig):SPEC.orig;
+function paintImg(spec){const key=[spec,S.floor,S.ceil].map(String).join('|');if(!spec)return false;if(imgKey&&imgKey.spec===spec&&imgKey.f===S.floor&&imgKey.c===S.ceil)return true;
+ const g=IMG.getContext('2d'),id=g.createImageData(COLS,ROWS),d=id.data,lo=S.floor,sc=255/Math.max(1,S.ceil-S.floor),map=new Uint8Array(256);
+ for(let b=0;b<256;b++){const db=-120+b/255*120;map[b]=clamp(Math.round((db-lo)*sc),0,255)}
+ for(let r=0;r<ROWS;r++){const yy=ROWS-1-r;for(let c=0;c<COLS;c++){const v=map[spec[r*COLS+c]]*3,o=(yy*COLS+c)*4;d[o]=LUT[v];d[o+1]=LUT[v+1];d[o+2]=LUT[v+2];d[o+3]=255}}
+ g.putImageData(id,0,0);imgKey={spec,f:S.floor,c:S.ceil};return true}
+function paintBar(){const cv=$('#cbar'),g=cv.getContext('2d'),id=g.createImageData(120,1);for(let x=0;x<120;x++){const v=Math.round(x/119*255)*3;id.data[x*4]=LUT[v];id.data[x*4+1]=LUT[v+1];id.data[x*4+2]=LUT[v+2];id.data[x*4+3]=255}g.putImageData(id,0,0);g.drawImage(cv,0,0,120,1,0,0,120,10)}
+
+// ---------- geometry shared by the spectrogram and the spectrum strip ----------
+const G={LP:46,TP:24,BP:6,RP:8};
+const plotOf=(w,h)=>({x0:G.LP,y0:G.TP,w:w-G.LP-G.RP,h:h-G.TP-G.BP,W:w,H:h});
+const LR=Math.log(FMAX/FMIN);
+const tx=(t,p)=>p.x0+t/DUR*p.w,fy=(f,p)=>p.y0+p.h*(1-Math.log(f/FMIN)/LR);
+const tAt=(x,p)=>clamp((x-p.x0)/p.w,0,1)*DUR,fAt=(y,p)=>FMIN*Math.exp(clamp(1-(y-p.y0)/p.h,0,1)*LR);
+const FTICKS=[[50,'50'],[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k'],[20000,'20k']];
+let sgSize={w:0,h:0};
+
+function drawBase(){const cv=$('#sg'),{g,w,h}=fit(cv),p=plotOf(w,h);colors();sgSize={w,h};
+ g.fillStyle=CC.s2;g.fillRect(0,0,w,h);
+ const spec=curSpec();
+ if(paintImg(spec)){g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(IMG,p.x0,p.y0,p.w,p.h)}
+ else{g.fillStyle=CC.ink2;g.font=FONTS;g.textAlign='center';g.fillText(UI.boot||'Preparing the spectrogram…',p.x0+p.w/2,p.y0+p.h/2);g.textAlign='left'}
+ g.font=FONT;g.textAlign='right';g.textBaseline='middle';
+ for(const[f,l]of FTICKS){const y=Math.round(fy(f,p))+.5;g.strokeStyle='rgba(255,255,255,.13)';g.lineWidth=1;g.beginPath();g.moveTo(p.x0,y);g.lineTo(p.x0+p.w,y);g.stroke();g.fillStyle=CC.ink2;g.fillText(l,p.x0-6,y)}
+ g.textBaseline='alphabetic';g.fillStyle=CC.ink2;g.textAlign='left';g.fillText('Hz',4,p.y0-8);
+ // time ruler
+ g.textAlign='center';const nar=p.w<420,want=Math.max(3,Math.floor(p.w/(nar?42:62))),step=[1,2,5,10,15,30,60].find(s=>DUR/s<=want)||60;for(let t=0;t<=DUR+.01;t+=step){const x=Math.round(tx(t,p))+.5;g.strokeStyle=CC.line;g.beginPath();g.moveTo(x,p.y0-5);g.lineTo(x,p.y0);g.stroke();if(t<DUR-step*.45)g.fillText(nar?String(t):t+' s',clamp(x,p.x0+10,w-14),p.y0-10)}
+ g.textAlign='left'}
+
+// ---------- overlay: areas, handles, playhead, pointer ----------
+const NAMES=()=>{const c={noise:0,apply:0},o={};for(const a of S.areas){c[a.kind]++;o[a.id]=(a.kind==='noise'?'N':'A')+c[a.kind]}return o};
+const rectOf=(a,p)=>({x:tx(a.t0,p),y:fy(a.f1,p),w:tx(a.t1,p)-tx(a.t0,p),h:fy(a.f0,p)-fy(a.f1,p)});
+const selArea=()=>S.areas.find(a=>a.id===S.sel)||null;
+let pend=null,hov=null;
+function drawOver(){const cv=$('#sgo'),{g,w,h}=fit(cv),p=plotOf(w,h);colors();
+ const names=NAMES(),applies=S.areas.filter(a=>a.kind==='apply');
+ // outside the apply areas nothing changes: dim it
+ if(applies.length){g.save();g.beginPath();g.rect(p.x0,p.y0,p.w,p.h);for(const a of applies){const r=rectOf(a,p);g.rect(r.x,r.y,r.w,r.h)}g.fillStyle='rgba(8,10,14,.5)';g.fill('evenodd');g.restore()}
+ g.save();g.beginPath();g.rect(p.x0,p.y0,p.w,p.h);g.clip();
+ for(const a of S.areas){const r=rectOf(a,p),n=a.kind==='noise',col=n?CC.nz:CC.ap,sel=a.id===S.sel;
+  g.fillStyle=alpha(col,n?.12:.1);g.fillRect(r.x,r.y,r.w,r.h);g.lineWidth=sel?2.5:1.5;g.strokeStyle=col;g.setLineDash(n?[6,4]:[]);g.strokeRect(r.x+.5,r.y+.5,r.w-1,r.h-1);g.setLineDash([]);
+  const lab=names[a.id];g.font='600 11px "IBM Plex Sans",system-ui,sans-serif';const tw=g.measureText(lab).width+10,lx=Math.min(Math.max(r.x,p.x0),p.x0+p.w-tw),ly=Math.max(r.y,p.y0);
+  g.fillStyle=col;g.fillRect(lx,ly,tw,16);g.fillStyle='#10131a';g.textBaseline='middle';g.fillText(lab,lx+5,ly+8.5);g.textBaseline='alphabetic'}
+ if(pend){const x=Math.min(pend.x0,pend.x),y=Math.min(pend.y0,pend.y),ww=Math.abs(pend.x-pend.x0),hh=Math.abs(pend.y-pend.y0),col=S.tool==='noise'?CC.nz:CC.ap;g.fillStyle=alpha(col,.14);g.fillRect(x,y,ww,hh);g.setLineDash([5,4]);g.lineWidth=1.5;g.strokeStyle=col;g.strokeRect(x+.5,y+.5,ww,hh);g.setLineDash([])}
+ g.restore();
+ const a=selArea();if(a){const r=rectOf(a,p),col=a.kind==='noise'?CC.nz:CC.ap;g.fillStyle=col;g.strokeStyle='#10131a';g.lineWidth=1;
+  for(const[hx,hy]of handlePts(r)){g.beginPath();g.rect(hx-4.5,hy-4.5,9,9);g.fill();g.stroke()}}
+ if(hov&&!pend&&!drag){g.strokeStyle='rgba(255,255,255,.55)';g.lineWidth=1;g.setLineDash([3,3]);g.beginPath();g.moveTo(hov.x+.5,p.y0);g.lineTo(hov.x+.5,p.y0+p.h);g.moveTo(p.x0,hov.y+.5);g.lineTo(p.x0+p.w,hov.y+.5);g.stroke();g.setLineDash([])}
+ // playhead
+ const t=Play.pos(),x=Math.round(tx(t,p))+.5;g.strokeStyle='#ffffff';g.lineWidth=1.5;g.beginPath();g.moveTo(x,p.y0);g.lineTo(x,p.y0+p.h);g.stroke();
+ g.fillStyle='#ffffff';g.beginPath();g.moveTo(x-5,p.y0-1);g.lineTo(x+5,p.y0-1);g.lineTo(x,p.y0+6);g.closePath();g.fill()}
+const handlePts=r=>[[r.x,r.y],[r.x+r.w/2,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h/2],[r.x+r.w,r.y+r.h/2],[r.x,r.y+r.h],[r.x+r.w/2,r.y+r.h],[r.x+r.w,r.y+r.h]];
+const HN=['tl','t','tr','l','r','bl','b','br'];
+function handleAt(a,x,y,p){const r=rectOf(a,p),pts=handlePts(r);for(let i=0;i<8;i++)if(Math.abs(x-pts[i][0])<=7&&Math.abs(y-pts[i][1])<=7)return HN[i];
+ const e=5,inX=x>=r.x-e&&x<=r.x+r.w+e,inY=y>=r.y-e&&y<=r.y+r.h+e;let s='';
+ if(inX&&Math.abs(y-r.y)<=e)s+='t';else if(inX&&Math.abs(y-(r.y+r.h))<=e)s+='b';if(inY&&Math.abs(x-r.x)<=e)s+='l';else if(inY&&Math.abs(x-(r.x+r.w))<=e)s+='r';
+ return s.length?(s.length===2?s[0]+s[1]:s):''}
+const inside=(a,x,y,p)=>{const r=rectOf(a,p);return x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h};
+const CUR={tl:'nwse-resize',br:'nwse-resize',tr:'nesw-resize',bl:'nesw-resize',t:'ns-resize',b:'ns-resize',l:'ew-resize',r:'ew-resize'};
+
+// ---------- undo ----------
+const U={undo:[],redo:[]};
+function snap(){U.undo.push(JSON.stringify(S.areas));if(U.undo.length>80)U.undo.shift();U.redo.length=0}
+function undo(){if(!U.undo.length)return;U.redo.push(JSON.stringify(S.areas));S.areas=JSON.parse(U.undo.pop());S.sel=null;S.ex=null;touch()}
+function redo(){if(!U.redo.length)return;U.undo.push(JSON.stringify(S.areas));S.areas=JSON.parse(U.redo.pop());S.sel=null;S.ex=null;touch()}
+const MINT=.05,MINO=.25;      // smallest area: 50 ms and a quarter octave
+function normArea(a,keep){a.t0=clamp(a.t0,0,DUR);a.t1=clamp(a.t1,0,DUR);a.f0=clamp(a.f0,FMIN,FMAX);a.f1=clamp(a.f1,FMIN,FMAX);
+ if(a.t1-a.t0<MINT){if(keep==='t0')a.t1=Math.min(DUR,a.t0+MINT);else a.t0=Math.max(0,a.t1-MINT)}
+ if(Math.log2(a.f1/a.f0)<MINO){if(keep==='f0')a.f1=Math.min(FMAX,a.f0*Math.pow(2,MINO));else a.f0=Math.max(FMIN,a.f1/Math.pow(2,MINO))}}
+
+// ---------- pointer interaction ----------
+let drag=null;
+const pos=e=>{const r=$('#sgo').getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const snapX=(x,p)=>Math.abs(x-p.x0)<8?p.x0:Math.abs(x-(p.x0+p.w))<8?p.x0+p.w:x;
+const snapY=(y,p)=>Math.abs(y-p.y0)<8?p.y0:Math.abs(y-(p.y0+p.h))<8?p.y0+p.h:y;
+function onDown(e){if(e.pointerType==='mouse'&&e.button!==0)return;const cv=$('#sgo'),{x,y}=pos(e),p=plotOf(sgSize.w,sgSize.h);if(!sgSize.w)return;
+ cv.setPointerCapture(e.pointerId);cv.focus({preventScroll:true});
+ if(y<p.y0){drag={mode:'seek'};Play.seek(tAt(x,p));return}
+ const a=selArea();
+ if(a){const h=handleAt(a,x,y,p);
+  if(h){drag={mode:'resize',h,a,o:Object.assign({},a),moved:false};return}
+  if(inside(a,x,y,p)){drag={mode:'move',a,o:Object.assign({},a),sx:x,sy:y,moved:false};return}}
+ drag={mode:'new',x0:clamp(snapX(x,p),p.x0,p.x0+p.w),y0:clamp(snapY(y,p),p.y0,p.y0+p.h),moved:false,cx:x,cy:y};pend=null}
+function onMove(e){const{x,y}=pos(e),p=plotOf(sgSize.w,sgSize.h);hov={x:clamp(x,p.x0,p.x0+p.w),y:clamp(y,p.y0,p.y0+p.h),in:x>=p.x0&&x<=p.x0+p.w&&y>=p.y0&&y<=p.y0+p.h};
+ if(!drag){const a=selArea();let c='crosshair';if(y<p.y0)c='pointer';else if(a){const h=handleAt(a,x,y,p);c=h?CUR[h]:inside(a,x,y,p)?'move':'crosshair'}$('#sgo').style.cursor=c;readout();drawOver();return}
+ if(drag.mode==='seek'){Play.seek(tAt(x,p));return}
+ if(drag.mode==='new'){if(!drag.moved&&Math.hypot(x-drag.cx,y-drag.cy)<5)return;drag.moved=true;pend={x0:drag.x0,y0:drag.y0,x:clamp(snapX(x,p),p.x0,p.x0+p.w),y:clamp(snapY(y,p),p.y0,p.y0+p.h)};drawOver();readout();return}
+ const a=drag.a,o=drag.o;
+ if(!drag.moved){if(drag.mode==='move'&&Math.hypot(x-drag.sx,y-drag.sy)<3)return;snap();drag.moved=true}
+ if(drag.mode==='move'){const dt=(x-drag.sx)/p.w*DUR,df=-(y-drag.sy)/p.h*LR;let t0=o.t0+dt,t1=o.t1+dt;if(t0<0){t1-=t0;t0=0}if(t1>DUR){t0-=t1-DUR;t1=DUR}
+  let lf0=Math.log(o.f0)+df,lf1=Math.log(o.f1)+df;if(lf0<Math.log(FMIN)){lf1+=Math.log(FMIN)-lf0;lf0=Math.log(FMIN)}if(lf1>Math.log(FMAX)){lf0-=lf1-Math.log(FMAX);lf1=Math.log(FMAX)}
+  a.t0=t0;a.t1=t1;a.f0=Math.exp(lf0);a.f1=Math.exp(lf1)}
+ else{const h=drag.h,tt=tAt(snapX(x,p),p),ff=fAt(snapY(y,p),p);
+  if(h.includes('l')){a.t0=Math.min(tt,o.t1-MINT);}if(h.includes('r')){a.t1=Math.max(tt,o.t0+MINT)}
+  if(h.includes('t')){a.f1=Math.max(ff,o.f0*Math.pow(2,MINO))}if(h.includes('b')){a.f0=Math.min(ff,o.f1/Math.pow(2,MINO))}
+  normArea(a,h.includes('l')?'t1':'t0')}
+ drawOver();readout()}
+function onUp(e){if(!drag)return;const d=drag;drag=null;const p=plotOf(sgSize.w,sgSize.h);
+ if(d.mode==='seek')return;
+ if(d.mode==='new'){const pd=pend;pend=null;
+  if(!d.moved){const{x,y}=pos(e);const hit=S.areas.filter(a=>inside(a,x,y,p)).sort((a,b)=>(a.t1-a.t0)*Math.log(a.f1/a.f0)-(b.t1-b.t0)*Math.log(b.f1/b.f0))[0];S.sel=hit?hit.id:null;uiAll();return}
+  if(pd&&Math.abs(pd.x-pd.x0)>=4&&Math.abs(pd.y-pd.y0)>=4&&S.areas.length<12){
+   const ta=tAt(Math.min(pd.x0,pd.x),p),tb=tAt(Math.max(pd.x0,pd.x),p),fa=fAt(Math.max(pd.y0,pd.y),p),fb=fAt(Math.min(pd.y0,pd.y),p),a={id:++S.idc,kind:S.tool,t0:ta,t1:tb,f0:fa,f1:fb};
+   normArea(a,'t0');snap();S.areas.push(a);S.sel=a.id;S.ex=null;touch()}
+  else uiAll();return}
+ if(d.moved){S.ex=null;touch()}else uiAll()}
+function bindCanvas(){const cv=$('#sgo');cv.addEventListener('pointerdown',onDown);cv.addEventListener('pointermove',onMove);cv.addEventListener('pointerup',onUp);cv.addEventListener('pointercancel',()=>{if(drag&&drag.moved&&drag.mode!=='new'){Object.assign(drag.a,drag.o)}drag=null;pend=null;drawOver()});
+ cv.addEventListener('pointerleave',()=>{if(!drag){hov=null;readout();drawOver()}});
+ cv.addEventListener('keydown',e=>{const a=selArea();if(!a)return;let handled=true;
+  if(e.key==='Delete'||e.key==='Backspace')delArea();
+  else if(e.key==='Escape'){S.sel=null;uiAll()}
+  else if(e.key.startsWith('Arrow')){snap();const dt=e.key==='ArrowLeft'?-.1:e.key==='ArrowRight'?.1:0,df=e.key==='ArrowDown'?-1/6:e.key==='ArrowUp'?1/6:0,mul=Math.pow(2,df);
+   if(e.shiftKey){if(dt){a.t1=Math.max(a.t0+MINT,Math.min(DUR,a.t1+dt))}if(df){a.f1=Math.max(a.f0*Math.pow(2,MINO),Math.min(FMAX,a.f1*mul))}}
+   else{let t0=a.t0+dt,t1=a.t1+dt;if(t0<0){t1-=t0;t0=0}if(t1>DUR){t0-=t1-DUR;t1=DUR}let f0=a.f0*mul,f1=a.f1*mul;if(f0<FMIN){f1*=FMIN/f0;f0=FMIN}if(f1>FMAX){f0*=FMAX/f1;f1=FMAX}a.t0=t0;a.t1=t1;a.f0=f0;a.f1=f1}
+   S.ex=null;touch()}
+  else handled=false;
+  if(handled)e.preventDefault()})}
+function delArea(){const a=selArea();if(!a)return;snap();S.areas=S.areas.filter(x=>x.id!==a.id);S.sel=null;S.ex=null;touch()}
+function readout(){const ro=$('#ro');if(!hov||!hov.in){ro.innerHTML=S.hint||'Drag on the spectrogram to draw an area. Click an area to select it, drag its edges to resize it.';return}
+ const p=plotOf(sgSize.w,sgSize.h),t=tAt(hov.x,p),f=fAt(hov.y,p),sp=curSpec();let db='';
+ if(sp){const c=clamp(Math.floor(t/DUR*COLS),0,COLS-1),r=clamp(Math.floor((1-(hov.y-p.y0)/p.h)*ROWS),0,ROWS-1);db=' · <b>'+fmt(-120+sp[r*COLS+c]/255*120,0)+' dB</b>'}
+ const n=noteOf(f);ro.innerHTML='<b>'+hz(f)+'</b>'+(n?' ('+n+')':'')+' · <b>'+t.toFixed(2)+' s</b>'+db}
+
+// ---------- spectrum strip: at the playhead, rows aligned with the spectrogram ----------
+let stripT=-1;
+function colDb(sp,c0,c1,out){for(let r=0;r<ROWS;r++){let s=0;for(let c=c0;c<=c1;c++)s+=Math.pow(10,(-120+sp[r*COLS+c]/255*120)/10);out[r]=10*Math.log10(s/(c1-c0+1))}return out}
+const bufA=new Float32Array(ROWS),bufB=new Float32Array(ROWS);
+function drawStrip(){const cv=$('#sp');if(!cv.offsetWidth)return;const{g,w,h}=fit(cv),p=plotOf(w+G.LP-6,h),x0=6,pw=w-6-8;colors();
+ const ax=db=>x0+clamp((db-S.floor)/(S.ceil-S.floor),0,1)*pw,ry=r=>p.y0+p.h*(1-(r+.5)/ROWS);
+ g.font=FONT;g.fillStyle=CC.ink2;g.strokeStyle=CC.line;g.lineWidth=1;g.textAlign='center';
+ for(let d=Math.ceil(S.floor/20)*20;d<=S.ceil;d+=20){const x=Math.round(ax(d))+.5;g.beginPath();g.moveTo(x,p.y0);g.lineTo(x,p.y0+p.h);g.stroke();g.fillText(String(d).replace('-',MINUS),clamp(x,14,w-14),p.y0-8)}
+ g.textAlign='left';
+ const sp=SPEC.orig;if(!sp)return;
+ const c=clamp(Math.floor(Play.pos()/DUR*COLS),0,COLS-1),c0=Math.max(0,c-2),c1=Math.min(COLS-1,c+2);colDb(sp,c0,c1,bufA);
+ // original
+ g.beginPath();for(let r=0;r<ROWS;r++){const x=ax(bufA[r]),y=ry(r);r?g.lineTo(x,y):g.moveTo(x,y)}g.lineTo(x0,ry(ROWS-1));g.lineTo(x0,ry(0));g.closePath();g.fillStyle=alpha(CC.ink2.length===7?CC.ink2:'#808890',.16);g.fill();
+ g.beginPath();for(let r=0;r<ROWS;r++){const x=ax(bufA[r]),y=ry(r);r?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle=CC.ink2;g.lineWidth=1;g.stroke();
+ // the one being shown
+ const cs=curSpec();if(cs&&cs!==sp){colDb(cs,c0,c1,bufB);g.beginPath();for(let r=0;r<ROWS;r++){const x=ax(bufB[r]),y=ry(r);r?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle=S.hear==='rem'?CC.c3:S.hear==='clean'?CC.c4:CC.c2;g.lineWidth=1.6;g.stroke()}
+ // noise model: solid where measured, dotted where it was extended from measured pitches
+ const m=R.model;if(m){g.strokeStyle=CC.c1;g.lineWidth=1.6;
+  for(const dotted of[false,true]){g.setLineDash(dotted?[2,3]:[]);g.beginPath();let on=false;
+   for(let r=0;r<ROWS;r++){const ok=m.cv[r]&&(dotted?!m.meas[r]:!!m.meas[r]);if(ok){const x=ax(m.val[r]),y=ry(r);on?g.lineTo(x,y):g.moveTo(x,y);on=true}else on=false}g.stroke()}
+  g.setLineDash([])}}
+
+// ---------- areas table ----------
+function drawTable(){const w=$('#atw'),sig=JSON.stringify([S.areas,S.sel]);if(w.dataset.sig===sig)return;w.dataset.sig=sig;
+ if(!S.areas.length){w.innerHTML='<p class="empty">No areas yet. Draw a noise sample over a stretch that should be quiet, such as the start or the end.</p>';return}
+ const names=NAMES();let h='<table class="at"><thead><tr><th>Area</th><th>Start, s</th><th>End, s</th><th>Low, Hz</th><th>High, Hz</th><th><span class="sr" style="position:absolute;left:-9999px">Remove</span></th></tr></thead><tbody>';
+ for(const a of S.areas){const n=a.kind==='noise';h+='<tr data-id="'+a.id+'"'+(a.id===S.sel?' class="sel"':'')+'><td class="nm"><button type="button" data-sel="'+a.id+'" aria-label="Select '+(n?'noise sample ':'apply area ')+names[a.id]+'"><i class="'+(n?'n':'a')+'"></i>'+names[a.id]+(n?' noise sample':' apply to')+'</button></td>'+
+  ['t0','t1','f0','f1'].map(k=>'<td><input data-k="'+k+'" class="'+(k[0]==='f'?'hzf':'')+'" inputmode="decimal" value="'+(k[0]==='t'?a[k].toFixed(2):Math.round(a[k]))+'" aria-label="'+names[a.id]+' '+({t0:'start in seconds',t1:'end in seconds',f0:'lowest pitch in hertz',f1:'highest pitch in hertz'})[k]+'"></td>').join('')+
+  '<td><button type="button" class="btn sm x" data-del="'+a.id+'" aria-label="Remove '+names[a.id]+'">Remove</button></td></tr>'}
+ w.innerHTML=h+'</tbody></table>'}
+function bindTable(){const w=$('#atw');
+ w.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.sel){S.sel=+b.dataset.sel;uiAll()}else if(b.dataset.del){S.sel=+b.dataset.del;delArea()}});
+ w.addEventListener('change',e=>{const i=e.target;if(!i.dataset.k)return;const id=+i.closest('tr').dataset.id,a=S.areas.find(x=>x.id===id);if(!a)return;const v=parseFloat(String(i.value).replace(',','.'));
+  if(!isFinite(v)){drawTableForce();return}snap();a[i.dataset.k]=v;
+  if(a.t0>a.t1)[a.t0,a.t1]=[a.t1,a.t0];if(a.f0>a.f1)[a.f0,a.f1]=[a.f1,a.f0];normArea(a,i.dataset.k==='t1'?'t1':'t0');S.sel=id;S.ex=null;touch()});
+ w.addEventListener('focusin',e=>{const tr=e.target.closest('tr[data-id]');if(tr&&S.sel!==+tr.dataset.id){S.sel=+tr.dataset.id;drawOver();$$('tr',w).forEach(r=>r.classList.toggle('sel',r===tr))}})}
+function drawTableForce(){$('#atw').dataset.sig='';drawTable()}
+
+// ---------- settings ----------
+const SL=[
+ {k:'reduction',l:'Reduction',min:6,max:60,step:1,u:' dB',d:'How far pitches that hold only noise are pulled down. Deeper gives a quieter, flatter floor.'},
+ {k:'sens',l:'Sensitivity',min:-6,max:6,step:.5,u:' dB',d:'Raises or lowers the noise model. Higher treats more of the borderline material as noise.'},
+ {k:'tau',l:'Smoothing',min:20,max:400,step:10,u:' ms',d:'How long the decision for each pitch is held. Longer keeps the noise floor steady, shorter follows the notes faster.'},
+ {k:'ftime',l:'Edge, time',min:5,max:300,step:5,u:' ms',d:'Fade across the left and right edge of each apply area.'},
+ {k:'fpitch',l:'Edge, pitch',min:0,max:6,step:.25,u:' st',d:'Fade across the top and bottom edge of each apply area, in semitones.'}];
+const sv=(k,v)=>k==='sens'?(v>0?'+':v<0?MINUS:'')+Math.abs(v).toFixed(1):String(v).replace('-',MINUS);
+function buildSliders(){const w=$('#sliders');let h='';
+ for(const s of SL)h+='<div class="sl"><label for="s_'+s.k+'">'+s.l+'</label><input type="range" id="s_'+s.k+'" data-k="'+s.k+'" min="'+s.min+'" max="'+s.max+'" step="'+s.step+'" value="'+S.P[s.k]+'"><output id="o_'+s.k+'" for="s_'+s.k+'">'+sv(s.k,S.P[s.k])+s.u+'</output><div class="d">'+s.d+'</div></div>';
+ h+='<div class="sl row2"><label>Stereo</label><div class="seg mini" id="lnk" role="group" aria-label="Stereo handling"><button type="button" data-v="1" aria-pressed="true">Linked</button><button type="button" data-v="0" aria-pressed="false">Independent</button></div><div class="d">Linked gives both channels the same gain, which keeps the stereo image steady.</div></div>';
+ h+='<div class="sl row2"><label>Beyond the sample</label><div class="seg mini" id="ext" role="group" aria-label="Pitches the noise sample does not cover"><button type="button" data-v="1" aria-pressed="true">Extend 1 octave</button><button type="button" data-v="0" aria-pressed="false">Leave alone</button></div><div class="d">Pitches the sample does not reach get the nearest measured level, up to an octave away. Anything farther is not touched.</div></div>';
+ h+='<div class="sl row2"><span></span><button type="button" class="btn sm" id="reset">Reset settings</button></div>';
+ w.innerHTML=h;
+ w.addEventListener('input',e=>{const i=e.target,k=i.dataset.k;if(!k)return;const s=SL.find(x=>x.k===k);S.P[k]=parseFloat(i.value);$('#o_'+k).textContent=sv(k,S.P[k])+s.u;touch()});
+ $('#lnk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.P.linked=b.dataset.v==='1';syncSegs();touch()});
+ $('#ext').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.P.extend=+b.dataset.v;syncSegs();touch()});
+ $('#reset').addEventListener('click',()=>{Object.assign(S.P,DEF);for(const s of SL){$('#s_'+s.k).value=S.P[s.k];$('#o_'+s.k).textContent=sv(s.k,S.P[s.k])+s.u}syncSegs();touch()})}
+function syncSegs(){$$('#lnk button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.v==='1')===S.P.linked)));$$('#ext button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===S.P.extend)))}
+
+// ---------- results ----------
+const overlap=(a,b)=>a.t0<b.t1&&b.t0<a.t1&&a.f0<b.f1&&b.f0<a.f1;
+function drawTiles(){const m=R.model,w=$('#tiles'),have=!!R.q,noNoise=!S.areas.some(a=>a.kind==='noise'),ap=S.areas.filter(a=>a.kind==='apply'),nz=S.areas.filter(a=>a.kind==='noise');
+ const t=[],untouched=ap.length&&nz.every(n=>!ap.some(a=>overlap(n,a)));
+ t.push(['Noise inside your samples',have&&R.noiseRed!=null?fmt(R.noiseRed)+' dB':'—',noNoise?'Draw a noise sample to start.':untouched?'The samples lie outside the apply areas, so they are left as they are.':ap.length?'Energy after versus before, where the samples meet the apply areas.':'Energy in the sample areas after versus before.',noNoise?'warn':'']);
+ let q='—',qs='Waiting for a render.',qw='';
+ if(m){q=(m.neff<10?rnd(m.neff,1):Math.round(m.neff))+' frames';const cov=Math.round(m.cover*100);
+  if(m.neff<6){qs='A short sample: the model is rough. Draw a longer stretch of noise.';qw='warn'}
+  else if(m.cover<.5){qs='Independent frames behind each pitch; '+cov+'% of the pitches are sampled.';qw='warn'}
+  else qs='Independent frames behind each pitch; '+cov+'% of the pitches are sampled.'}
+ else if(noNoise){qs='There is no noise model yet.'}
+ t.push(['Noise model',q,qs,qw]);
+ if(SIG.clean)t.push(['Signal to noise, demo only',have&&R.msnr1!=null?fmt(R.msnr0)+' → '+fmt(R.msnr1)+' dB':'—','Over the music, against the clean take, which a real recording would not have.','']);
+ else t.push(['Overall level',have&&R.lvl!=null?fmt(R.lvl)+' dB':'—','RMS of the processed file against the original. Small means the music was left alone.','']);
+ const fin=R.q==='final';
+ const where=ap.length?ap.length+' apply area'+(ap.length>1?'s':''):'the whole file';
+ t.push(['Render',have?(fin?'Final':'Draft')+' · '+(R.ms/1000).toFixed(1)+' s':R.state==='busy'?'Working…':'—',fin?'8192-point windows, hop 512, '+where+'.':have?'4096-point windows, hop 1024. The final render follows.':'Starts a moment after each change.','']);
+ const sig=JSON.stringify(t);if(w.dataset.sig===sig)return;w.dataset.sig=sig;
+ w.innerHTML=t.map(x=>'<div class="tile"><span class="tl">'+x[0]+'</span><span class="tv">'+x[1]+'</span><span class="ts'+(x[3]?' '+x[3]:'')+'">'+x[2]+'</span></div>').join('')}
+
+// ---------- status, audition, transport ----------
+const HEARD={orig:'Original: the recording as it came out of the noisy room.',proc:'Processed: the noise subtracted where you asked.',rem:'',clean:'Clean source: the music before the room noise was added. Demo only.'};
+function uiFresh(){const d=$('#fdot');let s=R.state;if(!R.q&&s!=='busy')s='none';if(R.state==='busy'&&R.q)s='busy';d.dataset.s=s==='none'?'none':s;
+ $$('#hear button').forEach(b=>{const v=b.dataset.v;b.disabled=(v==='proc'||v==='rem')?!Play.buf.proc:v==='clean'?!Play.buf.clean:!Play.buf.orig;b.setAttribute('aria-pressed',String(v===S.hear))});
+ uiStatus()}
+function uiStatus(){const st=$('#status');let t,s;$('#openb').disabled=!DEMO.specOrig;
+ if(UI.err){t=UI.err;s='err'}else if(UI.boot){t=UI.boot;s='busy'}
+ else if(R.state==='busy'){t=R.pq==='final'?'Final render…':'Draft render…';s='busy'}
+ else if(R.state==='stale'){t='Updating…';s='busy'}
+ else if(R.state==='draft'){t='Refining…';s='busy'}
+ else{t=R.q?'Ready':'Ready';s='ok'}
+ st.textContent=t;st.dataset.s=s;st.title=UI.err||''
+ let h=HEARD[S.hear];if(S.hear==='rem')h='Removed noise: what was subtracted, played '+Math.round(Play.remDb)+' dB louder. It should be noise and hum, with as little music as possible.';$('#heard').textContent=h}
+function uiPlay(){$('#play').textContent=Play.playing?'Pause':'Play';$('#play').disabled=!Play.buf.orig;uiFresh()}
+let lastT=-1;
+function uiTick(force){const t=Play.pos();if(!force&&Math.abs(t-lastT)<1e-3&&!Play.playing)return;lastT=t;$('#time').textContent=fmtT(t)+' / '+fmtT(DUR);$('#prog i').style.width=t/DUR*100+'%';drawOver();drawStrip()}
+function loop(){if(Play.playing)uiTick();requestAnimationFrame(loop)}
+function uiLook(){const nn=S.areas.filter(a=>a.kind==='noise').length,na=S.areas.filter(a=>a.kind==='apply').length;let h;
+ if(!nn)h=S.src==='file'?'Draw a <b>noise sample</b> over a stretch of your recording where only the noise is heard: a gap, a pause or the room tone before the music. Then choose where the subtraction applies.':'Draw a <b>noise sample</b> over a stretch that should be quiet: the start or the end here. Then choose where the subtraction applies.';
+ else h='<b>'+nn+' noise sample'+(nn>1?'s':'')+'</b> · subtracting from <b>'+(na?na+' apply area'+(na>1?'s':''):'the whole file')+'</b>'+(S.ex?'. '+EXAMPLES[S.ex].note:na?'':'. Draw an <b>apply to</b> area to limit it.');
+ const el=$('#look');if(el.innerHTML!==h)el.innerHTML=h}
+function uiBtns(){$('#undo').disabled=!U.undo.length;$('#redo').disabled=!U.redo.length;$('#del').disabled=!selArea();
+ $$('#tool button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S.tool)));$$('#ex button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S.ex)))}
+let rq=0;
+function uiAll(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;drawBase();drawOver();drawStrip();drawTable();drawTiles();uiLook();uiBtns();uiStatus();readout()})}
+
+// ---------- your own recording ----------
+function setRange(f,c){S.floor=f;S.ceil=c;$('#floor').value=f;$('#ceil').value=c;$('#floorv').textContent=String(f).replace('-',MINUS);$('#ceilv').textContent=String(c).replace('-',MINUS);imgKey=null}
+// real recordings sit at other levels than the demo: fit the display range to the spectrogram
+function autoRange(){const sp=SPEC.orig;if(!sp)return;const h=new Float64Array(256);for(let i=0;i<sp.length;i++)h[sp[i]]++;let a=0,lo=0,hi=255;const tot=sp.length;
+ for(let b=0;b<256;b++){a+=h[b];if(a>=tot*.04){lo=b;break}}a=0;for(let b=0;b<256;b++){a+=h[b];if(a>=tot*.998){hi=b;break}}
+ const db=b=>-120+b/255*120;let f=Math.round(db(lo)-4),c=Math.round(db(hi)+3);f=clamp(f,-120,-61);c=clamp(c,-59,0);if(c-f<24)f=Math.max(-120,c-24);setRange(f,c)}
+function uiSource(o){const demo=S.src==='demo';
+ $('#srcname').innerHTML=demo?'<b>Demo piece</b> (synthetic)':'<b>'+esc(S.name)+'</b> · '+fmtT(DUR)+(o&&o.ch===1?' · mono':' · stereo')+(S.note?' · '+S.note:'');
+ $('#backb').hidden=demo;$('#exwrap').hidden=!demo;
+ $('#srcnote').textContent=demo?'Or drop a file here. It is decoded in your browser and never uploaded.':'Decoded in your browser; nothing was uploaded. Long files are cut at '+MAXSEC+' s.';
+ if(demo)setRange(-108,-28);
+ $('#sub').textContent=demo?'Mark where the noise is alone, and the editor subtracts that noise from the rest of the recording. A short piece recorded in a noisy room is loaded: hiss, 50 Hz hum, a fan, rumble and a 15.7 kHz whine.':'Mark a stretch where only the noise is heard, and the editor subtracts that noise from the rest of your recording.'}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+function bindFiles(){const fi=$('#fileIn'),ed=$('.ed');
+ $('#openb').addEventListener('click',()=>fi.click());$('#backb').addEventListener('click',backToDemo);
+ fi.addEventListener('change',()=>{const f=fi.files&&fi.files[0];fi.value='';openFile(f)});
+ let depth=0;const isFiles=e=>e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes('Files');
+ ed.addEventListener('dragenter',e=>{if(!isFiles(e))return;e.preventDefault();depth++;ed.classList.add('drop')});
+ ed.addEventListener('dragover',e=>{if(isFiles(e))e.preventDefault()});
+ ed.addEventListener('dragleave',e=>{if(!isFiles(e))return;depth=Math.max(0,depth-1);if(!depth)ed.classList.remove('drop')});
+ ed.addEventListener('drop',e=>{if(!isFiles(e))return;e.preventDefault();depth=0;ed.classList.remove('drop');openFile(e.dataTransfer.files[0])})}
+
+// ---------- wiring ----------
+function setHear(v){if(!$('#hear [data-v="'+v+'"]')||$('#hear [data-v="'+v+'"]').disabled)return;S.hear=v;Play.gains(false);uiFresh();uiAll()}
+(function init(){
+ buildSliders();bindCanvas();bindTable();bindFiles();paintBar();syncSegs();
+ $('#ex').innerHTML=Object.keys(EXAMPLES).map(k=>'<button type="button" data-v="'+k+'" aria-pressed="false">'+EXAMPLES[k].label+'</button>').join('');
+ $('#ex').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;snap();setAreas(EXAMPLES[b.dataset.v].areas());S.ex=b.dataset.v;touch()});
+ S.ex='whole';
+ $('#tool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.tool=b.dataset.v;uiBtns();drawOver()});
+ $('#undo').addEventListener('click',undo);$('#redo').addEventListener('click',redo);$('#del').addEventListener('click',delArea);
+ $('#hear').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setHear(b.dataset.v)});
+ $('#play').addEventListener('click',()=>Play.toggle());
+ const pr=$('#prog'),seek=e=>{const r=pr.getBoundingClientRect();Play.seek((e.clientX-r.left)/r.width*DUR)};let pd=false;
+ pr.addEventListener('pointerdown',e=>{pd=true;pr.setPointerCapture(e.pointerId);seek(e)});pr.addEventListener('pointermove',e=>{if(pd)seek(e)});pr.addEventListener('pointerup',()=>pd=false);pr.addEventListener('pointercancel',()=>pd=false);
+ const fl=$('#floor'),ce=$('#ceil');
+ fl.addEventListener('input',()=>{S.floor=+fl.value;if(S.ceil-S.floor<12){S.ceil=S.floor+12;ce.value=S.ceil}$('#floorv').textContent=String(S.floor).replace('-',MINUS);$('#ceilv').textContent=String(S.ceil).replace('-',MINUS);uiAll()});
+ ce.addEventListener('input',()=>{S.ceil=+ce.value;if(S.ceil-S.floor<12){S.floor=S.ceil-12;fl.value=S.floor}$('#floorv').textContent=String(S.floor).replace('-',MINUS);$('#ceilv').textContent=String(S.ceil).replace('-',MINUS);uiAll()});
+ $('#floorv').textContent=String(S.floor).replace('-',MINUS);$('#ceilv').textContent=String(S.ceil).replace('-',MINUS);
+ // touch: the page scrolls unless drawing with touch is switched on
+ const coarse=matchMedia('(pointer:coarse)').matches,tb=$('#touch'),so=$('#sgo');
+ const applyTouch=()=>{so.classList.toggle('pan',coarse&&!S.drawTouch);tb.setAttribute('aria-pressed',String(S.drawTouch))};
+ if(coarse){tb.hidden=false;tb.addEventListener('click',()=>{S.drawTouch=!S.drawTouch;applyTouch()});S.hint='Switch on “Draw with touch” to draw and move areas. Tap an area to select it.'}applyTouch();
+ document.addEventListener('keydown',e=>{const tg=e.target,typing=tg&&(tg.tagName==='INPUT'&&tg.type!=='range'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA');if(typing||e.altKey||e.metaKey)return;
+  if((e.ctrlKey)&&(e.key==='z'||e.key==='Z')){e.preventDefault();e.shiftKey?redo():undo();return}
+  if(e.ctrlKey&&(e.key==='y'||e.key==='Y')){e.preventDefault();redo();return}
+  if(e.ctrlKey)return;
+  if(e.key===' '&&tg.tagName!=='BUTTON'&&tg.tagName!=='INPUT'){e.preventDefault();Play.toggle();return}
+  if(e.key==='n'||e.key==='N'){S.tool='noise';uiBtns();drawOver();return}
+  if(e.key==='a'||e.key==='A'){S.tool='apply';uiBtns();drawOver();return}
+  if(e.key>='1'&&e.key<='4'){setHear(['orig','proc','rem','clean'][+e.key-1]);return}
+  if((e.key==='Delete'||e.key==='Backspace')&&tg.tagName!=='INPUT'&&selArea()){e.preventDefault();delArea()}});
+ new ResizeObserver(()=>uiAll()).observe($('.sgc'));
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{imgKey=null;uiAll()});
+ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>uiAll());
+ uiFresh();uiAll();loop()})();
+
+boot();
+</script>
+</body>
+</html>

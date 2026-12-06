@@ -1,0 +1,260 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Saturator demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f4f6;--fg:#1a1d21;--mut:#6a7079;--card:#e5e9ed;--ln:#c9cfd6;--ev:#c97a12;--od:#2b6fd6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171b;--fg:#e8ebee;--mut:#98a0aa;--card:#1f2429;--ln:#343b43;--ev:#eba03c;--od:#6aa5f5}}
+:root[data-theme="dark"]{--bg:#14171b;--fg:#e8ebee;--mut:#98a0aa;--card:#1f2429;--ln:#343b43;--ev:#eba03c;--od:#6aa5f5}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+main{max-width:780px;margin:0 auto;padding:20px 16px 32px}
+h1{font:600 22px/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px}
+p{margin:0 0 14px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+button,.btn,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button[aria-pressed=true],button.on{background:var(--fg);color:var(--bg)}
+button:focus-visible,.knob:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--od);outline-offset:2px}
+#fname{color:var(--mut);font-size:13px}
+.disp{display:flex;gap:10px;align-items:stretch}
+canvas{flex:1;min-width:0;height:230px;background:var(--card);border:1px solid var(--ln);border-radius:8px;display:block}
+.meter{width:96px;font-size:12px;color:var(--mut);display:flex;flex-direction:column;justify-content:center;gap:10px}
+.bar{height:8px;background:var(--ln);border-radius:4px;overflow:hidden;margin:3px 0}.bar i{display:block;height:100%}
+#be{background:var(--ev)}#bo{background:repeating-linear-gradient(45deg,var(--od) 0 4px,transparent 4px 7px);outline:1px solid var(--od);outline-offset:-1px}
+.ctl{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;justify-content:center;margin:18px 0 8px}
+.knob{width:84px;text-align:center;cursor:ns-resize;user-select:none;touch-action:none}
+.ring{width:56px;height:56px;border-radius:50%;border:2px solid var(--ln);background:var(--card);margin:0 auto 4px;position:relative}
+.ring i{position:absolute;left:50%;top:2px;width:3px;height:16px;margin-left:-1.5px;background:var(--fg);border-radius:2px;transform-origin:50% 24px}
+.knob b{display:block;font-weight:600}.knob output{font-size:12px;color:var(--mut)}
+.sl{width:220px;text-align:center}.sl input{width:100%}.sl b{display:block;font-weight:600}.sl small{color:var(--mut)}
+#ls{font-size:14px;text-align:center;min-height:22px;margin-top:6px}
+#st{font-size:13px;color:var(--mut);text-align:center;min-height:20px}
+label{font-size:14px}
+</style></head><body><main>
+<h1>Saturator demo</h1>
+<p>Choose an audio file, or use the demo tone, then turn the dials. The page renders your file with these settings and matches its loudness to the original. Everything stays in this browser and nothing is uploaded.</p>
+<div class="row">
+<button id="pick">Choose audio file</button><input id="file" type="file" accept="audio/*" hidden>
+<button id="tone">Demo tone</button><button id="pp" disabled>Play</button><span id="fname"></span></div>
+<div class="row" id="tabs" role="group" aria-label="Display">
+<button data-v="1" aria-pressed="true">Wave</button><button data-v="2" aria-pressed="false">Curve</button><button data-v="3" aria-pressed="false">Harmonics</button>
+<span style="flex:1"></span>
+<button id="byp" aria-pressed="false" title="Hear the original (B)">Bypass</button>
+<button id="dlt" title="Hold to hear only what saturation adds (D)">Hold for Delta</button></div>
+<div class="disp"><canvas id="cv" aria-label="Saturation display"></canvas>
+<div class="meter"><div>Even<div class="bar"><i id="be"></i></div><span id="pe"></span></div><div>Odd<div class="bar"><i id="bo"></i></div><span id="pod"></span></div></div></div>
+<div class="ctl">
+<div class="knob" data-k="amount" tabindex="0" role="slider" title="Amount: how hard the signal is driven into the waveshaper. Double-click to reset."><div class="ring"><i></i></div><b>Amount</b><output></output></div>
+<div class="knob" data-k="color" tabindex="0" role="slider" title="Color: brightens or darkens only the harmonics the shaper adds. The original sound is left alone. Double-click to reset."><div class="ring"><i></i></div><b>Color</b><output></output></div>
+<div class="sl"><b>Balance</b><input id="bal" type="range" min="-100" max="100" value="0" aria-label="Odd to even balance" title="Balance: shifts the distortion between odd and even harmonics. The amount of distortion stays the same."><small>Odd ◂ <span id="bl">balanced</span> ▸ Even</small></div>
+<div class="knob" data-k="mix" tabindex="0" role="slider" title="Mix: blend between dry and saturated sound."><div class="ring"><i></i></div><b>Mix</b><output></output></div>
+<div class="knob" data-k="out" tabindex="0" role="slider" title="Output: a trim added after the loudness match, so 0 dB means matched to the original."><div class="ring"><i></i></div><b>Output</b><output></output></div></div>
+<div class="row" style="justify-content:center">
+<label title="Measures loudness (LUFS, ITU-R BS.1770) before and after, and sets the gain so the result is as loud as the original."><input type="checkbox" id="auto" checked> Match loudness</label>
+<label><select id="mm" aria-label="Match loudness over"><option value="st">Short-term (3 s)</option><option value="int">Whole clip</option></select></label>
+<label>Quality <select id="os"><option value="none">Eco</option><option value="2x">High</option><option value="4x" selected>Max</option></select></label></div>
+<div class="row" id="pr" style="justify-content:center"><button>Subtle</button><button>Warm</button><button>Edgy</button><button>Crunchy</button></div>
+<div id="ls"></div>
+<div id="st"></div>
+</main><script>
+const $=s=>document.querySelector(s);
+const P={amount:35,color:0,bal:0,mix:100,out:0},F={auto:true,bypass:false,delta:false},S={view:1,comp:1,thd:0,h:[],ev:.5};
+let ctx,orig,rend,info={},sO,sR,t0=0,isTone=false,rendering=false,dirty=false,rtimer,lastKey="",rs="",live=false,sc=1,fr=0;
+const PN={},LAT={};
+const X=8,A0=.25,NR=512,KR=4,JM=20,REF=110,BPM=.35,dr=()=>Math.pow(10,(.32*P.amount-2)/20);
+// Series waveshaper: out = tanh(D*(x+b)). Amount sets the drive D. Balance sets the input offset b
+// (an asymmetric shaper makes even harmonics); D is lowered a little as b grows so the amount of distortion stays put.
+// Mix is the only dry/wet control. Color tilts only what the shaper adds, so the original sound is untouched.
+// The page renders the whole file offline with these settings, then matches loudness (LUFS) to the original.
+const M={D:1,b:0,g0:1},bc={s:-1,b:0},xs=[],CT=[],ST=[];
+for(let i=0;i<NR;i++)xs[i]=A0*Math.sin(2*Math.PI*KR*i/NR);
+for(let j=1;j<=JM;j++){const c=new Float64Array(NR),s=new Float64Array(NR);for(let i=0;i<NR;i++){const a=2*Math.PI*KR*j*i/NR;c[i]=Math.cos(a);s[i]=Math.sin(a)}CT[j]=c;ST[j]=s}
+function an(D,bp){const y=new Float64Array(NR),h=[];let m=0,e=0,o=0;
+ for(let i=0;i<NR;i++){y[i]=Math.tanh(D*(xs[i]+bp));m+=y[i]/NR}
+ for(let j=1;j<=JM;j++){let a=0,b=0;const c=CT[j],s=ST[j];for(let i=0;i<NR;i++){const v=y[i]-m;a+=v*c[i];b+=v*s[i]}h[j]=Math.hypot(a,b)*2/NR}
+ for(let j=2;j<=16;j++){if(j%2)o+=h[j]*h[j];else e+=h[j]*h[j]}
+ return{h,thd:Math.sqrt(e+o)/h[1],ev:e+o>1e-14?e/(e+o):null}}
+const bis=(f,lo,hi,t,n)=>{for(let i=0;i<n;i++){const m=(lo+hi)/2;if(f(m)<t)lo=m;else hi=m}return(lo+hi)/2};
+// Gain of a shelving filter (same maths as the browser's biquad) at frequency f; used to draw what Color does to the harmonics.
+function shelf(f,gdB,fs,low){const A=Math.pow(10,gdB/40),w0=2*Math.PI*500/fs,q=low?-1:1,cw=q*Math.cos(w0),sA=Math.sqrt(A)*Math.sin(w0)*Math.SQRT2,
+ b0=A*(A+1+(A-1)*cw+sA),b1=-2*A*(A-1+(A+1)*cw)*q,b2=A*(A+1+(A-1)*cw-sA),a0=A+1-(A-1)*cw+sA,a1=2*(A-1-(A+1)*cw)*q,a2=A+1-(A-1)*cw-sA,
+ w=2*Math.PI*f/fs,c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w),
+ nr=b0+b1*c1+b2*c2,ni=b1*s1+b2*s2,dn=a0+a1*c1+a2*c2,di=a1*s1+a2*s2;
+ return Math.sqrt((nr*nr+ni*ni)/(dn*dn+di*di))}
+const tf=x=>{const w=(Math.tanh(M.D*(x+M.b))-Math.tanh(M.D*M.b))*(F.auto?S.comp:1);return Math.pow(10,P.out/20)*(F.bypass?x:F.delta?w-x:(1-P.mix/100)*x+P.mix/100*w)};
+function metrics(){const D0=dr(),th=(P.bal+1)/2*Math.PI/2,s=Math.pow(Math.sin(th),2);let D=D0,b=0;
+ if(s>.002){if(bc.s!==s){bc.s=s;bc.b=s>.998?BPM:bis(x=>an(1.4,x).ev||0,0,BPM,s,14)}b=bc.b;D=bis(x=>an(x,b).thd,D0*.02,D0,an(D0,0).thd,12)}
+ const a=an(D,b),g0=D/Math.pow(Math.cosh(D*b),2),fs=ctx?ctx.sampleRate:48000,tdb=P.color*.06,y=[];let e=0,od=0,r=0;
+ Object.assign(M,{D,b,g0});
+ for(let j=1;j<=JM;j++){const G=shelf(REF*j,tdb,fs,false)*shelf(REF*j,-tdb,fs,true);y[j]=j==1?a.h[1]+(G-1)*(a.h[1]-g0*A0):G*a.h[j];r+=y[j]*y[j]/2}
+ S.h=y;S.comp=Math.min(8,Math.max(.06,A0/Math.SQRT2/Math.sqrt(r)));
+ for(let j=2;j<=16;j++){if(j%2)od+=y[j]*y[j];else e+=y[j]*y[j]}
+ S.thd=Math.sqrt(e+od)/y[1]*100;S.ev=e+od>1e-14?e/(e+od):s;
+ $("#be").style.width=S.ev*100+"%";$("#bo").style.width=(1-S.ev)*100+"%";
+ $("#pe").textContent=Math.round(S.ev*100)+"%";$("#pod").textContent=Math.round((1-S.ev)*100)+"%"}
+const mkCurve=f=>{const c=new Float32Array(2049);for(let i=0;i<2049;i++)c[i]=f((i/1024-1)*X);return c};
+
+// ---- Loudness (ITU-R BS.1770 K-weighting, 100 ms blocks, 3 s short-term windows, gated integrated) ----
+function kw(fs){const K1=Math.tan(Math.PI*1681.974450955533/fs),Q1=.7071752369554196,Vh=Math.pow(10,3.999843853973347/20),Vb=Math.pow(Vh,.4996667741545416),a01=1+K1/Q1+K1*K1,
+ K2=Math.tan(Math.PI*38.13547087602444/fs),Q2=.5003270373238773,a02=1+K2/Q2+K2*K2;
+ return[[(Vh+Vb*K1/Q1+K1*K1)/a01,2*(K1*K1-Vh)/a01,(Vh-Vb*K1/Q1+K1*K1)/a01,2*(K1*K1-1)/a01,(1-K1/Q1+K1*K1)/a01],
+        [1,-2,1,2*(K2*K2-1)/a02,(1-K2/Q2+K2*K2)/a02]]}
+function loud(buf){const fs=buf.sampleRate,bl=Math.round(fs/10),nb=Math.floor(buf.length/bl),e=new Float64Array(nb),[A,B]=kw(fs);
+ for(let c=0;c<buf.numberOfChannels;c++){const x=buf.getChannelData(c);let x1=0,x2=0,y1=0,y2=0,u1=0,u2=0,v1=0,v2=0;
+  for(let k=0;k<nb;k++){let s=0;for(let i=k*bl,n=i+bl;i<n;i++){const xi=x[i],y=A[0]*xi+A[1]*x1+A[2]*x2-A[3]*y1-A[4]*y2;x2=x1;x1=xi;y2=y1;y1=y;
+   const v=B[0]*y+B[1]*u1+B[2]*u2-B[3]*v1-B[4]*v2;u2=u1;u1=y;v2=v1;v1=v;s+=v*v}e[k]+=s/bl}}
+ const pre=new Float64Array(nb+1);for(let k=0;k<nb;k++)pre[k+1]=pre[k]+e[k];
+ const L=m=>m>0?-.691+10*Math.log10(m):-Infinity,st=new Float32Array(nb);
+ for(let k=0;k<nb;k++){const lo=Math.max(0,k-15),hi=Math.min(nb,k+15);st[k]=L((pre[hi]-pre[lo])/(hi-lo))}
+ const g=[];for(let k=0;k+4<=nb;k++){const m=(pre[k+4]-pre[k])/4;if(L(m)>-70)g.push(m)}
+ let int=-Infinity;if(g.length){const mean=a=>a.reduce((p,v)=>p+v,0)/a.length,rel=L(mean(g))-10,h=g.filter(m=>L(m)>rel);if(h.length)int=L(mean(h))}
+ return{st,int,nb,bl}}
+// gain curve d (dB per 100 ms block, linear between block centres) applied in place
+function applyCurve(buf,d,bl){const nb=d.length,g=new Float64Array(nb);for(let k=0;k<nb;k++)g[k]=Math.pow(10,d[k]/20);
+ for(let c=0;c<buf.numberOfChannels;c++){const x=buf.getChannelData(c),n=x.length;
+  for(let i=0;i<n;i++){const t=(i-bl/2)/bl,k=Math.floor(t),f=t-k,a=g[k<0?0:k>=nb?nb-1:k],b=g[k+1<0?0:k+1>=nb?nb-1:k+1];x[i]*=a+(b-a)*f}}}
+// Make the rendered file as loud as the input: every short-term window (mode "st") or the whole clip ("int"). Returns the final measurement.
+function matchLoud(res,inL,mode){let o=loud(res);if(!inL.nb)return o;
+ for(let pass=0;pass<(mode=="st"?4:2);pass++){const nb=inL.nb,d=new Float64Array(nb);
+  if(mode=="st"){for(let k=0;k<nb;k++){const a=inL.st[k],b=o.st[k];d[k]=(a>-70&&b>-70)?a-b:NaN}
+   const f0=d.findIndex(v=>v===v);
+   if(f0<0)d.fill(0);else{for(let k=0;k<f0;k++)d[k]=d[f0];for(let k=f0+1;k<nb;k++)if(d[k]!==d[k])d[k]=d[k-1]}
+   const c=Float64Array.from(d);for(let k=0;k<nb;k++){let s=0,n=0;for(let j=Math.max(0,k-5);j<=Math.min(nb-1,k+5);j++){s+=c[j];n++}d[k]=s/n}}
+  else d.fill(isFinite(inL.int)&&isFinite(o.int)?inL.int-o.int:0);
+  let big=0;for(let k=0;k<nb;k++){d[k]=Math.max(-30,Math.min(30,d[k]));big=Math.max(big,Math.abs(d[k]))}
+  if(pass>0&&big<.03)break;                       // already within 0.03 LU
+  applyCurve(res,d,inL.bl);o=loud(res)}
+ return o}
+
+// ---- Offline render of the whole file through the saturator ----
+function build(c){const mk=(t,f)=>{const n=c.createBiquadFilter();n.type=t;n.frequency.value=f;return n},mg=()=>c.createGain(),
+ ws=f=>{const n=c.createWaveShaper();n.curve=mkCurve(f);return n};
+ const G={inp:mg(),L:ws(v=>v/X),wT:ws(Math.tanh),cs:c.createConstantSource(),c2:c.createConstantSource(),dr:mg(),ga:mg(),gm:mg(),hs:mg(),
+  tilt:mk("highshelf",500),tl:mk("lowshelf",500),post:mg(),hp:mk("highpass",20),dry:mg(),wet:mg(),mst:mg()};
+ G.cs.start();G.c2.start();G.inp.gain.value=.5;   // 6 dB of headroom so a file with peaks above 0 dBFS is not clipped by the clean-copy path
+ const w=(...a)=>a.reduce((x,y)=>(x.connect(y),y));
+ w(G.inp,G.L);                                    // L: a clean copy that goes through the same oversampling as the shaper, so timing matches
+ w(G.L,G.dry,G.mst);                              // dry path: the original, untouched
+ w(G.inp,G.dr,G.wT,G.hs);w(G.cs,G.dr);            // the shaper: drive, then tanh, with Balance as an input offset
+ w(G.L,G.gm,G.hs);w(G.c2,G.hs);                   // hs holds only what the shaper adds (c2 removes its resting offset so nothing thumps at the start)
+ w(G.hs,G.hp,G.tilt,G.tl,G.post);                 // the 20 Hz high-pass removes DC from the added part only; Color tilts the added part
+ w(G.L,G.ga,G.post);                              // the rest of the signal goes through untouched
+ w(G.post,G.wet,G.mst);w(G.mst,c.destination);
+ return G}
+function setP(G,pp,mm){G.cs.offset.value=mm.b/2;G.c2.offset.value=-Math.tanh(mm.D*mm.b);G.dr.gain.value=2*mm.D/X;G.ga.gain.value=2*mm.g0;G.gm.gain.value=-2*mm.g0;
+ G.tilt.gain.value=pp.color*.06;G.tl.gain.value=-pp.color*.06;G.dry.gain.value=2*(1-pp.mix/100);G.wet.gain.value=pp.mix/100;G.mst.gain.value=1}
+async function latency(os,sr){const key=os+"|"+sr;if(key in LAT)return LAT[key];   // delay added by the shaper's oversampling, measured with an impulse
+ const oc=new OfflineAudioContext(1,4096,sr),G=build(oc);setP(G,{color:0,mix:0},{b:0,D:1,g0:1});G.L.oversample=G.wT.oversample=os;
+ const b=oc.createBuffer(1,4096,sr);b.getChannelData(0)[512]=1;const s=oc.createBufferSource();s.buffer=b;s.connect(G.inp);s.start();
+ const o=(await oc.startRendering()).getChannelData(0);let p=0,m=0;for(let i=0;i<o.length;i++)if(Math.abs(o[i])>m){m=Math.abs(o[i]);p=i}
+ return LAT[key]=Math.max(0,p-512)}
+const tick=()=>new Promise(r=>setTimeout(r));
+async function render(){if(!orig||!info.in)return;if(rendering){dirty=true;return}
+ const pp={...P},mm={...M},os=$("#os").value,mode=$("#mm").value,auto=F.auto,key=[pp.amount,pp.color,pp.bal,pp.mix,os,auto,mode].join(),mine=orig;
+ if(key===lastKey&&rend)return;lastKey=key;rendering=true;rs="Rendering…";
+ try{const sr=mine.sampleRate,n=mine.length,ch=mine.numberOfChannels,L=await latency(os,sr),pre=Math.min(n,Math.round(.4*sr)),oc=new OfflineAudioContext(ch,pre+n+L,sr),G=build(oc);
+  setP(G,pp,mm);G.L.oversample=G.wT.oversample=os;
+  const s0=oc.createBufferSource(),s=oc.createBufferSource();s0.buffer=s.buffer=mine;s0.connect(G.inp);s.connect(G.inp);
+  s0.start(0,(n-pre)/sr,pre/sr);s.start(pre/sr);        // the last 0.4 s plays first, so the filters are already settled when the file starts (the file loops)
+  const o=await oc.startRendering(),res=ctx.createBuffer(ch,n,sr);
+  for(let c=0;c<ch;c++)res.getChannelData(c).set(o.getChannelData(c).subarray(pre+L,pre+L+n));
+  rs="Matching loudness…";await tick();
+  const outL=auto?matchLoud(res,info.in,mode):loud(res);let pk=0;
+  for(let c=0;c<ch;c++){const x=res.getChannelData(c);for(let i=0;i<x.length;i++){const a=Math.abs(x[i]);if(a>pk)pk=a}}
+  if(mine!==orig){if(!orig)rs="";return}
+  rend=res;info.out=outL;info.peak=pk;rs="Rendered";if(sR)swap();else play(0)
+ }catch(err){rs="Render failed: "+err.message;lastKey=""}
+ finally{rendering=false;if(dirty){dirty=false;schedule(0)}}}
+function schedule(ms=250){clearTimeout(rtimer);rtimer=setTimeout(render,ms)}
+
+// ---- Playback: the original and the rendered file play in sync, and the routing picks what you hear ----
+function init(){if(ctx)return;ctx=new AudioContext();const mg=()=>ctx.createGain(),al=()=>{const n=ctx.createAnalyser();n.fftSize=2048;return n};
+ Object.assign(PN,{ai:al(),ao:al(),gO:mg(),gR:mg(),out:mg()});
+ const c=(...a)=>a.reduce((x,y)=>(x.connect(y),y));
+ c(PN.ai,PN.gO,PN.out);c(PN.gR,PN.out);c(PN.out,PN.ao,ctx.destination);PN.gO.gain.value=0;
+ ctx.onstatechange=()=>$("#pp").textContent=ctx.state=="running"?"Pause":"Play";route()}
+function route(){if(!ctx)return;const T=(p,v)=>p.setTargetAtTime(v,ctx.currentTime,.015);
+ T(PN.gO.gain,F.bypass?1:F.delta?-1:0);T(PN.gR.gain,F.bypass?0:1);T(PN.out.gain,F.bypass?1:Math.pow(10,P.out/20))}
+function stopSrc(){try{sO&&sO.stop()}catch(e){}try{sR&&sR.s.stop()}catch(e){}sO=sR=null}
+function mkR(at,pos,fade){const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=rend;s.loop=true;s.connect(g);g.connect(PN.gR);
+ if(fade){g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(1,at+.04)}s.start(at,pos);return{s,g}}
+function play(pos){stopSrc();const w=ctx.currentTime+.03;sO=ctx.createBufferSource();sO.buffer=orig;sO.loop=true;sO.connect(PN.ai);sO.start(w,pos);
+ sR=mkR(w,pos,false);t0=w-pos}
+function swap(){if(!sR){play(0);return}const at=ctx.currentTime+.03,d=orig.duration,p=(((at-t0)%d)+d)%d,old=sR;   // new render takes over at the same position
+ sR=mkR(at,p,true);old.g.gain.setValueAtTime(1,at);old.g.gain.linearRampToValueAtTime(0,at+.04);old.s.stop(at+.06)}
+const pos=()=>ctx&&sO&&orig?(((ctx.currentTime-t0)%orig.duration)+orig.duration)%orig.duration:0;
+async function setOrig(b,label){stopSrc();orig=b;rend=null;lastKey="";info={};rs="Analysing…";$("#fname").textContent=label;$("#pp").disabled=false;
+ await tick();if(orig!==b)return;info={in:loud(b)};schedule(0)}
+function apply(){metrics();route();schedule()}
+$("#pick").onclick=()=>$("#file").click();
+$("#file").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;init();await ctx.resume();rs="Decoding…";
+ let b;try{b=await ctx.decodeAudioData(await f.arrayBuffer())}catch(x){rs="";$("#fname").textContent="That file could not be read. Try an MP3, WAV, or M4A.";return}
+ isTone=false;$("#tone").classList.remove("on");await setOrig(b,f.name+" ("+b.duration.toFixed(1)+" s, looping)")};
+$("#tone").onclick=async()=>{init();await ctx.resume();
+ if(isTone){stopSrc();orig=rend=null;info={};rs="";isTone=false;$("#tone").classList.remove("on");$("#fname").textContent="";$("#pp").disabled=true;return}
+ const sr=ctx.sampleRate,b=ctx.createBuffer(1,sr*10,sr),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=.25*Math.sin(2*Math.PI*110*i/sr);
+ isTone=true;$("#tone").classList.add("on");await setOrig(b,"Demo tone: 110 Hz sine at −12 dBFS, 10 s loop")};
+$("#pp").onclick=()=>{if(!ctx)return;ctx.state=="running"?ctx.suspend():ctx.resume()};
+const K={amount:{min:0,max:100,def:35,f:v=>Math.round(v)+" %"},color:{min:-100,max:100,def:0,f:v=>v<-8?"Dark "+Math.round(-v):v>8?"Bright "+Math.round(v):"Neutral"},
+ mix:{min:0,max:100,def:100,f:v=>Math.round(v)+" %"},out:{min:-12,max:12,def:0,f:v=>(v>0?"+":"")+v.toFixed(1)+" dB"}};
+function put(k,v){const c=K[k];v=Math.max(c.min,Math.min(c.max,v));P[k]=v;const e=document.querySelector(`[data-k=${k}]`);
+ e.querySelector("i").style.transform=`rotate(${-135+270*(v-c.min)/(c.max-c.min)}deg)`;e.querySelector("output").textContent=c.f(v);e.setAttribute("aria-valuenow",Math.round(v))}
+document.querySelectorAll(".knob").forEach(e=>{const k=e.dataset.k,c=K[k],R=c.max-c.min;let y,v0;
+ e.onpointerdown=ev=>{e.setPointerCapture(ev.pointerId);y=ev.clientY;v0=P[k]};
+ e.onpointermove=ev=>{if(y==null)return;put(k,v0+(y-ev.clientY)*R/(ev.shiftKey?1000:200));apply()};
+ e.onpointerup=e.onpointercancel=()=>y=null;
+ e.ondblclick=()=>{put(k,c.def);apply()};
+ e.onwheel=ev=>{ev.preventDefault();put(k,P[k]-Math.sign(ev.deltaY)*R/(ev.shiftKey?500:100));apply()};
+ e.onkeydown=ev=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[ev.key];if(d){ev.preventDefault();put(k,P[k]+d*R/(ev.shiftKey?200:50));apply()}}});
+function putBal(v){if(Math.abs(v)<6)v=0;P.bal=v/100;$("#bal").value=v;$("#bl").textContent=v==0?"balanced":v>0?"more even "+Math.round(v):"more odd "+Math.round(-v)}
+$("#bal").oninput=()=>{putBal(+$("#bal").value);apply()};$("#bal").ondblclick=()=>{putBal(0);apply()};
+const PR={Subtle:[15,0,0,100],Warm:[35,-40,50,100],Edgy:[55,50,-60,100],Crunchy:[80,30,-20,100]};
+document.querySelectorAll("#pr button").forEach(b=>b.onclick=()=>{const[a,c,l,m]=PR[b.textContent];put("amount",a);put("color",c);putBal(l);put("mix",m);apply()});
+const view=v=>{S.view=v;document.querySelectorAll("#tabs [data-v]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v==v))};
+document.querySelectorAll("#tabs [data-v]").forEach(b=>b.onclick=()=>view(+b.dataset.v));
+const setByp=v=>{F.bypass=v;$("#byp").setAttribute("aria-pressed",v);apply()},setDlt=v=>{F.delta=v;$("#dlt").classList.toggle("on",v);apply()};
+$("#byp").onclick=()=>setByp(!F.bypass);
+$("#dlt").onpointerdown=()=>setDlt(true);addEventListener("pointerup",()=>F.delta&&setDlt(false));addEventListener("pointercancel",()=>F.delta&&setDlt(false));
+$("#auto").onchange=e=>{F.auto=e.target.checked;apply()};$("#os").onchange=apply;$("#mm").onchange=apply;
+addEventListener("keydown",e=>{if(e.repeat||e.metaKey||e.ctrlKey)return;const k=e.key.toLowerCase();
+ if(k=="b")setByp(!F.bypass);else if(k=="d")setDlt(true);else if("123".includes(k)&&k)view(+k);
+ else if(k==" "&&!/BUTTON|SELECT|INPUT/.test(e.target.tagName)){e.preventDefault();if(!$("#pp").disabled)$("#pp").click()}});
+addEventListener("keyup",e=>{if(e.key.toLowerCase()=="d")setDlt(false)});
+const cv=$("#cv"),g=cv.getContext("2d"),bi=new Float32Array(2048),bo=new Float32Array(2048);let W,H,ev,od,mut,fg;
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;g.setTransform(d,0,0,d,0,0);W=r.width;H=r.height}
+addEventListener("resize",size);
+function wave(){const n=600,m=H/2;let s=1;for(let i=1;i<1024;i++)if(bi[i-1]<0&&bi[i]>=0){s=i;break}
+ let pk=.05;for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(bi[s+i]),Math.abs(bo[s+i]));
+ sc+=(Math.min(6,.92/pk)-sc)*.08;const Y=v=>m-v*sc*m*.92,Xp=i=>i*W/(n-1);
+ g.strokeStyle=mut;g.lineWidth=1;g.setLineDash([4,4]);
+ if(sc<1.05)for(const v of[1,-1]){g.beginPath();g.moveTo(0,Y(v));g.lineTo(W,Y(v));g.stroke()}g.setLineDash([]);
+ g.beginPath();for(let i=0;i<n;i++)g.lineTo(Xp(i),Y(bo[s+i]));for(let i=n-1;i>=0;i--)g.lineTo(Xp(i),Y(bi[s+i]));g.fillStyle=ev+"55";g.fill();
+ g.beginPath();for(let i=0;i<n;i++)g.lineTo(Xp(i),Y(bi[s+i]));g.strokeStyle=mut;g.stroke();
+ g.beginPath();for(let i=0;i<n;i++)g.lineTo(Xp(i),Y(bo[s+i]));g.strokeStyle=fg;g.lineWidth=2;g.stroke();
+ g.fillStyle=mut;g.font="12px sans-serif";g.fillText("grey: in · line: out · shaded: added"+(sc>1.05?"   (zoom ×"+sc.toFixed(1)+")":""),10,16)}
+function curveView(){const z=H-30,x0=(W-z)/2,y0=15,px=x=>x0+(x+1)/2*z,py=y=>y0+(1-Math.max(-1.2,Math.min(1.2,y))/2-.5)*z;
+ g.strokeStyle=mut;g.lineWidth=1;g.strokeRect(x0,y0,z,z);g.setLineDash([4,4]);g.beginPath();g.moveTo(px(-1),py(-1));g.lineTo(px(1),py(1));g.stroke();g.setLineDash([]);
+ g.save();g.beginPath();g.rect(x0,y0,z,z);g.clip();g.beginPath();for(let i=0;i<=200;i++){const x=i/100-1;g.lineTo(px(x),py(tf(x)))}g.strokeStyle=ev;g.lineWidth=2.5;g.stroke();
+ const xi=bi[2047];g.beginPath();g.arc(px(xi),py(tf(xi)),5,0,7);g.fillStyle=fg;g.fill();g.restore();
+ g.fillStyle=mut;g.font="12px sans-serif";g.fillText("in →",x0+z-34,y0+z+12);g.fillText("out ↑   dashed = no change",x0+4,y0+12)}
+function harm(){const base=H-28,top=24,w=(W-40)/15;g.font="11px sans-serif";g.lineWidth=1;
+ for(const d of[0,-20,-40,-60]){const y=top+(1-(d+80)/80)*(base-top);g.strokeStyle=mut+"55";g.beginPath();g.moveTo(20,y);g.lineTo(W-10,y);g.stroke();g.fillStyle=mut;g.fillText(d+" dB",22,y-3)}
+ for(let j=2;j<=16;j++){const db=20*Math.log10((S.h[j]||1e-9)/S.h[1]),h=Math.max(0,(db+80)/80)*(base-top),x=20+(j-2)*w+w*.15,even=j%2==0;
+ if(even){g.fillStyle=ev;g.fillRect(x,base-h,w*.7,h)}else{g.fillStyle=od+"44";g.fillRect(x,base-h,w*.7,h);g.strokeStyle=od;g.strokeRect(x,base-h,w*.7,h)}
+ g.fillStyle=mut;g.fillText(j,x+w*.25,base+14)}
+ g.fillStyle=mut;g.fillText("Harmonics of a −12 dBFS, 110 Hz sine at the current settings. Solid amber = even, outlined blue = odd.",10,14)}
+function draw(){requestAnimationFrame(draw);const cs=getComputedStyle(document.documentElement);
+ ev=cs.getPropertyValue("--ev").trim();od=cs.getPropertyValue("--od").trim();mut=cs.getPropertyValue("--mut").trim();fg=cs.getPropertyValue("--fg").trim();
+ live=!!ctx&&ctx.state=="running"&&!!sR;
+ if(live){PN.ai.getFloatTimeDomainData(bi);PN.ao.getFloatTimeDomainData(bo)}else{let m=0;for(let i=0;i<2048;i++){bi[i]=.25*Math.sin(i*2*Math.PI/150);bo[i]=tf(bi[i]);m+=bo[i]/2048}for(let i=0;i<2048;i++)bo[i]-=m}
+ g.clearRect(0,0,W,H);[0,wave,curveView,harm][S.view]();
+ if(!live&&S.view<3){g.fillStyle=mut;g.font="12px sans-serif";g.fillText("Preview with a sine. Load a file or press Demo tone, then press Play.",10,H-8)}
+ if(++fr%6==0){const fm=v=>isFinite(v)?v.toFixed(1):"–",k=Math.max(0,Math.floor(pos()/.1)),I=info.in,O=info.out;
+  $("#ls").textContent=I&&O?`Short-term (3 s) in ${fm(I.st[Math.min(k,I.st.length-1)])}, out ${fm(O.st[Math.min(k,O.st.length-1)])} LUFS · integrated in ${fm(I.int)}, out ${fm(O.int)} LUFS`:orig?"":"Load a file or press Demo tone to measure loudness.";
+  const pk=info.peak?20*Math.log10(info.peak)+P.out:null;
+  $("#st").textContent=[rs,`Distortion ${S.thd.toFixed(1)}%`,pk!=null?`peak ${pk.toFixed(1)} dBFS${pk>0?" (over 0: lower Output or Amount)":""}`:"",F.delta?"hearing only what is added":"",F.bypass?"hearing the original":""].filter(Boolean).join(" · ")}}
+Object.keys(K).forEach(k=>put(k,P[k]));putBal(0);apply();size();draw();
+</script></body></html>
+
+</body></html>
