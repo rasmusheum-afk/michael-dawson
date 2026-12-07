@@ -37,6 +37,17 @@ export interface Entry {
   readonly before: Project;
   /** Switch entries are steps for ⌘Z but are not listed in the History window (p. 35). */
   readonly listed: boolean;
+  /** Ids of the channels the step changed, so History can list steps by channel. */
+  readonly channels: readonly string[];
+}
+
+/** The channels whose contents differ between two projects (added, removed or changed). */
+export function changedChannels(a: Project, b: Project): string[] {
+  const before = new Map(a.tracks.map((t) => [t.id, t]));
+  const out: string[] = [];
+  for (const t of b.tracks) if (before.get(t.id) !== t) out.push(t.id);
+  for (const t of a.tracks) if (!b.tracks.some((x) => x.id === t.id)) out.push(t.id);
+  return out;
 }
 
 export type Outcome = { readonly ok: true; readonly label: string; readonly note?: string } | { readonly ok: false; readonly reason: string };
@@ -91,7 +102,7 @@ export class History {
   }
 
   #record(label: string, next: Project, now: number, listed = true): Entry {
-    const entry: Entry = { id: `h${++this.#count}`, label, category: categoryOf(label), time: now, before: this.#present, listed };
+    const entry: Entry = { id: `h${++this.#count}`, label, category: categoryOf(label), time: now, before: this.#present, listed, channels: changedChannels(this.#present, next) };
     this.#done.push(entry);
     this.#undone = [];
     this.#present = next;
@@ -130,6 +141,14 @@ export class History {
     let last: Outcome = { ok: false, reason: "There is nothing to undo." };
     while (this.#done.length > i) last = this.undo();
     return last;
+  }
+
+  /** Undo the newest step on one channel without touching other channels' later steps (p. 4):
+   *  the newest listed step that changed only that channel and is still on is switched off. */
+  undoChannel(trackId: string, now: number): Outcome {
+    const entry = [...this.#done].reverse().find((e) => e.listed && !this.isOff(e.id) && e.channels.length === 1 && e.channels[0] === trackId);
+    if (!entry) return { ok: false, reason: "That channel has no step of its own left to undo." };
+    return this.switchEntry(entry.id, false, now);
   }
 
   /** Switch one edit off (or back on) without undoing the ones after it. */

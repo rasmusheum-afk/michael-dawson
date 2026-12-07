@@ -36,6 +36,8 @@ export class Session {
   /** Library file name per source id, so a source can be found again. */
   readonly files = new Map<string, string>();
   playing = false;
+  historyOpen = false;
+  historyNote = "";
   #player: Player | null = null;
   #context: AudioContext | null = null;
   #playFrom = 0;
@@ -114,6 +116,39 @@ export class Session {
     const r = this.history.redo();
     this.#prune();
     if (r.ok) this.say(`Redid ${r.label}.`);
+    else this.say(r.reason, true);
+  }
+
+  toggleHistory(): void {
+    this.historyOpen = !this.historyOpen;
+    this.#changed();
+  }
+
+  /** Switch one edit off or on without undoing the ones after it (p. 35). */
+  switchEntry(id: string, on: boolean): void {
+    const r = this.history.switchEntry(id, on, now());
+    this.#prune();
+    if (!r.ok) return this.say(r.reason, true);
+    this.historyNote = r.note ? `${r.label}. ${r.note}` : `${r.label}. Later edits kept their effect.`;
+    this.say(`${r.label}. ⌘Z undoes.`);
+  }
+
+  switchMany(ids: readonly string[], on: boolean): void {
+    let last = "";
+    for (const id of ids) {
+      if (this.history.isOff(id) === !on) continue;
+      const r = this.history.switchEntry(id, on, now());
+      if (r.ok) last = r.label;
+    }
+    this.#prune();
+    this.historyNote = last ? `Switched ${on ? "on" : "off"} ${ids.length} edits.` : "Nothing to switch.";
+    this.say(this.historyNote);
+  }
+
+  backTo(id: string): void {
+    const r = this.history.backTo(id);
+    this.#prune();
+    if (r.ok) this.say(`Went back to before ${r.label}. ⇧⌘Z steps forward again.`);
     else this.say(r.reason, true);
   }
 

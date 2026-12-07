@@ -1,6 +1,6 @@
 # History panel (Y)
 
-**Status:** Not started. Phase 3.
+**Status:** Phase 3 built: the 340 px draggable window (Y or the top-bar button), edits newest first with switch, label, category, number and age, Back to here, In order / By kind / By channel, category filters, Switch all off/on per group, the note line, and undo by channel in `packages/project/src/history.ts`. Proof: `tests/browser/deck.spec.ts` (History test) and `history.test.ts`. Saving `.history.json` comes with project files.
 **Sources:** draft pp. 4–5, 34–35; build prompt §9 (Undo), §10 (History row); revision plan, "One interaction grammar".
 
 ## Purpose

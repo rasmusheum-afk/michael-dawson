@@ -157,3 +157,42 @@ test("plays the mix from the playhead and stops", async ({ page }) => {
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });
+
+test("History (Y) lists edits, switches one off without undoing later ones, and goes back", async ({ page }) => {
+  await importTwo(page);
+  const [[bass], [keys]] = (await clips(page)) as [[Clip], [Clip]];
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  for (const [clip, row] of [[bass, 0], [keys, 1]] as const) {
+    const g = await geometry(page, clip.id);
+    const x = box.x + (g.x0 + g.x1) / 2;
+    const y = box.y + 58 + row * 66 + 50;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 130, y, { steps: 6 });
+    await page.mouse.up();
+  }
+  const movedKeys = (await clips(page))[1]![0]!.start;
+  await page.keyboard.press("y");
+  const rows = page.getByTestId("history-row");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toContainText("Move · Keys");
+  await page.getByRole("switch", { name: "Switch off: Move · Bass" }).click();
+  const now = await clips(page);
+  expect(now[0]![0]!.start).toBe(0);
+  expect(now[1]![0]!.start).toBe(movedKeys);
+  await expect(page.getByTestId("history-note")).toHaveText(/Switched off: Move · Bass/);
+  await expect(page.getByRole("switch", { name: "Switch on: Move · Bass" })).not.toBeChecked();
+  await page.getByRole("button", { name: "By channel" }).click();
+  // Each step is listed under the channel it changed: Bass has its import and its move.
+  await expect(rows).toHaveCount(4);
+  await page.screenshot({ path: "test-results/deck-history.png" });
+  // The switch is itself a step for ⌘Z.
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await clips(page))[0]![0]!.start).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "In order" }).click();
+  await rows.nth(1).hover();
+  await page.getByRole("button", { name: "Go back to just before Move · Bass" }).click();
+  const back = await clips(page);
+  expect([back[0]![0]!.start, back[1]![0]!.start]).toEqual([0, 0]);
+});

@@ -232,13 +232,22 @@ export function moveClips(p: Project, ids: readonly string[], dt: number, drow: 
     if (f!.ti + drow < 0 || f!.ti + drow >= p.tracks.length) return refuse("There is no channel there.");
   }
   let q = p;
-  const tracks = q.tracks.map((t) => ({ ...t, clips: t.clips.slice() as Clip[] }));
+  // Only the channels a clip leaves or joins get new objects, so History can tell which changed.
+  const touched = new Set(found.flatMap((f) => [f!.ti, f!.ti + drow]));
+  const tracks = q.tracks.map((t, i) => (touched.has(i) ? { ...t, clips: t.clips.slice() as Clip[] } : t)) as (Track & { clips: Clip[] })[];
   const moved: string[] = [];
   let n = q.nextId;
   for (const f of found) {
     const c = f!.clip;
     const nc: Clip = { ...c, id: copy ? `c${n++}` : c.id, start: samples(c.start + dt) };
     if (!copy) tracks[f!.ti]!.clips = tracks[f!.ti]!.clips.filter((x) => x.id !== c.id);
+    // Keep the clip's place in its channel when it stays there (paint order stays the same).
+    if (!copy && drow === 0) {
+      const at = f!.track.clips.findIndex((x) => x.id === c.id);
+      tracks[f!.ti]!.clips.splice(at, 0, nc);
+      moved.push(nc.id);
+      continue;
+    }
     tracks[f!.ti + drow]!.clips.push(nc);
     moved.push(nc.id);
   }

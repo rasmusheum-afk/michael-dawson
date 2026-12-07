@@ -4,7 +4,7 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
-import { Deck, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
+import { Deck, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
@@ -79,6 +79,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         case "Backspace":
           deleteSelection(s);
           break;
+        case "KeyY":
+          s.toggleHistory();
+          break;
         case "Escape":
           if (s.playing) s.stop();
           else s.setView({ ...v, selectedClips: [], area: null });
@@ -122,6 +125,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
+        <button className="md-btn" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" onClick={() => file.current?.click()}>Import audio</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
         <button className="md-btn" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
@@ -146,6 +150,19 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}
         />
+        {s.historyOpen && (
+          <HistoryWindow
+            entries={s.history.entries}
+            isOff={(id) => s.history.isOff(id)}
+            channelName={(id) => s.project.tracks.find((t) => t.id === id)?.name ?? "Removed channel"}
+            note={s.historyNote}
+            now={Date.now()}
+            onSwitch={(id, on) => s.switchEntry(id, on)}
+            onSwitchMany={(ids, on) => s.switchMany(ids, on)}
+            onBackTo={(id) => s.backTo(id)}
+            onClose={() => s.toggleHistory()}
+          />
+        )}
         {toast && (
           <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
         )}

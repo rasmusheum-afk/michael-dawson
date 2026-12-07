@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutClip, moveClip, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
+import { addTrack, cutClip, moveClip, placeClip, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
 import { categoryOf, History } from "./history.ts";
 import { merge3 } from "./merge.ts";
 import { findClip, type Project } from "./model.ts";
@@ -150,5 +150,24 @@ describe("the three-way merge", () => {
     const base = [item("a", 1), item("c", 1)];
     const theirs = [item("a", 1), item("b", 1), item("c", 1)];
     expect(merge3(base, base, theirs).value.map((x) => x.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("undo by channel", () => {
+  it("undoing one channel leaves another channel's later steps intact", () => {
+    const { p, clip } = oneClip();
+    const h = new History(p);
+    h.apply("Channel", (q) => addTrack(q, "Keys"), NOW);
+    const keys = h.project.tracks[1]!.id;
+    const src = h.project.pool[0]!.id;
+    h.apply("Place · Keys", (q) => placeClip(q, keys, src, 0), NOW);
+    h.apply("Move · Bass", (q) => moveClip(q, clip, 9_000), NOW);
+    const keysClip = h.project.tracks[1]!.clips[0]!.id;
+    h.apply("Move · Keys", (q) => moveClip(q, keysClip, 5_000), NOW);
+    expect(h.entries.at(-1)!.channels).toEqual([keys]);
+    const r = h.undoChannel(p.tracks[0]!.id, NOW);
+    expect(r).toEqual({ ok: true, label: "Switched off: Move · Bass" });
+    expect(findClip(h.project, clip)!.clip.start).toBe(1_000);
+    expect(findClip(h.project, keysClip)!.clip.start).toBe(5_000);
   });
 });
