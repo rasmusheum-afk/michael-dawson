@@ -121,7 +121,11 @@
 .md-readings b { font: 600 14px var(--md-mono); overflow-wrap: anywhere; }
 .md-readings p, .md-readings button { grid-column: 1 / -1; }
 .md-export-note { font-size: 12.5px; margin: 10px 0 0; }
-.md-notes { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); width: min(560px, 80%); padding: 10px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 50; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+/* The notes bank: its own window at the left, over any room, not tied to the timeline. */
+.md-notes { position: fixed; left: 16px; top: 92px; bottom: 16px; width: min(380px, 40vw); display: flex; flex-direction: column; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 50; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+.md-notes-list { list-style: none; margin: 10px 0 0; padding: 0; overflow-y: auto; flex: 1; font-size: 12.5px; }
+.md-notes-list li { padding: 6px 2px; border-top: 1px solid var(--md-line); white-space: pre-wrap; }
+.md-note-when { display: block; color: var(--md-text-3); font-size: 11px; }
 .md-notes input { width: 100%; box-sizing: border-box; font: 14px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 8px; padding: 8px 10px; }
 /* Recording: an armed channel's R is red; its name says so too (pp. 31–32). */
 .md-mini.md-rec[aria-pressed="true"] { background: var(--md-red); color: #1b0d1a; }

@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 4, the Deck in depth (built; at the gate, waiting on the owner's checks). **Updated:** 2026-12-07.
+**Phase:** 5, the clip layer (in progress; Phase 4 passed its tests, the owner's checks were deferred). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -46,7 +46,10 @@ Read at the start of every session; update at the end. Keep it short.
   `docs/spec/gaps.md` (dragging beat ticks, pulling an MXF region, badges, workers with cancel).
 
 ## Next
-- Phase 5 (the clip layer) after the owner's Phase 4 checks.
+- Phase 5 (the clip layer), started 2026-12-07 at the owner's word.
+- Owed from Phase 4 feedback, before the owner can test editing: zoom on clips and the missing
+  timeline-editing options, importing files as takes of a channel, and Follow the music on real
+  music (needs the file or a description of what went wrong).
 
 ## Waiting on the owner
 - Phase 4 checks in docs/to-try.md: edit a real multitrack session by ear and compare it with
@@ -61,6 +64,12 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 1 checks still open: Edge, and Windows.
 
 ## Owner's results
+- 2026-12-07, Phase 4 build (owner's notes): the favicon is now updated; the chips and cards show
+  up. Not testable yet: the Deck lacks enough timeline-editing options and zoom on clips; there is
+  no way to import files as takes of a channel, so comping cannot be tried. Follow the music on a
+  first real try was "not remotely close to working" (no details yet). "As of now it is
+  practically unusable as an editing software." The notes function should not be tied to the
+  timeline: it is a bank outside the main views. The owner chose to move on to Phase 5.
 - 2026-12-07, Mac, Chrome: hash 9c7604b34e946e2e (matches), 60 s play 0 underruns 0 dropped,
   no clicks in the play or the tone; installed as a Chrome app with the same results.
 - 2026-12-07, Mac, Chrome, Scarlett Solo 4th Gen at 48 kHz (build aaf6982): mono take from

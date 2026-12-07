@@ -42,7 +42,7 @@ A clip's effects belong to its recipe and render into the clip's own cache; an e
 
 **Small tools**: tape stop/start (edge treatment beside fades; shares the Chorus Tape engine, p. 61); polarity inversion (a chip; reversing already exists, p. 10); dither (clip bounce to a lower depth; Export applies it whenever it lowers depth).
 
-**Notes card** captures room and selection, open module and settings, the Guide's name for the element under the pointer, the last few history steps, app and engine version, date and time. Appends a dated entry to `Notes/usability.md`. No screenshot.
+**Notes bank** (owner, 2026-12-07: "not tied to the timeline, a bank outside the main views"): ⌥⌘N opens a window of its own at the left over any room, listing every note so far, newest first, with the line to write the next; Return saves and keeps the window open; Esc closes. Each note still captures room and selection, open module and settings, the Guide's name for the element under the pointer, the last few history steps, app and engine version, date and time. Appends a dated entry to `Notes/usability.md`. No screenshot.
 
 ## Tests
 - Phase 2: with the fake-microphone file, a take lands in the Library at the stored round-trip position and survives a simulated lost device; memory stays under a ceiling for a long take (game plan).

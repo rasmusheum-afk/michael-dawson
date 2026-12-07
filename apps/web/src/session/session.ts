@@ -12,7 +12,7 @@ import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
-import { appendNote, noteEntry } from "../notes/notes.ts";
+import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 
 /** The Export dialog's state (docs/spec/panels/export.md). View state, never undone. */
 export interface ExportState {
@@ -119,16 +119,33 @@ export class Session {
     this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
   }
 
+  /** The notes bank (owner, 2026-12-07): a window of its own over any room, listing every note
+   *  written so far, newest first, with the line to write the next one. */
   notesOpen = false;
+  notes: readonly BankedNote[] = [];
 
   toggleNotes(open = !this.notesOpen): void {
     this.notesOpen = open;
     this.#changed();
+    if (open) void this.#loadNotes();
+  }
+
+  async #loadNotes(): Promise<void> {
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      this.notes = await readNotes(w.root);
+    } catch {
+      this.notes = [];
+    }
+    this.#changed();
   }
 
   /** Append a usability note with where it was written (build prompt §13). */
-  async writeNote(text: string, pointer: string, build: string): Promise<void> {
-    if (text.trim() === "") return this.say("Type a note first, then press Return.", true);
+  async writeNote(text: string, pointer: string, build: string): Promise<boolean> {
+    if (text.trim() === "") {
+      this.say("Type a note first, then press Return.", true);
+      return false;
+    }
     const p = this.project;
     const strips = [...p.tracks, ...p.auxes];
     const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((c) => c.id === id)?.name ?? id);
@@ -153,10 +170,12 @@ export class Session {
     try {
       const w = this.workspace ?? (this.workspace = await Workspace.private());
       const where = await appendNote(w.root, entry);
-      this.notesOpen = false;
+      this.notes = await readNotes(w.root);
       this.say(`Note saved to ${where} in ${w.name}.`);
+      return true;
     } catch (err) {
-      this.say(`The note could not be written (${err instanceof Error ? err.message : String(err)}). It is still in the card.`, true);
+      this.say(`The note could not be written (${err instanceof Error ? err.message : String(err)}). It is still in the line.`, true);
+      return false;
     }
   }
 

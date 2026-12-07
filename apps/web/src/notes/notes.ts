@@ -58,3 +58,31 @@ export async function appendNote(root: FileSystemDirectoryHandle, entry: string)
   }
   return `${NOTES_DIR}/${NOTES_FILE}`;
 }
+
+/** One note in the bank: when it was written and what it says (its context lines left out). */
+export interface BankedNote {
+  readonly when: string;
+  readonly text: string;
+}
+
+/** The notes in Notes/usability.md, newest first. */
+export function parseNotes(md: string): BankedNote[] {
+  const out: BankedNote[] = [];
+  for (const part of md.split(/^## /m).slice(1)) {
+    const [head, ...rest] = part.split("\n");
+    const text = rest.filter((l) => !l.startsWith("- ")).join("\n").trim();
+    out.push({ when: head!.trim(), text });
+  }
+  return out.reverse();
+}
+
+/** Read the bank from Notes/usability.md under `root`; empty when there is none yet. */
+export async function readNotes(root: FileSystemDirectoryHandle): Promise<BankedNote[]> {
+  try {
+    const dir = await root.getDirectoryHandle(NOTES_DIR);
+    const f = await (await dir.getFileHandle(NOTES_FILE)).getFile();
+    return parseNotes(await f.text());
+  } catch {
+    return [];
+  }
+}

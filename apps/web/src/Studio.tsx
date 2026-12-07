@@ -456,18 +456,31 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           />
         )}
         {s.notesOpen && (
-          <form
-            className="md-notes md-glass"
-            role="dialog"
-            aria-label="Usability note"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const input = e.currentTarget.elements.namedItem("note") as HTMLInputElement;
-              void s.writeNote(input.value, pointer.current, build);
-            }}
-          >
-            <input name="note" autoFocus aria-label="Note" placeholder="A one-line note. Return saves it, Esc closes." onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleNotes(false); } }} />
-          </form>
+          <section className="md-notes md-glass" role="dialog" aria-label="Notes" data-guide="notes" data-testid="notes" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleNotes(false); } }}>
+            <header style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <strong style={{ fontSize: 13 }}>Notes</strong>
+              <span style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{s.notes.length} {s.notes.length === 1 ? "note" : "notes"}</span>
+              <button type="button" className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={() => s.toggleNotes(false)} aria-label="Close Notes">Close</button>
+            </header>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const input = e.currentTarget.elements.namedItem("note") as HTMLInputElement;
+                const text = input.value;
+                input.value = "";
+                // Cleared at once so the next note can be typed; put back if it was not saved.
+                void s.writeNote(text, pointer.current, build).then((ok) => { if (!ok && input.value === "") input.value = text; });
+              }}
+            >
+              <input name="note" autoFocus aria-label="Note" placeholder="A one-line note. Return saves it, Esc closes." />
+            </form>
+            <ol className="md-notes-list" aria-label="Notes written so far, newest first">
+              {s.notes.length === 0 && <li style={{ color: "var(--md-text-3)" }}>No notes yet.</li>}
+              {s.notes.map((n, i) => (
+                <li key={`${n.when}-${i}`} data-testid="note-row"><span className="md-note-when">{n.when}</span>{n.text}</li>
+              ))}
+            </ol>
+          </section>
         )}
         {s.inputOpen && <InputPanel s={s} />}
         {s.saveDialog && <SaveDialog s={s} />}
