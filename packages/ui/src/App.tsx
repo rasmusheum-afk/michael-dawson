@@ -6,10 +6,12 @@ export interface AppProps {
   unsupported: string | null;
   /** Whether the page is cross-origin isolated, so shared memory is available. */
   isolated: boolean;
+  /** Which build is running, shown so the owner can tell versions apart. */
+  build?: string;
   children?: ReactNode;
 }
 
-export function App({ unsupported, isolated, children }: AppProps) {
+export function App({ unsupported, isolated, build, children }: AppProps) {
   if (unsupported) {
     return <main role="alert" style={{ padding: 32, maxWidth: 520 }}>{unsupported}</main>;
   }
@@ -19,6 +21,7 @@ export function App({ unsupported, isolated, children }: AppProps) {
       <p style={{ color: "var(--md-text-dim)" }} data-testid="isolation">
         {isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}
       </p>
+      {build ? <p style={{ color: "var(--md-text-dim)", fontSize: 12 }} data-testid="build">Build {build}</p> : null}
       {children}
     </main>
   );

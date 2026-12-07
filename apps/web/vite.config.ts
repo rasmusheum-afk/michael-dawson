@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { execSync } from "node:child_process";
 import { contentSecurityPolicy } from "./csp.ts";
 
 // The isolation headers that unlock SharedArrayBuffer (docs/spec/systems/architecture.md).
@@ -21,8 +22,28 @@ function renameToAppFile(): Plugin {
   };
 }
 
+/** The build's name: the commit and the time it was built, so the owner can tell versions apart. */
+function buildName(): string {
+  let commit = "local";
+  try {
+    commit = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    if (execSync("git status --porcelain", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()) commit += "+";
+  } catch {}
+  const t = new Date().toISOString();
+  return `${commit} ${t.slice(0, 10)} ${t.slice(11, 16)} UTC`;
+}
+
+/** Writes the build's name into the page as <meta name="md-build">; the app and the script read it. */
+function buildStamp(): Plugin {
+  const name = buildName();
+  return {
+    name: "md-build-stamp",
+    transformIndexHtml: () => [{ tag: "meta", attrs: { name: "md-build", content: name }, injectTo: "head-prepend" }],
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), viteSingleFile(), renameToAppFile(), contentSecurityPolicy("michael-dawson.html")],
+  plugins: [react(), buildStamp(), viteSingleFile(), renameToAppFile(), contentSecurityPolicy("michael-dawson.html")],
   server: { headers: ISOLATION_HEADERS },
   preview: { headers: ISOLATION_HEADERS },
   build: { outDir: "dist", emptyOutDir: true },

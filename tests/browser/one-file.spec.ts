@@ -18,6 +18,10 @@ test("the one-file app loads with nothing blocked and shared memory on", async (
   await expect(page.getByRole("heading", { name: "Michael Dawson" })).toBeVisible();
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   await expect(page.getByTestId("isolation")).toHaveText("Shared memory is on.");
+  // The page names its build, the same name the local script prints, so versions can be told apart.
+  const stamp = await page.locator('meta[name="md-build"]').getAttribute("content");
+  expect(stamp).toMatch(/^\w+\+? \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(page.getByTestId("build")).toHaveText(`Build ${stamp}`);
   expect(outside).toEqual([]);
   expect(failed).toEqual([]);
   expect(errors).toEqual([]);

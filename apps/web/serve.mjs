@@ -12,6 +12,7 @@
 // is not running, so shared memory and the worklet still work offline. Running the script
 // with a new file updates the app: navigation is network-first.
 import { createServer } from "node:http";
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,7 +72,7 @@ function send(res, status, type, body, extra = {}) {
   res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...(isolated ? ISOLATION : {}), ...extra }).end(body);
 }
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
   if (path === "/" || path === "/index.html") {
     let body;
@@ -91,6 +92,54 @@ createServer((req, res) => {
   } else {
     send(res, 404, "text/plain; charset=utf-8", "Not found");
   }
-}).listen(port, "127.0.0.1", () => {
+});
+
+/** The build name stamped into the app file, so the window says which version it serves. */
+function buildOf(path) {
+  try {
+    return /<meta name="md-build" content="([^"]*)"/.exec(readFileSync(path, "utf8"))?.[1] ?? "unknown";
+  } catch {
+    return "missing";
+  }
+}
+
+/**
+ * Another Michael Dawson script already holds the port (an old window left open, or an older
+ * copy): stop it so this one, with its newer file, serves the app. Only a Node process running
+ * serve.mjs is stopped; anything else on the port is left alone and reported.
+ */
+function stopOldScript() {
+  if (process.platform === "win32") return false;
+  let stopped = false;
+  try {
+    const pids = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -t`, { stdio: ["ignore", "pipe", "ignore"] }).toString().split(/\s+/).filter(Boolean);
+    for (const pid of pids.map(Number)) {
+      if (pid === process.pid) continue;
+      const cmd = execSync(`ps -p ${pid} -o command=`, { stdio: ["ignore", "pipe", "ignore"] }).toString();
+      if (/node/.test(cmd) && /serve\.mjs/.test(cmd)) {
+        process.kill(pid, "SIGTERM");
+        stopped = true;
+      }
+    }
+  } catch {}
+  return stopped;
+}
+
+let retried = false;
+server.on("error", (err) => {
+  if (err.code === "EADDRINUSE" && !retried && stopOldScript()) {
+    retried = true;
+    console.log("An older Michael Dawson window was still running. It has been stopped; starting this one.");
+    setTimeout(() => server.listen(port, "127.0.0.1"), 700);
+    return;
+  }
+  if (err.code === "EADDRINUSE") {
+    console.error(`Another program already uses port ${port}. If an older Michael Dawson window is open, close it, then start this one again.`);
+  } else console.error(`The local script could not start: ${err.message}`);
+  process.exitCode = 1;
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`Serving build ${buildOf(file)}. Check that the app shows the same build under its title.`);
   console.log(`Michael Dawson is at http://127.0.0.1:${port}/${isolated ? "" : " (no isolation headers)"}. Open it in Chrome or Edge, then choose Install.`);
 });

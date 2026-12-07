@@ -1,6 +1,7 @@
 // The Phase 2 recording spike panel (game plan, P2). Temporary: Phase 3 moves these controls
 // into the Audio input panel and punch-in on the Deck (docs/spec/panels/audio-input.md).
 import { useRef, useState } from "react";
+import { BUILD } from "../build.ts";
 import { RecorderClient, SPIKE_PUNCH_SECONDS, type InputChoice, type OpenedInput, type Take } from "./recorder-client.ts";
 
 const ROUND_TRIP_KEY = (label: string, rate: number) => `md-round-trip:${label}:${rate}`;
@@ -118,6 +119,7 @@ export function Recording() {
     const report = {
       app: "Michael Dawson",
       phase: 2,
+      build: BUILD,
       date: new Date().toISOString(),
       browser: navigator.userAgent,
       crossOriginIsolated: self.crossOriginIsolated,
