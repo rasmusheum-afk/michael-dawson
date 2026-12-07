@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
 import { cardAtTop, Deck, Desk, ExportPanel, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
+import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
 const ZOOM_KEY = 1.4;
@@ -104,6 +105,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
       if (s.sheetOpen) return; // the sheet handles its own keys
+      if (e.key === "@" && !cmd) {
+        // @ switches between the Deck and the Desk (owner's request, 2026-12-07).
+        e.preventDefault();
+        s.setRoom(s.room === "deck" ? "desk" : "deck");
+        return;
+      }
       if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {
         // H or F1: the Guide (p. 37).
         e.preventDefault();
@@ -165,6 +172,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (e.code === "KeyN" && !e.altKey) {
           e.preventDefault();
           void s.newProject();
+          return;
+        }
+        if (e.code === "KeyV" && s.room === "desk" && !e.shiftKey) {
+          e.preventDefault();
+          s.pasteTileSettings();
           return;
         }
         if (e.code === "KeyZ" && !e.shiftKey) s.undo();
@@ -294,6 +306,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onPreview={(q) => s.preview(q)}
             onWindows={(w) => s.setWindows(w)}
             onTrack={(id, patch) => s.setTrack(id, patch)}
+            onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
           />
         ) : (
         <Deck
@@ -420,6 +433,7 @@ function InputPanel({ s }: { s: Session }) {
           <>
             <dl className="md-input-facts">
               <dt>Device</dt><dd data-testid="input-device">{r.input.label || "Unnamed input"}</dd>
+              <dt>Inputs</dt><dd data-testid="input-count">{r.inputCount} opened. Browsers number an interface's inputs but do not pass on their names.</dd>
               <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 2 ? "inputs 1 and 2" : "input 1"} at {(r.input.sampleRate ?? r.context.sampleRate) / 1000} kHz</dd>
               <dt>Processing</dt><dd>echo cancellation {onOff(r.input.echoCancellation)}, noise suppression {onOff(r.input.noiseSuppression)}, automatic gain {onOff(r.input.autoGainControl)}</dd>
               <dt>Output</dt><dd>{r.output}</dd>
@@ -427,13 +441,13 @@ function InputPanel({ s }: { s: Session }) {
             {r.rateWarning && <p className="md-export-note" role="status">{r.rateWarning}</p>}
             <fieldset disabled={s.punching} data-guide="input-choice">
               <legend>Record from</legend>
-              {(["1", "2", "1+2"] as const).map((c) => (
-                <label key={c}><input type="radio" name="md-input" checked={s.inputChoice === c} disabled={c !== "1" && r.inputCount < 2} onChange={() => s.setInputChoice(c)} /> {c === "1+2" ? "Inputs 1 + 2 (stereo)" : `Input ${c} (mono)`}</label>
+              {inputChoices(r.inputCount).map((c) => (
+                <label key={c.value}><input type="radio" name="md-input" checked={s.inputChoice === c.value} onChange={() => s.setInputChoice(c.value)} /> {c.label}</label>
               ))}
             </fieldset>
             <fieldset data-guide="input-meter">
               <legend>Input level</legend>
-              {[0, 1].slice(0, r.inputCount).map((i) => (
+              {Array.from({ length: r.inputCount }, (_, i) => i).map((i) => (
                 <label key={i} style={{ display: "flex", alignItems: "center", gap: 6, width: "100%" }}>
                   {`In ${i + 1}`}
                   <meter aria-label={`Input ${i + 1} level`} min={-60} max={0} high={-6} value={dbOf(s.inputLevels[i] ?? 0)} style={{ flex: 1 }} />

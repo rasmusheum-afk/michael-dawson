@@ -31,7 +31,8 @@ class RecorderProcessor extends Base {
     this.batchFrames = 0;
     this.disk = null; // a MessagePort to the disk worker, in message-transfer mode
     this.lost = 0; // frames there was no room for
-    this.peaks = [0, 0]; // per input, made once
+    this.inputs = Math.max(1, o.inputs ?? 2);
+    this.peaks = new Float32Array(this.inputs); // per input, made once
     this.meterCount = 0;
     this.cal = null;
     this.port.onmessage = (e) => {
@@ -76,7 +77,7 @@ class RecorderProcessor extends Base {
 
     // Meter each raw input, before any module (step 4).
     const peaks = this.peaks;
-    for (let c = 0; c < input.length && c < 2; c++) {
+    for (let c = 0; c < input.length && c < this.inputs; c++) {
       const x = input[c];
       for (let i = 0; i < frames; i++) {
         const a = x[i] < 0 ? -x[i] : x[i];
@@ -85,12 +86,9 @@ class RecorderProcessor extends Base {
     }
     this.meterCount += frames || 128;
     if (this.meterCount >= METER_FRAMES) {
-      if (this.meter) {
-        this.meter[0] = peaks[0];
-        this.meter[1] = peaks[1];
-      } else this.port.postMessage({ type: "meter", peaks: [peaks[0], peaks[1]] });
-      peaks[0] = 0;
-      peaks[1] = 0;
+      if (this.meter) this.meter.set(peaks.subarray(0, this.meter.length));
+      else this.port.postMessage({ type: "meter", peaks: Array.from(peaks) });
+      peaks.fill(0);
       this.meterCount = 0;
     }
 

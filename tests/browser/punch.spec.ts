@@ -44,10 +44,6 @@ test("punches a take in over the area on the armed channel as one step", async (
   await expect(panel.getByTestId("calibration")).toHaveText(`${ROUND_TRIP} samples, typed in`);
   await panel.getByRole("button", { name: "Close Audio input" }).click();
 
-  // No area on the armed channel: refused.
-  await page.keyboard.press("Shift+R");
-  await expect(page.getByTestId("status")).toHaveText("Select an area on Guide first: the punch records over it.");
-
   // Highlight 3 s to 4 s (bar 2, beat 2 at 100 bpm) and punch.
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
@@ -79,5 +75,22 @@ test("punches a take in over the area on the armed channel as one step", async (
   const undone = await state(page);
   expect(undone.clips.map((c) => [c.start, c.length])).toEqual([[0, 6 * RATE]]);
   await page.screenshot({ path: "test-results/punch.png" });
+
+  // Without an area, ⇧R records from the playhead until Space stops it; the whole take is kept.
+  await page.evaluate(() => {
+    const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
+    s.setView({ ...s.view, area: null, selectedClips: [], playhead: 48_000 });
+  });
+  await page.keyboard.press("Shift+R");
+  await expect(page.getByTestId("status")).toHaveText(/^Recording Take 1 \(punch 1\.2\) from the playhead\. Space, ⇧R or Esc stops\.$/);
+  await page.waitForTimeout(1_500);
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("status")).toHaveText(/^Take 1 \(punch 1\.2\) placed on Guide at 1\.000 s/, { timeout: 20_000 });
+  const cont = await state(page);
+  const csrc = cont.pool.find((x) => x.name === "Take 1 (punch 1.2)")!;
+  const ctake = cont.clips.find((c) => c.source === csrc.id)!;
+  expect(ctake.start).toBe(48_000);
+  expect(ctake.length).toBeGreaterThan(1.2 * RATE);
+  expect(cont.undo).toBe("Record take");
   expect(errors).toEqual([]);
 });

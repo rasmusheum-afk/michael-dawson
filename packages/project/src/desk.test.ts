@@ -68,3 +68,35 @@ describe("Desk edits", () => {
     expect(h.project.tracks[0]!.modules[0]!.bypass).toBe(false);
   });
 });
+
+describe("copying a tile's settings to another strip", () => {
+  it("copies a module's settings into the same kind, or adds a copy; Utility and Pan copy their values", async () => {
+    const { addChannel, addAux, addModule, setEqBands, setUtility, setPan, copyTile } = await import("./desk.ts");
+    const { createProject } = await import("./model.ts");
+    const step = (e: import("./model.ts").Edit) => {
+      if (!e.ok) throw new Error(e.reason);
+      return e;
+    };
+    let p = createProject(48_000);
+    const a = step(addChannel(p));
+    const b = step(addChannel(a.project));
+    p = b.project;
+    const eq = step(addModule(p, a.id!, "eq"));
+    p = step(setEqBands(eq.project, a.id!, eq.id!, [{ kind: "peaking", freq: 1000, q: 1, gainDb: 3, on: true }])).project;
+    // b has no EQ: a copy is added with the same bands.
+    const c1 = step(copyTile(p, a.id!, { module: eq.id! }, b.id!));
+    const bEq = c1.project.tracks[1]!.modules.find((m) => m.id === c1.id)!;
+    expect(bEq.kind === "eq" && bEq.bands).toEqual([{ kind: "peaking", freq: 1000, q: 1, gainDb: 3, on: true }]);
+    // Again: nothing to change, refused in words.
+    expect(copyTile(c1.project, a.id!, { module: eq.id! }, b.id!)).toEqual({ ok: false, reason: "Channel 2's EQ already has these settings." });
+    p = step(setUtility(c1.project, a.id!, { db: -4 })).project;
+    p = step(setPan(p, a.id!, -0.5)).project;
+    p = step(copyTile(p, a.id!, "utility", b.id!)).project;
+    p = step(copyTile(p, a.id!, "pan", b.id!)).project;
+    expect([p.tracks[1]!.utility.db, p.tracks[1]!.pan]).toEqual([-4, -0.5]);
+    // An EQ cannot go on an aux in this version.
+    const x = step(addAux(p));
+    expect(copyTile(x.project, a.id!, { module: eq.id! }, x.id!).ok).toBe(false);
+    expect(copyTile(p, a.id!, "pan", a.id!)).toEqual({ ok: false, reason: "Drop it on another strip to copy it there." });
+  });
+});

@@ -32,7 +32,7 @@ export function Recording() {
   async function arm() {
     try {
       rec.current = await RecorderClient.arm(chosen || null, {
-        meter: (p) => setPeaksDb([toDb(p[0]), toDb(p[1])]),
+        meter: (p) => setPeaksDb([toDb(p[0] ?? 0), toDb(p[1] ?? 0)]),
         lost: (t) => {
           setRecording(false);
           if (t) setTake(t);

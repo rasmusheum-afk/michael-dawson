@@ -55,7 +55,8 @@ self.addEventListener("fetch", (e) => {
 });
 `;
 
-const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#271126"/><ellipse cx="256" cy="270" rx="120" ry="160" fill="#F5EEF4"/><path d="M146 230h220M140 300h232" stroke="#F07CBA" stroke-width="22"/><path d="M140 300h232" stroke="#3FD1B0" stroke-width="22"/></svg>`;
+// A gold segno on the plum background (owner's request, 2026-12-07).
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#271126"/><g fill="none" stroke="#E0C050" stroke-linecap="round"><path d="M326 168c-10-34-40-52-72-52-42 0-70 26-70 58 0 38 38 54 72 68 38 16 74 34 74 78 0 38-30 66-74 66-38 0-66-18-76-50" stroke-width="32"/><path d="M164 404 348 108" stroke-width="20"/></g><circle cx="158" cy="250" r="20" fill="#E0C050"/><circle cx="354" cy="262" r="20" fill="#E0C050"/></svg>`;
 
 const MANIFEST = JSON.stringify({
   name: "Michael Dawson",

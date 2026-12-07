@@ -10,8 +10,8 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEven
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   activePoints, laneDbAt,
-  addAux, addChannel, addModule, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type Module, type Project, type Track,
+  addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -49,6 +49,8 @@ export interface DeskProps {
   onPreview(p: Project | null): void;
   onWindows(next: readonly DeskWindow[]): void;
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
+  /** ⌘C on a tile: keep its settings to paste onto the selected strip with ⌘V. */
+  onCopyTile?(strip: string, key: TileKey, name: string): void;
 }
 
 const ICON = {
@@ -160,6 +162,15 @@ function Strip(p: StripProps) {
   const bypassLabel = (name: string, off: boolean) => `${off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`;
 
   const tileKey = (key: string, m: Module | null) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.code === "KeyC" && !e.shiftKey && !e.altKey) {
+      const tk = m ? ({ module: m.id } as const) : key === "utility" || key === "pan" ? key : null;
+      if (tk && p.onCopyTile) {
+        e.preventDefault();
+        e.stopPropagation();
+        p.onCopyTile(t.id, tk, m ? MODULE_NAMES[m.kind] : key === "utility" ? "Utility" : "Pan");
+      }
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && m) {
       e.preventDefault();
       e.stopPropagation();
@@ -176,24 +187,43 @@ function Strip(p: StripProps) {
   };
 
   // A tile click opens its window; ⌥-click bypasses; a vertical drag moves an added module.
-  const drag = useRef<{ id: string; y0: number; moved: boolean } | null>(null);
+  // ⌥-drag copies a tile's settings onto the strip it is dropped on ("Option copies").
+  const drag = useRef<{ id: string; x0: number; y0: number; moved: boolean; copy: boolean } | null>(null);
   const [dragY, setDragY] = useState<{ id: string; dy: number } | null>(null);
-  const tileDown = (m: Module | null) => (e: RPointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || !m || e.altKey) return;
+  const tileOf = (key: string, m: Module | null): TileKey | null => (m ? { module: m.id } : key === "utility" || key === "pan" ? key : null);
+  const tileName = (key: string, m: Module | null) => (m ? MODULE_NAMES[m.kind] : key === "utility" ? "Utility" : "Pan");
+  const tileDown = (key: string, m: Module | null) => (e: RPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    if (e.altKey ? !tileOf(key, m) : !m) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: m.id, y0: e.clientY, moved: false };
+    drag.current = { id: m ? m.id : key, x0: e.clientX, y0: e.clientY, moved: false, copy: e.altKey };
   };
   const tileMove = (e: RPointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
     if (!d) return;
-    if (!d.moved && Math.abs(e.clientY - d.y0) < 5) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return;
     d.moved = true;
+    if (d.copy) {
+      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-strip]")?.dataset.strip ?? null;
+      document.querySelectorAll(".md-copy-target").forEach((el) => el.classList.remove("md-copy-target"));
+      if (target && target !== t.id) document.querySelector(`[data-strip="${target}"]`)?.classList.add("md-copy-target");
+      return;
+    }
     setDragY({ id: d.id, dy: e.clientY - d.y0 });
   };
   const tileUp = (key: string, m: Module | null) => (e: RPointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
     drag.current = null;
     setDragY(null);
+    document.querySelectorAll(".md-copy-target").forEach((el) => el.classList.remove("md-copy-target"));
+    if (d?.moved && d.copy) {
+      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-strip]")?.dataset.strip;
+      const tk = tileOf(key, m);
+      const to = [...p.project.tracks, ...p.project.auxes].find((x) => x.id === target);
+      if (!tk || !to || to.id === t.id) return;
+      p.onEdit(`Copy · ${tileName(key, m)} · ${t.name} → ${to.name}`, (q) => copyTile(q, t.id, tk, to.id));
+      return;
+    }
     if (d?.moved && m) {
       const tiles = [...(chain.current?.querySelectorAll<HTMLElement>("[data-module]") ?? [])];
       const others = tiles.filter((el) => el.dataset.module !== m.id);
@@ -225,8 +255,8 @@ function Strip(p: StripProps) {
         data-guide={`tile:${kind}`}
         aria-label={`${name}, ${t.name}`}
         aria-pressed={p.isOpen(key)}
-        title={`${l.name}: click opens, ⌥-click bypasses${m ? ", Delete removes, drag moves" : ""}`}
-        onPointerDown={tileDown(m)}
+        title={`${l.name}: click opens, ⌥-click bypasses${m ? ", Delete removes, drag moves" : ""}${m || key === "utility" || key === "pan" ? ", ⌥-drag onto another strip copies its settings, ⌘C copies" : ""}`}
+        onPointerDown={tileDown(key, m)}
         onPointerMove={tileMove}
         onPointerUp={tileUp(key, m)}
         onKeyDown={tileKey(key, m)}

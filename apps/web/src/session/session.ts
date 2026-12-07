@@ -5,10 +5,10 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { DEFAULT_FADE_MS, ms, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { copyTile, type TileKey, DEFAULT_FADE_MS, ms, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
-import { RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
+import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry } from "../notes/notes.ts";
@@ -35,6 +35,8 @@ export interface Status {
 }
 
 export const PROJECT_RATE = 48_000;
+/** A recording started without an area stops by itself after this long (docs/spec/gaps.md). */
+export const CONTINUOUS_LIMIT_S = 3_600;
 
 function now(): number {
   return Date.now();
@@ -952,6 +954,27 @@ export class Session {
     this.#changed();
   }
 
+  // ---- Copying a tile's settings to another strip (owner's request, 2026-12-07) ----
+
+  tileClipboard: { readonly strip: string; readonly key: TileKey; readonly name: string } | null = null;
+
+  copyTileSettings(strip: string, key: TileKey, name: string): void {
+    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === strip);
+    this.tileClipboard = { strip, key, name };
+    this.say(`Copied ${name} from ${t?.name ?? "the strip"}. Select another strip and press ⌘V.`);
+  }
+
+  pasteTileSettings(): void {
+    const c = this.tileClipboard;
+    if (!c) return this.say("Copy a tile first: focus it and press ⌘C.", true);
+    const all = [...this.project.tracks, ...this.project.auxes];
+    const from = all.find((x) => x.id === c.strip);
+    const to = all.find((x) => x.id === this.deskSelected);
+    if (!from) return this.say("The strip it was copied from is no longer in the project.", true);
+    if (!to) return this.say("Select the strip to paste onto first: click it.", true);
+    this.edit(`Copy · ${c.name} · ${from.name} → ${to.name}`, (p) => copyTile(p, from.id, c.key, to.id));
+  }
+
   // ---- The Guide (H), the shortcut sheet (?) and the tour (draft p. 37) ----
 
   guideOn = false;
@@ -1037,10 +1060,10 @@ export class Session {
   roundTrip = 0;
   calibration = "not calibrated";
   inputOpen = false;
-  inputLevels: readonly [number, number] = [0, 0];
+  inputLevels: readonly number[] = [];
   /** True while a punch is running or being placed. */
   punching = false;
-  #punch: { readonly name: string; readonly from: number; readonly areaFrom: number; readonly areaTo: number; readonly track: string; readonly bar: number; readonly beat: number } | null = null;
+  #punch: { readonly name: string; readonly from: number; readonly areaFrom: number; readonly areaTo: number; readonly track: string; readonly bar: number; readonly beat: number; readonly continuous: boolean } | null = null;
 
   static readonly #rtKey = (label: string, rate: number) => `md-round-trip:${label}:${rate}`;
 
@@ -1096,7 +1119,7 @@ export class Session {
       const stored = Number(localStorage.getItem(Session.#rtKey(this.recorder.input.label, this.project.rate)) ?? NaN);
       this.roundTrip = Number.isFinite(stored) ? stored : 0;
       this.calibration = Number.isFinite(stored) ? `${stored} samples, stored from an earlier calibration` : "not calibrated";
-      if (this.recorder.inputCount < 2 && this.inputChoice !== "1") this.inputChoice = "1";
+      if (!inputChoices(this.recorder.inputCount).some((c) => c.value === this.inputChoice)) this.inputChoice = "1";
     }
     this.recArmed = trackId;
     this.say(`${t.name} is armed. Select an area on it and press ⇧R to punch in.${this.calibration === "not calibrated" ? " Calibrate the round trip in Audio input first." : ""}`);
@@ -1125,14 +1148,17 @@ export class Session {
     const p = this.project;
     const ti = p.tracks.findIndex((t) => t.id === this.recArmed);
     if (ti < 0 || !this.recorder) return this.say("Arm a channel first: press its R button.", true);
-    const a = this.view.area;
-    if (!a || a.first > ti || a.last < ti) return this.say(`Select an area on ${p.tracks[ti]!.name} first: the punch records over it.`, true);
+    const area = this.view.area;
+    // With an area on the armed channel this is a punch-in over it; without one, recording runs
+    // from the playhead until it is stopped (owner's request, 2026-12-07).
+    const a = area && area.first <= ti && area.last >= ti ? area : null;
     if (this.playing) this.stop();
     const rate = p.rate;
-    const from = Math.max(0, a.from - 2 * rate); // 2 s pre-roll
-    const end = a.to + rate; // 1 s post-roll
+    const at = a ? a.from : this.view.playhead;
+    const from = a ? Math.max(0, a.from - 2 * rate) : at; // 2 s pre-roll for a punch
+    const end = a ? a.to + rate : at + CONTINUOUS_LIMIT_S * rate; // 1 s post-roll for a punch
     const beat = beatSamples(rate);
-    const beats = Math.floor(a.from / beat);
+    const beats = Math.floor(at / beat);
     const bar = Math.floor(beats / BEATS_PER_BAR) + 1;
     const beatInBar = (beats % BEATS_PER_BAR) + 1;
     const n = p.pool.filter((s) => /^Take \d+ \(punch /.test(s.name)).length + 1;
@@ -1143,9 +1169,9 @@ export class Session {
     } catch (err) {
       return this.say(err instanceof Error ? err.message : String(err), true);
     }
-    this.#punch = { name: started, from, areaFrom: a.from, areaTo: a.to, track: p.tracks[ti]!.id, bar, beat: beatInBar };
+    this.#punch = { name: started, from, areaFrom: at, areaTo: a ? a.to : end, track: p.tracks[ti]!.id, bar, beat: beatInBar, continuous: a === null };
     this.punching = true;
-    this.say(`Recording ${takeName(n, bar, beatInBar)}. ⇧R or Esc stops early.`);
+    this.say(a ? `Recording ${takeName(n, bar, beatInBar)}. ⇧R or Esc stops early.` : `Recording ${takeName(n, bar, beatInBar)} from the playhead. Space, ⇧R or Esc stops.`);
     await this.#play(from, end);
   }
 
@@ -1170,7 +1196,8 @@ export class Session {
       // The trigger reads the take's mono sum, in the engine.
       const bl = this.engine.load(ch[0]!);
       const br = ch[1] ? this.engine.load(ch[1]) : null;
-      const w = this.engine.punchWindow(bl, br, rate, preEnd);
+      // A punch keeps what its level trigger caught; a continuous take keeps everything from the playhead.
+      const w = job.continuous ? { start: preEnd, end: dec.audio.frames } : this.engine.punchWindow(bl, br, rate, preEnd);
       this.engine.free(bl);
       if (br) this.engine.free(br);
       if (!w) return this.say("Nothing came in louder than the pre-roll, so no take was placed. The recording is kept in the Library.", true);

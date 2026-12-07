@@ -13,6 +13,8 @@
 .md-chain { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; min-height: 180px; }
 .md-chain::before { content: ""; position: absolute; left: 50%; top: 0; bottom: -8px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--md-wire); pointer-events: none; }
 .md-chain > * { position: relative; z-index: 1; }
+/* The add-module menu sits above the neighbouring strips' tiles (R, Phase 3 notes). */
+.md-chain > *:has(.md-menu) { z-index: 25; }
 .md-grow { flex: 1 1 10px; min-height: 10px; z-index: 0; }
 .md-lv { --a: hsl(var(--h) calc(var(--s) * 1%) 72%); --a-lo: hsl(var(--h) calc(var(--s) * 1%) 72% / 0.2); --plate: hsl(var(--h) calc(var(--s) * 0.5%) 20%); --edge: hsl(var(--h) calc(var(--s) * 0.4%) 31%); }
 .md-p-grid { background-image: linear-gradient(var(--a-lo) 1px, transparent 1px), linear-gradient(90deg, var(--a-lo) 1px, transparent 1px); background-size: 8px 8px; }
@@ -168,3 +170,5 @@
 /* A pressed mini button (mute, solo, armed) carries a ring, not only a colour. */
 .md-mini[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #1b0d1a; text-decoration: underline; }
 .md-project { max-width: 300px; min-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* The strip an ⌥-dragged tile would copy onto: outlined and labelled by the status line. */
+.md-copy-target { outline: 2px dashed var(--md-blue); outline-offset: 2px; }

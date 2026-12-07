@@ -2,7 +2,7 @@
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
 import { clipEnd, MICRO_FADE_MS, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
-import { CLIP_INSET, gridLines, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
 
 export interface Palette {
@@ -88,14 +88,26 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   g.fillRect(0, TOP_H - 1, width, 1);
   g.font = "11px ui-monospace, 'DM Mono', monospace";
   g.textBaseline = "middle";
-  for (const l of gridLines(p.rate, v.pps, v.t0, t1)) {
+  // Labels never overlap: a bar number is written every 1, 2, 4, 8… bars, whichever leaves room
+  // for the widest number in view, and beat labels only where a beat is wide enough (R's notes).
+  const lines = gridLines(p.rate, v.pps, v.t0, t1);
+  const lastBar = lines.length ? lines[lines.length - 1]!.bar : 1;
+  g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
+  const barText = g.measureText(String(lastBar)).width + 10;
+  g.font = "11px ui-monospace, 'DM Mono', monospace";
+  const beatPx = (60 / DEFAULT_BPM) * v.pps;
+  const barPx = beatPx * BEATS_PER_BAR;
+  const every = barLabelEvery(barPx, barText);
+  const beatText = g.measureText(`${lastBar}.4`).width + 10;
+  for (const l of lines) {
     const x = xOf(p, v, l.t);
+    if (l.kind === "bar" && (l.bar - 1) % every !== 0) continue;
     if (l.kind === "bar") {
       g.fillStyle = c.text;
       g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
       g.fillText(String(l.bar), x + 3, RULER_H / 2);
       g.font = "11px ui-monospace, 'DM Mono', monospace";
-    } else if (l.kind === "beat" && v.pps >= 130) {
+    } else if (l.kind === "beat" && beatPx >= beatText) {
       g.fillStyle = c.text3;
       g.fillText(`${l.bar}.${l.beat}`, x + 3, RULER_H / 2);
     }

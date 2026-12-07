@@ -300,3 +300,40 @@ test("rides the fader: hold A and click arms its lane, a pass while playing beco
   expect(seen.size).toBeGreaterThan(2);
   await expect(fader).toHaveAccessibleName("Fader, Tone, automated, armed");
 });
+
+test("owner's notes: @ switches rooms, the module menu is on top, ⌥-drag and ⌘C/⌘V copy a tile's settings", async ({ page }) => {
+  await page.keyboard.press("@");
+  await expect(page.getByRole("tabpanel", { name: "The Deck" })).toBeVisible();
+  await page.keyboard.press("@");
+  await expect(page.getByRole("tabpanel", { name: "The Desk" })).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "New channel" }).click();
+  await page.getByRole("button", { name: "Add module to Channel 2" }).click();
+  await page.getByRole("menuitem", { name: "EQ" }).click();
+  // The menu of channel 1 is clickable over channel 2's tiles.
+  await page.getByRole("button", { name: "Add module to Channel 1" }).click();
+  await page.getByRole("menuitem", { name: "Compressor" }).click({ trial: false });
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["comp"]);
+
+  // ⌥-drag the compressor onto channel 3.
+  const tile = page.getByRole("button", { name: /^Compressor, Channel 1/ });
+  const from = (await tile.boundingBox())!;
+  const to = (await page.getByRole("listitem", { name: /^Channel 3/ }).boundingBox())!;
+  await page.keyboard.down("Alt");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + from.width / 2 + ((to.x + to.width / 2 - from.x - from.width / 2) * i) / 10, from.y + from.height / 2);
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  expect(await undoLabel(page)).toBe("Copy · Compressor · Channel 1 → Channel 3");
+  expect((await tracks(page))[2]!.modules.map((m) => m.kind)).toEqual(["comp"]);
+  expect((await tracks(page))[0]!.modules[0]!.bypass).toBe(false); // the drag did not bypass
+
+  // ⌘C on channel 2's EQ, select channel 1, ⌘V.
+  await page.getByRole("button", { name: /^EQ, Channel 2/ }).focus();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(page.getByTestId("status")).toHaveText("Copied EQ from Channel 2. Select another strip and press ⌘V.");
+  await page.getByRole("button", { name: /^Channel 1: double-click/ }).click();
+  await page.keyboard.press("ControlOrMeta+v");
+  expect(await undoLabel(page)).toBe("Copy · EQ · Channel 2 → Channel 1");
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
+});

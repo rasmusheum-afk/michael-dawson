@@ -141,3 +141,11 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Crossfade law and uncorrelated takes.** The draft's crossfade (cosine out, its square root in) adds to at least full level for the same material in time, which the "no level dip" test proves. For unrelated material (a new take over a different one) the summed power dips by up to 1.25 dB in the middle of the crossfade. Left as the draft gives it.
 - **Projects panel and the Audio Library.** "Show Audio Library" waits for the Audio Library panel.
 - **Diagnostics file on the Deck.** The Phase 2 spike page (`?spike`) still writes the diagnostics file; the Audio input panel on the Deck does not have the button yet.
+- **Owner's Phase 3 notes (2026-12-07), built:**
+  - @ switches between the Deck and the Desk (read as the typed character, so it works on Norwegian and US keyboards alike).
+  - The icon is a gold segno (#E0C050) on the plum background.
+  - Copying a tile's settings to another strip: ⌥-drag the tile onto the other strip (the grammar's "Option copies"), or ⌘C on a focused tile and ⌘V with the target strip selected. A module replaces the settings of the target's first module of the same kind, or is added at its default place; Utility and Pan copy their values. One step, "Copy · EQ · Bass → Keys".
+  - Audio input lists every input the browser opens from the interface (up to 32), each alone as a mono take and each neighbouring pair 1+2, 3+4… as a stereo take; the meters show every input. Browsers give the interface's name but not the names of its inputs, so inputs are numbered. This replaces the build prompt's "first two inputs only".
+  - Recording without an area: with a channel armed and no area on it, ⇧R records from the playhead until Space, ⇧R or Esc stops it, and the whole take is kept. Plain Space still only plays, so listening back with a channel armed never records. A recording stops by itself after an hour.
+  - The add-module menu sits above the neighbouring strip; ruler bar numbers skip (every 2, 4, 8… bars) so they never overlap.
+- **Seeing automation.** On the Desk an automated fader moves with its lane while playing, wearing a blue ring. Drawing the lanes is the Automation room (Phase 6).

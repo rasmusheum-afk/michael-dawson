@@ -28,13 +28,12 @@ export interface Take {
   readonly startFrame: number;
 }
 
-/** Which inputs a take records: one input as a mono take, or inputs 1 and 2 as a stereo pair. */
-export type InputChoice = "1" | "2" | "1+2";
-const SOURCES: Record<InputChoice, readonly number[]> = { "1": [0], "2": [1], "1+2": [0, 1] };
+export { inputChoices, MAX_INPUTS, sourcesOf, type InputChoice } from "./inputs.ts";
+import { MAX_INPUTS, sourcesOf, type InputChoice } from "./inputs.ts";
 
 export interface RecorderEvents {
-  /** Peak of input 1 and input 2 since the last call (0 for an input that is not there). */
-  meter(peaks: readonly [number, number]): void;
+  /** Peak of each opened input since the last call. */
+  meter(peaks: readonly number[]): void;
   lost(take: Take | null): void;
 }
 
@@ -49,7 +48,7 @@ export class RecorderClient {
   readonly rateWarning: string | null;
   readonly #track: MediaStreamTrack;
   readonly #node: AudioWorkletNode;
-  /** How many inputs the browser opened: 1, or 2 for the first stereo pair. */
+  /** How many inputs the browser opened from the interface. */
   readonly inputCount: number;
   readonly #ringBuffer: SharedArrayBuffer | undefined;
   readonly #capacity: number;
@@ -80,13 +79,13 @@ export class RecorderClient {
         ? `The interface runs at ${s.sampleRate / 1000} kHz and the project at ${context.sampleRate / 1000} kHz. Takes are converted once to the project rate.`
         : null;
     node.port.addEventListener("message", (e: MessageEvent<{ type: string; peaks?: readonly number[] }>) => {
-      if (e.data.type === "meter" && e.data.peaks) events.meter([e.data.peaks[0] ?? 0, e.data.peaks[1] ?? 0]);
+      if (e.data.type === "meter" && e.data.peaks) events.meter([...e.data.peaks]);
     });
     node.port.start();
     // In shared mode the worklet leaves the peak in a shared slot instead of posting it.
     if (meterBuffer) {
       const slot = new Float32Array(meterBuffer);
-      this.#meterPoll = setInterval(() => events.meter([slot[0] ?? 0, slot[1] ?? 0]), METER_POLL_MS);
+      this.#meterPoll = setInterval(() => events.meter(Array.from(slot)), METER_POLL_MS);
     }
     // An unplugged device or lost permission ends the track: stop and keep what is written (step 8).
     track.addEventListener("ended", () => {
@@ -102,7 +101,8 @@ export class RecorderClient {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
-        channelCount: { ideal: 2 },
+        // Ask for every input the interface has; the browser opens what it can.
+        channelCount: { ideal: MAX_INPUTS },
       },
     });
     const track = stream.getAudioTracks()[0];
@@ -114,17 +114,18 @@ export class RecorderClient {
     await context.resume();
     await context.audioWorklet.addModule(EngineClient.workletUrl("recorder"));
     const opened = track.getSettings().channelCount ?? 1;
-    const channels = opened >= 2 ? 2 : 1; // the first two inputs only (build prompt §13)
+    // Every opened input (owner's request, 2026-12-07; the build prompt said the first two).
+    const channels = Math.max(1, Math.min(opened, MAX_INPUTS));
     const capacity = RING_SECONDS * rate * 2; // room for a stereo take; a mono take uses it too
     const ringBuffer = self.crossOriginIsolated ? new SharedArrayBuffer(Ring.bytes(capacity)) : undefined;
-    const meterBuffer = self.crossOriginIsolated ? new SharedArrayBuffer(8) : undefined;
+    const meterBuffer = self.crossOriginIsolated ? new SharedArrayBuffer(4 * channels) : undefined;
     const node = new AudioWorkletNode(context, "md-recorder", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
       channelCount: channels,
       channelCountMode: "explicit",
-      processorOptions: { ringBuffer, capacity, meterBuffer },
+      processorOptions: { ringBuffer, capacity, meterBuffer, inputs: channels },
     });
     context.createMediaStreamSource(stream).connect(node);
     node.connect(context.destination);
@@ -174,7 +175,7 @@ export class RecorderClient {
     const reply = this.#await<{ type: string; recorded: Float32Array; sentAt: number }>(this.#node.port, "calibrated");
     const buffer = new Float32Array(frames); // made here, so the audio thread makes nothing
     // Listen on the input the take records from (the first of a pair): the cable goes there.
-    const input = SOURCES[choice][0] ?? 0;
+    const input = sourcesOf(choice)?.[0] ?? 0;
     this.#node.port.postMessage({ type: "calibrate", buffer, sentAt, input }, [buffer.buffer]);
     const r = await reply;
     return measureRoundTrip(r.sentAt, r.recorded);
@@ -186,8 +187,9 @@ export class RecorderClient {
 
   /** Step 7: write the input to a Library file in small pieces. */
   record(choice: InputChoice = "1", name = `${takeName(this.#takeCount + 1, 2, 1)}.wav`): string {
-    const source = SOURCES[choice];
-    if (source.some((i) => i >= this.inputCount)) throw new Error(`Input 2 is not open: the browser opened ${this.inputCount} input from this interface.`);
+    const source = sourcesOf(choice);
+    if (!source) throw new Error(`"${choice}" is not an input or a pair of inputs.`);
+    if (source.some((i) => i >= this.inputCount)) throw new Error(`Input ${source[source.length - 1]! + 1} is not open: the browser opened ${this.inputCount} input${this.inputCount === 1 ? "" : "s"} from this interface.`);
     this.#takeCount++;
     this.#takeChannels = source.length;
     const msg: DiskRequest = { type: "start", name, rate: this.context.sampleRate, channels: source.length };

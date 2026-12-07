@@ -105,3 +105,11 @@ export function fitPps(rate: number, length: number, width: number): number {
   const seconds = Math.max(length / rate, 4);
   return Math.min(MAX_PPS, Math.max(1, (width / seconds) * 0.95));
 }
+
+/** Label every 1, 2, 4, 8… bars: the fewest that leave each label its own width (no overlap). */
+export function barLabelEvery(barPx: number, labelPx: number): number {
+  if (!(barPx > 0)) return 1;
+  let every = 1;
+  while (every * barPx < labelPx && every < 1 << 20) every *= 2;
+  return every;
+}

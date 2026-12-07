@@ -47,3 +47,13 @@ describe("smart-tool zones", () => {
     expect(TOP_H).toBe(58);
   });
 });
+
+import { barLabelEvery } from "./geometry.ts";
+describe("ruler labels", () => {
+  it("skip bars so labels never overlap", () => {
+    expect(barLabelEvery(100, 30)).toBe(1);
+    expect(barLabelEvery(24, 30)).toBe(2);
+    expect(barLabelEvery(5, 30)).toBe(8);
+    for (const px of [0.3, 1, 7, 13, 29, 31]) expect(barLabelEvery(px, 30) * px).toBeGreaterThanOrEqual(30);
+  });
+});

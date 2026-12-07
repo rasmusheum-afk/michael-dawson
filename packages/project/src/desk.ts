@@ -255,3 +255,37 @@ export function setReverb(p: Project, trackId: string, moduleId: string, patch: 
 export function measureWindowMs(m: CompModule): number {
   return m.measure === "momentary" ? 400 : 3_000;
 }
+
+/** What a tile holds when its settings are copied to another strip (owner's request, 2026-12-07;
+ *  the grammar's "Option copies"). */
+export type TileKey = "utility" | "pan" | { readonly module: string };
+
+/**
+ * Copy one tile's settings from a strip to another. Utility and Pan copy their values. A module
+ * replaces the settings of the target's first module of the same kind, keeping that module's id
+ * and place; without one, a copy is added at its default place. Returns the new or changed id.
+ */
+export function copyTile(p: Project, fromId: string, key: TileKey, toId: string): Edit {
+  if (fromId === toId) return refuse("Drop it on another strip to copy it there.");
+  const from = findStrip(p, fromId);
+  const to = findStrip(p, toId);
+  if (!from || !to) return refuse("That strip is no longer in the project.");
+  if (key === "utility") return withTrack(p, toId, (t) => (t.utility.db === from.strip.utility.db && t.utility.bypass === from.strip.utility.bypass ? "That strip already has these Utility settings." : { ...t, utility: { ...from.strip.utility } }));
+  if (key === "pan") return withTrack(p, toId, (t) => (t.pan === from.strip.pan ? "That strip is already panned the same." : { ...t, pan: from.strip.pan }));
+  const m = from.strip.modules.find((x) => x.id === key.module);
+  if (!m) return refuse("That module is no longer on its strip.");
+  if (!modulesFor(to.aux).includes(m.kind)) return refuse(to.aux ? "In this version an aux holds Reverb only." : "In this version Reverb goes on an aux, not on a channel.");
+  const same = to.strip.modules.find((x) => x.kind === m.kind);
+  if (same) {
+    const { id: _id, ...settings } = m;
+    const next = { ...same, ...settings, id: same.id } as Module;
+    if (JSON.stringify(next) === JSON.stringify(same)) return refuse(`${to.strip.name}'s ${MODULE_NAMES[m.kind]} already has these settings.`);
+    const r = withModule(p, toId, same.id, () => next);
+    return r.ok ? done(r.project, same.id) : r;
+  }
+  const added = addModule(p, toId, m.kind);
+  if (!added.ok) return added;
+  const { id: _id, ...settings } = m;
+  const r = withModule(added.project, toId, added.id!, (x) => ({ ...x, ...settings, id: x.id }) as Module);
+  return r.ok ? done(r.project, added.id!) : r;
+}
