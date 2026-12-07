@@ -84,6 +84,19 @@ export class RenderGraph {
     return [...this.#nodes].filter(([, n]) => n.state === "hatched").map(([id]) => id);
   }
 
+  has(id: string): boolean {
+    return this.#nodes.has(id);
+  }
+
+  /** Every node id, in insertion (topological) order. */
+  ids(): string[] {
+    return [...this.#nodes.keys()];
+  }
+
+  upstreamOf(id: string): readonly string[] {
+    return this.#get(id).spec.upstream;
+  }
+
   recipe(id: string): unknown {
     return this.#get(id).spec.recipe;
   }

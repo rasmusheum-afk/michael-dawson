@@ -43,10 +43,11 @@ export interface Entry {
 
 /** The channels whose contents differ between two projects (added, removed or changed). */
 export function changedChannels(a: Project, b: Project): string[] {
-  const before = new Map(a.tracks.map((t) => [t.id, t]));
+  const all = (p: Project) => [...p.tracks, ...p.auxes];
+  const before = new Map(all(a).map((t) => [t.id, t]));
   const out: string[] = [];
-  for (const t of b.tracks) if (before.get(t.id) !== t) out.push(t.id);
-  for (const t of a.tracks) if (!b.tracks.some((x) => x.id === t.id)) out.push(t.id);
+  for (const t of all(b)) if (before.get(t.id) !== t) out.push(t.id);
+  for (const t of all(a)) if (!all(b).some((x) => x.id === t.id)) out.push(t.id);
   return out;
 }
 

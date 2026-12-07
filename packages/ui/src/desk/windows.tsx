@@ -3,25 +3,28 @@
 // Esc closes it. Bodies: Utility (gain), Pan+ (pan, until the full module arrives), the EQ graph
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { auxNode, sendNode } from "@md/graph";
 import {
+  FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
   removeModule, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
 } from "@md/project";
 import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
-import { bandDb, fmtDb } from "./taper.ts";
+import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
 interface WinProps extends DeskProps {
   readonly win: DeskWindow;
   readonly track: Track;
-  readonly number: number;
+  readonly label: string;
+  readonly aux: boolean;
 }
 
 export function ModuleWindow(p: WinProps) {
   const t = p.track;
   const m = t.modules.find((x) => x.id === p.win.key) ?? null;
-  const name = p.win.key === "utility" ? "Utility" : p.win.key === "pan" ? "Pan+" : m ? MODULE_NAMES[m.kind] : null;
+  const name = p.win.key === "utility" ? "Utility" : p.win.key === "pan" ? "Pan+" : p.win.key === "send" ? "Send" : m ? MODULE_NAMES[m.kind] : null;
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pos, setPos] = useState({ x: p.win.x, y: p.win.y });
@@ -44,14 +47,14 @@ export function ModuleWindow(p: WinProps) {
       close();
     }
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : m?.kind === "eq" ? [214, 68] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : [24, 78];
   return (
     <div
       ref={box}
       className={`md-win md-lv md-glass${off ? " md-off" : ""}`}
       style={{ left: pos.x, top: pos.y, ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
       role="dialog"
-      aria-label={`${name}, channel ${p.number} ${t.name}`}
+      aria-label={`${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
       tabIndex={-1}
       onKeyDown={key}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
@@ -62,9 +65,9 @@ export function ModuleWindow(p: WinProps) {
         onPointerUp={() => (drag.current = null)}
       >
         <b>{name}</b>
-        <span className="md-chip">{p.number} · {t.name}</span>
+        <span className="md-chip">{p.label} · {t.name}</span>
         <span style={{ flex: 1 }} />
-        {p.win.key !== "pan" && (
+        {p.win.key !== "pan" && p.win.key !== "send" && (
           <button className="md-wb" aria-pressed={off} aria-label={off ? `Switch ${name} back on` : `Bypass ${name}`} title="Bypass (⌥-click the tile)" onClick={bypass}>{off ? "Bypassed" : "On"}</button>
         )}
         {m && (
@@ -80,6 +83,8 @@ export function ModuleWindow(p: WinProps) {
         {p.win.key === "pan" && <PanBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} />}
         {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
+        {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
+        {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>
   );
@@ -633,3 +638,63 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
   );
 }
 
+
+const STATE_TEXT = { hatched: "Out of date: renders 250 ms after the last change.", progress: "Rendering…", outlined: "Draft render.", solid: "Rendered and up to date." } as const;
+
+/** The Send tile's window: one level per aux, tapped after the inserts and before the fader (p. 69). */
+function SendBody(p: WinProps) {
+  const t = p.track;
+  const [live, setLive] = useState<{ aux: string; db: number } | null>(null);
+  if (p.project.auxes.length === 0) return <p className="md-hint">No aux yet. Add one with the green + on the right of the Desk, then set the send here.</p>;
+  return (
+    <div className="md-sends">
+      {p.project.auxes.map((a, i) => {
+        const db = live?.aux === a.id ? live.db : (t.sends.find((s) => s.aux === a.id)?.db ?? FADER_MIN_DB);
+        const st = t.sends.some((s) => s.aux === a.id) ? p.renderState(sendNode(t.id, a.id)) : null;
+        return (
+          <div className="md-row" key={a.id}>
+            <span className="md-lbl" style={{ minWidth: 92 }}>A{i + 1} {a.name}</span>
+            <Slider
+              className="md-hbar"
+              label={`Send to ${a.name}, ${t.name}`}
+              value={db}
+              min={FADER_MIN_DB}
+              max={FADER_MAX_DB}
+              toPos={posOf}
+              fromPos={dbAt}
+              step={0.5}
+              fine={0.1}
+              neutral={0}
+              text={(x) => `${fmtDb(x)} dB`}
+              onPreview={(x) => setLive(x === null ? null : { aux: a.id, db: x })}
+              onCommit={(x) => p.onEdit(`Send · ${t.name} to ${a.name}`, (q) => setSend(q, t.id, a.id, x))}
+            ><i /></Slider>
+            <output className="md-val">{fmtDb(db)} dB</output>
+            {st && st !== "solid" && <span className={`md-state md-${st}`}>{st === "hatched" ? "out of date" : "rendering"}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Reverb, the Hall engine (pp. 63–67): Decay, Density, Pre-delay and Mix, rendered. */
+function ReverbBody(p: WinProps & { m: ReverbModule }) {
+  const t = p.track;
+  const st = p.renderState(auxNode(t.id));
+  const field = (label: string, key: "decayS" | "density" | "predelayMs" | "mix", unit: string, min: number, max: number, scale = 1) => (
+    <NumberField label={label} unit={unit} value={p.m[key] * scale} min={min * scale} max={max * scale} onCommit={(v) => p.onEdit(`Reverb ${label.toLowerCase()} · ${t.name}`, (q) => setReverb(q, t.id, p.m.id, { [key]: v / scale }))} />
+  );
+  return (
+    <div className="md-reverb">
+      <div className="md-panel">
+        {field("Decay", "decayS", "s", 0.3, 20)}
+        {field("Density", "density", "%", 0, 1, 100)}
+        {field("Pre-delay", "predelayMs", "ms", 0, 500)}
+        {field("Mix", "mix", "%", 0, 1, 100)}
+      </div>
+      <p className={`md-state-line md-${st}`} role="status" data-testid="reverb-state">{STATE_TEXT[st]}</p>
+      <p className="md-hint">Hall engine. Room, Plate and Space follow in a later phase.</p>
+    </div>
+  );
+}

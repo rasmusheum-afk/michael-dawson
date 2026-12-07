@@ -4,10 +4,12 @@
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
-import { LiveChains, renderMix, type SourceAudio } from "@md/graph";
+import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
 import { addSource, addTrack, createProject, History, placeClip, projectLength, type Edit, type Project, type Track } from "@md/project";
 import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
+import MixWorker from "../workers/mix.worker.ts?worker&inline";
+import type { MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { decodeAt, Workspace } from "../workspace/workspace.ts";
 
 export interface Status {
@@ -46,6 +48,14 @@ export class Session {
   /** A drag in progress on the Desk: playback follows it until it is committed or let go. */
   #preview: Project | null = null;
   #chains: LiveChains | null = null;
+  /** The render graph: which sends and auxes are out of date (rendered path). */
+  readonly graph: ProjectGraph;
+  /** The latest finished render of each aux. Playback keeps using it until a new one lands. */
+  readonly auxAudio = new Map<string, AuxAudio>();
+  #worker: Worker;
+  #renderTimer = 0;
+  #job = 0;
+  readonly #pendingAux = new Map<string, AuxAudio>();
   historyOpen = false;
   historyNote = "";
   #player: Player | null = null;
@@ -61,6 +71,41 @@ export class Session {
     this.engine = engine;
     this.module = module;
     this.history = new History(project);
+    this.graph = new ProjectGraph(engine.version);
+    this.graph.sync(project);
+    this.#worker = new MixWorker();
+    this.#worker.postMessage({ type: "init", module } satisfies MixRequest);
+    this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+  }
+
+  /** A rendered-path node's state, for hatched, progress and solid tiles. */
+  renderState = (node: string): RenderState => this.graph.state(node);
+
+  /** Render out-of-date auxes 250 ms after the last change (p. 67), in the worker. */
+  #scheduleRenders(): void {
+    window.clearTimeout(this.#renderTimer);
+    this.#renderTimer = window.setTimeout(() => {
+      for (const aux of this.graph.staleAuxes()) {
+        const key = this.graph.key(auxNode(aux));
+        this.graph.rendering(aux, key);
+        this.#worker.postMessage({ type: "render", id: ++this.#job, aux, key, project: this.project } satisfies MixRequest);
+      }
+      this.#changed();
+    }, 250);
+  }
+
+  #onRendered(m: MixReply): void {
+    if (m.type === "failed") {
+      this.say(`The aux could not be rendered: ${m.message}`, true);
+      return;
+    }
+    if (this.graph.rendered(m.aux, m.key)) {
+      // Swapping buffers mid-playback would click, so a new render waits for the next start
+      // (the 40 ms crossfade, p. 67, is logged in docs/spec/gaps.md).
+      if (this.playing) this.#pendingAux.set(m.aux, { l: m.l, r: m.r });
+      else this.auxAudio.set(m.aux, { l: m.l, r: m.r });
+      this.#changed();
+    }
   }
 
   static async start(): Promise<Session> {
@@ -107,6 +152,7 @@ export class Session {
   getVersion = (): number => this.version;
 
   #changed(): void {
+    if (this.graph.sync(this.project).length) this.#scheduleRenders();
     this.version++;
     for (const fn of this.#listeners) fn();
   }
@@ -141,8 +187,9 @@ export class Session {
     const sel = this.view.selectedClips.filter((id) => ids.has(id));
     const area = this.view.area && this.view.area.last < this.project.tracks.length ? this.view.area : null;
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
-    const strips = new Set(this.project.tracks.map((t) => t.id));
-    const wins = this.windows.filter((w) => strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || this.project.tracks.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key))));
+    const all = [...this.project.tracks, ...this.project.auxes];
+    const strips = new Set(all.map((t) => t.id));
+    const wins = this.windows.filter((w) => strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || w.key === "send" || all.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key))));
     if (wins.length !== this.windows.length) this.windows = wins;
     if (this.deskSelected && !strips.has(this.deskSelected)) this.deskSelected = null;
   }
@@ -195,10 +242,11 @@ export class Session {
   }
 
   setTrack(trackId: string, patch: Partial<Pick<Track, "mute" | "solo">>): void {
-    const t = this.project.tracks.find((x) => x.id === trackId);
+    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === trackId);
     if (!t) return;
     const label = patch.mute !== undefined ? `${patch.mute ? "Mute" : "Unmute"} · ${t.name}` : `${patch.solo ? "Solo" : "Unsolo"} · ${t.name}`;
-    this.edit(label, (p) => ({ ok: true, project: { ...p, version: p.version + 1, tracks: p.tracks.map((x) => (x.id === trackId ? { ...x, ...patch } : x)) } }));
+    const set = (list: readonly Track[]) => list.map((x) => (x.id === trackId ? { ...x, ...patch } : x));
+    this.edit(label, (p) => ({ ok: true, project: { ...p, version: p.version + 1, tracks: set(p.tracks), auxes: set(p.auxes) } }));
   }
 
   async useWorkspace(w: Workspace): Promise<void> {
@@ -238,6 +286,7 @@ export class Session {
       }
       if (!this.audio.has(sourceId)) {
         this.audio.set(sourceId, { channels: a.channels.map((c) => this.engine.load(c)) });
+        this.#worker.postMessage({ type: "source", id: sourceId, channels: a.channels } satisfies MixRequest);
         this.peaks.set(sourceId, computePeaks(a.channels));
         this.files.set(sourceId, imp.file.name);
         this.peaksVersion++;
@@ -260,7 +309,8 @@ export class Session {
 
   async togglePlay(): Promise<void> {
     if (this.playing) return this.stop();
-    const end = projectLength(this.project);
+    let end = projectLength(this.project);
+    for (const a of this.project.auxes) end = Math.max(end, this.auxAudio.get(a.id)?.l.length ?? 0);
     const from = this.view.playhead;
     if (from >= end) {
       this.say(end === 0 ? "There is nothing to play yet. Import audio first." : "The playhead is past the end. Click the ruler to move it.", true);
@@ -275,7 +325,7 @@ export class Session {
     this.#meterQueue = [];
     const source = (at: number, n: number): Float32Array => {
       const peaks = new Map<string, [number, number]>();
-      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks });
+      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio });
       this.#meterQueue.push({ at: from + at, peaks });
       const out = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
@@ -309,6 +359,8 @@ export class Session {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
+    for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
+    this.#pendingAux.clear();
     this.meters = new Map();
     this.#meterQueue = [];
     this.#changed();

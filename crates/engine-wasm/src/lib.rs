@@ -269,3 +269,54 @@ pub unsafe extern "C" fn md_chain_reset_slot(c: *mut Chain, i: usize) {
         c.reset_slot(i);
     }
 }
+
+// ---- Reverb, the Hall engine (rendered path, draft pp. 63–67). ----
+
+fn hall(decay_s: f64, density: f64, predelay_ms: f64, mix: f64, seed: u64) -> modules::reverb::Hall {
+    modules::reverb::Hall { decay_s, density, predelay_ms, mix, seed }
+}
+
+/// Samples the tail adds after the input.
+#[no_mangle]
+pub extern "C" fn md_reverb_tail(decay_s: f64, predelay_ms: f64, rate: f64) -> f64 {
+    modules::reverb::tail_len(&hall(decay_s, 0.0, predelay_ms, 1.0, 0), rate) as f64
+}
+
+/// Render the Hall over `in_l[..n_in]` (and `in_r` unless null) into `out_l[..n_out]` (and
+/// `out_r` unless null). Returns `MD_OK`, or 2 when `n_out` is not the input plus the tail
+/// (nothing written).
+///
+/// # Safety
+/// The pointers must point to that many f32 samples from `md_alloc`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_reverb_render(
+    in_l: *const f32,
+    in_r: *const f32,
+    n_in: usize,
+    out_l: *mut f32,
+    out_r: *mut f32,
+    n_out: usize,
+    rate: f64,
+    decay_s: f64,
+    density: f64,
+    predelay_ms: f64,
+    mix: f64,
+    seed: u64,
+) -> i32 {
+    if in_l.is_null() || out_l.is_null() || n_in == 0 {
+        return 2;
+    }
+    let h = hall(decay_s, density, predelay_ms, mix, seed);
+    let il = std::slice::from_raw_parts(in_l, n_in);
+    let ir = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n_in)) };
+    let ol = std::slice::from_raw_parts_mut(out_l, n_out);
+    let or = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n_out)) };
+    if modules::reverb::render(&h, rate, il, ir, ol, or) { MD_OK } else { 2 }
+}
+
+/// dB to a gain multiplier in the engine's own maths (engine rule 4); −80 dB and below is off.
+#[no_mangle]
+pub extern "C" fn md_db_to_gain(db: f64) -> f64 {
+    if db <= -80.0 { 0.0 } else { libm::pow(10.0, db / 20.0) }
+}

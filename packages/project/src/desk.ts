@@ -2,7 +2,7 @@
 // function from a project to an Edit, so every change is one named undo step and a refusal says
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type Project, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type Project, type ReverbModule, type Track } from "./model.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -21,9 +21,19 @@ export const EQ_MAX_BANDS = 8;
 export const CURVE_MAX_NODES = 8;
 
 /** The drawn default order of added modules (the Desk demo's ORDER). */
-const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp"];
+const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb" };
+
+/** What the + slot offers in Phase 3: EQ and Compressor on channels, Reverb on auxes. */
+export function modulesFor(aux: boolean): readonly Module["kind"][] {
+  return aux ? ["reverb"] : ["eq", "comp"];
+}
+
+/** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
+export function isRendered(m: Module): boolean {
+  return m.kind === "reverb";
+}
 
 export function dbToGain(db: number): number {
   return db <= FADER_MIN_DB ? 0 : 10 ** (db / 20);
@@ -33,13 +43,27 @@ export function gainToDb(g: number): number {
   return g <= 0 ? FADER_MIN_DB : Math.max(FADER_MIN_DB, 20 * Math.log10(g));
 }
 
-function withTrack(p: Project, trackId: string, change: (t: Track) => Track | string): Edit {
-  const ti = p.tracks.findIndex((t) => t.id === trackId);
-  if (ti < 0) return refuse("That strip is no longer in the project.");
-  const next = change(p.tracks[ti]!);
+/** Find a strip among the channels or the auxes. */
+export function findStrip(p: Project, id: string): { strip: Track; aux: boolean } | null {
+  const t = p.tracks.find((x) => x.id === id);
+  if (t) return { strip: t, aux: false };
+  const a = p.auxes.find((x) => x.id === id);
+  return a ? { strip: a, aux: true } : null;
+}
+
+function replaceStrip(p: Project, next: Track): Project {
+  const ti = p.tracks.findIndex((t) => t.id === next.id);
+  if (ti >= 0) return replaceTrack(p, ti, next);
+  return { ...p, auxes: p.auxes.map((a) => (a.id === next.id ? next : a)) };
+}
+
+function withTrack(p: Project, trackId: string, change: (t: Track, aux: boolean) => Track | string): Edit {
+  const found = findStrip(p, trackId);
+  if (!found) return refuse("That strip is no longer in the project.");
+  const next = change(found.strip, found.aux);
   if (typeof next === "string") return refuse(next);
-  if (next === p.tracks[ti]) return refuse("Nothing changed.");
-  return done(bump(replaceTrack(p, ti, next)));
+  if (next === found.strip) return refuse("Nothing changed.");
+  return done(bump(replaceStrip(p, next)));
 }
 
 function withModule(p: Project, trackId: string, moduleId: string, change: (m: Module, t: Track) => Module | string): Edit {
@@ -63,10 +87,39 @@ export function addChannel(p: Project): Edit {
   return addTrack(p, `Channel ${p.tracks.length + 1}`);
 }
 
-/** Remove a strip and its clips (the × on hover, p. 12). Undo brings both back. */
+/** Add an aux strip from the green + (p. 12). */
+export function addAux(p: Project): Edit {
+  const [id, q] = takeId(p, "a");
+  const aux: Track = { id, name: `Aux ${p.auxes.length + 1}`, hue: 7, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], clips: [] };
+  return done(bump({ ...q, auxes: [...q.auxes, aux] }), id);
+}
+
+/** Remove a strip and its clips (the × on hover, p. 12). Removing an aux removes the sends to
+ *  it. Undo brings everything back. */
 export function removeChannel(p: Project, trackId: string): Edit {
-  if (!p.tracks.some((t) => t.id === trackId)) return refuse("That strip is no longer in the project.");
-  return done(bump({ ...p, tracks: p.tracks.filter((t) => t.id !== trackId) }));
+  if (p.tracks.some((t) => t.id === trackId)) return done(bump({ ...p, tracks: p.tracks.filter((t) => t.id !== trackId) }));
+  if (!p.auxes.some((a) => a.id === trackId)) return refuse("That strip is no longer in the project.");
+  return done(bump({
+    ...p,
+    auxes: p.auxes.filter((a) => a.id !== trackId),
+    tracks: p.tracks.map((t) => (t.sends.some((s) => s.aux === trackId) ? { ...t, sends: t.sends.filter((s) => s.aux !== trackId) } : t)),
+  }));
+}
+
+/** Set a channel's send to an aux; at −∞ (−80 dB) the send is removed. */
+export function setSend(p: Project, trackId: string, auxId: string, db: number): Edit {
+  const bad = finite("The send level", db);
+  if (bad) return refuse(bad);
+  if (db < FADER_MIN_DB || db > FADER_MAX_DB) return refuse(`A send goes from −∞ to +${FADER_MAX_DB} dB.`);
+  if (!p.auxes.some((a) => a.id === auxId)) return refuse("That aux is no longer in the project.");
+  return withTrack(p, trackId, (t, aux) => {
+    if (aux) return "An aux has no Send; sends go from channels to auxes.";
+    const i = t.sends.findIndex((s) => s.aux === auxId);
+    if (db <= FADER_MIN_DB) return i < 0 ? t : { ...t, sends: t.sends.filter((s) => s.aux !== auxId) };
+    if (i >= 0 && t.sends[i]!.db === db) return t;
+    const sends = i < 0 ? [...t.sends, { aux: auxId, db }] : t.sends.map((s) => (s.aux === auxId ? { ...s, db } : s));
+    return { ...t, sends };
+  });
 }
 
 export function renameChannel(p: Project, trackId: string, name: string): Edit {
@@ -103,7 +156,8 @@ export function setUtility(p: Project, trackId: string, patch: { db?: number; by
   });
 }
 
-function freshModule(id: string, kind: Module["kind"]): Module {
+function freshModule(id: string, kind: Module["kind"], seed: number): Module {
+  if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
@@ -111,17 +165,19 @@ function freshModule(id: string, kind: Module["kind"]): Module {
 /** Add a module at its drawn default position: after the modules that come before it in the default order. */
 export function addModule(p: Project, trackId: string, kind: Module["kind"]): Edit {
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
-  const ti = p.tracks.findIndex((t) => t.id === trackId);
-  if (ti < 0) return refuse("That strip is no longer in the project.");
+  const found = findStrip(p, trackId);
+  if (!found) return refuse("That strip is no longer in the project.");
+  if (!modulesFor(found.aux).includes(kind)) return refuse(found.aux ? `In this version an aux holds Reverb only.` : `In this version Reverb goes on an aux: add one with the green + and send to it.`);
+  const seed = p.nextId;
   const [id, q] = takeId(p, "m");
-  const track = q.tracks[ti]!;
+  const track = found.strip;
   const rank = DEFAULT_ORDER.indexOf(kind);
   let at = 0;
   track.modules.forEach((m, i) => {
     if (DEFAULT_ORDER.indexOf(m.kind) <= rank) at = i + 1;
   });
-  const modules = [...track.modules.slice(0, at), freshModule(id, kind), ...track.modules.slice(at)];
-  return done(bump(replaceTrack(q, ti, { ...track, modules })), id);
+  const modules = [...track.modules.slice(0, at), freshModule(id, kind, seed), ...track.modules.slice(at)];
+  return done(bump(replaceStrip(q, { ...track, modules })), id);
 }
 
 export function removeModule(p: Project, trackId: string, moduleId: string): Edit {
@@ -185,6 +241,14 @@ export function setCompTiming(p: Project, trackId: string, moduleId: string, pat
   if (patch.releaseMs !== undefined && !(patch.releaseMs >= 1 && patch.releaseMs <= 5000)) return refuse("Release goes from 1 to 5000 ms.");
   if (patch.outDb !== undefined && !(Math.abs(patch.outDb) <= 24)) return refuse("Output gain goes from −24 to +24 dB.");
   return withModule(p, trackId, moduleId, (m) => (m.kind === "comp" ? { ...m, ...patch } : "That module is not a compressor."));
+}
+
+export function setReverb(p: Project, trackId: string, moduleId: string, patch: Partial<Pick<ReverbModule, "decayS" | "density" | "predelayMs" | "mix">>): Edit {
+  if (patch.decayS !== undefined && !(patch.decayS >= 0.3 && patch.decayS <= 20)) return refuse("Decay goes from 0.3 to 20 s.");
+  if (patch.density !== undefined && !(patch.density >= 0 && patch.density <= 1)) return refuse("Density goes from 0 to 100 %.");
+  if (patch.predelayMs !== undefined && !(patch.predelayMs >= 0 && patch.predelayMs <= 500)) return refuse("Pre-delay goes from 0 to 500 ms.");
+  if (patch.mix !== undefined && !(patch.mix >= 0 && patch.mix <= 1)) return refuse("Mix goes from 0 to 100 %.");
+  return withModule(p, trackId, moduleId, (m) => (m.kind === "reverb" ? { ...m, ...patch } : "That module is not a reverb."));
 }
 
 /** The window length of the compressor's loudness input (BS.1770: 400 ms and 3 s). */

@@ -1,0 +1,94 @@
+// The project's render graph (docs/spec/systems/engine.md; draft pp. 3–4, 69). Channels run on
+// the live path; each send and each aux is a node on the rendered path. A send reads its channel
+// and its aux's settings, because the send is measured against the aux (p. 69), so changing a
+// shared aux marks every channel that feeds it out of date. The graph is rebuilt from the project
+// on each change; a node whose key did not change keeps its state.
+import { isRendered, projectLength, type Project, type Track } from "@md/project";
+import { RenderGraph, type RenderState } from "./graph.ts";
+
+export const chNode = (id: string) => `ch:${id}`;
+export const auxCfgNode = (id: string) => `auxcfg:${id}`;
+export const sendNode = (ch: string, aux: string) => `send:${ch}>${aux}`;
+export const auxNode = (id: string) => `aux:${id}`;
+
+function channelRecipe(p: Project, t: Track): unknown {
+  const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
+  return { rate: p.rate, clips: t.clips, sources, utility: t.utility, modules: t.modules, pan: t.pan, mute: t.mute };
+}
+
+export class ProjectGraph {
+  readonly #engineVersion: number;
+  #g: RenderGraph;
+  #project: Project | null = null;
+
+  constructor(engineVersion: number) {
+    this.#engineVersion = engineVersion;
+    this.#g = new RenderGraph(engineVersion);
+  }
+
+  /** Rebuild from the project. Returns the rendered-path nodes that are newly out of date. */
+  sync(p: Project): string[] {
+    if (p === this.#project) return [];
+    const old = this.#g;
+    const g = new RenderGraph(this.#engineVersion);
+    for (const t of p.tracks) g.add({ id: chNode(t.id), recipe: channelRecipe(p, t), upstream: [] });
+    for (const a of p.auxes) g.add({ id: auxCfgNode(a.id), recipe: { modules: a.modules.filter(isRendered) }, upstream: [] });
+    for (const a of p.auxes) {
+      const sends: string[] = [];
+      for (const t of p.tracks) {
+        const s = t.sends.find((x) => x.aux === a.id);
+        if (!s) continue;
+        const id = sendNode(t.id, a.id);
+        g.add({ id, recipe: { db: s.db }, upstream: [chNode(t.id), auxCfgNode(a.id)] });
+        sends.push(id);
+      }
+      g.add({ id: auxNode(a.id), recipe: { aux: a.id, length: projectLength(p) }, upstream: [auxCfgNode(a.id), ...sends] });
+    }
+    const marked: string[] = [];
+    for (const id of g.ids()) {
+      const kept = old.has(id) && old.key(id) === g.key(id) ? old.state(id) : "hatched";
+      g.setState(id, kept);
+      if (kept === "hatched" && (!old.has(id) || old.state(id) !== "hatched") && (id.startsWith("send:") || id.startsWith("aux:"))) marked.push(id);
+    }
+    // Live-path channel and settings nodes have no render of their own.
+    for (const id of g.ids()) if (id.startsWith("ch:") || id.startsWith("auxcfg:")) g.setState(id, "solid");
+    this.#g = g;
+    this.#project = p;
+    return marked;
+  }
+
+  state(id: string): RenderState {
+    return this.#g.has(id) ? this.#g.state(id) : "hatched";
+  }
+
+  key(id: string): string {
+    return this.#g.key(id);
+  }
+
+  has(id: string): boolean {
+    return this.#g.has(id);
+  }
+
+  /** Auxes whose render is out of date. */
+  staleAuxes(): string[] {
+    return this.#g.ids().filter((id) => id.startsWith("aux:") && this.#g.state(id) === "hatched").map((id) => id.slice(4));
+  }
+
+  /** A render of the aux with this key started: its node and its sends show progress. */
+  rendering(auxId: string, key: string): void {
+    this.#mark(auxId, key, "progress");
+  }
+
+  /** A render of the aux with this key finished. Ignored if the aux changed since. */
+  rendered(auxId: string, key: string): boolean {
+    return this.#mark(auxId, key, "solid");
+  }
+
+  #mark(auxId: string, key: string, state: RenderState): boolean {
+    const id = auxNode(auxId);
+    if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
+    for (const u of this.#g.upstreamOf(id)) if (u.startsWith("send:")) this.#g.setState(u, state);
+    this.#g.setState(id, state);
+    return true;
+  }
+}

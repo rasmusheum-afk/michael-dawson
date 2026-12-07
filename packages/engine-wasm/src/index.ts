@@ -42,6 +42,9 @@ interface Exports {
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
+  md_db_to_gain(db: number): number;
+  md_reverb_tail(decayS: number, predelayMs: number, rate: number): number;
+  md_reverb_render(inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, rate: number, decayS: number, density: number, predelayMs: number, mix: number, seed: bigint): number;
 }
 
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
@@ -132,6 +135,12 @@ export class Engine {
     return { ptr, length: samples.length };
   }
 
+  /** Copy samples into the start of an engine buffer. */
+  write(b: EngineBuffer, samples: Float32Array): void {
+    if (samples.length > b.length) throw new RangeError(`${samples.length} samples do not fit in a buffer of ${b.length}.`);
+    new Float32Array(this.#x.memory.buffer, b.ptr, samples.length).set(samples);
+  }
+
   /** A zeroed buffer in the engine's memory. */
   alloc(length: number): EngineBuffer {
     return { ptr: this.#x.md_alloc(length), length };
@@ -214,6 +223,23 @@ export class Engine {
   chainProcess(c: ChainHandle, l: EngineBuffer, r: EngineBuffer | null): void {
     if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
     this.#x.md_chain_process(c, l.ptr, r ? r.ptr : 0, l.length);
+  }
+
+  /** dB to a gain multiplier, in the engine's maths; −80 dB and below is off. */
+  dbToGain(db: number): number {
+    return this.#x.md_db_to_gain(db);
+  }
+
+  /** Samples the Hall's tail adds after its input. */
+  reverbTail(decayS: number, predelayMs: number, rate: number): number {
+    return this.#x.md_reverb_tail(decayS, predelayMs, rate);
+  }
+
+  /** Render the Hall (rendered path) over a stereo input; the outputs are the input plus the tail long. */
+  reverbRender(inL: EngineBuffer, inR: EngineBuffer, outL: EngineBuffer, outR: EngineBuffer, rate: number, r: { decayS: number; density: number; predelayMs: number; mix: number; seed: number }): void {
+    if (!Number.isSafeInteger(r.seed) || r.seed < 0) throw new RangeError(`The seed must be a whole number from 0 to 2^53 − 1, got ${r.seed}.`);
+    const status = this.#x.md_reverb_render(inL.ptr, inR.ptr, inL.length, outL.ptr, outR.ptr, outL.length, rate, r.decayS, r.density, r.predelayMs, r.mix, BigInt(r.seed));
+    if (status !== 0) throw new RangeError("The reverb's output must be its input plus the tail long.");
   }
 
   sine(i: number, freq: number, rate: number): number {

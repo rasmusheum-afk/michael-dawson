@@ -1,6 +1,6 @@
 # Reverb (R)
 
-**Status:** Not started. Phase P3 (one engine), P9 (all four).
+**Status:** Phase 3, the Hall engine built (rendered path, `crates/modules/src/reverb.rs`), on an aux; the tail decays at the set rate at 44.1 and 48 kHz, never passes 20 s and ends on a fade; same recipe, same bits; the seed decorrelates. Room, Plate, Space and the negotiation are later (gaps).
 **Sources:** draft pp. 63–67; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/quad-reverb.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

@@ -42,7 +42,7 @@ export function freeTrack(engine: Engine, t: RenderedTrack): void {
 
 /** Which channels are heard: solo wins over everything else, then mute (p. 24). */
 export function audible(project: Project): Track[] {
-  const soloed = project.tracks.some((t) => t.solo);
+  const soloed = project.tracks.some((t) => t.solo) || project.auxes.some((a) => a.solo);
   return project.tracks.filter((t) => (soloed ? t.solo : !t.mute));
 }
 
@@ -52,6 +52,15 @@ export interface MixOptions {
   readonly chains?: LiveChains;
   /** Filled with each heard strip's post-fader peak per side, for the meters. */
   readonly peaks?: Map<string, [number, number]>;
+  /** Rendered auxes (rendered path), read like clips. An aux without a render is silent. */
+  readonly auxes?: ReadonlyMap<string, { readonly l: Float32Array; readonly r: Float32Array }>;
+}
+
+/** Auxes are heard unless muted; when any aux is soloed, only soloed auxes are heard. Auxes
+ *  stay heard when a channel is soloed (solo-safe). */
+export function audibleAuxes(project: Project): Track[] {
+  const soloed = project.auxes.some((a) => a.solo);
+  return project.auxes.filter((a) => !a.mute && (!soloed || a.solo));
 }
 
 function peakOf(engine: Engine, b: EngineBuffer, gain: number): number {
@@ -90,6 +99,25 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         }
       } finally {
         freeTrack(engine, t);
+      }
+    }
+    for (const aux of audibleAuxes(project)) {
+      const a = options.auxes?.get(aux.id);
+      if (!a) continue;
+      const l = engine.alloc(length);
+      const r = engine.alloc(length);
+      try {
+        if (from < a.l.length) {
+          const end = from + length < a.l.length ? from + length : a.l.length;
+          engine.write(l, a.l.subarray(from, end));
+          engine.write(r, a.r.subarray(from, end));
+        }
+        chains.process(aux.id, l, r);
+        engine.addChannel(mixL, mixR, l, r, aux.gain, aux.pan, true);
+        if (options.peaks) options.peaks.set(aux.id, [peakOf(engine, l, aux.gain), peakOf(engine, r, aux.gain)]);
+      } finally {
+        engine.free(l);
+        engine.free(r);
       }
     }
     return { l: engine.read(mixL), r: engine.read(mixR) };

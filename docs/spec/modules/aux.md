@@ -1,6 +1,6 @@
 # Aux sends (AUX)
 
-**Status:** Not started. Phase P3 (marking), P6 (the solve).
+**Status:** Phase 3, marking built: aux strips, the Send tile with a level per aux, the aux rendered in a worker, and a changed aux marks every feeding channel's send out of date (vitest `aux.test.ts`, Playwright `desk.spec.ts`). Compensation and Lock are Phase 6.
 **Sources:** draft pp. 69–71; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 

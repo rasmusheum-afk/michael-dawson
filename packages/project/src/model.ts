@@ -70,8 +70,33 @@ export interface CompModule {
   readonly measure: "momentary" | "short-term";
 }
 
+/** Reverb, the Hall engine (pp. 63–67). Runs on the rendered path. */
+export interface ReverbModule {
+  readonly id: string;
+  readonly kind: "reverb";
+  readonly bypass: boolean;
+  /** RT60 in seconds, 0.3 to 20 (p. 64). */
+  readonly decayS: number;
+  /** Echo density, 0 to 1. */
+  readonly density: number;
+  /** 0 to 500 ms. */
+  readonly predelayMs: number;
+  /** Wet share, 0 to 1 (p. 63, Mix). */
+  readonly mix: number;
+  /** The decorrelation seed, kept in the recipe (p. 67; engine rule 4). */
+  readonly seed: number;
+}
+
 /** An added module on a strip. Utility, Send and Pan+ are fixed tiles, not entries here. */
-export type Module = EqModule | CompModule;
+export type Module = EqModule | CompModule | ReverbModule;
+
+/** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
+ *  before the fader. */
+export interface Send {
+  readonly aux: string;
+  /** Send level in dB; the fader's range (−80 is off). */
+  readonly db: number;
+}
 
 export interface Track {
   readonly id: string;
@@ -86,6 +111,8 @@ export interface Track {
   readonly utility: { readonly db: number; readonly bypass: boolean };
   /** Added modules in signal order; the owner's decision lets them be reordered. */
   readonly modules: readonly Module[];
+  /** Sends to auxes (channels only). */
+  readonly sends: readonly Send[];
   readonly clips: readonly Clip[];
 }
 
@@ -95,6 +122,8 @@ export interface Project {
   readonly rate: number;
   readonly pool: readonly Source[];
   readonly tracks: readonly Track[];
+  /** Aux strips: send destinations on the right of the Desk. They hold no clips. */
+  readonly auxes: readonly Track[];
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
@@ -107,7 +136,7 @@ export function createProject(rate: number, engine = 1): Project {
   if (!Number.isSafeInteger(rate) || rate < 8_000 || rate > 384_000) {
     throw new RangeError(`The sample rate must be a whole number of hertz between 8000 and 384000, got ${rate}.`);
   }
-  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], ho: [], version: 0, nextId: 1 };
+  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], ho: [], version: 0, nextId: 1 };
 }
 
 /** A refusal says why in plain words and changes nothing (CLAUDE.md, engine rules). */

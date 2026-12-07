@@ -4,7 +4,7 @@
 // settings are pushed again only when the project changed; a module that stays the same kind in
 // the same place keeps its state.
 import type { ChainHandle, Engine, EngineBuffer } from "@md/engine-wasm";
-import { measureWindowMs, type Module, type Project, type Track } from "@md/project";
+import { isRendered, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
 export class LiveChains {
   readonly #engine: Engine;
@@ -21,14 +21,15 @@ export class LiveChains {
   /** Bring every chain in line with the project; strips that are gone are freed. */
   sync(project: Project): void {
     const e = this.#engine;
+    const strips = [...project.tracks, ...project.auxes];
     for (const [id, c] of this.#chains) {
-      if (!project.tracks.some((t) => t.id === id)) {
+      if (!strips.some((t) => t.id === id)) {
         e.chainFree(c);
         this.#chains.delete(id);
         this.#from.delete(id);
       }
     }
-    for (const t of project.tracks) {
+    for (const t of strips) {
       let c = this.#chains.get(t.id);
       if (c === undefined) {
         c = e.chainNew(this.#rate);
@@ -36,15 +37,17 @@ export class LiveChains {
       } else if (this.#from.get(t.id)?.utility === t.utility && this.#from.get(t.id)?.modules === t.modules) {
         continue;
       }
-      const before = this.#from.get(t.id)?.modules ?? [];
+      // Rendered modules (Reverb) run before playback; only live ones sit in the chain.
+      const before = (this.#from.get(t.id)?.modules ?? []).filter((m) => !isRendered(m));
+      const live = t.modules.filter((m) => !isRendered(m));
       this.#from.set(t.id, t);
       e.chainUtility(c, 0, t.utility.db, t.utility.bypass);
-      t.modules.forEach((m, i) => {
+      live.forEach((m, i) => {
         push(e, c!, i + 1, m);
         // A different module of the same kind now sits here: it starts from silence.
         if (before[i] && before[i]!.id !== m.id) e.chainResetSlot(c!, i + 1);
       });
-      e.chainTruncate(c, 1 + t.modules.length);
+      e.chainTruncate(c, 1 + live.length);
     }
   }
 
@@ -72,6 +75,7 @@ export class LiveChains {
 }
 
 function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
+  if (m.kind === "reverb") return;
   if (m.kind === "eq") {
     e.chainEq(c, slot, m.bypass);
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.

@@ -75,7 +75,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (s.room === "desk" && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey) {
-        const t = s.project.tracks.find((x) => x.id === s.deskSelected);
+        const t = [...s.project.tracks, ...s.project.auxes].find((x) => x.id === s.deskSelected);
         if (!t) s.say("Select a strip first: click it.", true);
         else s.setTrack(t.id, e.code === "KeyM" ? { mute: !t.mute } : { solo: !t.solo });
         e.preventDefault();
@@ -162,6 +162,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             windows={s.windows}
             meters={s.meters}
             compGain={s.compGain}
+            renderState={s.renderState}
             onSelect={(id) => s.selectStrip(id)}
             onEdit={(label, edit) => s.edit(label, edit)}
             onPreview={(q) => s.preview(q)}

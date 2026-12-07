@@ -194,3 +194,50 @@ test("plays imported audio through the Desk with a compressor working and the me
   await page.screenshot({ path: "test-results/desk-playing.png" });
   await page.keyboard.press("Escape");
 });
+
+test("an aux with Reverb: sends feed it, it renders in the background, and changing it marks every feeder out of date", async ({ page }) => {
+  await page.getByRole("tab", { name: "Deck" }).click();
+  await page.getByTestId("import-input").setInputFiles([
+    { name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(2, 110) },
+    { name: "Keys.wav", mimeType: "audio/wav", buffer: sineWav(2, 440) },
+  ]);
+  await expect(page.getByTestId("channel-1")).toContainText("Keys");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "New aux" }).click();
+  await expect(page.getByRole("listitem", { name: "Aux A1, Aux 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Add module to Aux 1" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Reverb"]);
+  await page.getByRole("menuitem", { name: "Reverb" }).click();
+
+  for (const ch of ["Bass", "Keys"]) {
+    await page.getByRole("button", { name: `Send, no sends, ${ch}` }).click();
+    const send = page.getByRole("slider", { name: `Send to Aux 1, ${ch}` });
+    await send.focus();
+    await page.keyboard.press("Home"); // 0 dB
+    await page.keyboard.press("Escape");
+  }
+  const sends = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { sends: { db: number }[] }[] } } }).mdSession.project.tracks.map((t) => t.sends.map((s) => s.db)));
+  expect(sends).toEqual([[0], [0]]);
+  expect(await undoLabel(page)).toBe("Send · Keys to Aux 1");
+
+  // The render lands in the background; the tiles lose their out-of-date look.
+  await expect(page.getByRole("button", { name: "Reverb, Aux 1" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Send, 1 send, Bass" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Reverb, Aux 1" }).click();
+  const decay = page.getByRole("spinbutton", { name: "Decay in s" });
+  await decay.fill("3.5");
+  await decay.press("Enter");
+  expect(await undoLabel(page)).toBe("Reverb decay · Aux 1");
+  // Both channels that feed the aux are now out of date, then render again.
+  await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Bass" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Keys" })).toBeVisible();
+  await page.screenshot({ path: "test-results/desk-aux-hatched.png" });
+  await expect(page.getByTestId("reverb-state")).toHaveText("Rendered and up to date.", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Send, 1 send, Keys" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.getByRole("img", { name: /^Aux 1 level: left -/ })).toBeVisible({ timeout: 5_000 });
+  await page.screenshot({ path: "test-results/desk-aux.png" });
+  await page.keyboard.press("Escape");
+});

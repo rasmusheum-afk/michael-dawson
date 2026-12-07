@@ -4,6 +4,7 @@
 #![no_std]
 
 pub mod chain;
+pub mod reverb;
 pub mod test_node;
 
 pub use dsp_core::ENGINE_VERSION;

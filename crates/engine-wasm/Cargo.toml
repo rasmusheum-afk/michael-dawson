@@ -11,3 +11,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 dsp-core = { path = "../dsp-core" }
 modules = { path = "../modules" }
+libm = "0.2.16"

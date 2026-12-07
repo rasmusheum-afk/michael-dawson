@@ -86,3 +86,20 @@
 .md-room-tabs { display: inline-flex; border: 1px solid var(--md-outline); border-radius: 8px; overflow: hidden; }
 .md-room-tabs button { font: inherit; color: var(--md-text-2); background: var(--md-surface-1); border: 0; padding: 5px 12px; cursor: pointer; }
 .md-room-tabs button[aria-selected="true"] { background: var(--md-surface-3); color: var(--md-text); font-weight: 700; }
+.md-desk-side { display: flex; gap: 6px; align-items: stretch; min-height: 100%; padding-left: 10px; border-left: 1px solid var(--md-line); }
+.md-aux .md-cap { background: linear-gradient(#b7f5c4, var(--md-green) 42%, #2a9a62); border-color: #2a7a50; }
+.md-add-aux { border-color: var(--md-green); color: var(--md-green); }
+.md-add-aux:hover { background: var(--md-green); color: var(--md-bg); }
+.md-p-rings { background-image: repeating-radial-gradient(circle at 12% 130%, var(--a-lo) 0 1px, transparent 1px 7px); }
+.md-p-bars { background-image: repeating-linear-gradient(90deg, var(--a-lo) 0 3px, transparent 3px 9px); }
+/* Render states (CLAUDE.md, vocabulary): hatched is out of date, progress is rendering. The
+   tile's name also says so, so colour and pattern are never the only cue. */
+.md-mod.md-hatched { background-image: repeating-linear-gradient(135deg, rgba(245, 238, 244, 0.28) 0 2px, transparent 2px 6px); }
+.md-mod.md-progress { background-image: linear-gradient(90deg, rgba(119, 161, 255, 0.35), transparent); background-size: 200% 100%; animation: md-progress 1s linear infinite; }
+@keyframes md-progress { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .md-mod.md-progress { animation: none; } }
+.md-state { font: 500 11px var(--md-mono); color: var(--md-amber); }
+.md-state-line { font-size: 12px; margin: 10px 0 4px; }
+.md-state-line.md-hatched { color: var(--md-amber); }
+.md-state-line.md-progress { color: var(--md-blue); }
+.md-sends { display: flex; flex-direction: column; gap: 8px; }

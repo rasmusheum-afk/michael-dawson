@@ -5,3 +5,5 @@ export * from "./key.ts";
 export * from "./graph.ts";
 export * from "./mix.ts";
 export * from "./chains.ts";
+export * from "./aux.ts";
+export * from "./project-graph.ts";
