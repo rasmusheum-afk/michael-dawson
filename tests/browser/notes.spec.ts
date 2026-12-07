@@ -31,6 +31,7 @@ test("⌥⌘N opens the notes bank and Return appends the note with its context"
     await expect(card).toHaveValue("");
   }
   // The bank lists them newest first, and is the same after closing and opening again.
+  await expect(page.getByTestId("note-row")).toHaveCount(3);
   await expect(page.getByTestId("note-row").first()).toContainText("Third note");
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();

@@ -141,7 +141,16 @@ export class Session {
   }
 
   /** Append a usability note with where it was written (build prompt §13). */
-  async writeNote(text: string, pointer: string, build: string): Promise<boolean> {
+  #noteQueue: Promise<unknown> = Promise.resolve();
+
+  /** Notes are written one after another, so two quick ones never overwrite each other. */
+  writeNote(text: string, pointer: string, build: string): Promise<boolean> {
+    const run = this.#noteQueue.then(() => this.#writeNote(text, pointer, build));
+    this.#noteQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  async #writeNote(text: string, pointer: string, build: string): Promise<boolean> {
     if (text.trim() === "") {
       this.say("Type a note first, then press Return.", true);
       return false;
