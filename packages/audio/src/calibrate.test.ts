@@ -23,6 +23,6 @@ describe("loopback calibration", () => {
   it("says what to do when nothing comes back", () => {
     const r = measureRoundTrip(1_000, loopback(makeClick(8_000, 1_000), 100, 0, 0.01));
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toMatch(/Connect the interface's output to its input/);
+    if (!r.ok) expect(r.reason).toMatch(/Connect the interface's output to the chosen input.*Output line names the interface/);
   });
 });

@@ -23,6 +23,7 @@ export function Recording() {
   const [choice, setChoice] = useState<InputChoice>("1");
   const [inputCount, setInputCount] = useState(0);
   const [calibration, setCalibration] = useState<string>("not calibrated");
+  const [output, setOutput] = useState<string>("");
   const [roundTrip, setRoundTrip] = useState<number>(0);
   const [recording, setRecording] = useState(false);
   const [take, setTake] = useState<Take | null>(null);
@@ -41,6 +42,7 @@ export function Recording() {
       const r = rec.current;
       setOpened(r.input);
       setInputCount(r.inputCount);
+      setOutput(r.output);
       if (r.inputCount < 2) setChoice("1");
       setInputs(await RecorderClient.inputs());
       const stored = localStorage.getItem(ROUND_TRIP_KEY(r.input.label, r.context.sampleRate));
@@ -125,6 +127,7 @@ export function Recording() {
       crossOriginIsolated: self.crossOriginIsolated,
       inputs,
       inputCount,
+      output,
       recordFrom: choice,
       opened,
       projectRate: r?.context.sampleRate ?? null,
@@ -181,6 +184,8 @@ export function Recording() {
       <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0 }}>
         <dt>Opened</dt>
         <dd data-testid="opened">{opened ? `${opened.channelCount ?? "?"} ch, ${opened.sampleRate ?? "?"} Hz` : "–"}</dd>
+        <dt>Output</dt>
+        <dd data-testid="output">{output || "–"}</dd>
         <dt>Processing</dt>
         <dd data-testid="processing">{opened ? `echo ${String(opened.echoCancellation)}, noise ${String(opened.noiseSuppression)}, gain ${String(opened.autoGainControl)}` : "–"}</dd>
         <dt>Level, input 1</dt>

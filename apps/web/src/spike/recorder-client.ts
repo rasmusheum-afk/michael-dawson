@@ -106,6 +106,9 @@ export class RecorderClient {
     const track = stream.getAudioTracks()[0];
     if (!track) throw new Error("The browser gave no audio input. Check that the interface is connected.");
     const context = new AudioContext({ sampleRate: rate });
+    // The calibration click must leave through the same interface the input comes from, not the
+    // computer's default output: pick the output in the input's device group when there is one.
+    const output = await RecorderClient.#matchOutput(context, track);
     await context.resume();
     await context.audioWorklet.addModule(EngineClient.workletUrl("recorder"));
     const opened = track.getSettings().channelCount ?? 1;
@@ -123,7 +126,26 @@ export class RecorderClient {
     });
     context.createMediaStreamSource(stream).connect(node);
     node.connect(context.destination);
-    return new RecorderClient(context, track, node, channels, ringBuffer, capacity, meterBuffer, events);
+    const client = new RecorderClient(context, track, node, channels, ringBuffer, capacity, meterBuffer, events);
+    client.output = output;
+    return client;
+  }
+
+  /** The output the app plays and clicks through: the interface's own, or the system default. */
+  output = "the system default output";
+
+  static async #matchOutput(context: AudioContext, track: MediaStreamTrack): Promise<string> {
+    const group = track.getSettings().groupId;
+    const setSinkId = (context as AudioContext & { setSinkId?: (id: string) => Promise<void> }).setSinkId;
+    if (!group || !setSinkId) return "the system default output";
+    const match = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.groupId === group && d.deviceId !== "default");
+    if (!match) return "the system default output";
+    try {
+      await setSinkId.call(context, match.deviceId);
+      return match.label || "the interface's output";
+    } catch {
+      return "the system default output";
+    }
   }
 
   static async inputs(): Promise<{ id: string; label: string }[]> {

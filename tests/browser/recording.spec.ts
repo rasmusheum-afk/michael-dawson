@@ -58,6 +58,8 @@ for (const server of SERVERS) {
     await page.getByRole("button", { name: "Arm" }).click();
     await expect(page.getByTestId("rec-message")).toHaveText(/Armed:/);
     await expect(page.getByTestId("processing")).toHaveText("echo false, noise false, gain false");
+    // The click and playback go to the input's own interface when the browser can tell which it is.
+    await expect(page.getByTestId("output")).not.toHaveText("–");
     await expect(page.getByTestId("level-1")).toHaveText(/-?\d+(\.\d)? dBFS/);
 
     // Calibrate reports its result on the panel and in the diagnostics. The fake input plays a

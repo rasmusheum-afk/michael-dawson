@@ -37,7 +37,7 @@ export type Calibration =
 export function measureRoundTrip(sentAt: number, recorded: Float32Array): Calibration {
   const got = findClick(recorded);
   if (got === null) {
-    return { ok: false, reason: "No click came back. Connect the interface's output to its input with a cable, turn the input up, and try again." };
+    return { ok: false, reason: "No click came back. Connect the interface's output to the chosen input with a cable, turn that input up, check the Output line names the interface, and try again." };
   }
   if (got < sentAt) {
     return { ok: false, reason: "Sound arrived before the click was sent, so something else is playing into the input. Mute other sources and try again." };
