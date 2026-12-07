@@ -119,3 +119,5 @@
 .md-readings b { font: 600 14px var(--md-mono); overflow-wrap: anywhere; }
 .md-readings p, .md-readings button { grid-column: 1 / -1; }
 .md-export-note { font-size: 12.5px; margin: 10px 0 0; }
+.md-notes { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); width: min(560px, 80%); padding: 10px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 50; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+.md-notes input { width: 100%; box-sizing: border-box; font: 14px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 8px; padding: 8px 10px; }

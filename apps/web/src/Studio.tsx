@@ -33,6 +33,16 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   const [toast, setToast] = useState<{ text: string; refusal: boolean; n: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const deckBox = useRef<HTMLDivElement>(null);
+  /** The Guide's name of the element under the pointer, for the notes card. */
+  const pointer = useRef("");
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const el = (e.target as Element | null)?.closest?.("[data-guide], [aria-label]");
+      pointer.current = el ? (el.getAttribute("aria-label") ?? el.getAttribute("data-guide") ?? "") : "";
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => window.removeEventListener("pointermove", onMove);
+  }, []);
 
   useEffect(() => {
     if (s.status.n === 0) return;
@@ -58,6 +68,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
+      if (e.code === "KeyN" && e.altKey && cmd) {
+        // ⌥⌘N: the notes card (provisional chord; build prompt §13).
+        e.preventDefault();
+        s.toggleNotes(true);
+        return;
+      }
       if (s.pendingRide && (e.key === "Enter" || e.key === "Escape")) {
         e.preventDefault();
         if (e.key === "Enter") s.keepRide();
@@ -222,6 +238,20 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onBackTo={(id) => s.backTo(id)}
             onClose={() => s.toggleHistory()}
           />
+        )}
+        {s.notesOpen && (
+          <form
+            className="md-notes md-glass"
+            role="dialog"
+            aria-label="Usability note"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("note") as HTMLInputElement;
+              void s.writeNote(input.value, pointer.current, build);
+            }}
+          >
+            <input name="note" autoFocus aria-label="Note" placeholder="A one-line note. Return saves it, Esc closes." onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleNotes(false); } }} />
+          </form>
         )}
         {s.exportOpen && (
           <ExportPanel

@@ -10,6 +10,7 @@ import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
+import { appendNote, noteEntry } from "../notes/notes.ts";
 
 /** The Export dialog's state (docs/spec/panels/export.md). View state, never undone. */
 export interface ExportState {
@@ -97,6 +98,47 @@ export class Session {
     this.#worker = new MixWorker();
     this.#worker.postMessage({ type: "init", module } satisfies MixRequest);
     this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+  }
+
+  notesOpen = false;
+
+  toggleNotes(open = !this.notesOpen): void {
+    this.notesOpen = open;
+    this.#changed();
+  }
+
+  /** Append a usability note with where it was written (build prompt §13). */
+  async writeNote(text: string, pointer: string, build: string): Promise<void> {
+    if (text.trim() === "") return this.say("Type a note first, then press Return.", true);
+    const p = this.project;
+    const strips = [...p.tracks, ...p.auxes];
+    const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => t.clips).find((c) => c.id === id)?.name ?? id);
+    const a = this.view.area;
+    const sec = (n: number) => (n / p.rate).toFixed(2);
+    const selection = this.room === "desk"
+      ? (strips.find((t) => t.id === this.deskSelected)?.name ? `strip ${strips.find((t) => t.id === this.deskSelected)!.name}` : "")
+      : a ? `area ${sec(a.from)}–${sec(a.to)} s on channels ${a.first + 1}–${a.last + 1}` : clipNames.length ? `clips ${clipNames.join(", ")}` : "";
+    const modules = this.windows.map((w) => {
+      const t = strips.find((x) => x.id === w.strip);
+      if (!t) return "";
+      if (w.key === "utility") return `Utility on ${t.name}: ${JSON.stringify(t.utility)}`;
+      if (w.key === "pan") return `Pan+ on ${t.name}: ${JSON.stringify({ pan: t.pan })}`;
+      if (w.key === "send") return `Send on ${t.name}: ${JSON.stringify(t.sends)}`;
+      const m = t.modules.find((x) => x.id === w.key);
+      if (!m) return "";
+      const { id: _id, ...settings } = m;
+      return `${m.kind} on ${t.name}: ${JSON.stringify(settings)}`;
+    }).filter(Boolean);
+    const history = this.history.entries.slice(-5).map((e) => e.label);
+    const entry = noteEntry(text, { room: this.room === "desk" ? "Desk" : "Deck", selection, modules, pointer, history, build, engine: this.engine.version }, new Date());
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      const where = await appendNote(w.root, entry);
+      this.notesOpen = false;
+      this.say(`Note saved to ${where} in ${w.name}.`);
+    } catch (err) {
+      this.say(`The note could not be written (${err instanceof Error ? err.message : String(err)}). It is still in the card.`, true);
+    }
   }
 
   exportOpen = false;
