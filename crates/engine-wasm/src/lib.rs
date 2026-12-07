@@ -372,3 +372,66 @@ pub unsafe extern "C" fn md_gain_lane(l: *mut f32, r: *mut f32, n: usize, from: 
         }
     }
 }
+
+// ---- Export (draft p. 3): PCM with dither, loudness and true peak for the range. ----
+
+/// Allocate `len` bytes, zeroed. Free once with `md_free_bytes`.
+#[no_mangle]
+pub extern "C" fn md_alloc_bytes(len: usize) -> *mut u8 {
+    let mut v = vec![0u8; len];
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `ptr` and `len` must come from one `md_alloc_bytes` call and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_free_bytes(ptr: *mut u8, len: usize) {
+    drop(Vec::from_raw_parts(ptr, len, len));
+}
+
+/// Interleaved little-endian PCM of `bits` (16 or 24), dithered with `seed`. Returns `MD_OK`,
+/// or 2 when the sizes or the bit depth do not fit (nothing written).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `out` to `n × 2 × bits / 8` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn md_pcm(l: *const f32, r: *const f32, n: usize, bits: u32, seed: u64, out: *mut u8, out_len: usize) -> i32 {
+    if l.is_null() || r.is_null() || out.is_null() || n == 0 {
+        return 2;
+    }
+    let ok = dsp_core::pcm::write_pcm(
+        std::slice::from_raw_parts(l, n),
+        Some(std::slice::from_raw_parts(r, n)),
+        bits,
+        seed,
+        std::slice::from_raw_parts_mut(out, out_len),
+    );
+    if ok { MD_OK } else { 2 }
+}
+
+/// Gated integrated loudness of a stereo range, in LUFS (−200 when silent or too short).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_integrated_loudness(l: *const f32, r: *const f32, n: usize, rate: f64) -> f64 {
+    if l.is_null() || r.is_null() || n == 0 {
+        return -200.0;
+    }
+    let mut scratch = vec![0f64; dsp_core::loudness::blocks(n, rate)];
+    dsp_core::loudness::integrated(std::slice::from_raw_parts(l, n), Some(std::slice::from_raw_parts(r, n)), rate, &mut scratch)
+}
+
+/// True peak of one channel in dBTP (−200 when silent).
+///
+/// # Safety
+/// `ch` must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_true_peak(ch: *const f32, n: usize) -> f64 {
+    if ch.is_null() || n == 0 {
+        return -200.0;
+    }
+    dsp_core::loudness::true_peak(std::slice::from_raw_parts(ch, n))
+}

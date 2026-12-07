@@ -9,7 +9,18 @@ import { addFaderLane, addSource, addTrack, createProject, dbToGain, faderLane, 
 import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
-import type { MixReply, MixRequest } from "../workers/mix.worker.ts";
+import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
+
+/** The Export dialog's state (docs/spec/panels/export.md). View state, never undone. */
+export interface ExportState {
+  readonly range: "whole" | "selection";
+  readonly bits: 16 | 24 | 32;
+  /** Rendering: how far, and when it started (for time left). */
+  readonly job: { readonly id: number; readonly done: number; readonly total: number; readonly started: number } | null;
+  readonly result: (ExportResult & { readonly range: string }) | null;
+  readonly note: string;
+  readonly saving: boolean;
+}
 import { decodeAt, Workspace } from "../workspace/workspace.ts";
 
 export interface Status {
@@ -86,6 +97,105 @@ export class Session {
     this.#worker = new MixWorker();
     this.#worker.postMessage({ type: "init", module } satisfies MixRequest);
     this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+  }
+
+  exportOpen = false;
+  exportState: ExportState = { range: "whole", bits: 24, job: null, result: null, note: "", saving: false };
+
+  toggleExport(): void {
+    this.exportOpen = !this.exportOpen;
+    if (!this.exportOpen) this.cancelExport();
+    this.#changed();
+  }
+
+  setExport(patch: Partial<Pick<ExportState, "range" | "bits">>): void {
+    // A new choice needs a new render: the old readings no longer apply.
+    this.exportState = { ...this.exportState, ...patch, result: null, note: "" };
+    this.#changed();
+  }
+
+  /** Render the Mix offline in the worker, with progress; nothing is written yet. */
+  renderExport(): void {
+    const st = this.exportState;
+    const a = this.view.area;
+    if (st.range === "selection" && !a) {
+      this.exportState = { ...st, note: "Highlight an area on the Deck first, or export the whole project." };
+      return this.#changed();
+    }
+    if (projectLength(this.project) === 0) {
+      this.exportState = { ...st, note: "There is nothing to export yet. Import audio first." };
+      return this.#changed();
+    }
+    const id = ++this.#job;
+    this.exportState = { ...st, job: { id, done: 0, total: 1, started: performance.now() }, result: null, note: "" };
+    const from = st.range === "selection" && a ? a.from : 0;
+    const to = st.range === "selection" && a ? a.to : null;
+    this.#worker.postMessage({ type: "export", id, project: this.project, from, to, bits: st.bits, seed: 1 } satisfies MixRequest);
+    this.#changed();
+  }
+
+  cancelExport(): void {
+    const job = this.exportState.job;
+    if (!job) return;
+    this.#worker.postMessage({ type: "cancel", id: job.id } satisfies MixRequest);
+    this.exportState = { ...this.exportState, job: null, note: "Export cancelled. Nothing was written." };
+    this.#changed();
+  }
+
+  #onExport(m: Extract<MixReply, { type: "progress" | "exported" }>): void {
+    const st = this.exportState;
+    if (!st.job || st.job.id !== m.id) return;
+    if (m.type === "progress") {
+      this.exportState = { ...st, job: { ...st.job, done: m.done, total: m.total } };
+    } else if (!m.result) {
+      this.exportState = { ...st, job: null, note: m.message ? `The export could not be rendered: ${m.message}` : "Export cancelled. Nothing was written." };
+    } else {
+      const range = st.range === "selection" ? "the highlighted area" : "the whole project";
+      this.exportState = { ...st, job: null, result: { ...m.result, range } };
+    }
+    this.#changed();
+  }
+
+  /** Ask where the file goes, then write it. Nothing is written without asking (p. 3). */
+  async saveExport(): Promise<void> {
+    const res = this.exportState.result;
+    if (!res) return;
+    const name = `Mix ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
+    const blob = new Blob([res.file], { type: "audio/wav" });
+    const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
+    this.exportState = { ...this.exportState, saving: true };
+    this.#changed();
+    try {
+      if (!picker) {
+        // Without a save dialog the browser's own download asks where, or uses its folder.
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        this.exportState = { ...this.exportState, saving: false, note: `Saved ${name} through the browser's downloads.` };
+        return this.#changed();
+      }
+      let startIn: FileSystemDirectoryHandle | "music" = "music";
+      if (this.workspace?.kind === "folder") startIn = await this.workspace.root.getDirectoryHandle("Renders", { create: true }).catch(() => "music" as const);
+      const handle = await picker({ suggestedName: name, startIn, types: [{ description: "WAV audio", accept: { "audio/wav": [".wav"] } }] });
+      const w = await handle.createWritable();
+      try {
+        await w.write(blob);
+        await w.close();
+      } catch (err) {
+        await w.abort().catch(() => undefined);
+        throw err;
+      }
+      const path = this.workspace?.kind === "folder" ? await this.workspace.root.resolve(handle) : null;
+      const folder = path ? (path.length > 1 ? path.slice(0, -1).join("/") : this.workspace!.name) : "the folder you chose";
+      this.exportState = { ...this.exportState, saving: false, note: `Saved ${handle.name} in ${folder}.` };
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      this.exportState = { ...this.exportState, saving: false, note: aborted ? "Not saved: no place was chosen." : `The browser refused to write the file (${err instanceof Error ? err.message : String(err)}). Press Save to choose another place.` };
+    }
+    this.#changed();
   }
 
   setAHeld(on: boolean): void {
@@ -174,6 +284,7 @@ export class Session {
   }
 
   #onRendered(m: MixReply): void {
+    if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
       return;

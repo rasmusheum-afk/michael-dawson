@@ -72,3 +72,28 @@ export function readFloatWav(bytes: Uint8Array): { rate: number; channels: numbe
   for (let i = 0; i < samples.length; i++) samples[i] = v.getFloat32(HEADER_BYTES + i * 4, true);
   return { rate, channels, samples };
 }
+
+/** A whole WAV file: PCM (16 or 24 bit) or 32-bit float, from interleaved sample bytes. */
+export function wavFile(rate: number, channels: number, bits: 16 | 24 | 32, data: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(HEADER_BYTES + data.length);
+  const b = new DataView(out.buffer);
+  const text = (at: number, s: string) => {
+    for (let i = 0; i < s.length; i++) b.setUint8(at + i, s.charCodeAt(i));
+  };
+  const bytes = bits / 8;
+  text(0, "RIFF");
+  b.setUint32(4, 36 + data.length, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  b.setUint32(16, 16, true);
+  b.setUint16(20, bits === 32 ? 3 : 1, true); // IEEE float or PCM
+  b.setUint16(22, channels, true);
+  b.setUint32(24, rate, true);
+  b.setUint32(28, rate * channels * bytes, true);
+  b.setUint16(32, channels * bytes, true);
+  b.setUint16(34, bits, true);
+  text(36, "data");
+  b.setUint32(40, data.length, true);
+  out.set(data, HEADER_BYTES);
+  return out;
+}

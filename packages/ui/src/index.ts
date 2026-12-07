@@ -9,3 +9,4 @@ export { HistoryWindow, type HistoryWindowProps } from "./history/HistoryWindow.
 export { Desk, type DeskProps, type DeskWindow } from "./desk/Desk.tsx";
 export { zoneOf } from "./desk/windows.tsx";
 export * from "./desk/taper.ts";
+export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./export/ExportPanel.tsx";

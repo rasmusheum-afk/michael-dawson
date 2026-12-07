@@ -68,3 +68,161 @@ mod tests {
         assert!(near(hp.a1, -1.99004745483398) && near(hp.a2, 0.99007225036621));
     }
 }
+
+/// Gated integrated loudness of a stereo (or mono, when `r` is None) signal, BS.1770-4:
+/// 400 ms blocks every 100 ms (rescaled by rate), channel powers summed, an absolute gate at
+/// −70 LUFS and a relative gate 10 LU below the loudness of the blocks that pass it. Returns
+/// −inf-like −200 for silence or a signal shorter than one block.
+///
+/// `scratch` must hold at least `blocks(n, rate)` values; it holds each block's power.
+pub fn integrated(l: &[f32], r: Option<&[f32]>, rate: f64, scratch: &mut [f64]) -> f64 {
+    let block = libm::round(0.4 * rate) as usize;
+    let hop = libm::round(0.1 * rate) as usize;
+    let n = l.len();
+    if block == 0 || hop == 0 || n < block {
+        return -200.0;
+    }
+    let count = (n - block) / hop + 1;
+    if scratch.len() < count {
+        return -200.0;
+    }
+    let k = k_filters(rate);
+    // K-weight once into per-hop power sums, then add four hops per block in a fixed order.
+    let hops = n / hop;
+    let mut s = [KState::default(), KState::default()];
+    let mut acc = 0.0;
+    let mut h = 0usize;
+    // Reuse the scratch tail for per-hop powers would overlap the blocks, so blocks are built
+    // from a running window of the last four hop sums.
+    let mut last = [0f64; 4];
+    let per_block = block / hop; // 4
+    for i in 0..hops * hop {
+        let a = s[0].step(&k, l[i] as f64);
+        let mut p = a * a;
+        if let Some(rr) = r {
+            let b = s[1].step(&k, rr[i] as f64);
+            p += b * b;
+        }
+        acc += p;
+        if (i + 1) % hop == 0 {
+            last[h % 4] = acc;
+            acc = 0.0;
+            h += 1;
+            if h >= per_block && h - per_block < count {
+                let mut sum = 0.0;
+                for j in 0..per_block {
+                    sum += last[(h - per_block + j) % 4];
+                }
+                scratch[h - per_block] = sum / block as f64;
+            }
+        }
+    }
+    let gate = |ms: f64| lufs(ms);
+    let mut sum = 0.0;
+    let mut m = 0usize;
+    for b in &scratch[..count] {
+        if gate(*b) > -70.0 {
+            sum += *b;
+            m += 1;
+        }
+    }
+    if m == 0 {
+        return -200.0;
+    }
+    let rel = lufs(sum / m as f64) - 10.0;
+    let mut sum2 = 0.0;
+    let mut m2 = 0usize;
+    for b in &scratch[..count] {
+        let l = gate(*b);
+        if l > -70.0 && l > rel {
+            sum2 += *b;
+            m2 += 1;
+        }
+    }
+    if m2 == 0 { -200.0 } else { lufs(sum2 / m2 as f64) }
+}
+
+/// How many blocks `integrated` needs room for.
+pub fn blocks(n: usize, rate: f64) -> usize {
+    let block = libm::round(0.4 * rate) as usize;
+    let hop = libm::round(0.1 * rate) as usize;
+    if block == 0 || hop == 0 || n < block { 0 } else { (n - block) / hop + 1 }
+}
+
+/// True peak in dBTP: the largest magnitude after 4× oversampling with a Hann-windowed sinc
+/// (12 taps per phase). −200 for silence.
+pub fn true_peak(ch: &[f32]) -> f64 {
+    const HALF: i64 = 6;
+    let n = ch.len() as i64;
+    let mut peak = 0f64;
+    let pi = core::f64::consts::PI;
+    // Taps per phase, computed once.
+    let mut taps = [[0f64; 12]; 3];
+    for ph in 1..4 {
+        let frac = ph as f64 / 4.0;
+        for t in 0..12 {
+            let k = (t as i64 - HALF + 1) as f64 - frac; // distance from the point
+            let sinc = if k == 0.0 { 1.0 } else { libm::sin(pi * k) / (pi * k) };
+            let w = 0.5 + 0.5 * libm::cos(pi * k / (HALF as f64));
+            taps[ph - 1][t] = sinc * w;
+        }
+    }
+    for i in 0..n {
+        let x = ch[i as usize] as f64;
+        let a = if x < 0.0 { -x } else { x };
+        if a > peak {
+            peak = a;
+        }
+        for ph in 0..3 {
+            let mut v = 0.0;
+            for t in 0..12 {
+                let j = i + t as i64 - HALF + 1;
+                if j >= 0 && j < n {
+                    v += taps[ph][t] * ch[j as usize] as f64;
+                }
+            }
+            let a = if v < 0.0 { -v } else { v };
+            if a > peak {
+                peak = a;
+            }
+        }
+    }
+    if peak <= 0.0 { -200.0 } else { 20.0 * libm::log10(peak) }
+}
+
+#[cfg(test)]
+mod integrated_tests {
+    extern crate std;
+    use super::*;
+    use std::vec;
+
+    fn sine(f: f64, amp: f64, n: usize, rate: f64, phase: f64) -> vec::Vec<f32> {
+        (0..n).map(|i| (amp * libm::sin(2.0 * core::f64::consts::PI * f * i as f64 / rate + phase)) as f32).collect()
+    }
+
+    #[test]
+    fn a_reference_tone_reads_its_loudness_and_silence_is_gated_out() {
+        for rate in [44_100.0, 48_000.0] {
+            let n = (rate * 4.0) as usize;
+            let a = sine(1_000.0, 0.1, n, rate, 0.0);
+            let mut s = vec![0f64; blocks(n * 2, rate)];
+            // −20 dBFS in both channels reads −20 LUFS.
+            let v = integrated(&a, Some(&a), rate, &mut s);
+            assert!((v + 20.0).abs() < 0.1, "read {v} at {rate}");
+            // Twice as long with silence after: the silence is gated out.
+            let mut b = a.clone();
+            b.extend(core::iter::repeat(0.0).take(n));
+            let w = integrated(&b, Some(&b), rate, &mut s);
+            assert!((w - v).abs() < 0.25, "{w} against {v}"); // blocks that straddle the end count
+        }
+    }
+
+    #[test]
+    fn true_peak_finds_the_peak_between_samples() {
+        // A quarter-rate sine sampled at 45° never hits its peak on a sample: −3 dB sample peak.
+        let x = sine(12_000.0, 1.0, 4_800, 48_000.0, core::f64::consts::PI / 4.0);
+        let tp = true_peak(&x);
+        assert!(tp > -0.3 && tp < 0.3, "read {tp}");
+        assert_eq!(true_peak(&[0.0; 10]), -200.0);
+    }
+}

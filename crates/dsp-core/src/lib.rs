@@ -11,6 +11,7 @@ pub mod gain;
 pub mod hash;
 pub mod loudness;
 pub mod mix;
+pub mod pcm;
 pub mod signal;
 
 /// The engine version a project pins (draft p. 2). Bump it whenever any render can change,

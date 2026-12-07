@@ -43,6 +43,11 @@ interface Exports {
   md_chain_comp_gain(c: number, i: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
   md_db_to_gain(db: number): number;
+  md_alloc_bytes(len: number): number;
+  md_free_bytes(ptr: number, len: number): void;
+  md_pcm(l: number, r: number, n: number, bits: number, seed: bigint, out: number, outLen: number): number;
+  md_integrated_loudness(l: number, r: number, n: number, rate: number): number;
+  md_true_peak(ch: number, n: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
@@ -249,6 +254,30 @@ export class Engine {
     } finally {
       x.md_free_f64(ptr, points.length * 2);
     }
+  }
+
+  /** Interleaved little-endian PCM (16 or 24 bit) with seeded TPDF dither. */
+  pcm(l: EngineBuffer, r: EngineBuffer, bits: 16 | 24, seed: number): Uint8Array<ArrayBuffer> {
+    if (l.length !== r.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    const x = this.#x;
+    const len = l.length * 2 * (bits / 8);
+    const ptr = x.md_alloc_bytes(len);
+    try {
+      if (x.md_pcm(l.ptr, r.ptr, l.length, bits, BigInt(seed), ptr, len) !== 0) throw new RangeError("The engine could not write that PCM.");
+      return new Uint8Array(x.memory.buffer, ptr, len).slice();
+    } finally {
+      x.md_free_bytes(ptr, len);
+    }
+  }
+
+  /** Gated integrated loudness of a stereo range in LUFS (−200 when silent or shorter than 400 ms). */
+  integratedLoudness(l: EngineBuffer, r: EngineBuffer, rate: number): number {
+    return this.#x.md_integrated_loudness(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
+  }
+
+  /** True peak of one channel in dBTP (−200 when silent). */
+  truePeak(ch: EngineBuffer): number {
+    return this.#x.md_true_peak(ch.ptr, ch.length);
   }
 
   /** Samples the Hall's tail adds after its input. */

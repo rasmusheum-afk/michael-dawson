@@ -1,6 +1,6 @@
 # Export panel
 
-**Status:** Not started. WAV in Phase 3; three bounces Phase 7; Opus and others Phase 10.
+**Status:** Phase 3, Mix WAV built: offline render in a worker with progress, time left and cancel; loudness and true peak before writing; the file's audio hash equals the render's; 16 and 24 bit are dithered (cargo, vitest `export.test.ts`, Playwright `export.spec.ts`). Stems, bundle and formats are later.
 **Sources:** draft p. 3; build prompt §11 ("One format and one Export"); revision plan, "One format, one export".
 
 ## Purpose

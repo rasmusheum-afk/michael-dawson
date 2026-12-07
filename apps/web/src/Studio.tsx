@@ -4,7 +4,7 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
-import { Deck, Desk, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
+import { Deck, Desk, ExportPanel, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
@@ -162,6 +162,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <span data-testid="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
         <button className="md-btn" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" onClick={() => file.current?.click()}>Import audio</button>
+        <button className="md-btn" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
         <button className="md-btn" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
         <span data-testid="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
@@ -220,6 +221,19 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onSwitchMany={(ids, on) => s.switchMany(ids, on)}
             onBackTo={(id) => s.backTo(id)}
             onClose={() => s.toggleHistory()}
+          />
+        )}
+        {s.exportOpen && (
+          <ExportPanel
+            state={s.exportState}
+            rate={p.rate}
+            hasSelection={s.view.area !== null}
+            now={performance.now()}
+            onChoice={(c) => s.setExport(c)}
+            onRender={() => s.renderExport()}
+            onCancel={() => s.cancelExport()}
+            onSave={() => void s.saveExport()}
+            onClose={() => s.toggleExport()}
           />
         )}
         {s.pendingRide && (
