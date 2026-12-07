@@ -2,6 +2,11 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, Sync:** record or import a part played a little late against the drums (or nudge a
+  clip off by dragging with ⌘). Select it and press T. The status says how far it moved and how
+  sure it is. Then try ⌥T: tap Space with the band, then with the part. **Listen for:** the part
+  sitting with the drums afterwards, no flamming on the hits. **Try:** ⇧T on a highlighted bar.
+
 - **Phase 4, Follow the music:** import a drum recording played without a click (or a whole song),
   put it on the first channel and press ⌥K. The grid lines move onto the drum hits, the tempo
   lane shows the tempo and any amber ? marks; the click comes on and six seconds play. Press N to

@@ -42,6 +42,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
   if (t.kind === "clips") {
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
+    chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
     if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original."]);
     if (t.set && t.set.tier === v.tier) {
       chips.push(["rename", `✎ ${t.set.name}`, "", "Renames the set."]);
@@ -52,6 +53,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
       chips.push(["set", "Make set", "⌘G", "Makes these clips a set, so they are picked up as one in its tier."]);
     }
   } else if (t.kind === "take") {
+    chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
     if (hasTakes(p, t.row)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);
   } else if (t.kind === "area") {

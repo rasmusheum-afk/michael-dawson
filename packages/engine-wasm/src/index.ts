@@ -53,6 +53,7 @@ interface Exports {
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
   md_audible_end(l: number, r: number, n: number, rate: number): number;
+  md_sync_refine(bandL: number, bandR: number, partL: number, partR: number, n: number, rate: number, around: number, range: number, out: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
@@ -408,6 +409,26 @@ export class Engine {
       }
     } finally {
       if (h) x.md_free_f64(h, hint!.length);
+    }
+  }
+
+  /** Sync's refinement (p. 27): the band's and the part's rhythm over the same span compared
+   *  at every lag within `range` samples of `around`; the shift (later when positive, sub-sample),
+   *  its score and the best competing score more than 15 ms away. Null when there was nothing. */
+  syncRefine(band: readonly EngineBuffer[], part: readonly EngineBuffer[], rate: number, around: number, range: number): { shift: number; score: number; second: number } | null {
+    const bl = band[0];
+    const pl = part[0];
+    if (!bl || !pl) return null;
+    const n = Math.min(...band.map((b) => b.length), ...part.map((b) => b.length));
+    if (n === 0) return null;
+    const x = this.#x;
+    const out = x.md_alloc_f64(3);
+    try {
+      if (x.md_sync_refine(bl.ptr, band[1]?.ptr ?? 0, pl.ptr, part[1]?.ptr ?? 0, n, rate, around, range, out) === 0) return null;
+      const v = new Float64Array(x.memory.buffer, out, 3);
+      return { shift: v[0]!, score: v[1]!, second: v[2]! };
+    } finally {
+      x.md_free_f64(out, 3);
     }
   }
 

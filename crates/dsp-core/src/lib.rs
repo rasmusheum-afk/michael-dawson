@@ -16,6 +16,7 @@ pub mod onsets;
 pub mod pcm;
 pub mod punch;
 pub mod signal;
+pub mod sync;
 
 /// The engine version a project pins (draft p. 2). Bump it whenever any render can change,
 /// and ask the owner before updating the golden hashes.

@@ -79,7 +79,7 @@ export function monoWav(x: ArrayLike<number>, rate = 48_000): Buffer {
  *  fixture: 8 bars from 0.06 s, 100 → 104 → 102 bpm, slowing to 78 at the end; kick, snare, hats
  *  swung at 58 %, toms in the last bar, a few ms of seeded human timing, and the snare and hats
  *  dropping out around beat 23. Returns the WAV and the played beat times in seconds. */
-export function drumsWav(rate = 48_000): { wav: Buffer; beats: number[] } {
+export function drumsWav(rate = 48_000, late = 0): { wav: Buffer; beats: number[] } {
   const tempoAt = (b: number) => (b < 12 ? 100 + (4 * b) / 12 : b < 26 ? 104 - (2 * (b - 12)) / 14 : 102 - 24 * Math.pow(Math.min(1, Math.max(0, (b - 26) / 6)), 1.6));
   const NB = 32;
   const R = 64;
@@ -123,5 +123,9 @@ export function drumsWav(rate = 48_000): { wav: Buffer; beats: number[] } {
     }
     if (bar === 7) for (const [bt, f] of [[3, 150], [3.25, 125], [3.5, 100], [3.75, 80]] as const) add(tOf(t0 + bt) + gauss() * 0.003, 0.3, 0.9, (t) => Math.sin(tau * f * t) * Math.exp(-t * 12));
   }
-  return { wav: monoWav(x, rate), beats };
+  // Played `late` seconds behind the band: the same part with silence in front.
+  const pad = Math.round(late * rate);
+  const y = new Float64Array(x.length + pad);
+  y.set(x, pad);
+  return { wav: monoWav(y, rate), beats };
 }

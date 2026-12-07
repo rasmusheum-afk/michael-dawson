@@ -187,3 +187,22 @@ export function slipTake(p: Project, id: string, d: number): Edit {
     return { ...k, sourceStart: samples(sourceStart), win: k.win - d };
   });
 }
+
+/** Sync a take's source (p. 27, step 8): its audio sits `d` samples later wherever it is used.
+ *  The source's sync offset changes, so the take lines up the next time it is put in, and every
+ *  take already put in from it slides its audio with it; it is marked synced. */
+export function syncSource(p: Project, sourceId: string, d: number): Edit {
+  if (!Number.isSafeInteger(d)) return refuse(`The shift must be a whole number of samples, got ${d}.`);
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That take is no longer in the Audio Library.");
+  for (const t of p.tracks) {
+    for (const k of t.takes) {
+      if (k.source !== s.id) continue;
+      if (k.sourceStart - d < 0) return refuse(`${k.name} has no audio before that point.`);
+      if (k.sourceStart - d + k.length > s.length) return refuse(`${k.name} has no audio after that point.`);
+    }
+  }
+  const pool = p.pool.map((x) => (x.id === s.id ? { ...x, syncOffset: x.syncOffset - d, synced: true } : x));
+  const tracks = p.tracks.map((t) => (t.takes.some((k) => k.source === s.id) ? { ...t, takes: t.takes.map((k) => (k.source === s.id ? { ...k, sourceStart: samples(k.sourceStart - d) } : k)) } : t));
+  return done(bump({ ...p, pool, tracks }));
+}

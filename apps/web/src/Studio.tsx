@@ -159,6 +159,17 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (!e.repeat) void s.punch();
         return;
       }
+      // While syncing by tapping, Space taps and Esc cancels (p. 28).
+      if (s.tapping && e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat) s.tapSpace();
+        return;
+      }
+      if (s.tapping && e.key === "Escape") {
+        e.preventDefault();
+        s.cancelTapping();
+        return;
+      }
       if (e.code === "Space" && !cmd && !e.altKey) {
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
@@ -221,6 +232,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       if (s.room === "deck" && e.key === "Escape" && s.snapGhost) {
         e.preventDefault();
         s.snapCancel();
+        return;
+      }
+      // T lines the channel up with the band; ⇧T only the selection; ⌥T by tapping (pp. 26–28).
+      if (s.room === "deck" && e.code === "KeyT") {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.altKey) s.startTapping(e.shiftKey ? "selection" : "channel");
+        else s.sync(e.shiftKey ? "selection" : "channel");
         return;
       }
       // ⌥K follows the music (⇧⌥K the selected channel); N visits the doubtful beats (p. 25).
@@ -386,6 +405,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
               s.snapHold("nearest");
               s.snapRelease();
             } else if (id === "quantize") s.quantize(1);
+            else if (id === "sync") s.sync("channel");
             else if (id === "set") s.makeSet();
             else if (id === "break") s.breakSet();
             else if (id === "rename") s.startNaming();
@@ -396,6 +416,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           naming={s.namingSet ? { id: s.namingSet, name: s.project.sets.find((x) => x.id === s.namingSet)?.name ?? "" } : null}
           onName={(n) => (n === null ? s.stopNaming() : s.nameSet(s.namingSet!, n))}
           click={s.click}
+          tapping={s.tapping}
+          onTapping={(a) => (a === "virtual" ? s.virtualTaps() : s.cancelTapping())}
           onGrid={(a) => {
             if (a === "follow" || a === "follow-selected") s.followMusic(a === "follow-selected");
             else if (a === "doubt") s.nextDoubt();

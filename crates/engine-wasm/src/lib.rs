@@ -560,3 +560,30 @@ pub unsafe extern "C" fn md_add_click(l: *mut f32, r: *mut f32, n: usize, at: f6
     }
     dsp_core::mix::add_click(std::slice::from_raw_parts_mut(l, n), Some(std::slice::from_raw_parts_mut(r, n)), at as i64, accent != 0, rate);
 }
+
+/// Sync's refinement (p. 27, step 5): compare the band's and the part's rhythm over the same
+/// `n` samples, each on its mono sum (a null right channel means mono), and find the best lag
+/// within `range` samples of `around`. Writes the shift (in samples, the part later when
+/// positive), the score and the competing score into `out`. Returns 1, or 0 when there was
+/// nothing to compare.
+///
+/// # Safety
+/// `band_l`, `part_l` (and `band_r`, `part_r` when not null) must point to `n` f32 samples,
+/// `out` to three f64 values.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_sync_refine(band_l: *const f32, band_r: *const f32, part_l: *const f32, part_r: *const f32, n: usize, rate: f64, around: f64, range: f64, out: *mut f64) -> u32 {
+    if band_l.is_null() || part_l.is_null() || out.is_null() || n == 0 {
+        return 0;
+    }
+    let side = |p: *const f32| if p.is_null() { None } else { Some(std::slice::from_raw_parts(p, n)) };
+    match dsp_core::sync::refine((std::slice::from_raw_parts(band_l, n), side(band_r)), (std::slice::from_raw_parts(part_l, n), side(part_r)), rate, around, range) {
+        Some(r) => {
+            *out = r.shift;
+            *out.add(1) = r.score;
+            *out.add(2) = r.second;
+            1
+        }
+        None => 0,
+    }
+}

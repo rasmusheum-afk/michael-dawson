@@ -39,6 +39,25 @@ export interface DeckProps {
    *  the selected channel), the next doubtful beat, Reset grid and Click. */
   readonly click?: boolean;
   onGrid?(action: GridAction): void;
+  /** Sync by tapping (p. 28): which pass is playing and the taps so far. */
+  readonly tapping?: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null;
+  onTapping?(action: "virtual" | "cancel"): void;
+}
+
+/** The Sync by tapping strip at the top of the canvas (p. 28): what is playing, how many taps
+ *  each part has, the virtual listener and Cancel. */
+function TapStrip(props: DeckProps) {
+  const t = props.tapping!;
+  const line = t.pass === "band" ? "Listen to the band: tap Space on every beat" : `Now ${t.name} alone: tap Space on the same beats`;
+  return (
+    <div className="md-glass md-ctx" role="status" aria-live="polite" aria-label="Sync by tapping" data-testid="tap-strip" data-guide="tap-strip" style={{ position: "absolute", right: 6, top: RULER_H + 2, height: 26, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 10px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 6 }}>
+      <strong style={{ fontSize: 12 }}>Sync by tapping</strong>
+      <span style={{ fontSize: 12 }}>{line}{t.round > 0 ? ` (round ${t.round + 1} of 3)` : ""}</span>
+      <span data-testid="tap-counts" style={{ fontFamily: "var(--md-mono)", fontSize: 11, color: "var(--md-text-2)" }}>band {t.band.length} · part {t.part.length}</span>
+      <button className="md-mini" style={{ ...GRID_BTN }} data-testid="tap-virtual" onClick={() => props.onTapping?.("virtual")}>Let a virtual listener tap</button>
+      <button className="md-mini" style={{ ...GRID_BTN }} aria-keyshortcuts="Escape" onClick={() => props.onTapping?.("cancel")}>Cancel <span style={{ color: "var(--md-text-3)" }}>Esc</span></button>
+    </div>
+  );
 }
 
 export type GridAction = "follow" | "follow-selected" | "doubt" | "reset" | "click";
@@ -452,8 +471,9 @@ export function Deck(props: DeckProps) {
               if (z.kind === "ruler" || (z.kind === "select" && z.clip === null)) props.onView({ ...view, t0: 0, pps: -1 }); // -1 asks the room to fit
             }}
           />
-          {!draft && !draftView && <Strip {...props} project={committed} view={view} width={size.w} />}
-          {props.onGrid && <GridBar {...props} />}
+          {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
+          {props.onGrid && !props.tapping && <GridBar {...props} />}
+          {props.tapping && <TapStrip {...props} />}
         </div>
       </div>
       <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>

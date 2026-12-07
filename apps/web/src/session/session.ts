@@ -1,12 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyQuantize, biggestMove, cannotFollow, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
+import { anchorOf, applyQuantize, applySync, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine } from "@md/engine-wasm";
+import { Engine, compileEngine, type EngineBuffer } from "@md/engine-wasm";
 import { auxNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -41,6 +41,19 @@ export const CONTINUOUS_LIMIT_S = 3_600;
 
 function now(): number {
   return Date.now();
+}
+
+/** What T or ⌥T works on (pp. 26–28). */
+interface SyncPlanned {
+  readonly target: string;
+  readonly scope: SyncScope;
+  readonly parts: readonly Clip[];
+  readonly label: string;
+  readonly w: { readonly from: number; readonly to: number };
+  readonly ti: number;
+  readonly isTake: boolean;
+  readonly area: { readonly row: number; readonly from: number; readonly to: number } | null;
+  readonly selected: readonly string[];
 }
 
 export class Session {
@@ -894,7 +907,7 @@ export class Session {
   }
 
   /** Play from `from` to `end` (samples); playback stops by itself at the end. */
-  async #play(from: number, end: number, before?: () => void): Promise<void> {
+  async #play(from: number, end: number, before?: () => void, mix?: Project): Promise<void> {
     const player = await this.#ensurePlayer();
     before?.();
     this.playing = true;
@@ -905,7 +918,7 @@ export class Session {
     this.#meterQueue = [];
     const source = (at: number, n: number): Float32Array => {
       const peaks = new Map<string, [number, number]>();
-      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, click: this.click });
+      const m = renderMix(this.engine, mix ?? this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, click: this.click && !mix });
       this.#meterQueue.push({ at: from + at, peaks });
       const out = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
@@ -1086,6 +1099,215 @@ export class Session {
       if (this.playing) this.stop();
       void this.#play(from, Math.min(projectLength(this.project), from + 2 * rate));
     }
+  }
+
+  /** What T or ⌥T works on: the target, the parts that are its audio, the window and the channel. */
+  #syncPlan(scope: SyncScope): SyncPlanned | string {
+    const p = this.project;
+    const v = this.view;
+    const area = v.area && v.area.first === v.area.last ? { row: v.area.first, from: v.area.from, to: v.area.to } : null;
+    let target = syncTarget(p, v.selectedClips);
+    if (!target && area) target = p.tracks[area.row]?.clips.find((c) => clipEnd(c) > area.from && c.start < area.to)?.id ?? null;
+    if (!target) return "Click the clip you want to line up, then press T. (Or highlight the part to listen to.)";
+    const found = syncParts(p, target, scope, v.selectedClips);
+    if ("reason" in found) return found.reason;
+    const take = findTake(p, target);
+    const ti = take ? take.ti : findClip(p, target)!.ti;
+    const w = syncWindow(p, anyClip(p, target)!, area && area.row === ti ? area : null);
+    if ("reason" in w) return w.reason;
+    return { target, scope, parts: found.parts, label: found.label, w, ti, isTake: take !== null, area: scope === "selection" ? area : null, selected: v.selectedClips };
+  }
+
+  /** The project as one sync pass hears it: the band (every other channel), or the part alone. */
+  #syncMix(plan: SyncPlanned, which: "band" | "part", gain = 1): Project {
+    const p = this.project;
+    const own = p.tracks[plan.ti]!;
+    if (which === "band") return { ...p, tracks: p.tracks.map((t, i) => (i === plan.ti ? { ...t, mute: true, solo: false } : t)) };
+    const alone = { ...own, mute: false, solo: false, gain: own.gain * gain, clips: plan.isTake ? [] : [...plan.parts], takes: plan.isTake ? plan.parts.map((c) => own.takes.find((k) => k.id === c.id)!) : [] };
+    return { ...p, tracks: p.tracks.map((t, i) => (i === plan.ti ? alone : { ...t, mute: true, solo: false })), auxes: [] };
+  }
+
+  /** The band's beats for the taps (p. 27): the grid once it follows the music, otherwise the
+   *  beat tracker run on the band's mix around the window. */
+  #bandBeats(plan: SyncPlanned): Timed {
+    const p = this.project;
+    if (p.grid.conformed) return p;
+    const rate = p.rate;
+    const from = Math.max(0, plan.w.from - rate);
+    const n = plan.w.to + rate - from;
+    const m = renderMix(this.engine, this.#syncMix(plan, "band"), this.audio, from, n);
+    const l = this.engine.load(m.l);
+    const r = this.engine.load(m.r);
+    try {
+      const f = this.engine.follow([l, r], 0, n, rate, FOLLOW_START_BPM, null);
+      return f ? { rate, grid: { ...STRAIGHT_GRID, beats: f.beats.map((t) => t + from), conformed: true } } : p;
+    } finally {
+      this.engine.free(l);
+      this.engine.free(r);
+    }
+  }
+
+  /** Refine the taps' answer against the rhythm (p. 27, steps 5–7), with the refinement's score. */
+  #syncJudge(plan: SyncPlanned, taps: NonNullable<ReturnType<typeof fromTaps>>, auto: boolean): { ans: ReturnType<typeof judgeSync>; score: number } {
+    const p = this.project;
+    const rate = p.rate;
+    const from = Math.max(0, plan.w.from - Math.round((REFINE_BEFORE_MS / 1000) * rate));
+    const n = Math.round((REFINE_SPAN_MS / 1000) * rate);
+    const ctx = renderMix(this.engine, this.#syncMix(plan, "band"), this.audio, from, n);
+    const own = this.#syncMix(plan, "part").tracks[plan.ti]!;
+    const held: EngineBuffer[] = [];
+    try {
+      const bl = this.engine.load(ctx.l);
+      held.push(bl);
+      const br = this.engine.load(ctx.r);
+      held.push(br);
+      const part = renderTrack(this.engine, p, own, this.audio, from, n);
+      held.push(part.l);
+      if (part.stereo) held.push(part.r);
+      const refined = this.engine.syncRefine([bl, br], part.stereo ? [part.l, part.r] : [part.l], rate, taps.shift, (REFINE_RANGE_MS / 1000) * rate);
+      return { ans: judgeSync(rate, taps, refined, auto), score: refined?.score ?? 0 };
+    } finally {
+      for (const b of held) this.engine.free(b);
+    }
+  }
+
+  /** The automatic listener (p. 27): taps for each phase the part's hits share, each refined;
+   *  the best refined answer wins. Null when no beat could be heard. */
+  #autoSync(plan: SyncPlanned): { taps: { band: readonly number[]; part: readonly number[] }; ans: ReturnType<typeof judgeSync> } | null {
+    const beats = this.#bandBeats(plan);
+    let best: { taps: { band: readonly number[]; part: readonly number[] }; ans: ReturnType<typeof judgeSync>; score: number } | null = null;
+    for (const c of phaseCentres(this.project, plan.parts, plan.w, this.analysis, beats)) {
+      const t = syncTaps(this.project, plan.parts, plan.w, this.analysis, beats, c);
+      const est = fromTaps(t, plan.w.to - plan.w.from);
+      if (!est) continue;
+      const j = this.#syncJudge(plan, est, true);
+      const score = j.ans.refined ? j.score : -1;
+      if (!best || score > best.score) best = { taps: t, ans: j.ans, score };
+    }
+    return best;
+  }
+
+  /** Apply the answer as one step, say how far it moved and play the result (p. 27, step 8). */
+  #syncApply(plan: SyncPlanned, ans: ReturnType<typeof judgeSync>): void {
+    const rate = this.project.rate;
+    if (ans.shift === 0) return this.say(`${plan.label} is already lined up with the band.`);
+    const label = `Sync · ${plan.label}`;
+    let moved = 0;
+    const r = this.history.apply(label, (q) => {
+      const e = applySync(q, plan.target, ans.shift, plan.scope, plan.selected, plan.area);
+      if (e.ok) moved = e.moved ?? 0;
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    const own = this.project.tracks[plan.ti]!;
+    const what = plan.isTake ? " It now lines up wherever it is used." : moved > 1 ? ` (${moved} clips on ${own.name})` : "";
+    const msMove = (ans.shift / rate) * 1000;
+    const amount = `${msMove >= 0 ? "+" : "−"}${Math.abs(msMove).toFixed(1)} ms`;
+    if (ans.confidence === "low") this.say(`${label}: moved ${amount}${what}, but the beat was hard to hear (low confidence). ⌘Z undoes; press ⌥T to tap it in, or drag the audio into place.`, true);
+    else this.say(`${label}: moved ${amount}${what}, ${ans.confidence} confidence. ⌘Z undoes.`);
+    const start = Math.max(0, plan.w.from - Math.round(0.3 * rate));
+    if (this.playing) this.stop();
+    void this.#play(start, Math.min(projectLength(this.project), plan.w.to + Math.round(0.3 * rate)));
+  }
+
+  /** T (⇧T selection only): line the selected part up with the band (pp. 26–27), one step. */
+  sync(scope: SyncScope): void {
+    if (this.tapping) return;
+    const plan = this.#syncPlan(scope);
+    if (typeof plan === "string") return this.say(plan, true);
+    const found = this.#autoSync(plan);
+    if (!found) return this.say(NO_BEAT, true);
+    this.#syncApply(plan, found.ans);
+  }
+
+  /** Sync by tapping (⌥T, p. 28): what the strip shows. */
+  tapping: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null = null;
+  #tap: { plan: SyncPlanned; band: number[]; part: number[]; pass: "band" | "part"; round: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
+
+  #showTap(): void {
+    const t = this.#tap;
+    this.tapping = t ? { name: t.plan.label, pass: t.pass, round: t.round, band: [...t.band], part: [...t.part] } : null;
+    this.#changed();
+  }
+
+  /** ⌥T (⇧⌥T selection only): the band plays once over the window while Space taps each beat,
+   *  then the part alone, 25 % louder, while Space taps the same beats (p. 28). */
+  startTapping(scope: SyncScope): void {
+    if (this.#tap) return;
+    const plan = this.#syncPlan(scope);
+    if (typeof plan === "string") return this.say(plan, true);
+    this.#tap = { plan, band: [], part: [], pass: "band", round: 0, timer: null };
+    this.say(`Tap Space on each beat: the band, then ${plan.label}. Esc cancels.`);
+    this.#tapPass("band");
+  }
+
+  #tapPass(which: "band" | "part"): void {
+    const t = this.#tap;
+    if (!t) return;
+    t.pass = which;
+    const { w } = t.plan;
+    if (this.playing) this.stop();
+    void this.#play(w.from, w.to, undefined, this.#syncMix(t.plan, which, which === "part" ? 1.25 : 1));
+    if (t.timer) clearTimeout(t.timer);
+    t.timer = setTimeout(() => this.#tapPassEnd(which), ((w.to - w.from) / this.project.rate) * 1000 + 120);
+    this.#showTap();
+  }
+
+  #tapPassEnd(which: "band" | "part"): void {
+    const t = this.#tap;
+    if (!t || t.pass !== which) return;
+    if (which === "band") return this.#tapPass("part");
+    t.round++;
+    if (t.band.length >= 4 && t.part.length >= 4) return this.#tapFinish();
+    if (t.round >= 3) return this.cancelTapping("Not enough taps to work from. Tap Space on every beat you feel, in both parts.");
+    const missing = [t.band.length < 4 ? "the band" : "", t.part.length < 4 ? t.plan.label : ""].filter(Boolean).join(" and with ");
+    this.say(`Again: tap along with ${missing}.`);
+    this.#tapPass("band");
+  }
+
+  /** Space while tapping: one tap, where the sound was heard, inside the window. */
+  tapSpace(): void {
+    const t = this.#tap;
+    if (!t || !this.playing) return;
+    const at = this.#heardAt() - t.plan.w.from;
+    if (at < 0 || at > t.plan.w.to - t.plan.w.from) return;
+    (t.pass === "band" ? t.band : t.part).push(at);
+    this.#showTap();
+  }
+
+  /** "Let a virtual listener tap": the taps the automatic listener would make. */
+  virtualTaps(): void {
+    const t = this.#tap;
+    if (!t) return;
+    const found = this.#autoSync(t.plan);
+    if (!found) return this.cancelTapping(NO_BEAT);
+    this.#endTap();
+    this.#syncApply(t.plan, found.ans);
+  }
+
+  #tapFinish(auto = false): void {
+    const t = this.#tap!;
+    const W = t.plan.w.to - t.plan.w.from;
+    const taps = fromTaps({ band: [...t.band].sort((a, b) => a - b), part: [...t.part].sort((a, b) => a - b) }, W);
+    this.#endTap();
+    if (!taps) return this.say("Not enough taps to work from. Tap Space on every beat you feel, in both parts.", true);
+    this.#syncApply(t.plan, this.#syncJudge(t.plan, taps, auto).ans);
+  }
+
+  #endTap(): void {
+    if (this.#tap?.timer) clearTimeout(this.#tap.timer);
+    this.#tap = null;
+    if (this.playing) this.stop();
+    this.#showTap();
+  }
+
+  /** Esc while tapping: nothing changes. */
+  cancelTapping(reason?: string): void {
+    if (!this.#tap) return;
+    this.#endTap();
+    if (reason) this.say(reason, true);
+    else this.say("Sync cancelled. Nothing changed.");
   }
 
   /** Click (p. 24): the metronome mixed into playback on the grid's beats. View state. */
