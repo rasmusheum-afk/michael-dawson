@@ -22,6 +22,11 @@ import { ModuleWindow } from "./windows.tsx";
 /** A spectrogram of a clip's audio (the Noise editor): bytes row by row, row 0 the lowest, over
  *  source samples [from, to), on a log axis from `fmin` to `fmax`. */
 export interface NoiseView {
+  /** The clip's span of its source, in source samples (the whole that can be zoomed out to). */
+  readonly clipFrom: number;
+  readonly clipTo: number;
+  /** Where `clipFrom` sits on the timeline, in samples (for the playhead). */
+  readonly at: number;
   readonly bytes: Uint8Array;
   readonly cols: number;
   readonly rows: number;
@@ -39,6 +44,22 @@ export interface NoiseStats {
   readonly frames: number;
   readonly levelDb: number;
   readonly modelled: boolean;
+}
+
+/** A part of the spectrogram: source samples [from, to), pitch fmin to fmax, at a size in cells. */
+export interface NoiseRequest {
+  readonly from: number;
+  readonly to: number;
+  readonly fmin: number;
+  readonly fmax: number;
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface NoiseAudition {
+  readonly host: string;
+  readonly module: string;
+  readonly mode: "processed" | "original" | "removed";
 }
 
 export interface DeskWindow {
@@ -73,7 +94,13 @@ export interface DeskProps {
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
   /** The Noise editor's spectrogram of a clip or set (its first clip), and what its last render
    *  measured. Only for effect windows. */
-  noiseView?(hostId: string): NoiseView | null;
+  noiseView?(hostId: string, req?: NoiseRequest): NoiseView | null;
+  /** Move the playhead to a source sample of the clip (the Noise editor's ruler). */
+  onNoiseSeek?(hostId: string, sourceSample: number): void;
+  /** What playback lets you hear of a Noise editor: the clip processed, as it was, or only what
+   *  was taken out (played 6 dB louder). View state, never an undo step. */
+  noiseAudition?: NoiseAudition;
+  onNoiseAudition?(hostId: string, moduleId: string, mode: NoiseAudition["mode"]): void;
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
   /** ⌘C on a tile: keep its settings to paste onto the selected strip with ⌘V. */
   onCopyTile?(strip: string, key: TileKey, name: string): void;

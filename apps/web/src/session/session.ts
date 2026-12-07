@@ -6,8 +6,8 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats } from "@md/engine-wasm";
 import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, type MagicRecipe, MODULE_NAMES, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseView } from "@md/ui";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, withHostModules, type MagicRecipe, MODULE_NAMES, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
@@ -399,27 +399,60 @@ export class Session {
 
   /** The Noise editor's spectrogram of a clip (a set shows its first member): the clip's span
    *  of its source, made once per clip span and kept until the span, the audio or the rate changes (the buffer's address marks a reload). */
-  noiseView = (hostId: string): NoiseView | null => {
-    const set = this.project.sets.find((x) => x.id === hostId);
-    const id = set ? set.ids[0] : hostId;
-    const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+  noiseView = (hostId: string, req?: NoiseRequest): NoiseView | null => {
+    const c = this.#noiseClip(hostId);
     const a = c ? this.audio.get(c.source) : undefined;
     if (!c || !a || c.length <= 0) return null;
-    const from = c.sourceStart;
-    const n = Math.min(c.length, a.channels[0]!.length - from);
-    if (n <= 0) return null;
-    const key = `${c.source}:${a.channels[0]!.ptr}:${from}:${n}:${this.project.rate}`;
-    const hit = this.#noiseViews.get(key);
-    if (hit) return hit;
-    const input = a.channels.slice(0, 2).map((b) => ({ ptr: b.ptr + from * 4, length: n }));
+    const clipFrom = c.sourceStart;
+    const clipTo = clipFrom + Math.min(c.length, a.channels[0]!.length - clipFrom);
+    if (clipTo <= clipFrom) return null;
     const rate = this.project.rate;
-    const fmax = rate / 2 < NOISE_VIEW.fmax ? rate / 2 : NOISE_VIEW.fmax;
-    const bytes = this.engine.noiseSpectrogram(input, rate, NOISE_VIEW.cols, NOISE_VIEW.rows, NOISE_VIEW.fmin, fmax);
-    const view: NoiseView = { bytes, cols: NOISE_VIEW.cols, rows: NOISE_VIEW.rows, from, to: from + n, fmin: NOISE_VIEW.fmin, fmax, rate };
-    if (this.#noiseViews.size > 16) this.#noiseViews.clear();
+    const top = rate / 2 < NOISE_VIEW.fmax ? rate / 2 : NOISE_VIEW.fmax;
+    // A part of the clip (zoomed), or the whole of it at the default size.
+    const from = req ? Math.max(clipFrom, Math.min(clipTo - 1, Math.round(req.from))) : clipFrom;
+    const to = req ? Math.max(from + 1, Math.min(clipTo, Math.round(req.to))) : clipTo;
+    const fmin = req ? Math.max(1, req.fmin) : NOISE_VIEW.fmin;
+    const fmax = req ? Math.min(rate / 2, Math.max(fmin * 1.01, req.fmax)) : top;
+    const cols = req ? Math.max(1, Math.min(4096, Math.round(req.cols))) : NOISE_VIEW.cols;
+    const rows = req ? Math.max(1, Math.min(1024, Math.round(req.rows))) : NOISE_VIEW.rows;
+    const key = `${c.source}:${a.channels[0]!.ptr}:${rate}:${from}:${to}:${fmin}:${fmax}:${cols}:${rows}`;
+    const hit = this.#noiseViews.get(key);
+    const at = c.start;
+    if (hit) return hit.at === at && hit.clipFrom === clipFrom && hit.clipTo === clipTo ? hit : { ...hit, at, clipFrom, clipTo };
+    const input = a.channels.slice(0, 2).map((b) => ({ ptr: b.ptr + from * 4, length: to - from }));
+    const bytes = this.engine.noiseSpectrogram(input, rate, cols, rows, fmin, fmax);
+    const view: NoiseView = { clipFrom, clipTo, at, bytes, cols, rows, from, to, fmin, fmax: req ? fmax : top, rate };
+    if (this.#noiseViews.size > 24) this.#noiseViews.clear();
     this.#noiseViews.set(key, view);
     return view;
   };
+
+  /** The clip a Noise editor host shows: the clip, or a set's first member. */
+  #noiseClip(hostId: string): Clip | undefined {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    const id = set ? set.ids[0] : hostId;
+    return this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+  }
+
+  /** The Noise editor's ruler: the playhead to a source sample of the clip; playing goes on from there. */
+  onNoiseSeek = (hostId: string, sourceSample: number): void => {
+    const c = this.#noiseClip(hostId);
+    if (!c) return;
+    const at = Math.max(0, c.start + sourceSample - c.sourceStart);
+    const was = this.playing;
+    if (was) this.stop();
+    this.setView({ ...this.view, playhead: at });
+    if (was) void this.togglePlay();
+  };
+
+  /** What playback lets you hear of a Noise editor (view state). */
+  noiseAudition: NoiseAudition | undefined = undefined;
+  onNoiseAudition = (host: string, module: string, mode: NoiseAudition["mode"]): void => {
+    this.noiseAudition = mode === "processed" ? undefined : { host, module, mode };
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, without the Noise editor." : "Playback plays only the noise taken out, 6 dB louder.");
+    this.#changed();
+  };
+
   #noiseViews = new Map<string, NoiseView>();
 
   /** What the Noise editor measured on the host's last render (a set reports its first member). */
@@ -453,9 +486,9 @@ export class Session {
     if (!host) return;
     if (this.windows.some((w) => w.strip === host && w.key === moduleId)) return;
     const n = this.windows.length;
-    // The Noise editor is tall: it opens near the top so its tiles stay on screen.
+    // The Noise editor is large: it opens near the top left so all of it stays on screen.
     const tall = hostOf(this.project, host)?.modules.find((m) => m.id === moduleId)?.kind === "noise";
-    this.windows = [...this.windows, { strip: host, key: moduleId, x: 460 + 24 * n, y: (tall ? 60 : 330) + 24 * n }];
+    this.windows = [...this.windows, { strip: host, key: moduleId, x: (tall ? 40 : 460) + 24 * n, y: (tall ? 50 : 330) + 24 * n }];
     this.#changed();
   }
 
@@ -1063,14 +1096,44 @@ export class Session {
     this.#chains?.dispose();
     const chains = (this.#chains = new LiveChains(this.engine, this.project.rate));
     this.#meterQueue = [];
+    // The Noise editor's audition: the clip as it was (its effects off), or only what they took
+    // out (as it was minus processed, 6 dB louder), with its own live chains so neither disturbs
+    // the other's state.
+    let dryChains: LiveChains | null = null;
+    let dryFor: [Project, NoiseAudition] | null = null;
+    let dryProject: Project | null = null;
+    const dry = (heard: Project, a: NoiseAudition): Project => {
+      if (dryFor && dryFor[0] === heard && dryFor[1] === a && dryProject) return dryProject;
+      const h = hostOf(heard, a.host);
+      dryProject = h ? withHostModules(heard, a.host, h.modules.map((m) => ({ ...m, bypass: true }))) : heard;
+      dryFor = [heard, a];
+      return dryProject;
+    };
     const source = (at: number, n: number): Float32Array => {
       const peaks = new Map<string, [number, number]>();
-      const m = renderMix(this.engine, mix ?? this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, click: this.click && !mix });
+      const heard = mix ?? this.heard;
+      const a = mix ? undefined : this.noiseAudition;
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, click: this.click && !mix && a?.mode !== "removed" });
+      let m = proc;
+      if (a) {
+        dryChains ??= new LiveChains(this.engine, this.project.rate);
+        const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, click: this.click && a.mode === "original" });
+        if (a.mode === "original") m = d;
+        else if (proc) {
+          const l = new Float32Array(n);
+          const r = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            l[i] = (d.l[i]! - proc.l[i]!) * 2;
+            r[i] = (d.r[i]! - proc.r[i]!) * 2;
+          }
+          m = { ...proc, l, r };
+        }
+      }
       this.#meterQueue.push({ at: from + at, peaks });
       const out = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
-        out[i * 2] = m.l[i]!;
-        out[i * 2 + 1] = m.r[i]!;
+        out[i * 2] = m!.l[i]!;
+        out[i * 2 + 1] = m!.r[i]!;
       }
       return out;
     };

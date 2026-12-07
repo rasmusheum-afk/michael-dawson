@@ -126,3 +126,68 @@ test("a long clip renders in the background: the page keeps answering while it r
   await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 90_000 });
   await expect(win.getByTestId("noise-reduction")).not.toHaveText("—");
 });
+
+test("zoom, the overview, the ruler, an edge resize and the audition choice", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Hum.wav", mimeType: "audio/wav", buffer: noisyWav() }]);
+  await expect.poll(async () => (await state(page)).id).not.toBe("");
+  const { id } = await state(page);
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
+  }, id);
+  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("fx-add-noise").click();
+  const win = page.getByRole("dialog", { name: "Noise editor, clip Hum" });
+  const view = win.getByTestId("noise-view");
+  await expect(view).toContainText("0.00–3.00 s, 20 Hz–22.0 kHz");
+  const spec = win.getByTestId("noise-spectrogram");
+  const b = (await spec.boundingBox())!;
+  // ⌘ or Ctrl + wheel zooms time around the pointer; ⌥ + wheel zooms pitch.
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -400);
+  await page.keyboard.up("Control");
+  await expect(view).not.toContainText("0.00–3.00 s");
+  const zoomedText = await view.textContent();
+  await page.keyboard.down("Alt");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Alt");
+  await expect(view).not.toContainText("20 Hz–22.0 kHz");
+  // The overview moves the view; Whole clip and 0 bring it all back.
+  const o = (await win.getByTestId("noise-overview").boundingBox())!;
+  await page.mouse.click(o.x + o.width * 0.9, o.y + o.height / 2);
+  await expect(view).not.toHaveText(zoomedText!);
+  await win.getByRole("button", { name: "Whole clip" }).click();
+  await expect(view).toContainText("0.00–3.00 s, 20 Hz–22.0 kHz");
+  // The ruler moves the playhead to that point of the clip.
+  const ru = (await win.getByTestId("noise-ruler").boundingBox())!;
+  await page.mouse.click(ru.x + ru.width / 2, ru.y + 10);
+  const ph = await page.evaluate(() => {
+    const s = (window as unknown as { mdSession: { view: { playhead: number }; project: { tracks: { clips: { start: number }[] }[] } } }).mdSession;
+    return s.view.playhead - s.project.tracks[0]!.clips[0]!.start;
+  });
+  expect(Math.abs(ph - 1.5 * RATE)).toBeLessThan(RATE * 0.02);
+  // Draw a sample, then pull its right edge: one step named Resize.
+  await page.mouse.move(b.x + b.width * 0.05, b.y + b.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.8, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await state(page)).undo).toBe("Draw Noise sample · Hum");
+  const before = (await state(page)).areas[0]!;
+  await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.3, b.y + b.height * 0.5, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await state(page)).undo).toBe("Resize Noise sample 1 · Hum");
+  const after = (await state(page)).areas[0]!;
+  expect(after.from).toBe(before.from);
+  expect(after.to).toBeGreaterThan(before.to + 0.08 * 3 * RATE);
+  // The audition choice is view state: it changes what plays, never the project.
+  await win.getByTestId("noise-hear-removed").click();
+  await expect(win.getByTestId("noise-hear-removed")).toHaveAttribute("aria-pressed", "true");
+  expect((await state(page)).undo).toBe("Resize Noise sample 1 · Hum");
+  await win.getByTestId("noise-hear-processed").click();
+  await expect(win.getByTestId("noise-hear-processed")).toHaveAttribute("aria-pressed", "true");
+});
