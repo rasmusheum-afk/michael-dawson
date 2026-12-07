@@ -7,6 +7,12 @@ import { samples, type Samples } from "./samples.ts";
 /** The manual clip-gain range (p. 20); normalize may go beyond it (p. 34). */
 export const CLIP_GAIN_MIN_DB = -24;
 export const CLIP_GAIN_MAX_DB = 12;
+/** The shortest clip: room for the default fade at both ends, like an area's 20 ms (p. 20). */
+export const MIN_CLIP_MS = 20;
+
+function minClip(p: Project): number {
+  return Math.round((MIN_CLIP_MS / 1000) * p.rate);
+}
 
 function whole(name: string, v: number): string | null {
   return Number.isSafeInteger(v) ? null : `${name} must be a whole number of samples, got ${v}.`;
@@ -24,9 +30,9 @@ function withClip(p: Project, clipId: string, change: (c: Clip, track: Track) =>
 
 /** Fades never overlap each other and never outgrow the clip. */
 function fitFades(c: Clip): Clip {
-  const fadeIn = Math.min(c.fadeIn, c.length);
-  const fadeOut = Math.min(c.fadeOut, c.length - fadeIn);
-  return fadeIn === c.fadeIn && fadeOut === c.fadeOut ? c : { ...c, fadeIn: samples(fadeIn), fadeOut: samples(fadeOut) };
+  const fadeIn = c.fadeIn === null ? null : Math.min(c.fadeIn, c.length);
+  const fadeOut = c.fadeOut === null ? null : Math.min(c.fadeOut, c.length - (fadeIn ?? 0));
+  return fadeIn === c.fadeIn && fadeOut === c.fadeOut ? c : { ...c, fadeIn: fadeIn === null ? null : samples(fadeIn), fadeOut: fadeOut === null ? null : samples(fadeOut) };
 }
 
 export function addSource(p: Project, s: Omit<Source, "id">): Edit {
@@ -56,8 +62,9 @@ export function placeClip(p: Project, trackId: string, sourceId: string, start: 
   }
   if (start < 0) return refuse("Nothing can start before zero.");
   if (sourceStart < 0 || len <= 0 || sourceStart + len > src.length) return refuse(`That part is outside ${src.name}.`);
+  if (len < minClip(p)) return refuse(`A clip must be at least ${MIN_CLIP_MS} ms long.`);
   const [id, q] = takeId(p, "c");
-  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: samples(0), fadeOut: samples(0) };
+  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null };
   const track = q.tracks[ti]!;
   return done(bump(replaceTrack(q, ti, { ...track, clips: [...track.clips, clip] })), id);
 }
@@ -91,7 +98,7 @@ export function trimStart(p: Project, clipId: string, start: number): Edit {
     const sourceStart = c.sourceStart + delta;
     if (start < 0) return "Nothing can start before zero.";
     if (sourceStart < 0) return `${c.name} has no audio before that point.`;
-    if (c.length - delta < 1) return "A clip cannot be shorter than one sample.";
+    if (c.length - delta < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
     return fitFades({ ...c, start: samples(start), sourceStart: samples(sourceStart), length: samples(c.length - delta) });
   });
 }
@@ -104,7 +111,7 @@ export function trimEnd(p: Project, clipId: string, end: number): Edit {
   const src = found ? findSource(p, found.clip.source) : null;
   return withClip(p, clipId, (c) => {
     const length = end - c.start;
-    if (length < 1) return "A clip cannot be shorter than one sample.";
+    if (length < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
     if (src && c.sourceStart + length > src.length) return `${c.name} has no audio after that point.`;
     return fitFades({ ...c, length: samples(length) });
   });
@@ -118,10 +125,12 @@ export function cutClip(p: Project, clipId: string, at: number): Edit {
   if (!found) return refuse("That clip is no longer in the project.");
   const c = found.clip;
   if (at <= c.start || at >= clipEnd(c)) return refuse(`The cut must fall inside ${c.name}.`);
+  if (at - c.start < minClip(p) || clipEnd(c) - at < minClip(p)) return refuse(`Both pieces must be at least ${MIN_CLIP_MS} ms long.`);
   const left = at - c.start;
   const [id, q] = takeId(p, "c");
-  const a: Clip = { ...c, length: samples(left), fadeIn: samples(Math.min(c.fadeIn, left)), fadeOut: samples(0) };
-  const b: Clip = { ...c, id, start: samples(at), sourceStart: samples(c.sourceStart + left), length: samples(c.length - left), fadeIn: samples(0), fadeOut: samples(Math.min(c.fadeOut, c.length - left)) };
+  // The cut edges keep the default fade; resolve finds the join and gives it none (p. 23).
+  const a: Clip = fitFades({ ...c, length: samples(left), fadeOut: null });
+  const b: Clip = fitFades({ ...c, id, start: samples(at), sourceStart: samples(c.sourceStart + left), length: samples(c.length - left), fadeIn: null });
   const clips = found.track.clips.slice();
   clips.splice(found.ci, 1, a, b);
   return done(bump(replaceTrack(q, found.ti, { ...found.track, clips })), id);
@@ -148,7 +157,7 @@ export function setFade(p: Project, clipId: string, which: "in" | "out", length:
   if (bad) return refuse(bad);
   if (length < 0) return refuse("A fade cannot be shorter than nothing.");
   return withClip(p, clipId, (c) => {
-    const other = which === "in" ? c.fadeOut : c.fadeIn;
+    const other = (which === "in" ? c.fadeOut : c.fadeIn) ?? 0;
     if (length + other > c.length) return `The fades would overlap: ${c.name} is only ${c.length} samples long.`;
     return which === "in" ? { ...c, fadeIn: samples(length) } : { ...c, fadeOut: samples(length) };
   });

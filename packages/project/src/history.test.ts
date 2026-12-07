@@ -89,7 +89,7 @@ describe("undo, redo and History", () => {
 
     const off = h.switchEntry(fade, false, NOW);
     expect(off).toEqual({ ok: true, label: "Switched off: Fade in · Bass" });
-    expect(findClip(h.project, clip)!.clip.fadeIn).toBe(0);
+    expect(findClip(h.project, clip)!.clip.fadeIn).toBe(null);
     expect(findClip(h.project, right)!.clip.start).toBe(40_000); // the later move survives
     expect(h.isOff(fade)).toBe(true);
     expect(h.entries.filter((e) => e.listed).map((e) => e.label)).toEqual(["Cut · Bass", "Fade in · Bass", "Move · Bass"]);

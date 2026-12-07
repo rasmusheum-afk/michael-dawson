@@ -53,7 +53,7 @@ describe("Deck edits", () => {
     const [a, b] = q.tracks[0]!.clips;
     expect(a!.start + a!.length).toBe(b!.start);
     expect(a!.sourceStart + a!.length).toBe(b!.sourceStart);
-    expect([a!.fadeIn, a!.fadeOut, b!.fadeIn, b!.fadeOut]).toEqual([100, 0, 0, 200]);
+    expect([a!.fadeIn, a!.fadeOut, b!.fadeIn, b!.fadeOut]).toEqual([100, null, null, 200]);
     const healed = ok(healCut(q, a!.id, b!.id));
     expect(healed.tracks[0]!.clips).toEqual(faded.tracks[0]!.clips);
   });
@@ -73,7 +73,7 @@ describe("Deck edits", () => {
     expect(setFade(q, clip, "out", 9_000).ok).toBe(false);
     const r = ok(trimEnd(q, clip, 1_000 + 30_000));
     const c = findClip(r, clip)!.clip;
-    expect(c.fadeIn + c.fadeOut).toBeLessThanOrEqual(c.length);
+    expect((c.fadeIn ?? 0) + (c.fadeOut ?? 0)).toBeLessThanOrEqual(c.length);
   });
 
   it("snaps clip gain to 0 dB within half a decibel", () => {

@@ -1,6 +1,6 @@
 # Engine and render graph
 
-**Status:** Phase 1 spike built (2026-12-07): libm gain and biquad, test node, golden hash, WebAssembly engine shared by page, worker and worklet, cache keys and marking (`packages/graph`), OPFS cache in a render worker, player worklet in both memory modes. Proofs in `tests/browser/engine-spike.spec.ts`.
+**Status:** Phase 1 spike built (2026-12-07): libm gain and biquad, test node, golden hash, WebAssembly engine shared by page, worker and worklet, cache keys and marking (`packages/graph`), OPFS cache in a render worker, player worklet in both memory modes. Proofs in `tests/browser/engine-spike.spec.ts`. Phase 3: resolve (`packages/project/src/resolve.ts`) and the mix render (`crates/dsp-core/src/mix.rs`, `packages/graph/src/mix.ts`): whole-sample pieces, raised-cosine fades, root-cosine crossfade fade-ins, equal-power pan, mute and solo. A healed cut renders bit-identical; random edits leave no click (`packages/graph/src/mix.test.ts`).
 **Sources:** draft pp. 3–4, 23–24, 38–39, 67–68, 78; build prompt §5 (engine rules), §7; revision plan, "Where the features must meet", "One render-state vocabulary"; game plan, "The engine".
 
 ## Purpose

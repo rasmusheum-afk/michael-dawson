@@ -7,3 +7,4 @@ export * from "./model.ts";
 export * from "./edits.ts";
 export * from "./merge.ts";
 export * from "./history.ts";
+export * from "./resolve.ts";

@@ -1,0 +1,111 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { compileEngine, Engine } from "@md/engine-wasm";
+import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, setFade, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { renderMix, type SourceAudio } from "./mix.ts";
+import { resolveTrack } from "@md/project";
+
+let engine: Engine;
+beforeAll(async () => {
+  engine = Engine.fromModule(await compileEngine());
+});
+
+const RATE = 48_000;
+
+function ok(e: Edit): Project {
+  if (!e.ok) throw new Error(e.reason);
+  return e.project;
+}
+
+/** A 100 Hz sine at half scale through the engine's own sine, so the source is the same everywhere. */
+function sineSource(n: number): Float32Array {
+  const a = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = 0.5 * engine.sine(i, 100, RATE);
+  return a;
+}
+
+function setup(len = RATE * 2) {
+  let p = createProject(RATE);
+  const s = addSource(p, { name: "Bass", fingerprint: "f", length: len as never, channels: 1 });
+  p = ok(s);
+  const t = addTrack(p, "Bass");
+  p = ok(t);
+  const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0);
+  p = ok(c);
+  const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(sineSource(len))] }]]);
+  return { p, clip: c.ok ? c.id! : "", sources };
+}
+
+function bits(a: Float32Array): string {
+  return engine.hash(a);
+}
+
+describe("rendering the mix", () => {
+  it("a healed cut renders bit-identical to the original", () => {
+    const { p, clip, sources } = setup();
+    const before = renderMix(engine, p, sources, 0, RATE * 2);
+    const cut = cutClip(p, clip, 31_234);
+    const q = ok(cut);
+    const pieces = renderMix(engine, q, sources, 0, RATE * 2);
+    expect(bits(pieces.l)).toBe(bits(before.l));
+    const healed = ok(healCut(q, clip, cut.ok ? cut.id! : ""));
+    expect(bits(renderMix(engine, healed, sources, 0, RATE * 2).l)).toBe(bits(before.l));
+  });
+
+  it("renders the same bits for a window as for the whole", () => {
+    const { p, sources } = setup();
+    const whole = renderMix(engine, p, sources, 0, RATE * 2);
+    const part = renderMix(engine, p, sources, 10_000, 5_000);
+    expect(bits(part.r)).toBe(bits(whole.r.slice(10_000, 15_000)));
+  });
+
+  it("leaves no step larger than a click at any boundary after random edits", () => {
+    const { p: start, clip, sources } = setup();
+    let p = start;
+    let seed = 7;
+    const r = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31);
+    for (let i = 0; i < 200; i++) {
+      const ids = p.tracks[0]!.clips.map((c) => c.id);
+      const id = ids[Math.floor(r() * ids.length)] ?? clip;
+      const c = findClip(p, id)!.clip;
+      const at = c.start + Math.floor(r() * c.length);
+      const k = Math.floor(r() * 5);
+      const e = k === 0 ? cutClip(p, id, at) : k === 1 ? moveClip(p, id, Math.floor(r() * RATE * 3)) : k === 2 ? trimStart(p, id, at) : k === 3 ? trimEnd(p, id, at + 1) : setFade(p, id, "in", Math.floor(r() * 2_000));
+      if (e.ok) p = e.project;
+    }
+    const mix = renderMix(engine, p, sources, 0, RATE * 5);
+    // A 100 Hz sine at half scale moves by at most 0.0066 per sample, panned by 0.707. Overlaps
+    // can sum two pieces, so the bound is twice that with room to spare, far below a click.
+    let worst = 0;
+    for (let i = 1; i < mix.l.length; i++) worst = Math.max(worst, Math.abs(mix.l[i]! - mix.l[i - 1]!));
+    expect(worst).toBeLessThan(0.02);
+  });
+
+  it("pans a mono channel with equal power and honours mute and solo", () => {
+    const { p, sources } = setup();
+    const centre = renderMix(engine, p, sources, 0, 4_800);
+    const peak = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(peak(centre.l)).toBeCloseTo(0.5 * Math.SQRT1_2, 2);
+    const muted = { ...p, tracks: [{ ...p.tracks[0]!, mute: true }] };
+    expect(peak(renderMix(engine, muted, sources, 0, 4_800).l)).toBe(0);
+    const soloedAndMuted = { ...p, tracks: [{ ...p.tracks[0]!, mute: true, solo: true }] };
+    expect(peak(renderMix(engine, soloedAndMuted, sources, 0, 4_800).l)).toBeGreaterThan(0.3);
+  });
+});
+
+describe("overlaps", () => {
+  it("crossfades a clip with the earlier clip that ends latest, not only its neighbour", () => {
+    const { p: base, sources } = setup();
+    // A long clip from 0, a short one inside it, and a third that starts inside the long one.
+    const src = base.pool[0]!.id;
+    const track = base.tracks[0]!.id;
+    let p = ok(trimEnd(base, base.tracks[0]!.clips[0]!.id, 48_000));
+    p = ok(placeClip(p, track, src, 10_000, 10_000, 5_000));
+    p = ok(placeClip(p, track, src, 40_000, 40_000, 20_000));
+    const pieces = resolveTrack(p.tracks[0]!, RATE);
+    const third = pieces.find((x) => x.start === 40_000)!;
+    const first = pieces.find((x) => x.start === 0)!;
+    expect(third.fadeIn).toBe(8_000);
+    expect(third.fadeInShape).toBe("root");
+    expect(first.fadeOut).toBe(8_000);
+  });
+});

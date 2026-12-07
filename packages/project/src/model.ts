@@ -28,8 +28,9 @@ export interface Clip {
   readonly length: Samples;
   /** A plain multiplier (p. 34); shown in dB. */
   readonly gain: number;
-  readonly fadeIn: Samples;
-  readonly fadeOut: Samples;
+  /** User-set fade lengths. null means the default fade that resolve chooses (p. 23). */
+  readonly fadeIn: Samples | null;
+  readonly fadeOut: Samples | null;
 }
 
 export interface Track {

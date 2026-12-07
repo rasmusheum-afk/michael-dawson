@@ -37,3 +37,13 @@ pub fn test_signal(out: &mut [f32], rate: f64, seed: u64) {
 pub fn sin(x: f64) -> f64 {
     libm::sin(x)
 }
+
+/// libm's cosine.
+pub fn cos(x: f64) -> f64 {
+    libm::cos(x)
+}
+
+/// libm's square root.
+pub fn sqrt(x: f64) -> f64 {
+    libm::sqrt(x)
+}

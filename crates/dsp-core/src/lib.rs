@@ -9,6 +9,7 @@
 pub mod biquad;
 pub mod gain;
 pub mod hash;
+pub mod mix;
 pub mod signal;
 
 /// The engine version a project pins (draft p. 2). Bump it whenever any render can change,

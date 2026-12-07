@@ -28,6 +28,26 @@ interface Exports {
   md_render_test_node(out: number, len: number, seed: bigint, rate: number, length: number, kind: number, freq: number, q: number, fgain: number, gain: number): number;
   md_hash(ptr: number, len: number): bigint;
   md_sine(i: number, freq: number, rate: number): number;
+  md_add_piece(out: number, outLen: number, outStart: number, src: number, srcLen: number, sourceStart: number, start: number, length: number, gain: number, fadeIn: number, fadeOut: number, root: number): void;
+  md_add_channel(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, pan: number, stereo: number): void;
+}
+
+/** A buffer living in the engine's memory. Free it once with `Engine.free`. */
+export interface EngineBuffer {
+  readonly ptr: number;
+  readonly length: number;
+}
+
+/** One resolved piece, in whole samples (see @md/project resolve). */
+export interface PieceArgs {
+  readonly sourceStart: number;
+  readonly start: number;
+  readonly length: number;
+  readonly gain: number;
+  readonly fadeIn: number;
+  readonly fadeOut: number;
+  /** The fade-in of a crossfade (square-root shape). */
+  readonly rootFadeIn: boolean;
 }
 
 export function engineBytes(): Uint8Array<ArrayBuffer> {
@@ -86,6 +106,41 @@ export class Engine {
     } finally {
       x.md_free(ptr, samples.length);
     }
+  }
+
+  /** Copy samples into the engine's memory, for sources that many renders read. */
+  load(samples: Float32Array): EngineBuffer {
+    const ptr = this.#x.md_alloc(samples.length);
+    new Float32Array(this.#x.memory.buffer, ptr, samples.length).set(samples);
+    return { ptr, length: samples.length };
+  }
+
+  /** A zeroed buffer in the engine's memory. */
+  alloc(length: number): EngineBuffer {
+    return { ptr: this.#x.md_alloc(length), length };
+  }
+
+  free(b: EngineBuffer): void {
+    this.#x.md_free(b.ptr, b.length);
+  }
+
+  /** Copy a buffer out of the engine's memory. */
+  read(b: EngineBuffer): Float32Array<ArrayBuffer> {
+    return new Float32Array(this.#x.memory.buffer, b.ptr, b.length).slice();
+  }
+
+  /** Add one piece of `source` into `out`, where `out` starts at timeline sample `outStart`. */
+  addPiece(out: EngineBuffer, outStart: number, source: EngineBuffer, p: PieceArgs): void {
+    for (const [n, v] of [["outStart", outStart], ["sourceStart", p.sourceStart], ["start", p.start], ["length", p.length], ["fadeIn", p.fadeIn], ["fadeOut", p.fadeOut]] as const) {
+      if (!Number.isSafeInteger(v)) throw new RangeError(`${n} must be a whole number of samples, got ${v}.`);
+    }
+    this.#x.md_add_piece(out.ptr, out.length, outStart, source.ptr, source.length, p.sourceStart, p.start, p.length, p.gain, p.fadeIn, p.fadeOut, p.rootFadeIn ? 1 : 0);
+  }
+
+  /** Add a channel's left and right into the mix with its gain and pan. */
+  addChannel(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, pan: number, stereo: boolean): void {
+    const n = Math.min(mixL.length, mixR.length, l.length, r.length);
+    this.#x.md_add_channel(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, pan, stereo ? 1 : 0);
   }
 
   sine(i: number, freq: number, rate: number): number {
