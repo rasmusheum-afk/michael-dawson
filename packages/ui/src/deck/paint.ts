@@ -2,7 +2,7 @@
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
 import { clipEnd, MICRO_FADE_MS, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
-import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
 
 export interface Palette {
@@ -43,6 +43,8 @@ export interface PaintInput {
   readonly peaks: ReadonlyMap<string, Float32Array>;
   readonly hover: Zone;
   readonly palette: Palette;
+  /** A grid line a dragged edge will land on, drawn dashed with its bar.beat (p. 21). */
+  readonly ghost?: number | null;
 }
 
 function alpha(hex: string, a: number): string {
@@ -244,6 +246,25 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.strokeRect(x0, y0, x1 - x0, y1 - y0);
     g.fillStyle = alpha(c.select, 0.3);
     g.fillRect(x0, 0, x1 - x0, RULER_H);
+  }
+
+  // The ghost line of a snapping edge.
+  if (d.ghost !== null && d.ghost !== undefined) {
+    const gx = Math.round(xOf(p, v, d.ghost)) + 0.5;
+    g.strokeStyle = c.select;
+    g.setLineDash([4, 4]);
+    g.beginPath();
+    g.moveTo(gx, RULER_H);
+    g.lineTo(gx, Math.max(rowsBottom, height));
+    g.stroke();
+    g.setLineDash([]);
+    const label = timeLabel(p.rate, d.ghost).split(" · ")[0]!;
+    g.font = "11px ui-monospace, 'DM Mono', monospace";
+    const w = g.measureText(label).width + 8;
+    g.fillStyle = c.select;
+    g.fillRect(gx + 2, RULER_H + 2, w, 16);
+    g.fillStyle = c.bg;
+    g.fillText(label, gx + 6, RULER_H + 10);
   }
 
   // Playhead.

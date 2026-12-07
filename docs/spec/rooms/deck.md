@@ -1,6 +1,6 @@
 # The Deck
 
-**Status:** Phase 3 in progress: import into the Audio Library, waveforms from peaks, the canvas (ruler, fixed grid, clips, fades, gain pill, area, playhead), the smart-tool zones (area edge, fade, clip gain, trim, select, grab), magnet on eighths with ⌘ to free, ⇧ keep time, ⌥ copy, ⌘X cut area, Delete, Space, ⌘Z/⇧⌘Z, + − 0, E, Esc. Proof: `tests/browser/deck.spec.ts`. Core in Phase 3 (import, waveforms, playback, cut, move, trim, fades, magnet, smart tool, undo, History); depth in Phase 4 (Snap, Quantize, Sync, Follow the music, takes and comping, MXF, sets).
+**Status:** Phase 4 in progress: magnet on clip edges with the ghost line (`packages/ui/src/deck/edges.ts`, `edges.test.ts`). Phase 3: import into the Audio Library, waveforms from peaks, the canvas (ruler, fixed grid, clips, fades, gain pill, area, playhead), the smart-tool zones (area edge, fade, clip gain, trim, select, grab), magnet on eighths with ⌘ to free, ⇧ keep time, ⌥ copy, ⌘X cut area, Delete, Space, ⌘Z/⇧⌘Z, + − 0, E, Esc. Proof: `tests/browser/deck.spec.ts`. Core in Phase 3 (import, waveforms, playback, cut, move, trim, fades, magnet, smart tool, undo, History); depth in Phase 4 (Snap, Quantize, Sync, Follow the music, takes and comping, MXF, sets).
 **Sources:** draft pp. 14–39 (the full recipe; read before building); build prompt §9–10; demo: `reference/demos/clip-desk.html`, the Deck demo (owner, 2026-12-06; the draft describes it as "Clip Desk" from p. 15); revision plan.
 
 ## Purpose

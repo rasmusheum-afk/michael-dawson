@@ -7,6 +7,7 @@ import { findClip, moveClips, setClipGainDb, setFade, trimEnd, trimStart, type E
 import { COLUMN_W, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, HINTS, zoneAt, type Zone } from "./zones.ts";
+import { edgeTarget } from "./edges.ts";
 
 export interface DeckProps {
   readonly project: Project;
@@ -49,6 +50,8 @@ export function Deck(props: DeckProps) {
   const [hover, setHover] = useState<Zone>({ kind: "none" });
   const [draft, setDraft] = useState<Project | null>(null);
   const [draftView, setDraftView] = useState<DeckView | null>(null);
+  /** The grid line a dragged edge will land on: a dashed ghost line with its bar.beat. */
+  const [ghost, setGhost] = useState<number | null>(null);
   const drag = useRef<Drag | null>(null);
   const project = draft ?? committed;
   const shown = draftView ?? view;
@@ -71,8 +74,8 @@ export function Deck(props: DeckProps) {
     c.height = Math.round(size.h * dpr);
     const g = c.getContext("2d");
     if (!g) return;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();
@@ -130,7 +133,11 @@ export function Deck(props: DeckProps) {
     } else if (z.kind === "trim") {
       const c = findClip(p, z.clip)!.clip;
       const edge = z.side === "start" ? c.start : c.start + c.length;
-      const at = magnet ? snapToEighth(p.rate, edge + dt) : edge + dt;
+      // The magnet holds clip edges too; ⌘ frees them, and an edge stops at its limit (p. 21).
+      const target = edgeTarget(p, z.clip, z.side, edge + dt, magnet);
+      if (!target) return;
+      const at = target.at;
+      setGhost(target.snapped ? at : null);
       d.label = `Trim · ${c.name}`;
       d.edit = (q) => (z.side === "start" ? trimStart(q, z.clip, at) : trimEnd(q, z.clip, at));
       const r = d.edit(p);
@@ -184,6 +191,7 @@ export function Deck(props: DeckProps) {
     void y;
     setDraft(null);
     setDraftView(null);
+    setGhost(null);
   }
 
   function click(z: Zone, x: number, shift: boolean) {
