@@ -13,6 +13,7 @@ export interface GuideEntry {
 
 export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   // Top bar
+  "project": { name: "Project", does: "The open project, its version and whether it is saved. Click for the list of projects and their versions.", keys: ["⌘S save", "⇧⌘S new version", "⌘O projects", "⌘N new project"], tip: "A few seconds after each change the project is autosaved; after a crash, reopening offers it back." },
   "rooms": { name: "Rooms", does: "Switches between the Deck, where clips are edited, and the Desk, where channels are mixed. The project is the same in both." },
   "play": { name: "Play", does: "Plays from the playhead, or stops. Playback follows every edit at once.", keys: ["Space play or stop", "Esc stops"] },
   "undo": { name: "Undo", does: "Takes back the last step. Every action is one named step, and the button names it.", keys: ["⌘Z"] },
@@ -58,6 +59,9 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "eq-graph": { name: "EQ graph", does: "The EQ's response. Drag a band's point to change its frequency and gain." },
   "comp-curve": { name: "Compressor curve", does: "Input level against output level. Drag a node to bend the curve; the ends stay fixed." },
   // Panels
+  "save-dialog": { name: "Save", does: "Saves a new version with an optional note. Older versions are never overwritten." },
+  "projects-panel": { name: "Projects", does: "Every project in the workspace with its versions. Opening one saves the current project first, so nothing is lost." },
+  "restore": { name: "Restore autosave", does: "An autosave newer than the saved version was found. Restore puts it back as one step, so ⌘Z returns to the saved version." },
   "history-window": { name: "History window", does: "Every step, by channel and category. A switch turns one step off while the steps after it keep their effect; Go back undoes it and everything after.", keys: ["Y opens or closes", "⌘Z undoes a switch"] },
   "export-panel": { name: "Export", does: "Choose the range and bit depth, render, then save. The file's hash, loudness and true peak are shown before saving." },
   "input-panel": { name: "Audio input", does: "The interface that opened, which inputs a take records, the input levels and the round trip. Calibrate sends a click out and measures how late it comes back.", tip: "Connect an output to the input with a cable before calibrating." },
@@ -73,6 +77,7 @@ export const SHORTCUTS: readonly { readonly group: string; readonly keys: readon
   { group: "Undo", keys: [["⌘Z", "Undo"], ["⇧⌘Z or ⌘Y", "Redo"], ["Y", "History window"]] },
   { group: "The mouse, view and recording", keys: [["+ / −", "Zoom in, zoom out"], ["0", "Fit the session"], ["E / ⇧E", "Channel height step / reset all"], ["⇧R", "Punch-in record on or off"]] },
   { group: "The Desk", keys: [["M / S", "Mute / solo the selected strip"], ["hold A + click", "Arm a fader's automation"], ["Return / Esc", "Keep / discard a recorded ride"], ["⌥-click a tile", "Bypass the module"]] },
+  { group: "The project", keys: [["⌘S", "Save the open version"], ["⇧⌘S", "Save a new version with a note"], ["⌘O", "Projects"], ["⌘N", "New project"]] },
   { group: "Help", keys: [["H or F1", "The Guide"], ["?", "This sheet"]] },
 ];
 

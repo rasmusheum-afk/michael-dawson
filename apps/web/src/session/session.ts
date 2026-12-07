@@ -5,7 +5,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -24,6 +24,8 @@ export interface ExportState {
   readonly saving: boolean;
 }
 import { decodeAt, Workspace } from "../workspace/workspace.ts";
+import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
+import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
 
 export interface Status {
   readonly text: string;
@@ -41,7 +43,7 @@ function now(): number {
 export class Session {
   readonly engine: Engine;
   readonly module: WebAssembly.Module;
-  readonly history: History;
+  history: History;
   workspace: Workspace | null = null;
   view: DeckView = EMPTY_VIEW;
   status: Status = { text: "Import audio to begin: drop files on the timeline or press Import.", refusal: false, n: 0 };
@@ -62,7 +64,7 @@ export class Session {
   #preview: Project | null = null;
   #chains: LiveChains | null = null;
   /** The render graph: which sends and auxes are out of date (rendered path). */
-  readonly graph: ProjectGraph;
+  graph: ProjectGraph;
   /** The latest finished render of each aux. Playback keeps using it until a new one lands. */
   readonly auxAudio = new Map<string, AuxAudio>();
   #worker: Worker;
@@ -343,7 +345,9 @@ export class Session {
 
   static async start(): Promise<Session> {
     const module = await compileEngine();
-    return new Session(Engine.fromModule(module), module, createProject(PROJECT_RATE));
+    const s = new Session(Engine.fromModule(module), module, createProject(PROJECT_RATE));
+    await s.#boot();
+    return s;
   }
 
   get project(): Project {
@@ -386,6 +390,10 @@ export class Session {
 
   #changed(): void {
     if (this.graph.sync(this.project).length) this.#scheduleRenders();
+    if (this.project !== this.#watched) {
+      this.#watched = this.project;
+      this.#scheduleAutosave();
+    }
     this.version++;
     for (const fn of this.#listeners) fn();
   }
@@ -486,7 +494,334 @@ export class Session {
 
   async useWorkspace(w: Workspace): Promise<void> {
     this.workspace = w;
+    this.pendingFolder = null;
+    if (w.kind === "folder") await rememberFolder(w.root).catch(() => undefined);
     this.say(`Workspace: ${w.name}. Imports are copied into its AudioLibrary folder once.`);
+  }
+
+  // ---- Project files: versions, autosave, history (docs/spec/systems/project.md; pp. 2–3, 11) ----
+
+  /** The open project's name, or null before it is first saved. */
+  projectName: string | null = null;
+  versionNumber = 0;
+  versionFile: string | null = null;
+  versionNote = "";
+  #savedProject: Project | null = null;
+  #watched: Project | null = null;
+  #autosaved: Project | null = null;
+  autosavedAt: number | null = null;
+  #autosaveTimer = 0;
+  saveDialog: "first" | "version" | null = null;
+  projectsOpen = false;
+  projectList: readonly ProjectInfo[] = [];
+  /** An autosave newer than the saved version, offered after a crash. */
+  restoreOffer: { readonly name: string | null; readonly modified: number; readonly text: string } | null = null;
+  /** A remembered workspace folder that needs one Allow click. */
+  pendingFolder: FileSystemDirectoryHandle | null = null;
+
+  static readonly AUTOSAVE_MS = 3_000;
+
+  get saveState(): "saved" | "unsaved" | "autosaved" | "empty" {
+    const p = this.project;
+    if (p === this.#savedProject) return "saved";
+    if (this.#savedProject === null && p.tracks.length === 0 && p.auxes.length === 0 && p.pool.length === 0) return "empty";
+    return p === this.#autosaved ? "autosaved" : "unsaved";
+  }
+
+  async #store(): Promise<ProjectStore> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    return new ProjectStore(w);
+  }
+
+  #remember(): void {
+    try {
+      localStorage.setItem("md-last-session", JSON.stringify({ name: this.projectName, file: this.versionFile }));
+    } catch {
+      // Private storage refused: Reopen last session is not offered next time.
+    }
+  }
+
+  static #lastSession(): { name: string | null; file: string | null } | null {
+    try {
+      const v = JSON.parse(localStorage.getItem("md-last-session") ?? "null") as { name?: unknown; file?: unknown } | null;
+      if (!v) return null;
+      return { name: typeof v.name === "string" ? v.name : null, file: typeof v.file === "string" ? v.file : null };
+    } catch {
+      return null;
+    }
+  }
+
+  async #boot(): Promise<void> {
+    const h = await rememberedFolder();
+    if (h) {
+      if (await hasPermission(h).catch(() => false)) this.workspace = Workspace.fromHandle(h);
+      else this.pendingFolder = h;
+    }
+    if (!this.pendingFolder) await this.#offerRestore();
+  }
+
+  /** One click lets the remembered folder in again (Chrome may ask after a restart). */
+  async allowFolder(): Promise<void> {
+    const h = this.pendingFolder;
+    if (!h) return;
+    if (!(await askPermission(h).catch(() => false))) return this.say(`Access to ${h.name} was not allowed. Choose the folder again, or keep working in private storage.`, true);
+    await this.useWorkspace(Workspace.fromHandle(h));
+    await this.#offerRestore();
+  }
+
+  async #offerRestore(): Promise<void> {
+    const last = Session.#lastSession();
+    if (!last) return;
+    const store = await this.#store();
+    const a = await store.readAutosave(last.name).catch(() => null);
+    if (a) {
+      this.restoreOffer = { name: last.name, modified: a.modified, text: a.text };
+      this.#changed();
+    }
+  }
+
+  #scheduleAutosave(): void {
+    clearTimeout(this.#autosaveTimer);
+    if (this.saveState === "saved" || this.saveState === "empty") return;
+    this.#autosaveTimer = window.setTimeout(() => void this.#autosave(), Session.AUTOSAVE_MS);
+  }
+
+  async #autosave(): Promise<void> {
+    const p = this.project;
+    if (p === this.#savedProject || p === this.#autosaved) return;
+    try {
+      const store = await this.#store();
+      await store.writeAutosave(this.projectName, JSON.stringify(projectFile(this.projectName ?? "", this.versionNumber, this.versionNote, now(), p)));
+      if (this.projectName) await store.writeHistory(this.projectName, JSON.stringify(historyFile(this.history)));
+      this.#autosaved = p;
+      this.autosavedAt = now();
+      this.#remember();
+      this.#changed();
+    } catch (err) {
+      this.say(`Autosave could not write (${err instanceof Error ? err.message : String(err)}). Save with ⌘S.`, true);
+    }
+  }
+
+  /** ⌘S: update the open version, or ask for a name the first time. An older version is never
+   *  overwritten: saving over one makes a new version instead. */
+  async save(): Promise<void> {
+    if (this.projectName === null || this.versionFile === null) {
+      this.saveDialog = "first";
+      return this.#changed();
+    }
+    const store = await this.#store();
+    const info = await store.info(this.projectName);
+    const newest = info?.versions.at(-1)?.number ?? 0;
+    if (this.versionNumber < newest) return this.saveVersion("", null, `v${this.versionNumber} is an older version, so this was saved as a new one. `);
+    await store.updateVersion(this.projectName, this.versionFile, JSON.stringify(projectFile(this.projectName, this.versionNumber, this.versionNote, now(), this.project)));
+    await this.#afterSave(store);
+    this.say(`Saved ${this.versionFile}.`);
+  }
+
+  /** ⇧⌘S: a new version with an optional note. Versions are never overwritten. */
+  async saveVersion(note: string, name: string | null = null, prefix = ""): Promise<void> {
+    const store = await this.#store();
+    const projectName = this.projectName ?? name?.trim() ?? "";
+    if (this.projectName === null) {
+      const bad = checkProjectName(projectName);
+      if (bad) return this.say(bad, true);
+      const info = await store.info(projectName);
+      if (info && info.versions.length > 0) return this.say(`A project named ${projectName} already exists. Choose another name.`, true);
+    }
+    const info = await store.info(projectName);
+    const number = (info?.versions.at(-1)?.number ?? 0) + 1;
+    const file = versionFileName(projectName, number, note);
+    const text = JSON.stringify(projectFile(projectName, number, note.trim(), now(), this.project));
+    const refused = await store.writeNewVersion(projectName, file, text);
+    if (refused) return this.say(refused, true);
+    const wasUntitled = this.projectName === null;
+    this.projectName = projectName;
+    this.versionNumber = number;
+    this.versionFile = file;
+    this.versionNote = note.trim();
+    this.saveDialog = null;
+    if (wasUntitled) await store.deleteAutosave(null);
+    await this.#afterSave(store);
+    this.say(`${prefix}Saved ${file} as a new version. Older versions are kept.`);
+  }
+
+  async #afterSave(store: ProjectStore): Promise<void> {
+    await store.writeHistory(this.projectName!, JSON.stringify(historyFile(this.history)));
+    await store.deleteAutosave(this.projectName);
+    clearTimeout(this.#autosaveTimer);
+    this.#savedProject = this.project;
+    this.#autosaved = null;
+    this.autosavedAt = null;
+    this.#remember();
+  }
+
+  closeSaveDialog(): void {
+    this.saveDialog = null;
+    this.#changed();
+  }
+
+  openSaveDialog(): void {
+    this.saveDialog = this.projectName === null ? "first" : "version";
+    this.#changed();
+  }
+
+  async toggleProjects(open = !this.projectsOpen): Promise<void> {
+    this.projectsOpen = open;
+    if (open) this.projectList = await (await this.#store()).list();
+    this.#changed();
+  }
+
+  /** Switching projects saves first, so there is no "save changes?" question (p. 11). */
+  async #saveBeforeSwitch(): Promise<boolean> {
+    const st = this.saveState;
+    if (st === "saved" || st === "empty") return true;
+    if (this.projectName !== null) {
+      await this.save();
+      return true;
+    }
+    await this.#autosave();
+    return true;
+  }
+
+  async newProject(): Promise<void> {
+    await this.#saveBeforeSwitch();
+    await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
+    this.say("New project. ⌘S names and saves it.");
+  }
+
+  async openProject(name: string, file: string): Promise<void> {
+    if (name === this.projectName && file === this.versionFile && this.saveState === "saved") return this.say(`${file} is already open.`);
+    await this.#saveBeforeSwitch();
+    const store = await this.#store();
+    const text = await store.read(name, file);
+    if (text === null) return this.say(`${file} could not be read. Nothing was opened.`, true);
+    const r = parseProjectFile(text);
+    if (!r.ok) return this.say(r.reason, true);
+    await this.#load(r.value.project, name, r.value.number, file, r.value.note);
+    const notes: string[] = [];
+    const h = await store.readHistory(name);
+    if (h) {
+      const hr = parseHistory(h, this.project);
+      if (hr.ok) this.history = hr.value;
+    }
+    if (r.migrated.length) notes.push(`Brought forward from format ${r.migrated[0]} to ${this.project.format}; the file on disk is unchanged until you save.`);
+    const missing = await this.#loadSources();
+    if (missing) notes.push(`${missing} audio file${missing > 1 ? "s are" : " is"} missing from the Audio Library; those clips stay silent.`);
+    const info = await store.info(name);
+    const auto = info?.autosave ?? null;
+    const saved = info?.versions.find((v) => v.file === file)?.modified ?? 0;
+    if (auto !== null && auto > saved) {
+      const a = await store.readAutosave(name);
+      if (a) this.restoreOffer = { name, modified: a.modified, text: a.text };
+    }
+    this.projectsOpen = false;
+    this.#remember();
+    this.say(`Opened ${file}.${notes.length ? ` ${notes.join(" ")}` : ""}`);
+  }
+
+  /** Restore the autosave offered after a crash, as one step on top of the saved version. */
+  async restoreAutosave(): Promise<void> {
+    const offer = this.restoreOffer;
+    if (!offer) return;
+    this.restoreOffer = null;
+    const r = parseProjectFile(offer.text);
+    if (!r.ok) return this.say(r.reason, true);
+    if (offer.name !== null && (this.projectName !== offer.name || this.versionFile === null)) {
+      const store = await this.#store();
+      const info = await store.info(offer.name);
+      const v = info?.versions.find((x) => x.number === r.value.number) ?? info?.versions.at(-1);
+      if (v) await this.openProject(offer.name, v.file);
+      this.restoreOffer = null;
+    }
+    const restored = r.value.project;
+    if (offer.name === null || this.versionFile === null) {
+      await this.#load(restored, null, 0, null, "");
+      await this.#loadSources();
+      this.say("Restored the autosave. ⌘S names and saves it.");
+      return;
+    }
+    this.history.apply("Restore autosave", () => ({ ok: true, project: restored }), now());
+    await this.#loadSources();
+    this.say(`Restored the autosave of ${offer.name}. ⌘Z goes back to ${this.versionFile}.`);
+  }
+
+  async discardAutosave(): Promise<void> {
+    const offer = this.restoreOffer;
+    if (!offer) return;
+    this.restoreOffer = null;
+    const store = await this.#store();
+    await store.deleteAutosave(offer.name);
+    if (offer.name !== null && this.projectName !== offer.name) {
+      const last = Session.#lastSession();
+      const info = await store.info(offer.name);
+      const v = info?.versions.find((x) => x.file === last?.file) ?? info?.versions.at(-1);
+      if (v) return this.openProject(offer.name, v.file);
+    }
+    this.say("The autosave was discarded.");
+  }
+
+  /** Reopen last session: the version that was open last time. */
+  async reopenLast(): Promise<void> {
+    const last = Session.#lastSession();
+    if (!last?.name || !last.file) return this.say("There is no earlier session to reopen.", true);
+    await this.openProject(last.name, last.file);
+  }
+
+  /** Put a project in place of the current one: view, windows and audio start afresh. */
+  async #load(p: Project, name: string | null, number: number, file: string | null, note: string): Promise<void> {
+    if (this.playing) this.stop();
+    clearTimeout(this.#autosaveTimer);
+    for (const a of this.audio.values()) for (const b of a.channels) this.engine.free(b);
+    this.audio.clear();
+    this.peaks.clear();
+    this.files.clear();
+    this.auxAudio.clear();
+    this.#pendingAux.clear();
+    this.peaksVersion++;
+    this.#preview = null;
+    this.history = new History(p);
+    this.graph = new ProjectGraph(this.engine.version);
+    this.graph.sync(p);
+    this.projectName = name;
+    this.versionNumber = number;
+    this.versionFile = file;
+    this.versionNote = note;
+    this.#savedProject = file === null ? null : p;
+    this.#autosaved = null;
+    this.autosavedAt = null;
+    this.#watched = p;
+    this.view = { ...EMPTY_VIEW, pps: p.tracks.length ? fitPps(p.rate, projectLength(p), this.width) : EMPTY_VIEW.pps };
+    this.windows = [];
+    this.deskSelected = null;
+    this.recArmed = null;
+    this.pendingRide = null;
+    this.armed = new Set();
+    this.#scheduleRenders();
+    this.#changed();
+  }
+
+  /** Find each source in the Audio Library by its fingerprint and decode it. Returns how many are missing. */
+  async #loadSources(): Promise<number> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    let missing = 0;
+    for (const s of this.project.pool) {
+      if (this.audio.has(s.id)) continue;
+      const f = await w.byFingerprint(s.fingerprint);
+      const dec = f ? await w.decode(f.name, this.project.rate) : null;
+      if (!f || !dec || !dec.ok) {
+        missing++;
+        continue;
+      }
+      const ch = dec.audio.channels;
+      this.audio.set(s.id, { channels: ch.map((c) => this.engine.load(c)) });
+      this.#worker.postMessage({ type: "source", id: s.id, channels: ch } satisfies MixRequest);
+      this.peaks.set(s.id, computePeaks(ch));
+      this.files.set(s.id, f.name);
+    }
+    this.peaksVersion++;
+    this.#scheduleRenders();
+    this.#changed();
+    return missing;
   }
 
   /** Import files: each is copied into the Audio Library once and placed on a new channel. */

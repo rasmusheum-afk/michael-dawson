@@ -1,6 +1,6 @@
 # Project and workspace
 
-**Status:** Phase 3 in progress: the model (sources, channels, clips), Deck edits with refusals, and the undo model with History and the three-way merge are built and tested (`packages/project/src/{model,edits,history,merge}.ts`). Files, versions, autosave and migrations follow.
+**Status:** Phase 3 in progress: the model (sources, channels, clips), Deck edits with refusals, and the undo model with History and the three-way merge are built and tested (`packages/project/src/{model,edits,history,merge}.ts`). Files are built too: versions (⌘S, ⇧⌘S with a note), autosave 3 s after a change with restore after a crash, `.history.json`, the Projects panel (⌘O, ⌘N, Reopen last session), the remembered workspace folder, and the format 1 → 2 migration (`packages/project/src/file.ts`, `file.test.ts`; `tests/browser/projects.spec.ts`).
 **Sources:** draft pp. 2–3, 9–12, 23–24, 38; build prompt §6; revision plan, "Library roles".
 
 ## Purpose
@@ -39,7 +39,7 @@ Model fields (build prompt §6):
 
 ## Tests
 - Integer samples and exact joins at 44.1 and 48 kHz (`packages/project/src/samples.test.ts`). **Passing.**
-- Phase 3: an old-format project opens through its migration; autosave restores after a simulated crash; ⇧⌘S never overwrites a version.
+- Phase 3: an old-format project opens through its migration; autosave restores after a simulated crash; ⇧⌘S never overwrites a version. **Passing** (`file.test.ts`, `tests/browser/projects.spec.ts`).
 
 ## Gaps
 - Sample rate of a project: set at creation, stored, imports converted once (build prompt §16, provisional).

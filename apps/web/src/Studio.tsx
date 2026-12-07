@@ -35,6 +35,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   const deckBox = useRef<HTMLDivElement>(null);
   /** The Guide's name of the element under the pointer, for the notes card. */
   const pointer = useRef("");
+  // "Autosaved 12 s ago" counts on by itself.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => s.saveState === "autosaved" && tick((n) => n + 1), 5_000);
+    return () => clearInterval(id);
+  }, [s]);
   const [help, setHelp] = useState<{ help: Help | null; top: boolean }>({ help: null, top: false });
   useEffect(() => {
     let last = "";
@@ -144,6 +150,23 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (cmd) {
+        // ⌘S, ⇧⌘S, ⌘O, ⌘N: the project file (pp. 2–3, 11).
+        if (e.code === "KeyS") {
+          e.preventDefault();
+          if (e.shiftKey) s.openSaveDialog();
+          else void s.save();
+          return;
+        }
+        if (e.code === "KeyO") {
+          e.preventDefault();
+          void s.toggleProjects(true);
+          return;
+        }
+        if (e.code === "KeyN" && !e.altKey) {
+          e.preventDefault();
+          void s.newProject();
+          return;
+        }
         if (e.code === "KeyZ" && !e.shiftKey) s.undo();
         else if ((e.code === "KeyZ" && e.shiftKey) || e.code === "KeyY") s.redo();
         else if (e.code === "KeyX") deleteSelection(s);
@@ -219,6 +242,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
       <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
+        <button className="md-btn md-project" data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
+          <b>{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
+        </button>
         <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
           {(["deck", "desk"] as const).map((r) => (
             <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)}>{r === "deck" ? "Deck" : "Desk"}</button>
@@ -233,7 +259,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
-        <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
+        {s.pendingFolder ? (
+          <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
+        ) : <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>}
         <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
         <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
         <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
@@ -309,6 +337,19 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </form>
         )}
         {s.inputOpen && <InputPanel s={s} />}
+        {s.saveDialog && <SaveDialog s={s} />}
+        {s.projectsOpen && <ProjectsPanel s={s} />}
+        {s.restoreOffer && (
+          <div className="md-win md-glass md-restore" role="alertdialog" aria-label="Restore autosave" data-guide="restore" style={{ left: "50%", top: 90, transform: "translateX(-50%)" }}>
+            <div className="md-wbody">
+              <p>An autosave of <b>{s.restoreOffer.name ?? "an untitled project"}</b> from {new Date(s.restoreOffer.modified).toLocaleString()} was not saved as a version. Restore it?</p>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="md-btn md-primary" onClick={() => void s.restoreAutosave()}>Restore</button>
+                <button className="md-btn" onClick={() => void s.discardAutosave()}>Discard it</button>
+              </div>
+            </div>
+          </div>
+        )}
         {s.guideOn && <GuideCard help={help.help} top={help.top} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onClose={() => s.toggleGuide(false)} />}
         {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
         {s.sheetOpen && <ShortcutSheet onClose={() => s.toggleSheet(false)} />}
@@ -395,6 +436,88 @@ function InputPanel({ s }: { s: Session }) {
             <p className="md-export-note">Listen through the interface's own monitoring: the app does not play the input back.</p>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function saveWords(s: Session): string {
+  switch (s.saveState) {
+    case "saved":
+      return "Saved";
+    case "empty":
+      return "Not saved yet";
+    case "autosaved":
+      return `Autosaved ${Math.max(0, Math.round((Date.now() - (s.autosavedAt ?? Date.now())) / 1000))} s ago`;
+    default:
+      return "Unsaved changes";
+  }
+}
+
+/** ⇧⌘S (or the first ⌘S): a new version with an optional note; the first time also a name. */
+function SaveDialog({ s }: { s: Session }) {
+  const first = s.saveDialog === "first";
+  return (
+    <form
+      className="md-win md-glass md-export"
+      role="dialog"
+      aria-label={first ? "Save project" : "Save new version"}
+      data-guide="save-dialog"
+      style={{ left: "50%", top: 90, transform: "translateX(-50%)" }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.closeSaveDialog(); } }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = e.currentTarget.elements;
+        const name = first ? (f.namedItem("name") as HTMLInputElement).value : null;
+        void s.saveVersion((f.namedItem("note") as HTMLInputElement).value, name);
+      }}
+    >
+      <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
+        <b>{first ? "Save project" : `New version of ${s.projectName}`}</b>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="md-wb" aria-label="Close save" onClick={() => s.closeSaveDialog()}>×</button>
+      </header>
+      <div className="md-wbody md-export-body">
+        {first && <label style={{ display: "block", marginBottom: 8 }}>Name <input name="name" autoFocus aria-label="Project name" defaultValue="" style={{ width: "100%" }} /></label>}
+        <label style={{ display: "block", marginBottom: 8 }}>Note (optional) <input name="note" autoFocus={!first} aria-label="Version note" placeholder="shorter intro" style={{ width: "100%" }} /></label>
+        <p className="md-export-note">Saved in Projects/ in {s.workspace?.name ?? "private storage in this browser"}. Older versions are never overwritten.</p>
+        <button className="md-btn md-primary" type="submit">Save</button>
+      </div>
+    </form>
+  );
+}
+
+/** ⌘O: the projects in the workspace, each with its versions (p. 2, Project Browser). */
+function ProjectsPanel({ s }: { s: Session }) {
+  return (
+    <div className="md-win md-glass md-export" role="dialog" aria-label="Projects" data-guide="projects-panel" style={{ left: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); void s.toggleProjects(false); } }}>
+      <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
+        <b>Projects</b>
+        <span className="md-chip">{s.workspace?.name ?? "Private storage in this browser"}</span>
+        <span style={{ flex: 1 }} />
+        <button className="md-wb" aria-label="Close Projects" onClick={() => void s.toggleProjects(false)}>×</button>
+      </header>
+      <div className="md-wbody md-export-body">
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <button className="md-btn" onClick={() => void s.newProject()}>New project</button>
+          <button className="md-btn" onClick={() => void s.reopenLast()}>Reopen last session</button>
+          <button className="md-btn" onClick={() => s.openSaveDialog()}>Save new version</button>
+        </div>
+        {s.projectList.length === 0 && <p className="md-export-note">No saved projects here yet. ⌘S saves this one.</p>}
+        <ul className="md-projects">
+          {s.projectList.map((p) => (
+            <li key={p.name}>
+              <b>{p.name}</b> <span className="md-state">{p.versions.length} version{p.versions.length === 1 ? "" : "s"} · edited {new Date(p.edited).toLocaleString()}</span>
+              <ul>
+                {[...p.versions].reverse().map((v) => (
+                  <li key={v.file}>
+                    <button className="md-linkish" aria-current={s.projectName === p.name && s.versionFile === v.file ? "true" : undefined} onClick={() => void s.openProject(p.name, v.file)}>{v.file.replace(/\.json$/, "")}</button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

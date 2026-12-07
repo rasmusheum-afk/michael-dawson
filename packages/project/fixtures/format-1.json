@@ -1,0 +1,22 @@
+{
+  "kind": "michael-dawson-project",
+  "name": "Old song",
+  "number": 1,
+  "note": "",
+  "saved": 1764000000000,
+  "project": {
+    "format": 1,
+    "engine": 1,
+    "rate": 48000,
+    "pool": [{ "id": "s1", "name": "Bass", "fingerprint": "ab12", "length": 192000, "channels": 1 }],
+    "tracks": [
+      {
+        "id": "t2", "name": "Bass", "hue": 0, "gain": 1, "pan": 0, "mute": false, "solo": false,
+        "clips": [{ "id": "c3", "name": "Bass", "source": "s1", "sourceStart": 0, "start": 0, "length": 96000, "gain": 1, "fadeIn": null, "fadeOut": 480 }]
+      }
+    ],
+    "ho": [],
+    "version": 3,
+    "nextId": 4
+  }
+}

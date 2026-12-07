@@ -71,6 +71,20 @@ export class History {
     this.#present = project;
   }
 
+  /** Everything needed to rebuild this history (for .history.json). */
+  state(): { readonly count: number; readonly done: readonly Entry[]; readonly undone: readonly { readonly entry: Entry; readonly after: Project }[] } {
+    return { count: this.#count, done: [...this.#done], undone: [...this.#undone] };
+  }
+
+  /** Rebuild a history saved with state(), around the project as it was saved. */
+  static restore(present: Project, s: { readonly count: number; readonly done: readonly Entry[]; readonly undone: readonly { readonly entry: Entry; readonly after: Project }[] }): History {
+    const h = new History(present);
+    h.#count = s.count;
+    h.#done = [...s.done];
+    h.#undone = [...s.undone];
+    return h;
+  }
+
   get project(): Project {
     return this.#present;
   }

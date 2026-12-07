@@ -1,0 +1,273 @@
+// Project files (docs/spec/systems/project.md; build prompt §6; draft pp. 2–3, 9–11).
+// A file holds the recipe, never audio. Anything read from disk is narrowed here into the
+// model's types; an older format is brought forward by its migration; a file from a newer
+// app is refused in plain words and nothing changes.
+import { History, type Entry } from "./history.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Track } from "./model.ts";
+import { samples } from "./samples.ts";
+
+export const FILE_KIND = "michael-dawson-project";
+
+/** What a saved version holds. */
+export interface ProjectFile {
+  readonly kind: typeof FILE_KIND;
+  readonly name: string;
+  /** Which version of the project this is (1, 2, …). */
+  readonly number: number;
+  readonly note: string;
+  /** Milliseconds since 1970 when it was written (from the caller). */
+  readonly saved: number;
+  readonly project: Project;
+}
+
+export type Parsed<T> = { readonly ok: true; readonly value: T; readonly migrated: readonly number[] } | { readonly ok: false; readonly reason: string };
+
+class Bad extends Error {}
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown, what: string): Obj => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${what} is not an object.`);
+  return v as Obj;
+};
+const arr = (v: unknown, what: string): unknown[] => {
+  if (!Array.isArray(v)) throw new Bad(`${what} is not a list.`);
+  return v;
+};
+const str = (v: unknown, what: string): string => {
+  if (typeof v !== "string") throw new Bad(`${what} is not text.`);
+  return v;
+};
+const num = (v: unknown, what: string): number => {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new Bad(`${what} is not a number.`);
+  return v;
+};
+const int = (v: unknown, what: string): number => {
+  const n = num(v, what);
+  if (!Number.isSafeInteger(n)) throw new Bad(`${what} is not a whole number.`);
+  return n;
+};
+const bool = (v: unknown, what: string): boolean => {
+  if (typeof v !== "boolean") throw new Bad(`${what} is not true or false.`);
+  return v;
+};
+const pos = (v: unknown, what: string) => {
+  const n = int(v, what);
+  if (n < 0) throw new Bad(`${what} is below zero.`);
+  return samples(n);
+};
+const oneOf = <T extends string>(v: unknown, options: readonly T[], what: string): T => {
+  if (typeof v !== "string" || !(options as readonly string[]).includes(v)) throw new Bad(`${what} is not one of ${options.join(", ")}.`);
+  return v as T;
+};
+
+const BANDS: readonly BandKind[] = ["lowpass", "highpass", "peaking", "lowshelf", "highshelf"];
+
+function source(v: unknown, i: number): Source {
+  const o = obj(v, `Source ${i + 1}`);
+  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length: pos(o.length, "A source length"), channels: int(o.channels, "A channel count") };
+}
+
+function clip(v: unknown): Clip {
+  const o = obj(v, "A clip");
+  const fade = (x: unknown, w: string) => (x === null ? null : pos(x, w));
+  return {
+    id: str(o.id, "A clip id"),
+    name: str(o.name, "A clip name"),
+    source: str(o.source, "A clip's source"),
+    sourceStart: pos(o.sourceStart, "A clip's source start"),
+    start: pos(o.start, "A clip's start"),
+    length: pos(o.length, "A clip's length"),
+    gain: num(o.gain, "A clip's gain"),
+    fadeIn: fade(o.fadeIn, "A fade-in"),
+    fadeOut: fade(o.fadeOut, "A fade-out"),
+  };
+}
+
+function band(v: unknown): EqBand {
+  const o = obj(v, "An EQ band");
+  return { kind: oneOf(o.kind, BANDS, "A band shape"), freq: num(o.freq, "A band frequency"), q: num(o.q, "A band Q"), gainDb: num(o.gainDb, "A band gain"), on: bool(o.on, "A band switch") };
+}
+
+function node(v: unknown): CurveNode {
+  const o = obj(v, "A curve node");
+  return { in: num(o.in, "A curve node's input"), out: num(o.out, "A curve node's output") };
+}
+
+function module(v: unknown): Module {
+  const o = obj(v, "A module");
+  const id = str(o.id, "A module id");
+  const bypass = bool(o.bypass, "A module's bypass");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb"] as const, "A module kind");
+  if (kind === "eq") return { id, kind, bypass, bands: arr(o.bands, "EQ bands").map(band) };
+  if (kind === "comp") {
+    return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, ["momentary", "short-term"] as const, "The measure") };
+  }
+  return { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
+}
+
+function send(v: unknown): Send {
+  const o = obj(v, "A send");
+  return { aux: str(o.aux, "A send's aux"), db: num(o.db, "A send level") };
+}
+
+function point(v: unknown): LanePoint {
+  const o = obj(v, "A lane point");
+  return { at: pos(o.at, "A lane point's time"), db: num(o.db, "A lane point's level") };
+}
+
+function lane(v: unknown): Lane {
+  const o = obj(v, "A lane");
+  return { id: str(o.id, "A lane id"), target: oneOf(o.target, ["fader"] as const, "A lane target"), passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass") };
+}
+
+function track(v: unknown): Track {
+  const o = obj(v, "A channel");
+  const u = obj(o.utility, "Utility");
+  return {
+    id: str(o.id, "A channel id"),
+    name: str(o.name, "A channel name"),
+    hue: int(o.hue, "A channel colour"),
+    gain: num(o.gain, "A channel gain"),
+    pan: num(o.pan, "A pan"),
+    mute: bool(o.mute, "Mute"),
+    solo: bool(o.solo, "Solo"),
+    utility: { db: num(u.db, "Utility gain"), bypass: bool(u.bypass, "Utility bypass") },
+    modules: arr(o.modules, "Modules").map(module),
+    sends: arr(o.sends, "Sends").map(send),
+    lanes: arr(o.lanes, "Lanes").map(lane),
+    clips: arr(o.clips, "Clips").map(clip),
+  };
+}
+
+/** Format 1 → 2: strips gain Utility, modules, sends and lanes; the project gains auxes. */
+function from1(o: Obj): Obj {
+  const tracks = arr(o.tracks, "Channels").map((t) => ({ utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], ...obj(t, "A channel") }));
+  return { ...o, format: 2, tracks, auxes: o.auxes ?? [] };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1 };
+
+/** Narrow a project read from disk, migrating it to the current format first. */
+export function parseProject(v: unknown): Parsed<Project> {
+  try {
+    let o = obj(v, "The project");
+    let format = int(o.format, "The format");
+    if (format > PROJECT_FORMAT) return { ok: false, reason: `This project was saved by a newer version of the app (format ${format}; this one reads up to ${PROJECT_FORMAT}). Nothing was opened.` };
+    const migrated: number[] = [];
+    while (format < PROJECT_FORMAT) {
+      const step = MIGRATIONS[format];
+      if (!step) return { ok: false, reason: `There is no way to bring format ${format} forward. Nothing was opened.` };
+      o = step(o);
+      migrated.push(format);
+      format = int(o.format, "The format");
+    }
+    const rate = int(o.rate, "The sample rate");
+    if (rate < 8_000 || rate > 384_000) throw new Bad(`The sample rate ${rate} Hz is out of range.`);
+    const project: Project = {
+      format,
+      engine: int(o.engine, "The engine version"),
+      rate,
+      pool: arr(o.pool, "The pool").map(source),
+      tracks: arr(o.tracks, "Channels").map(track),
+      auxes: arr(o.auxes, "Auxes").map(track),
+      ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
+      version: int(o.version, "The version counter"),
+      nextId: int(o.nextId, "The next id"),
+    };
+    return { ok: true, value: project, migrated };
+  } catch (err) {
+    if (err instanceof Bad) return { ok: false, reason: `The project file is damaged: ${err.message} Nothing was opened.` };
+    throw err;
+  }
+}
+
+export function projectFile(name: string, number: number, note: string, saved: number, project: Project): ProjectFile {
+  return { kind: FILE_KIND, name, number, note, saved, project };
+}
+
+export function parseProjectFile(text: string): Parsed<ProjectFile> {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "The project file is not readable JSON. Nothing was opened." };
+  }
+  try {
+    const o = obj(v, "The file");
+    if (o.kind !== FILE_KIND) return { ok: false, reason: "That file is not a Michael Dawson project. Nothing was opened." };
+    const p = parseProject(o.project);
+    if (!p.ok) return p;
+    return { ok: true, value: projectFile(str(o.name, "The project name"), int(o.number, "The version number"), str(o.note, "The note"), num(o.saved, "The save time"), p.value), migrated: p.migrated };
+  } catch (err) {
+    if (err instanceof Bad) return { ok: false, reason: `The project file is damaged: ${err.message} Nothing was opened.` };
+    throw err;
+  }
+}
+
+/** "Song A — v2.json", or "Song A — v2 (shorter intro).json" with a note. */
+export function versionFileName(name: string, number: number, note: string): string {
+  const clean = note.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return `${name} — v${number}${clean ? ` (${clean})` : ""}.json`;
+}
+
+/** The version number in a file name made by versionFileName, or null. */
+export function versionOf(name: string, file: string): number | null {
+  if (!file.startsWith(`${name} — v`) || !file.endsWith(".json")) return null;
+  const m = /^(\d+)(?: \(.*\))?\.json$/.exec(file.slice(name.length + 4));
+  return m ? Number(m[1]) : null;
+}
+
+/** A project name that can be a folder name. */
+export function checkProjectName(name: string): string | null {
+  const n = name.trim();
+  if (!n) return "Give the project a name.";
+  if (n.startsWith(".")) return "A project name cannot start with a dot.";
+  if (/[\\/:*?"<>|]/.test(n)) return 'A project name cannot hold \\ / : * ? " < > |.';
+  if (n.length > 80) return "Keep the name under 80 characters.";
+  return null;
+}
+
+/** The history file (.history.json): every step with the project before it, so undo survives
+ *  closing the project (p. 11). */
+export interface HistoryFile {
+  readonly kind: "michael-dawson-history";
+  /** The project the history leads to; the history is used only with this exact project. */
+  readonly present: Project;
+  readonly count: number;
+  readonly done: readonly Entry[];
+  readonly undone: readonly { readonly entry: Entry; readonly after: Project }[];
+}
+
+export function parseHistory(text: string, present: Project): Parsed<History> {
+  try {
+    const o = obj(JSON.parse(text), "The history");
+    if (o.kind !== "michael-dawson-history") throw new Bad("It is not a history file.");
+    const migrated = new Set<number>();
+    const proj = (v: unknown) => {
+      const p = parseProject(v);
+      if (!p.ok) throw new Bad(p.reason);
+      for (const m of p.migrated) migrated.add(m);
+      return p.value;
+    };
+    const entry = (v: unknown): Entry => {
+      const e = obj(v, "A step");
+      const label = str(e.label, "A step's label");
+      return { id: str(e.id, "A step id"), label, category: oneOf(e.category, ["Edits", "Timing", "Takes", "Fades & level", "Crossfades", "Groups"] as const, "A step's category"), time: num(e.time, "A step's time"), before: proj(e.before), listed: bool(e.listed, "A step's listing"), channels: arr(e.channels, "A step's channels").map((c) => str(c, "A channel id")) };
+    };
+    if (JSON.stringify(proj(o.present)) !== JSON.stringify(present)) return { ok: false, reason: "The saved history belongs to another state of the project, so the project opened without it." };
+    const done = arr(o.done, "Steps").map(entry);
+    const undone = arr(o.undone, "Undone steps").map((u) => {
+      const x = obj(u, "An undone step");
+      return { entry: entry(x.entry), after: proj(x.after) };
+    });
+    return { ok: true, value: History.restore(present, { count: int(o.count, "The step count"), done, undone }), migrated: [...migrated] };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { ok: false, reason: "The history file is not readable JSON; the project opened without its history." };
+    if (err instanceof Bad) return { ok: false, reason: `The history file is damaged (${err.message}); the project opened without its history.` };
+    throw err;
+  }
+}
+
+export function historyFile(h: History): HistoryFile {
+  return { kind: "michael-dawson-history", present: h.project, ...h.state() };
+}

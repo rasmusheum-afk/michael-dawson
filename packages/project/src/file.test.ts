@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { addSource, addTrack, placeClip } from "./edits.ts";
+import { checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, versionOf } from "./file.ts";
+import { History } from "./history.ts";
+import { createProject, PROJECT_FORMAT, type Project } from "./model.ts";
+import { setFaderDb } from "./desk.ts";
+
+function sample(): Project {
+  const s = addSource(createProject(48_000), { name: "Bass", fingerprint: "ab12", length: 192_000 as never, channels: 1 });
+  if (!s.ok) throw new Error(s.reason);
+  const t = addTrack(s.project, "Bass");
+  if (!t.ok) throw new Error(t.reason);
+  const c = placeClip(t.project, t.id!, s.id!, 0);
+  if (!c.ok) throw new Error(c.reason);
+  const f = setFaderDb(c.project, t.id!, -6);
+  if (!f.ok) throw new Error(f.reason);
+  return f.project;
+}
+
+describe("project files", () => {
+  it("round-trips a project exactly", () => {
+    const p = sample();
+    const text = JSON.stringify(projectFile("Song", 2, "intro", 1, p));
+    const r = parseProjectFile(text);
+    expect(r.ok && r.value.project).toEqual(p);
+    expect(r.ok && r.migrated).toEqual([]);
+  });
+
+  it("opens a format-1 project through its migration", () => {
+    const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([1]);
+    expect(r.value.project.format).toBe(PROJECT_FORMAT);
+    const t = r.value.project.tracks[0]!;
+    expect(t.utility).toEqual({ db: 0, bypass: false });
+    expect([t.modules, t.sends, t.lanes, r.value.project.auxes]).toEqual([[], [], [], []]);
+    expect(t.clips[0]!.fadeOut).toBe(480);
+  });
+
+  it("refuses a newer format and a damaged file in plain words", () => {
+    const p = { ...sample(), format: PROJECT_FORMAT + 1 };
+    const r = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, p)));
+    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/newer version of the app/) });
+    const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, sample())));
+    bad.project.tracks[0].clips[0].start = 1.5;
+    expect(parseProjectFile(JSON.stringify(bad))).toEqual({ ok: false, reason: "The project file is damaged: A clip's start is not a whole number. Nothing was opened." });
+    expect(parseProjectFile("{").ok).toBe(false);
+    expect(parseProjectFile(JSON.stringify({ kind: "other" }))).toEqual({ ok: false, reason: "That file is not a Michael Dawson project. Nothing was opened." });
+  });
+
+  it("names versions and reads the number back", () => {
+    expect(versionFileName("Song A", 2, "shorter intro")).toBe("Song A — v2 (shorter intro).json");
+    expect(versionFileName("Song A", 1, "")).toBe("Song A — v1.json");
+    expect(versionFileName("Song A", 3, "a/b: c")).toBe("Song A — v3 (a b c).json");
+    expect(versionOf("Song A", "Song A — v12 (x).json")).toBe(12);
+    expect(versionOf("Song A", "Song A — v2.json")).toBe(2);
+    expect(versionOf("Song A", "Song AB — v2.json")).toBeNull();
+    expect(versionOf("Song A", ".autosave.json")).toBeNull();
+    expect(checkProjectName(" ")).toBe("Give the project a name.");
+    expect(checkProjectName("a/b")).not.toBeNull();
+    expect(checkProjectName("Song A")).toBeNull();
+  });
+
+  it("keeps undo and redo across saving the history", () => {
+    const h = new History(createProject(48_000));
+    h.apply("Add channel", (p) => addTrack(p, "One"), 1);
+    h.apply("Add channel", (p) => addTrack(p, "Two"), 2);
+    h.undo();
+    const text = JSON.stringify(historyFile(h));
+    const r = parseHistory(text, h.project);
+    if (!r.ok) throw new Error(r.reason);
+    const g = r.value;
+    expect(g.project.tracks.map((t) => t.name)).toEqual(["One"]);
+    g.redo();
+    expect(g.project.tracks.map((t) => t.name)).toEqual(["One", "Two"]);
+    g.undo();
+    g.undo();
+    expect(g.project.tracks).toEqual([]);
+    // New steps keep counting from where the saved history stopped.
+    g.apply("Add channel", (p) => addTrack(p, "Three"), 3);
+    expect(g.entries.at(-1)!.id).toBe("h3");
+  });
+});
+
+describe("the history file", () => {
+  it("is used only with the project it leads to", () => {
+    const h = new History(createProject(48_000));
+    h.apply("Add channel", (p) => addTrack(p, "One"), 1);
+    const text = JSON.stringify(historyFile(h));
+    const other = addTrack(h.project, "Two");
+    if (!other.ok) throw new Error(other.reason);
+    expect(parseHistory(text, other.project)).toEqual({ ok: false, reason: "The saved history belongs to another state of the project, so the project opened without it." });
+  });
+});

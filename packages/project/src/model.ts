@@ -4,7 +4,9 @@
 // the untouched parts, so a history snapshot costs little.
 import { samples, type Samples } from "./samples.ts";
 
-export const PROJECT_FORMAT = 1;
+/** Format 2 (Phase 3) adds the Desk: Utility, modules, sends and lanes on each strip, and auxes.
+ *  Every change adds a migration in file.ts and a test that loads the previous format. */
+export const PROJECT_FORMAT = 2;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {

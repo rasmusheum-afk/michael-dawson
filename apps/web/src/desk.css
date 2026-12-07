@@ -156,3 +156,9 @@
 .md-tour-list li.md-done button::after { content: " ✓"; }
 .md-linkish { background: none; border: 0; padding: 2px 0; color: var(--md-text); font: inherit; text-align: left; cursor: pointer; }
 .md-linkish:disabled { cursor: default; }
+.md-project { font-weight: 400; }
+.md-projects { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow: auto; font-size: 13px; }
+.md-projects > li { margin-bottom: 8px; }
+.md-projects ul { list-style: none; padding-left: 12px; margin: 2px 0 0; }
+.md-projects button[aria-current="true"] { color: var(--md-blue); }
+.md-restore { width: 460px; z-index: 65; }
