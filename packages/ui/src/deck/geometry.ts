@@ -29,9 +29,11 @@ export interface DeckView {
   /** A highlighted area: a span in samples over channels by index. */
   readonly area: { readonly from: number; readonly to: number; readonly first: number; readonly last: number } | null;
   readonly playhead: number;
+  /** The set tier shown and picked in, 1 to 9 (p. 33). View state: never part of a snapshot. */
+  readonly tier: number;
 }
 
-export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0 };
+export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0, tier: 1 };
 
 export function rowH(p: Project, v: DeckView, i: number): number {
   const id = p.tracks[i]?.id;

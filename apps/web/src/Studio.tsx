@@ -187,6 +187,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.pasteTileSettings();
           return;
         }
+        // ⌘G makes a set, ⇧⌘G breaks it (p. 33).
+        if (e.code === "KeyG" && s.room === "deck") {
+          e.preventDefault();
+          if (e.shiftKey) s.breakSet();
+          else s.makeSet();
+          return;
+        }
         if (e.code === "KeyZ" && !e.shiftKey) s.undo();
         else if ((e.code === "KeyZ" && e.shiftKey) || e.code === "KeyY") s.redo();
         else if (e.code === "KeyX") deleteSelection(s);
@@ -205,6 +212,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (s.room === "desk" && (e.code === "Delete" || e.code === "Backspace")) return;
+      // 1 to 9 switch the set tier (p. 33).
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      if (s.room === "deck" && digit && !e.altKey && !e.shiftKey) {
+        s.setTier(Number(digit[1]));
+        e.preventDefault();
+        return;
+      }
       // ↑ ↓ try the strip's other takes; with no strip they keep scrolling the page (p. 30).
       if (s.room === "deck" && (e.code === "ArrowUp" || e.code === "ArrowDown") && !e.altKey && !e.shiftKey) {
         if (s.stepTake(e.code === "ArrowDown" ? 1 : -1)) e.preventDefault();
@@ -333,6 +347,19 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onTrack={(id, patch) => s.setTrack(id, patch)}
           recArmed={s.recArmed}
           onArmRecord={(id) => void s.armRecord(id)}
+          onTier={(n) => s.setTier(n)}
+          onChip={(id) => {
+            const sel = s.view.selectedClips;
+            if (id === "take") s.stepTake(1);
+            else if (id === "set") s.makeSet();
+            else if (id === "break") s.breakSet();
+            else if (id === "rename") s.startNaming();
+            else if (id === "jump") s.jumpToSetTier();
+            else if (id === "original" && sel[0]) s.originalBack(sel[0]);
+            else if (id === "punch") void s.punch();
+          }}
+          naming={s.namingSet ? { id: s.namingSet, name: s.project.sets.find((x) => x.id === s.namingSet)?.name ?? "" } : null}
+          onName={(n) => (n === null ? s.stopNaming() : s.nameSet(s.namingSet!, n))}
         />
         )}
         {s.historyOpen && (

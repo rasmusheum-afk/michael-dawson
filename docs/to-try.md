@@ -2,6 +2,11 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, sets:** click a clip, ⇧-click clips on two other channels, press ⌘G and type a name.
+  Press 1 and 2 to switch tiers and click a member in each. Highlight an area across channels and
+  press ⌘G. **Listen for:** nothing changes in the sound when an area becomes a set (the cuts are
+  joins). **Try:** whether the strip of options above the selection gets in the way.
+
 - **Phase 4, takes and comping:** arm a channel with a guide on it and punch in twice over the
   same bars (⇧R). The channel header reads "2 takes · ↑ ↓". Highlight one bar on it and press ↓
   and ↑: each press plays that bar with the next take, then Original. Do the next bar the same way.

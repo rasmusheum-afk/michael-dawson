@@ -3,7 +3,7 @@
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -85,6 +85,13 @@ function clip(v: unknown): Clip {
   };
 }
 
+function clipSet(v: unknown): ClipSet {
+  const o = obj(v, "A set");
+  const tier = int(o.tier, "A set tier");
+  if (tier < 2 || tier > 9) throw new Bad(`A set tier must be 2 to 9, got ${tier}.`);
+  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")) };
+}
+
 function take(v: unknown): Take {
   const o = obj(v, "A take");
   const f = obj(o.fence, "A take's fence");
@@ -164,12 +171,13 @@ function from2(o: Obj): Obj {
   return { ...o, format: 3, tracks: arr(o.tracks, "Channels").map(withOffsets), auxes: arr(o.auxes, "Auxes").map(withOffsets) };
 }
 
-/** Format 3 → 4: take families and takes put in (p. 30). Sources join no family, sit at time 0
- *  and are not synced; channels use no family and hold no takes, so everything sounds as before. */
+/** Format 3 → 4: take families and takes put in (p. 30), and sets of clips (p. 33). Sources join
+ *  no family, sit at time 0 and are not synced; channels use no family and hold no takes; there
+ *  are no sets. Everything sounds as before. */
 function from3(o: Obj): Obj {
   const withTakes = (t: unknown) => ({ family: null, takes: [], ...obj(t, "A channel") });
   const pool = arr(o.pool, "Sources").map((x) => ({ family: null, origin: 0, syncOffset: 0, synced: false, ...obj(x, "A source") }));
-  return { ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
+  return { sets: [], ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
 }
 
 const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3 };
@@ -197,6 +205,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       pool: arr(o.pool, "The pool").map(source),
       tracks: arr(o.tracks, "Channels").map(track),
       auxes: arr(o.auxes, "Auxes").map(track),
+      sets: arr(o.sets, "Sets").map(clipSet),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

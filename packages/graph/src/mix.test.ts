@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, putTake, setFade, stepTake, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, putTake, setFade, setFromArea, stepTake, trimEnd, trimStart, type Edit, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { resolveTrack } from "@md/project";
 
@@ -152,6 +152,17 @@ describe("overlaps", () => {
     expect(third.fadeIn).toBe(8_000);
     expect(third.fadeInShape).toBe("root");
     expect(first.fadeOut).toBe(8_000);
+  });
+
+  it("a set made from an area plays bit-for-bit as before (p. 34)", () => {
+    const { p: one, sources } = setup();
+    const t = addTrack(one, "Keys");
+    const base = ok(placeClip(ok(t), t.ok ? t.id! : "", one.pool[0]!.id, 4_800));
+    const q = ok(setFromArea(base, 0, 1, 24_000, 48_000, 1));
+    expect(q.tracks.map((x) => x.clips.length)).toEqual([3, 3]);
+    const a = renderMix(engine, base, sources, 0, RATE * 2).l;
+    const b = renderMix(engine, q, sources, 0, RATE * 2).l;
+    expect(bits(b)).toBe(bits(a));
   });
 
   describe("takes put into a channel (pp. 30–31)", () => {

@@ -198,6 +198,80 @@ test("pulls a fade's ends in either direction and slides its ramp, reading out m
   await expect(page.getByTestId("status")).toHaveText(/no audio before that point|before zero/);
 });
 
+test("makes a set across channels, names it, picks it in its tier, and breaks it (pp. 33–34)", async ({ page }) => {
+  await importTwo(page);
+  const [[bass], [keys]] = (await clips(page)) as [[Clip], [Clip]];
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const gb = await geometry(page, bass.id);
+  const gk = await geometry(page, keys.id);
+  const sets = () => page.evaluate(() => (window as unknown as { mdSession: { project: { sets: { name: string; tier: number; ids: string[] }[] } } }).mdSession.project.sets);
+  const selected = () => page.evaluate(() => (window as unknown as { mdSession: { view: { selectedClips: string[] } } }).mdSession.view.selectedClips);
+
+  // Click Bass, ⇧-click the lower half of Keys: both are selected and the strip offers Make set.
+  await page.mouse.click(box.x + gb.x0 + 80, box.y + gb.top + 20);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(box.x + gk.x0 + 80, box.y + gk.top + 45);
+  await page.keyboard.up("Shift");
+  expect(await selected()).toEqual([bass.id, keys.id]);
+  const strip = page.getByTestId("context-strip");
+  await expect(strip.getByRole("button", { name: /Make set/ })).toBeVisible();
+
+  // ⌘G: a set in tier 2, and the strip asks for its name with the suggestion selected.
+  await page.keyboard.press("ControlOrMeta+g");
+  const name = page.getByTestId("set-name");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("Set 1");
+  await page.keyboard.type("Chorus");
+  await page.keyboard.press("Enter");
+  expect(await sets()).toEqual([{ id: expect.any(String), name: "Chorus", tier: 2, ids: [bass.id, keys.id] }]);
+  // Making and naming it is one undo step.
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel)).toBe("Make set · Chorus");
+  await expect(page.getByRole("button", { name: "Tier 2, 1 set" })).toHaveAttribute("aria-pressed", "true");
+  await expect(strip.getByRole("button", { name: /Chorus/ })).toBeVisible();
+
+  // In tier 2 a click picks up the whole set; in tier 1 just the clip.
+  await page.keyboard.press("Escape");
+  await page.mouse.click(box.x + gb.x0 + 80, box.y + gb.top + 20);
+  expect(await selected()).toEqual([bass.id, keys.id]);
+  await page.keyboard.press("1");
+  await expect(page.getByTestId("status")).toHaveText("Tier 1: every clip on its own.");
+  await page.mouse.click(box.x + gb.x0 + 80, box.y + gb.top + 20);
+  expect(await selected()).toEqual([bass.id]);
+
+  // Back in tier 2, ⇧⌘G breaks it; ⌘Z brings it back.
+  await page.getByRole("button", { name: "Tier 2, 1 set" }).click();
+  await expect(page.getByTestId("status")).toHaveText("Tier 2: Chorus (2 clips).");
+  await page.mouse.click(box.x + gb.x0 + 80, box.y + gb.top + 20);
+  await page.keyboard.press("ControlOrMeta+Shift+g");
+  expect(await sets()).toEqual([]);
+  await expect(page.getByTestId("status")).toHaveText("Break set · Chorus. ⌘Z undoes.");
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await sets()).map((x) => x.name)).toEqual(["Chorus"]);
+});
+
+test("⌘G on an area across channels cuts at its edges and sets the pieces inside (p. 34)", async ({ page }) => {
+  await importTwo(page);
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const [[bass]] = (await clips(page)) as [[Clip]];
+  const g = await geometry(page, bass.id);
+  // Drag an area in the upper half from Bass down into Keys.
+  await page.mouse.move(box.x + g.x0 + 60, box.y + g.top + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x0 + 160, box.y + g.top + 66 + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId("context-strip").getByRole("button", { name: /Make set/ })).toBeVisible();
+  await page.getByTestId("context-strip").getByRole("button", { name: /Make set/ }).click();
+  await expect(page.getByTestId("set-name")).toBeFocused();
+  await page.keyboard.press("Escape"); // keeps the suggestion
+  const all = await clips(page);
+  expect(all.map((t) => t.length)).toEqual([3, 3]);
+  const s = await page.evaluate(() => (window as unknown as { mdSession: { project: { sets: { name: string; ids: string[] }[] } } }).mdSession.project.sets);
+  expect(s.map((x) => [x.name, x.ids.length])).toEqual([["Set 1", 2]]);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel)).toBe("Make set");
+});
+
 test("a refusal says why and changes nothing", async ({ page }) => {
   await importTwo(page);
   await page.keyboard.press("Delete");

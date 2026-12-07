@@ -1,6 +1,6 @@
 // The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
-import { clipEnd, MICRO_FADE_MS, type Clip, type Project } from "@md/project";
+import { clipEnd, MICRO_FADE_MS, setOf, type Clip, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
@@ -45,6 +45,14 @@ export interface PaintInput {
   readonly palette: Palette;
   /** A grid line a dragged edge will land on, drawn dashed with its bar.beat (p. 21). */
   readonly ghost?: number | null;
+}
+
+/** Set colours, used in turn by each set's place among the project's sets (p. 33). The blue that
+ *  marks hovered mates and selections is left out, so a set never wears it. */
+export function setColour(p: Project, setId: string, c: Palette): string {
+  const colours = c.hues.filter((h) => h.toLowerCase() !== c.select.toLowerCase());
+  const i = p.sets.findIndex((s) => s.id === setId);
+  return colours[Math.max(0, i) % colours.length]!;
 }
 
 function alpha(hex: string, a: number): string {
@@ -116,6 +124,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   }
   g.fillStyle = c.text3;
   g.fillText("fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2);
+
+  // Pointing at a member of a set outlines its mates in blue (p. 33).
+  const hoverClip = "clip" in d.hover && typeof d.hover.clip === "string" ? d.hover.clip : null;
+  const hoverSet = hoverClip && v.tier > 1 ? setOf(p, hoverClip, v.tier) : null;
+  const mates = new Set(hoverSet ? hoverSet.ids.filter((x) => x !== hoverClip) : []);
 
   // Clips, in paint order (placed last on top).
   const fadeVisible = v.pps >= 36;
@@ -209,6 +222,42 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.strokeStyle = selected ? c.text : isTake ? hue : alpha(hue, 0.6);
       g.lineWidth = selected ? 2.2 : isTake ? 1.6 : 1;
       g.stroke();
+      // Sets in a tier above 1 (p. 33): members wear their set's colour, the rest are veiled.
+      if (v.tier > 1 && !isTake) {
+        const set = setOf(p, clip.id, v.tier);
+        if (set) {
+          const col = setColour(p, set.id, c);
+          roundRect(g, x0, cy, x1 - x0, ch, 5);
+          g.strokeStyle = mates.has(clip.id) ? c.select : col;
+          g.lineWidth = 1.8;
+          g.stroke();
+          g.fillStyle = col;
+          g.fillRect(x0 + 2, cy, Math.max(0, x1 - x0 - 4), 4);
+          if (selected) {
+            // The selection stays visible over the set's colour.
+            roundRect(g, x0 - 2, cy - 2, x1 - x0 + 4, ch + 4, 6);
+            g.strokeStyle = c.text;
+            g.lineWidth = 2.2;
+            g.stroke();
+          }
+          // The first member on each channel carries the set's name.
+          const first = track.clips.filter((x) => set.ids.includes(x.id)).sort((a, b) => a.start - b.start)[0];
+          if (first?.id === clip.id && x1 - x0 > 30) {
+            g.font = "bold 10px system-ui, sans-serif";
+            const tw = Math.min(g.measureText(set.name).width + 10, x1 - x0 - 8);
+            roundRect(g, x1 - tw - 4, cy + 6, tw, 14, 7);
+            g.fillStyle = col;
+            g.fill();
+            g.fillStyle = c.bg;
+            g.textBaseline = "middle";
+            g.fillText(set.name, x1 - tw + 1, cy + 13, tw - 10);
+          }
+        } else {
+          roundRect(g, x0, cy, x1 - x0, ch, 5);
+          g.fillStyle = alpha(c.surface1, 0.5);
+          g.fill();
+        }
+      }
       // Label (a chip on a take) and gain pill.
       if (x1 - x0 > 46) {
         g.font = "bold 10.5px system-ui, sans-serif";

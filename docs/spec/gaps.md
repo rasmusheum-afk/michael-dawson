@@ -163,3 +163,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - **Original back** as a chip waits for the context strip; ↑ to Original, or Delete on a take, does it now.
   - Tour steps 9 and 10 (guitar take 2, comping the lead) need the demo session's families and stay unavailable until the tour session is built.
   - ⇧ on a take's lower half ("only this stretch") is not built.
+- **Sets with tiers and the context strip (Phase 4, pp. 17, 22, 33–34).** The draft's "groups" are built as sets. Built: tier bar (tiers in use plus one spare, counts), 1–9, picking a whole set in its tier, ⇧-click and ⇧-drag with sets, ⇧-click editing a selected set, ⌘G on clips or on an area (cut at the edges, the pieces inside become the set; plays bit-for-bit as before), ⇧⌘G, set drawing (outline, top bar, name chip, veil, mates in blue on hover), pieces of a cut staying in their sets, sets of one dissolving at the next step.
+  - **Naming right after ⌘G** joins the Make set step ("Make set · Chorus"), so one ⌘Z takes back both; renaming later is its own step.
+  - **Set colours.** Seven of the eight channel hues, in turn; the blue is kept for selections and hovered mates. The draft says nine.
+  - **Context strip.** Built with the chips of what exists: Take ↑↓, Make set or the set's name and Break set, the jump to another tier's set, Original back, Punch in. Snap, Quantize, Sync, Normalize, Magic crossfade and ✦ How it worked join as they are built; modifier relabelling with them.
+  - **Tier bar past the spare.** A digit can switch to a tier beyond the bar's spare; the bar then grows to show it.
+  - **Keyboard picking of clips.** Clips on the canvas cannot yet be reached with Tab; selection is by pointer. Logged for the Phase 10 accessibility pass.

@@ -9,6 +9,7 @@
 // Switching one edit off merges three versions (p. 35): base = what the project was right after
 // the edit, ours = the project now, theirs = the project just before it. Switching it back on is
 // the mirror. The switch is itself one step ("Switched off: Trim · Bass"), so ⌘Z undoes it.
+import { tidySets } from "./sets.ts";
 import { merge3 } from "./merge.ts";
 import type { Edit, Project } from "./model.ts";
 
@@ -116,7 +117,9 @@ export class History {
     return this.#present.ho.includes(id);
   }
 
-  #record(label: string, next: Project, now: number, listed = true): Entry {
+  #record(label: string, nextRaw: Project, now: number, listed = true): Entry {
+    // Every recorded edit tidies the sets: gone clips leave them, sets of one dissolve (p. 33).
+    const next = tidySets(nextRaw);
     const entry: Entry = { id: `h${++this.#count}`, label, category: categoryOf(label), time: now, before: this.#present, listed, channels: changedChannels(this.#present, next) };
     this.#done.push(entry);
     this.#undone = [];

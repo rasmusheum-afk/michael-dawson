@@ -3,11 +3,12 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { anyClip, clipEnd, moveClips, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { anyClip, clipEnd, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { COLUMN_W, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
+import { ctxChips, ctxTarget } from "./context.ts";
 
 export interface DeckProps {
   readonly project: Project;
@@ -23,6 +24,83 @@ export interface DeckProps {
   /** The channel armed for recording, and how to arm one (pp. 31–32). */
   readonly recArmed?: string | null;
   onArmRecord?(trackId: string): void;
+  /** Switch the set tier (p. 33). */
+  onTier?(tier: number): void;
+  /** A context-strip chip was pressed (p. 22). */
+  onChip?(id: string): void;
+  /** The set whose name the strip asks for after ⌘G, and the answer: a name, or null to keep it. */
+  readonly naming?: { readonly id: string; readonly name: string } | null;
+  onName?(name: string | null): void;
+}
+
+const STRIP_H = 26;
+
+/** The context strip: a small glass bar centred on the selection, 4 px above its top row, or just
+ *  under it when the tempo lane would be covered; hidden during a drag (p. 22). */
+function Strip(props: DeckProps & { width: number }) {
+  const { project: p, view: v } = props;
+  const armedRow = props.recArmed ? p.tracks.findIndex((t) => t.id === props.recArmed) : -1;
+  const t = ctxTarget(p, v);
+  const chips = ctxChips(t, p, v, armedRow >= 0 ? armedRow : null);
+  const naming = props.naming ?? null;
+  if (t.kind === "none" || (chips.length === 0 && !naming)) return null;
+  const rows = t.kind === "clips" ? t.rows : t.kind === "take" ? [t.row] : [t.first, t.last];
+  const top = Math.min(...rows);
+  const bottom = Math.max(...rows);
+  let y = rowY(p, v, top) - 4 - STRIP_H;
+  if (y < TOP_H) y = rowY(p, v, bottom) + rowH(p, v, bottom) + 4;
+  const mid = (xOf(p, v, t.from) + xOf(p, v, t.to)) / 2;
+  const x = Math.max(4, Math.min(props.width - 4, mid));
+  return (
+    <div className="md-glass md-ctx" role="toolbar" aria-label="Context strip" data-testid="context-strip" data-guide="context-strip" style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
+      {naming ? (
+        <NameField key={naming.id} name={naming.name} onName={(n) => props.onName?.(n)} />
+      ) : (
+        chips.map(([id, label, key, tip]) => (
+          <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${id === "rename" ? `Rename set ${label.replace(/^✎ /, "")}` : label}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} onClick={() => props.onChip?.(id)}>
+            {label}
+            {key && <span style={{ color: "var(--md-text-3)", marginLeft: 5 }}>{key}</span>}
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** The set's name field: the suggestion is selected; Return accepts, Esc keeps the suggestion,
+ *  and carrying on elsewhere keeps it too (p. 33). */
+function NameField(props: { name: string; onName(name: string | null): void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (n: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    props.onName(n);
+  };
+  return (
+    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+      <span style={{ color: "var(--md-text-2)" }}>Set name</span>
+      <input
+        ref={ref}
+        className="md-input"
+        aria-label="Set name"
+        data-testid="set-name"
+        defaultValue={props.name}
+        maxLength={24}
+        style={{ width: 150, height: 20 }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") finish(e.currentTarget.value);
+          else if (e.key === "Escape") finish(null);
+          e.stopPropagation();
+        }}
+        onBlur={() => finish(null)}
+      />
+    </label>
+  );
 }
 
 const DRAG_PX = 3;
@@ -51,6 +129,8 @@ export function fadeReadout(c: Clip, side: "in" | "out", rate: number): string {
   const l = ms(len, rate);
   return `${side === "in" ? "Fade in" : "Fade out"} · from ${a} ms to ${a + l} ms, ${l} ms long`;
 }
+
+const union = (a: readonly string[], b: readonly string[]): string[] => [...a, ...b.filter((x) => !a.includes(x))];
 
 const free = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
 
@@ -109,8 +189,11 @@ export function Deck(props: DeckProps) {
       drag.current = null;
       return;
     }
-    if ((zone.kind === "grab" || zone.kind === "slip") && !view.selectedClips.includes(zone.clip)) {
-      props.onView({ ...view, selectedClips: e.shiftKey ? [...view.selectedClips, zone.clip] : [zone.clip], area: null });
+    // With ⇧ the click itself edits the selection on release (see click()).
+    if ((zone.kind === "grab" || zone.kind === "slip") && !e.shiftKey && !view.selectedClips.includes(zone.clip)) {
+      // In a tier above 1 a clip is picked up with its whole set (p. 33).
+      const picked = withMates(committed, [zone.clip], view.tier);
+      props.onView({ ...view, selectedClips: picked, area: null });
     }
   }
 
@@ -217,6 +300,11 @@ export function Deck(props: DeckProps) {
     if (d.moved && d.edit) {
       const refusal = props.onEdit(d.label, d.edit, d.select);
       if (refusal) props.onSay(refusal, true);
+    } else if (d.moved && draftView && d.zone.kind === "select" && e.shiftKey && draftView.area) {
+      // ⇧-drag selects every clip the area touches, on any channels, with their sets (p. 33).
+      const a = draftView.area;
+      const touched = committed.tracks.slice(a.first, a.last + 1).flatMap((t) => t.clips.filter((c) => c.start < a.to && c.start + c.length > a.from).map((c) => c.id));
+      props.onView({ ...view, area: null, selectedClips: union(view.selectedClips, withMates(committed, touched, view.tier)) });
     } else if (d.moved && draftView) {
       props.onView(draftView);
     } else if (!d.moved) click(d.zone, x, e.shiftKey);
@@ -233,7 +321,20 @@ export function Deck(props: DeckProps) {
     else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;
-      const sel = clip === null ? (shift ? view.selectedClips : []) : shift ? (view.selectedClips.includes(clip) ? view.selectedClips.filter((c) => c !== clip) : [...view.selectedClips, clip]) : [clip];
+      // ⇧-click while a set of this tier is the selection edits the set itself (p. 33).
+      const current = shift && clip !== null ? selectionSet(committed, view.selectedClips, view.tier) : null;
+      if (current && current.tier === view.tier && committed.tracks.some((tr) => tr.clips.some((c) => c.id === clip))) {
+        const joining = !current.ids.includes(clip!);
+        const name = anyClip(committed, clip!)!.name;
+        props.onEdit(`${joining ? "Add to set" : "Remove from set"} · ${current.name} · ${name}`, (p) => toggleMember(p, current.id, clip!));
+        const left = joining ? [...current.ids, clip!] : current.ids.filter((c) => c !== clip);
+        props.onView({ ...view, selectedClips: left.length >= 2 ? left : [], selectedTrack: track, area: null });
+        props.onSay(joining ? `${name} joined ${current.name}. ⌘Z undoes.` : left.length >= 2 ? `${name} left ${current.name}. ⌘Z undoes.` : `${name} left ${current.name}, which had one clip left and is gone. ⌘Z undoes.`);
+        return;
+      }
+      const picked = clip === null ? [] : withMates(committed, [clip], view.tier);
+      const all = picked.every((c) => view.selectedClips.includes(c));
+      const sel = clip === null ? (shift ? view.selectedClips : []) : shift ? (all ? view.selectedClips.filter((c) => !picked.includes(c)) : union(view.selectedClips, picked)) : picked;
       props.onView({ ...view, selectedClips: sel, selectedTrack: track, area: null, playhead: t });
     }
   }
@@ -244,7 +345,21 @@ export function Deck(props: DeckProps) {
     <div style={{ display: "grid", gridTemplateRows: "1fr auto", height: "100%", minHeight: 0 }}>
       <div style={{ display: "grid", gridTemplateColumns: `${COLUMN_W}px 1fr`, minHeight: 0, border: "1px solid var(--md-line)", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ position: "relative", background: "var(--md-bg)", borderRight: "1px solid var(--md-line)" }} aria-label="Channels">
-          <div style={{ height: TOP_H, display: "flex", alignItems: "end", padding: "0 8px 6px", color: "var(--md-text-3)", fontSize: 11.5, boxSizing: "border-box" }}>Channels</div>
+          <div style={{ height: TOP_H, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "5px 6px 6px 8px", color: "var(--md-text-3)", fontSize: 11.5, boxSizing: "border-box" }}>
+            {/* The tier bar: the tiers in use plus one spare, each with a count of its sets (p. 17). */}
+            <div role="toolbar" aria-label="Set tiers" data-guide="tier-bar" style={{ display: "flex", gap: 2 }}>
+              {Array.from({ length: Math.max(tiersShown(project), view.tier) }, (_, k) => k + 1).map((n) => {
+                const count = setCounts(project)[n - 1]!;
+                return (
+                  <button key={n} className="md-mini md-tier" aria-pressed={view.tier === n} aria-label={`Tier ${n}${n === 1 ? ", every clip on its own" : `, ${count} ${count === 1 ? "set" : "sets"}`}`} aria-keyshortcuts={String(n)} onClick={() => props.onTier?.(n)} style={{ position: "relative", minWidth: 17, padding: "0 3px" }}>
+                    {n}
+                    {count > 0 && <sup style={{ fontSize: 8, marginLeft: 1 }}>{count}</sup>}
+                  </button>
+                );
+              })}
+            </div>
+            <span>Channels</span>
+          </div>
           {project.tracks.map((t, i) => (
             <div
               key={t.id}
@@ -277,7 +392,7 @@ export function Deck(props: DeckProps) {
             data-testid="deck-canvas"
             data-guide="timeline"
             role="application"
-            aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips. ${hint}`}
+            aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips.${view.tier > 1 ? ` Tier ${view.tier}: ${project.sets.filter((x) => x.tier === view.tier).map((x) => `${x.name}, ${x.ids.length} clips`).join("; ") || "no sets"}.` : ""} ${hint}`}
             style={{ width: "100%", height: "100%", display: "block", cursor: CURSORS[hover.kind], touchAction: "none" }}
             onPointerDown={onDown}
             onPointerMove={onMove}
@@ -289,6 +404,7 @@ export function Deck(props: DeckProps) {
               if (z.kind === "ruler" || (z.kind === "select" && z.clip === null)) props.onView({ ...view, t0: 0, pps: -1 }); // -1 asks the room to fit
             }}
           />
+          {!draft && !draftView && <Strip {...props} project={committed} view={view} width={size.w} />}
         </div>
       </div>
       <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>

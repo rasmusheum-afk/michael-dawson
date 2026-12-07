@@ -5,7 +5,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -957,6 +957,104 @@ export class Session {
   // ---- Copying a tile's settings to another strip (owner's request, 2026-12-07) ----
 
   tileClipboard: { readonly strip: string; readonly key: TileKey; readonly name: string } | null = null;
+
+  /** The set whose name the context strip is asking for, right after ⌘G (p. 33). */
+  namingSet: string | null = null;
+
+  /** Switch the set tier (p. 33): the status lists the tier's sets. A selection that is exactly a
+   *  set of the new tier stays selected. */
+  setTier(n: number): void {
+    if (!Number.isInteger(n) || n < 1 || n > MAX_TIER) return;
+    const p = this.project;
+    const sel = this.view.selectedClips;
+    const same = selectionSet(p, sel, n);
+    const keep = same !== null && same.tier === n;
+    this.view = { ...this.view, tier: n, selectedClips: keep ? sel : n === 1 ? sel : [] };
+    const sets = p.sets.filter((s) => s.tier === n);
+    this.say(n === 1 ? "Tier 1: every clip on its own." : sets.length === 0 ? `Tier ${n} has no sets yet. Select two or more clips and press ⌘G.` : `Tier ${n}: ${sets.map((s) => `${s.name} (${s.ids.length} clips)`).join(", ")}.`);
+  }
+
+  /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
+   *  selection that already is a set switches to its tier instead. */
+  makeSet(): void {
+    const v = this.view;
+    const p = this.project;
+    const existing = selectionSet(p, v.selectedClips, v.tier);
+    if (existing && !v.area) {
+      this.view = { ...v, tier: existing.tier };
+      this.say(`${existing.name} is a set in tier ${existing.tier}.`);
+      return;
+    }
+    let tier = 0;
+    let id = "";
+    const r = this.history.apply("Make set", (q) => {
+      const e = v.area ? setFromArea(q, v.area.first, v.area.last, v.area.from, v.area.to, v.tier) : makeSet(q, v.selectedClips, v.tier);
+      if (e.ok) {
+        tier = e.tier ?? v.tier;
+        id = e.id ?? "";
+      }
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    const set = this.project.sets.find((x) => x.id === id)!;
+    this.view = { ...this.view, tier, area: null, selectedClips: set.ids };
+    this.namingSet = id;
+    this.#madeSet = { set: id, entry: this.history.latestId };
+    this.#prune();
+    this.say(`${set.name}: ${set.ids.length} clips in tier ${tier}. Type a name, or carry on. ⌘Z undoes.`);
+  }
+
+  /** Name the set just made, or rename one. One undo step. */
+  nameSet(setId: string, name: string): void {
+    this.namingSet = null;
+    const s = this.project.sets.find((x) => x.id === setId);
+    if (s && s.name === name.trim()) return this.#changed();
+    // Naming the set just made belongs to making it: one undo step, "Make set · Chorus".
+    const made = this.#madeSet;
+    this.#madeSet = null;
+    if (made && made.set === setId && made.entry !== null && this.history.latestId === made.entry) {
+      const r = this.history.applyRun(`Make set · ${name.trim()}`, (p) => renameSet(p, setId, name), now(), made.entry);
+      if (!r.ok) return this.say(r.reason, true);
+      this.say(`Make set · ${name.trim()}. ⌘Z undoes.`);
+      return;
+    }
+    this.edit(`Rename set · ${name.trim()}`, (p) => renameSet(p, setId, name));
+  }
+
+  #madeSet: { readonly set: string; readonly entry: string | null } | null = null;
+
+  /** The strip's pencil chip: ask for the selected set's name. */
+  startNaming(): void {
+    const set = selectionSet(this.project, this.view.selectedClips, this.view.tier);
+    if (!set) return this.say("Select a set first: click one of its clips in its tier.", true);
+    this.namingSet = set.id;
+    this.#changed();
+  }
+
+  /** The strip's chip that jumps to the tier of the set the selection is. */
+  jumpToSetTier(): void {
+    const set = selectionSet(this.project, this.view.selectedClips, this.view.tier);
+    if (set) this.setTier(set.tier);
+  }
+
+  /** Original back on a take: every take inside its fence goes (p. 31). */
+  originalBack(takeId: string): void {
+    const k = findTake(this.project, takeId);
+    if (!k) return this.say("That take is no longer in the channel.", true);
+    this.edit(`Original back · ${k.track.name}`, (p) => originalBack(p, takeId));
+  }
+
+  stopNaming(): void {
+    this.namingSet = null;
+    this.#changed();
+  }
+
+  /** ⇧⌘G: break the selected set. The clips stay where they are (p. 33). */
+  breakSet(): void {
+    const s = selectionSet(this.project, this.view.selectedClips, this.view.tier);
+    if (!s) return this.say("Select a set first: click one of its clips in its tier.", true);
+    this.edit(`Break set · ${s.name}`, (p) => breakSet(p, s.id));
+  }
 
   /** The run of take presses on one strip, so it stays one undo step (p. 31). */
   #takeRun: { readonly ti: number; readonly from: number; readonly to: number; readonly id: string; readonly after: Project } | null = null;

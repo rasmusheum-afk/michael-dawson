@@ -4,6 +4,7 @@
 import { bump, clipEnd, done, findClip, findSource, refuse, replaceTrack, takeId, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
 import { samples, type Samples } from "./samples.ts";
 import { changeTake, cutTakes, findTake } from "./comping.ts";
+import { inheritSets, makeSet } from "./sets.ts";
 
 /** The manual clip-gain range (p. 20); normalize may go beyond it (p. 34). */
 export const CLIP_GAIN_MIN_DB = -24;
@@ -159,7 +160,7 @@ export function cutClip(p: Project, clipId: string, at: number): Edit {
   const b: Clip = fitFades({ ...c, id, start: samples(at), sourceStart: samples(c.sourceStart + left), length: samples(c.length - left), fadeIn: null, fadeInOffset: samples(0) });
   const clips = found.track.clips.slice();
   clips.splice(found.ci, 1, a, b);
-  return done(bump(replaceTrack(q, found.ti, { ...found.track, clips })), id);
+  return done(bump(inheritSets(replaceTrack(q, found.ti, { ...found.track, clips }), c.id, [id])), id);
 }
 
 /** Join two pieces cut from the same place back into one clip (the healed cut). */
@@ -218,6 +219,7 @@ export function removeArea(p: Project, first: number, last: number, from: number
   if (to <= from) return refuse("The area is empty.");
   let q = p;
   let touched = false;
+  const born: [string, string][] = [];
   for (let ti = Math.max(0, first); ti <= Math.min(last, q.tracks.length - 1); ti++) {
     const track = q.tracks[ti]!;
     const next: Clip[] = [];
@@ -234,6 +236,7 @@ export function removeArea(p: Project, first: number, last: number, from: number
         const cut = to - c.start;
         const keepLeft = c.start < from;
         const id = keepLeft ? `c${n++}` : c.id;
+        if (id !== c.id) born.push([c.id, id]);
         next.push(fitFades({ ...c, id, start: samples(to), sourceStart: samples(c.sourceStart + cut), length: samples(end - to), fadeIn: null, fadeInOffset: samples(0) }));
       }
     }
@@ -245,6 +248,7 @@ export function removeArea(p: Project, first: number, last: number, from: number
     }
   }
   if (!touched) return refuse("There is no audio in the area.");
+  for (const [from0, id] of born) q = inheritSets(q, from0, [id]);
   return done(bump(q));
 }
 
@@ -342,4 +346,36 @@ export function pullFade(p: Project, clipId: string, side: "in" | "out", part: F
     const at = Math.min(end, Math.max(t, limit + lenOut));
     return { ...c, fadeOutOffset: samples(end - at), fadeOut: samples(lenOut) };
   });
+}
+
+/**
+ * ⌘G on a highlighted area (p. 34, sets of sections): every clip the area touches is cut at the
+ * area's edges, exactly as a cut does, so the pieces are joins and play bit-for-bit as before. The
+ * pieces inside become a new set in the first free tier (or in `tier` above 1).
+ */
+export function setFromArea(p: Project, first: number, last: number, from: number, to: number, tier: number): Edit & { readonly tier?: number } {
+  if (to <= from) return refuse("The area is empty.");
+  let q = p;
+  const inner: string[] = [];
+  for (let ti = Math.max(0, first); ti <= Math.min(last, q.tracks.length - 1); ti++) {
+    for (const c of [...q.tracks[ti]!.clips]) {
+      const end = clipEnd(c);
+      if (end <= from || c.start >= to) continue;
+      let id = c.id;
+      if (c.start < from) {
+        const r = cutClip(q, id, from);
+        if (!r.ok) return refuse(`${c.name} cannot be cut at the area's start: ${r.reason}`);
+        q = r.project;
+        id = r.id!;
+      }
+      if (end > to) {
+        const r = cutClip(q, id, to);
+        if (!r.ok) return refuse(`${c.name} cannot be cut at the area's end: ${r.reason}`);
+        q = r.project;
+      }
+      inner.push(id);
+    }
+  }
+  if (inner.length < 2) return refuse("A set needs two or more pieces; this area touches only one clip. Highlight more, or across channels.");
+  return makeSet(q, inner, tier);
 }

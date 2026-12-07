@@ -171,6 +171,8 @@ export interface Project {
   readonly tracks: readonly Track[];
   /** Aux strips: send destinations on the right of the Desk. They hold no clips. */
   readonly auxes: readonly Track[];
+  /** Sets of clips on the Deck, in set tiers 2 to 9 (pp. 33–34). */
+  readonly sets: readonly ClipSet[];
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
@@ -179,11 +181,20 @@ export interface Project {
   readonly nextId: number;
 }
 
+/** A set: clips on any channels picked up as one thing in its tier (pp. 33–34). A set of fewer
+ *  than two clips is no set. */
+export interface ClipSet {
+  readonly id: string;
+  readonly tier: number;
+  readonly name: string;
+  readonly ids: readonly string[];
+}
+
 export function createProject(rate: number, engine = 1): Project {
   if (!Number.isSafeInteger(rate) || rate < 8_000 || rate > 384_000) {
     throw new RangeError(`The sample rate must be a whole number of hertz between 8000 and 384000, got ${rate}.`);
   }
-  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], ho: [], version: 0, nextId: 1 };
+  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], sets: [], ho: [], version: 0, nextId: 1 };
 }
 
 /** A refusal says why in plain words and changes nothing (CLAUDE.md, engine rules). */
