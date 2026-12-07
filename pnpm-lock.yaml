@@ -29,6 +29,9 @@ importers:
       '@md/engine-wasm':
         specifier: workspace:*
         version: link:../../packages/engine-wasm
+      '@md/features':
+        specifier: workspace:*
+        version: link:../../packages/features
       '@md/graph':
         specifier: workspace:*
         version: link:../../packages/graph

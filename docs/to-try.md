@@ -2,6 +2,11 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, Snap and Quantize:** import a loose guitar or bass part. Select a clip and hold G:
+  the dashed outline shows where it goes; release to apply. Then press Q on a part with gaps
+  between notes. **Listen for:** each note landing on the beat with its own sound untouched, no
+  clicks at the cuts, and no note's tail cut off by the next.
+
 - **Phase 4, sets:** click a clip, ⇧-click clips on two other channels, press ⌘G and type a name.
   Press 1 and 2 to switch tiers and click a member in each. Highlight an area across channels and
   press ⌘G. **Listen for:** nothing changes in the sound when an area becomes a set (the cuts are

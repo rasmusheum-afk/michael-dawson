@@ -88,7 +88,7 @@ export function placeClip(p: Project, trackId: string, sourceId: string, start: 
   if (sourceStart < 0 || len <= 0 || sourceStart + len > src.length) return refuse(`That part is outside ${src.name}.`);
   if (len < minClip(p)) return refuse(`A clip must be at least ${MIN_CLIP_MS} ms long.`);
   const [id, q] = takeId(p, "c");
-  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0) };
+  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null };
   const track = q.tracks[ti]!;
   return done(bump(replaceTrack(q, ti, { ...track, clips: [...track.clips, clip] })), id);
 }
@@ -378,4 +378,16 @@ export function setFromArea(p: Project, first: number, last: number, from: numbe
   }
   if (inner.length < 2) return refuse("A set needs two or more pieces; this area touches only one clip. Highlight more, or across channels.");
   return makeSet(q, inner, tier);
+}
+
+/** Set (or clear, with null) the clip's anchor, the hit Snap places on the grid (p. 25). */
+export function setAnchor(p: Project, clipId: string, anchor: number | null): Edit {
+  if (anchor !== null) {
+    const bad = whole("The anchor", anchor);
+    if (bad) return refuse(bad);
+  }
+  return withClip(p, clipId, (c) => {
+    if (anchor !== null && (anchor < c.sourceStart || anchor >= c.sourceStart + c.length)) return `The anchor must be inside ${c.name}.`;
+    return { ...c, anchor: anchor === null ? null : samples(anchor) };
+  });
 }

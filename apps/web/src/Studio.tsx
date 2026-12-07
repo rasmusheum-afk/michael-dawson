@@ -212,6 +212,23 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (s.room === "desk" && (e.code === "Delete" || e.code === "Backspace")) return;
+      // Hold G to see where Snap puts the selection; release applies it. ⇧G earlier, ⌥G later (p. 25).
+      if (s.room === "deck" && e.code === "KeyG") {
+        e.preventDefault();
+        if (!e.repeat) s.snapHold(e.shiftKey ? "earlier" : e.altKey ? "later" : "nearest");
+        return;
+      }
+      if (s.room === "deck" && e.key === "Escape" && s.snapGhost) {
+        e.preventDefault();
+        s.snapCancel();
+        return;
+      }
+      // Q quantizes without stretching; ⇧Q halfway (p. 26).
+      if (s.room === "deck" && e.code === "KeyQ" && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) s.quantize(e.shiftKey ? 0.5 : 1);
+        return;
+      }
       // 1 to 9 switch the set tier (p. 33).
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
       if (s.room === "deck" && digit && !e.altKey && !e.shiftKey) {
@@ -264,6 +281,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.code === "KeyA") s.setAHeld(false);
+      if (e.code === "KeyG" && s.snapGhost) s.snapRelease();
     };
     const onBlur = () => s.setAHeld(false);
     window.addEventListener("keydown", onKey);
@@ -348,9 +366,15 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           recArmed={s.recArmed}
           onArmRecord={(id) => void s.armRecord(id)}
           onTier={(n) => s.setTier(n)}
+          snap={s.snapGhost}
+          anchors={s.anchors}
           onChip={(id) => {
             const sel = s.view.selectedClips;
             if (id === "take") s.stepTake(1);
+            else if (id === "snap") {
+              s.snapHold("nearest");
+              s.snapRelease();
+            } else if (id === "quantize") s.quantize(1);
             else if (id === "set") s.makeSet();
             else if (id === "break") s.breakSet();
             else if (id === "rename") s.startNaming();

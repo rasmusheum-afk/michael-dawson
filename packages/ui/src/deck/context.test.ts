@@ -30,18 +30,18 @@ describe("the context strip (p. 22)", () => {
     const { p, ids: c } = setup();
     expect(ctxTarget(p, EMPTY_VIEW).kind).toBe("none");
     const v = { ...EMPTY_VIEW, selectedClips: c };
-    expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["set"]);
-    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual([]);
+    expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["snap", "quantize", "set"]);
+    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual(["snap", "quantize"]);
   });
   it("offers the set's name and Break set in its tier, and a jump from another tier", () => {
     const { p: base, ids: c } = setup();
     const p = ok(makeSet(base, c, 1));
     const v = { ...EMPTY_VIEW, selectedClips: c, tier: 2 };
     const chips = ctxChips(ctxTarget(p, v), p, v, null);
-    expect(ids(chips)).toEqual(["rename", "break"]);
-    expect(chips[0]![1]).toBe("✎ Set 1");
+    expect(ids(chips)).toEqual(["snap", "quantize", "rename", "break"]);
+    expect(chips[2]![1]).toBe("✎ Set 1");
     const v1 = { ...v, tier: 1 };
-    expect(ctxChips(ctxTarget(p, v1), p, v1, null).map((x) => x[1])).toEqual(["Set 1 · tier 2"]);
+    expect(ctxChips(ctxTarget(p, v1), p, v1, null).map((x) => x[1])).toEqual(["Snap", "Quantize", "Set 1 · tier 2"]);
   });
   it("offers Take and Original back on a take, and Take and Punch in on an armed channel's area", () => {
     const { p: base, src } = setup();
@@ -51,7 +51,7 @@ describe("the context strip (p. 22)", () => {
     const v = { ...EMPTY_VIEW, selectedClips: [k] };
     expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["take", "original"]);
     const a = { ...EMPTY_VIEW, area: { from: 0, to: 9_600, first: 0, last: 0 } };
-    expect(ids(ctxChips(ctxTarget(p, a), p, a, 0))).toEqual(["take", "set", "punch"]);
+    expect(ids(ctxChips(ctxTarget(p, a), p, a, 0))).toEqual(["snap", "take", "set", "punch"]);
     const across = { ...a, area: { ...a.area, last: 1 } };
     expect(ids(ctxChips(ctxTarget(p, across), p, across, 0))).toEqual(["set"]);
   });

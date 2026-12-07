@@ -26,6 +26,10 @@ export interface DeckProps {
   onArmRecord?(trackId: string): void;
   /** Switch the set tier (p. 33). */
   onTier?(tier: number): void;
+  /** The selected clips' Snap anchors on the timeline (p. 25). */
+  readonly anchors?: ReadonlyMap<string, { readonly at: number; readonly user: boolean }>;
+  /** While G is held: where Snap would put the selection (p. 25). */
+  readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
   /** A context-strip chip was pressed (p. 22). */
   onChip?(id: string): void;
   /** The set whose name the strip asks for after ⌘G, and the answer: a name, or null to keep it. */
@@ -168,8 +172,8 @@ export function Deck(props: DeckProps) {
     c.height = Math.round(size.h * dpr);
     const g = c.getContext("2d");
     if (!g) return;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();

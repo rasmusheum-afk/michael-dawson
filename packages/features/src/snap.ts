@@ -1,0 +1,69 @@
+// Snap: place a clip by its hit, not by its edge (draft p. 25; docs/spec/rooms/deck.md). Pure:
+// the audio analysis comes in through `Analysis`, which the session answers with the engine's
+// onset detector (WebAssembly), so every number here is an integer sample.
+import { anyClip, eighthLine, findClip, type Clip, type LineChoice, type Project } from "@md/project";
+
+/** What the features read about audio. Positions are absolute source samples. */
+export interface Analysis {
+  onsets(source: string, from: number, n: number, minRiseDb: number): readonly { readonly at: number; readonly rise: number }[];
+  gaps(source: string, from: number, n: number): readonly { readonly start: number; readonly end: number }[];
+  audibleEnd(source: string, from: number, n: number): number;
+}
+
+/** Snap's onset threshold: a rise of 12 dB on the full band (p. 25). */
+export const SNAP_RISE_DB = 12;
+
+const ms = (rate: number, v: number) => Math.round((v / 1000) * rate);
+
+/** The clip's anchor in source samples: the user's, while it lies inside the clip, else the first
+ *  onset from 2 ms before the clip's start to its end. Null when there is no clear hit. */
+export function anchorOf(p: Project, c: Clip, a: Analysis): { at: number; user: boolean } | null {
+  if (c.anchor !== null && c.anchor >= c.sourceStart && c.anchor < c.sourceStart + c.length) return { at: c.anchor, user: true };
+  const from = Math.max(0, c.sourceStart - ms(p.rate, 2));
+  const first = a.onsets(c.source, from, c.sourceStart + c.length - from, SNAP_RISE_DB)[0];
+  return first ? { at: first.at, user: false } : null;
+}
+
+export type SnapPlan =
+  | { readonly ok: true; readonly ids: readonly string[]; readonly delta: number; readonly hit: number; readonly line: number; readonly anchor?: { readonly clip: string; readonly at: number } }
+  | { readonly ok: false; readonly reason: string; readonly onLine?: boolean };
+
+/**
+ * Plan a Snap of the selected clips: the first clip's hit goes to its nearest (or earlier, or
+ * later) eighth line, and every selected clip moves by the same amount, keeping their relation
+ * (p. 25). With an area inside one clip, the strongest transient in the area (10 ms of slack at
+ * each end) becomes that clip's anchor and the clip snaps by it.
+ */
+export function planSnap(p: Project, ids: readonly string[], choice: LineChoice, a: Analysis, area?: { readonly row: number; readonly from: number; readonly to: number }): SnapPlan {
+  let targets = ids.filter((id) => findClip(p, id) !== null);
+  let anchor: { clip: string; at: number } | undefined;
+  let hit: number | null = null;
+  if (area) {
+    const track = p.tracks[area.row];
+    const c = track?.clips.find((x) => x.start <= area.from && x.start + x.length >= area.to && !(x.start === area.from && x.start + x.length === area.to));
+    if (!c) return { ok: false, reason: "Highlight part of one clip to choose its hit, or select clips to snap." };
+    const slack = ms(p.rate, 10);
+    const from = Math.max(c.sourceStart, c.sourceStart + (area.from - c.start) - slack);
+    const to = Math.min(c.sourceStart + c.length, c.sourceStart + (area.to - c.start) + slack);
+    const found = a.onsets(c.source, from, to - from, SNAP_RISE_DB);
+    if (found.length === 0) return { ok: false, reason: `There is no clear hit in the highlighted part of ${c.name}. Highlight a note's start.` };
+    let best = found[0]!;
+    for (const o of found) if (o.rise > best.rise) best = o;
+    anchor = { clip: c.id, at: best.at };
+    targets = [c.id];
+    hit = c.start + (best.at - c.sourceStart);
+  }
+  if (targets.length === 0) return { ok: false, reason: "Select a clip to snap first." };
+  // The first clip is the earliest one.
+  const clips = targets.map((id) => anyClip(p, id)!).sort((x, y) => x.start - y.start);
+  const lead = clips[0]!;
+  if (hit === null) {
+    const an = anchorOf(p, lead, a);
+    if (!an) return { ok: false, reason: `${lead.name} has no clear hit to snap by. Highlight a note's start inside it and press G again.` };
+    hit = lead.start + (an.at - lead.sourceStart);
+  }
+  const line = eighthLine(p.rate, hit, choice);
+  const delta = line - hit;
+  if (delta === 0 && !anchor) return { ok: false, reason: `${lead.name}'s hit is already on the line.`, onLine: true };
+  return anchor ? { ok: true, ids: targets, delta, hit, line, anchor } : { ok: true, ids: targets, delta, hit, line };
+}

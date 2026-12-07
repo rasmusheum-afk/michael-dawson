@@ -169,3 +169,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - **Context strip.** Built with the chips of what exists: Take ↑↓, Make set or the set's name and Break set, the jump to another tier's set, Original back, Punch in. Snap, Quantize, Sync, Normalize, Magic crossfade and ✦ How it worked join as they are built; modifier relabelling with them.
   - **Tier bar past the spare.** A digit can switch to a tier beyond the bar's spare; the bar then grows to show it.
   - **Keyboard picking of clips.** Clips on the canvas cannot yet be reached with Tab; selection is by pointer. Logged for the Phase 10 accessibility pass.
+- **Snap and Quantize (Phase 4, pp. 25–26).** Built on the straight 100 bpm grid until Follow the music: onsets, gaps and audible ends run in the engine on a mono sum, cached per file; hold G previews (dashed clips with their move in ms, the target line with its bar.beat), release applies as one step, ⇧G earlier, ⌥G later, Esc cancels; an area inside a clip picks its strongest hit as the anchor; diamonds show anchors (hollow automatic, filled chosen). Q and ⇧Q cut in the gaps, move each hit onto its eighth, keep 15 ms after the previous tail, and make the pieces a set named after the clip.
+  - **Onset placement.** The draft walks forward to 20 % of the local peak; the walk starts one step before the detecting step, so a hit is placed within about 0.2 ms of where it starts at any rate.
+  - **"Keep the hit playing."** Release plays from 0.3 s before the line for 2 s; Quantize plays from 0.5 s before the biggest move for 2 s.
+  - **A piece with no clear hit** is moved by its start. A first piece at time 0 cannot move earlier.
+  - **The quantized badge**, the amber ghost for held-back pieces, the Quantize chip on an area, and modifiers relabelling the Snap and Quantize chips wait for the badge row and the chip relabelling pass.
+  - **Swing-aware lines** wait for Follow the music, which brings the swing.

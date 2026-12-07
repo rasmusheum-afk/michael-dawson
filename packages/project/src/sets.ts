@@ -75,7 +75,7 @@ function nextName(p: Project): string {
  * which none of the clips is in a set yet; in a higher tier it is made there, taking its clips out
  * of any other set of that tier. Named Set 1, Set 2 and so on.
  */
-export function makeSet(p: Project, ids: readonly string[], tier: number): Edit & { readonly tier?: number } {
+export function makeSet(p: Project, ids: readonly string[], tier: number, name?: string): Edit & { readonly tier?: number } {
   const unique = [...new Set(ids)];
   if (unique.length < 2) return refuse("Select two or more clips to make a set.");
   const all = clipIds(p);
@@ -96,7 +96,7 @@ export function makeSet(p: Project, ids: readonly string[], tier: number): Edit 
     .map((s) => (s.tier === at ? { ...s, ids: s.ids.filter((x) => !unique.includes(x)) } : s))
     .filter((s) => s.ids.length >= 2);
   const [id, q] = takeId(p, "g");
-  const set: ClipSet = { id, tier: at, name: nextName(p), ids: unique };
+  const set: ClipSet = { id, tier: at, name: name?.slice(0, SET_NAME_MAX) ?? nextName(p), ids: unique };
   return { ...done(bump({ ...q, sets: [...others, set] }), id), tier: at };
 }
 

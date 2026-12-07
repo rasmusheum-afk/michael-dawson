@@ -49,6 +49,9 @@ interface Exports {
   md_integrated_loudness(l: number, r: number, n: number, rate: number): number;
   md_true_peak(ch: number, n: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
+  md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
+  md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
+  md_audible_end(l: number, r: number, n: number, rate: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
@@ -293,6 +296,60 @@ export class Engine {
     } finally {
       x.md_free_f64(out, 2);
     }
+  }
+
+  /** A window [from, from + n) of a source's channels, as pointers the analysis reads. */
+  #window(ch: readonly EngineBuffer[], from: number, n: number): { l: number; r: number; n: number } {
+    const l = ch[0];
+    if (!l) throw new RangeError("A source has at least one channel.");
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(n) || from < 0 || n < 0) throw new RangeError("An analysis window is whole samples, from zero.");
+    const r = ch[1];
+    // Both channels are read for the window, so it stops at the shorter one.
+    const size = r ? Math.min(l.length, r.length) : l.length;
+    const a = Math.min(from, size);
+    const len = Math.max(0, Math.min(n, size - a));
+    return { l: l.ptr + a * 4, r: r ? r.ptr + a * 4 : 0, n: len };
+  }
+
+  /** Onsets in a window of a source, on its mono sum (pp. 24–25), at sample indices relative
+   *  to the window's start. `minRiseDb` is 12 for Snap, 8 for a Quantize hit, 7 for Follow. */
+  onsets(ch: readonly EngineBuffer[], from: number, n: number, rate: number, minRiseDb: number): { at: number; rise: number }[] {
+    const w = this.#window(ch, from, n);
+    if (w.n === 0) return [];
+    const x = this.#x;
+    const count = x.md_onsets(w.l, w.r, w.n, rate, minRiseDb, 0, 0);
+    if (count === 0) return [];
+    const out = x.md_alloc_f64(2 * count);
+    try {
+      x.md_onsets(w.l, w.r, w.n, rate, minRiseDb, out, count);
+      const v = new Float64Array(x.memory.buffer, out, 2 * count);
+      return Array.from({ length: count }, (_, k) => ({ at: v[2 * k]!, rise: v[2 * k + 1]! }));
+    } finally {
+      x.md_free_f64(out, 2 * count);
+    }
+  }
+
+  /** The gaps between notes in a window (Quantize, p. 26), relative to the window's start. */
+  gaps(ch: readonly EngineBuffer[], from: number, n: number, rate: number): { start: number; end: number }[] {
+    const w = this.#window(ch, from, n);
+    if (w.n === 0) return [];
+    const x = this.#x;
+    const count = x.md_gaps(w.l, w.r, w.n, rate, 0, 0);
+    if (count === 0) return [];
+    const out = x.md_alloc_f64(2 * count);
+    try {
+      x.md_gaps(w.l, w.r, w.n, rate, out, count);
+      const v = new Float64Array(x.memory.buffer, out, 2 * count);
+      return Array.from({ length: count }, (_, k) => ({ start: v[2 * k]!, end: v[2 * k + 1]! }));
+    } finally {
+      x.md_free_f64(out, 2 * count);
+    }
+  }
+
+  /** Where the sound in a window ends, relative to its start (Quantize, p. 26). */
+  audibleEnd(ch: readonly EngineBuffer[], from: number, n: number, rate: number): number {
+    const w = this.#window(ch, from, n);
+    return w.n === 0 ? 0 : this.#x.md_audible_end(w.l, w.r, w.n, rate);
   }
 
   /** Samples the Hall's tail adds after its input. */

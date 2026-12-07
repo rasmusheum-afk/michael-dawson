@@ -45,6 +45,11 @@ export interface PaintInput {
   readonly palette: Palette;
   /** A grid line a dragged edge will land on, drawn dashed with its bar.beat (p. 21). */
   readonly ghost?: number | null;
+  /** Selected clips' anchors (timeline samples): a diamond near the bottom edge, hollow when
+   *  automatic, filled when set by the user (p. 25). */
+  readonly anchors?: ReadonlyMap<string, { readonly at: number; readonly user: boolean }>;
+  /** While G is held: the selection drawn dashed where Snap would put it (p. 25). */
+  readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
 }
 
 /** Set colours, used in turn by each set's place among the project's sets (p. 33). The blue that
@@ -332,9 +337,60 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.fillRect(x0, 0, x1 - x0, RULER_H);
   }
 
-  // The ghost line of a snapping edge.
-  if (d.ghost !== null && d.ghost !== undefined) {
-    const gx = Math.round(xOf(p, v, d.ghost)) + 0.5;
+  // Anchors of the selected clips.
+  if (d.anchors) {
+    p.tracks.forEach((track, i) => {
+      for (const clip of track.clips) {
+        const an = d.anchors!.get(clip.id);
+        if (!an) continue;
+        const x = xOf(p, v, an.at);
+        const y = rowY(p, v, i) + rowH(p, v, i) - CLIP_INSET - 9;
+        g.beginPath();
+        g.moveTo(x, y - 5);
+        g.lineTo(x + 5, y);
+        g.lineTo(x, y + 5);
+        g.lineTo(x - 5, y);
+        g.closePath();
+        g.fillStyle = c.bg;
+        g.fill();
+        if (an.user) {
+          g.fillStyle = c.text;
+          g.fill();
+        }
+        g.strokeStyle = c.text;
+        g.lineWidth = 1.4;
+        g.stroke();
+      }
+    });
+  }
+
+  // Snap's preview: each clip dashed where it would land, labelled with the move in ms.
+  if (d.snap) {
+    g.setLineDash([5, 4]);
+    g.strokeStyle = c.select;
+    g.lineWidth = 1.5;
+    g.font = "10.5px ui-monospace, 'DM Mono', monospace";
+    p.tracks.forEach((track, i) => {
+      for (const clip of track.clips) {
+        if (!d.snap!.ids.includes(clip.id)) continue;
+        const x0 = xOf(p, v, clip.start + d.snap!.delta);
+        const x1 = xOf(p, v, clipEnd(clip) + d.snap!.delta);
+        const y = rowY(p, v, i) + CLIP_INSET;
+        const h = rowH(p, v, i) - CLIP_INSET * 2;
+        g.strokeRect(x0, y, x1 - x0, h);
+        const msMove = Math.round((d.snap!.delta / p.rate) * 1000);
+        g.fillStyle = c.select;
+        g.textBaseline = "bottom";
+        g.fillText(`${msMove >= 0 ? "+" : "−"}${Math.abs(msMove)} ms`, x0 + 4, y + h - 3);
+      }
+    });
+    g.setLineDash([]);
+  }
+
+  // The ghost line of a snapping edge, or of the line Snap's hit lands on.
+  const ghostLine = d.snap ? d.snap.line : d.ghost;
+  if (ghostLine !== null && ghostLine !== undefined) {
+    const gx = Math.round(xOf(p, v, ghostLine)) + 0.5;
     g.strokeStyle = c.select;
     g.setLineDash([4, 4]);
     g.beginPath();
@@ -342,7 +398,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.lineTo(gx, Math.max(rowsBottom, height));
     g.stroke();
     g.setLineDash([]);
-    const label = timeLabel(p.rate, d.ghost).split(" · ")[0]!;
+    const label = timeLabel(p.rate, ghostLine).split(" · ")[0]!;
     g.font = "11px ui-monospace, 'DM Mono', monospace";
     const w = g.measureText(label).width + 8;
     g.fillStyle = c.select;

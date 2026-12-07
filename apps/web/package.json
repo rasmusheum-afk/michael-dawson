@@ -13,7 +13,8 @@
     "@md/graph": "workspace:*",
     "@md/audio": "workspace:*",
     "@md/engine-wasm": "workspace:*",
-    "@md/project": "workspace:*"
+    "@md/project": "workspace:*",
+    "@md/features": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

@@ -82,6 +82,7 @@ function clip(v: unknown): Clip {
     fadeOut: fade(o.fadeOut, "A fade-out"),
     fadeInOffset: pos(o.fadeInOffset, "A fade-in offset"),
     fadeOutOffset: pos(o.fadeOutOffset, "A fade-out offset"),
+    anchor: o.anchor === null ? null : pos(o.anchor, "A clip's anchor"),
   };
 }
 
@@ -171,11 +172,14 @@ function from2(o: Obj): Obj {
   return { ...o, format: 3, tracks: arr(o.tracks, "Channels").map(withOffsets), auxes: arr(o.auxes, "Auxes").map(withOffsets) };
 }
 
-/** Format 3 → 4: take families and takes put in (p. 30), and sets of clips (p. 33). Sources join
- *  no family, sit at time 0 and are not synced; channels use no family and hold no takes; there
- *  are no sets. Everything sounds as before. */
+/** Format 3 → 4: take families and takes put in (p. 30), sets of clips (p. 33) and clip anchors
+ *  for Snap (p. 25). Sources join no family, sit at time 0 and are not synced; channels use no
+ *  family and hold no takes; there are no sets; anchors are automatic. Everything sounds as before. */
 function from3(o: Obj): Obj {
-  const withTakes = (t: unknown) => ({ family: null, takes: [], ...obj(t, "A channel") });
+  const withTakes = (t: unknown) => {
+    const x = obj(t, "A channel");
+    return { family: null, takes: [], ...x, clips: arr(x.clips, "Clips").map((c) => ({ anchor: null, ...obj(c, "A clip") })) };
+  };
   const pool = arr(o.pool, "Sources").map((x) => ({ family: null, origin: 0, syncOffset: 0, synced: false, ...obj(x, "A source") }));
   return { sets: [], ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
 }

@@ -1,11 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
+import { anchorOf, applyQuantize, biggestMove, planQuantize, planSnap, type Analysis } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { anyClip, barBeat, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -957,6 +958,135 @@ export class Session {
   // ---- Copying a tile's settings to another strip (owner's request, 2026-12-07) ----
 
   tileClipboard: { readonly strip: string; readonly key: TileKey; readonly name: string } | null = null;
+
+  /** Onsets per source and threshold, over the whole source: computed once and cached (p. 25). */
+  #onsetCache = new Map<string, readonly { at: number; rise: number }[]>();
+
+  /** The audio facts Snap and Quantize read, answered by the engine (WebAssembly). */
+  readonly analysis: Analysis = {
+    onsets: (source, from, n, minRiseDb) => {
+      // Keyed by the file's fingerprint and the rate, so another project's "s1" never reads it.
+      const fp = this.project.pool.find((x) => x.id === source)?.fingerprint ?? source;
+      const key = `${fp}:${this.project.rate}:${minRiseDb}`;
+      let all = this.#onsetCache.get(key);
+      if (!all) {
+        const a = this.audio.get(source);
+        if (!a) return [];
+        all = this.engine.onsets(a.channels, 0, a.channels[0]!.length, this.project.rate, minRiseDb);
+        this.#onsetCache.set(key, all);
+      }
+      return all.filter((o) => o.at >= from && o.at < from + n);
+    },
+    gaps: (source, from, n) => {
+      const a = this.audio.get(source);
+      return a ? this.engine.gaps(a.channels, from, n, this.project.rate).map((g) => ({ start: g.start + from, end: g.end + from })) : [];
+    },
+    audibleEnd: (source, from, n) => {
+      const a = this.audio.get(source);
+      return a ? from + this.engine.audibleEnd(a.channels, from, n, this.project.rate) : from;
+    },
+  };
+
+  #anchorsFor: { key: string; value: ReadonlyMap<string, { at: number; user: boolean }> } | null = null;
+
+  /** The selected clips' anchors on the timeline, for the Deck's diamonds (p. 25). */
+  get anchors(): ReadonlyMap<string, { at: number; user: boolean }> {
+    const p = this.project;
+    const key = `${p.version}:${this.view.selectedClips.join(",")}`;
+    if (this.#anchorsFor?.key === key) return this.#anchorsFor.value;
+    const out = new Map<string, { at: number; user: boolean }>();
+    for (const id of this.view.selectedClips) {
+      const c = findClip(p, id)?.clip;
+      const an = c ? anchorOf(p, c, this.analysis) : null;
+      if (c && an) out.set(id, { at: c.start + (an.at - c.sourceStart), user: an.user });
+    }
+    this.#anchorsFor = { key, value: out };
+    return out;
+  }
+
+  /** While G is held: where the selection would land (p. 25). */
+  snapGhost: { readonly ids: readonly string[]; readonly delta: number; readonly line: number; readonly hit: number; readonly anchor?: { readonly clip: string; readonly at: number } } | null = null;
+
+  /** Hold G (⇧ earlier, ⌥ later): show where the selection would land; nothing changes yet. */
+  snapHold(choice: LineChoice): void {
+    const v = this.view;
+    const area = v.area && v.area.first === v.area.last ? { row: v.area.first, from: v.area.from, to: v.area.to } : undefined;
+    const plan = planSnap(this.project, v.selectedClips, choice, this.analysis, area);
+    if (!plan.ok) {
+      this.snapGhost = null;
+      return this.say(plan.reason, !plan.onLine);
+    }
+    this.snapGhost = plan;
+    const msMove = Math.round((plan.delta / this.project.rate) * 1000);
+    this.say(`Snap ${choice === "nearest" ? "" : `${choice} `}to ${barBeat(this.project.rate, plan.line)}: ${msMove >= 0 ? "+" : "−"}${Math.abs(msMove)} ms. Release G to apply, Esc cancels.`);
+    this.#changed();
+  }
+
+  /** Release G: apply the Snap as one step and play the hit. */
+  snapRelease(): void {
+    const g = this.snapGhost;
+    this.snapGhost = null;
+    if (!g) return this.#changed();
+    const p = this.project;
+    const names = [...new Set(g.ids.map((id) => anyClip(p, id)?.name ?? "clip"))];
+    const label = `Snap · ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}`;
+    const r = this.history.apply(label, (q) => {
+      let x = q;
+      if (g.anchor) {
+        const an = setAnchor(x, g.anchor.clip, g.anchor.at);
+        if (!an.ok) return an;
+        x = an.project;
+      }
+      return g.delta === 0 ? done(x) : moveClips(x, g.ids, g.delta, 0);
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.view = { ...this.view, selectedClips: g.ids, area: null };
+    this.#prune();
+    this.say(`${label}. ⌘Z undoes.`);
+    // Keep the hit playing: from just before it, for two seconds.
+    const rate = p.rate;
+    const from = Math.max(0, g.line - Math.round(0.3 * rate));
+    if (this.playing) this.stop();
+    void this.#play(from, Math.min(projectLength(this.project), from + 2 * rate));
+  }
+
+  snapCancel(): void {
+    if (!this.snapGhost) return;
+    this.snapGhost = null;
+    this.say("Snap cancelled. Nothing changed.");
+  }
+
+  /** Q (⇧Q halfway): quantize the selected clips without stretching, one step (p. 26). */
+  quantize(strength: 1 | 0.5): void {
+    const p = this.project;
+    const ids = this.view.selectedClips.filter((id) => findClip(p, id));
+    if (ids.length === 0) return this.say("Select a clip to quantize first.", true);
+    const plans = new Map(ids.map((id) => [id, planQuantize(p, findClip(p, id)!.clip, strength, this.analysis)] as const));
+    const first = findClip(p, ids[0]!)!.clip.name;
+    const label = `${strength === 1 ? "Quantize" : "Quantize halfway"} · ${ids.length === 1 ? first : `${ids.length} clips`}`;
+    let made = 0;
+    let tiers: readonly number[] = [];
+    const r = this.history.apply(label, (q) => {
+      const e = applyQuantize(q, plans);
+      if (e.ok) {
+        made = e.pieces ?? 0;
+        tiers = e.tiers ?? [];
+      }
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    const set = tiers.length === 0 ? "" : tiers.length === 1 ? `, a set in tier ${tiers[0]}` : `, sets in tiers ${[...new Set(tiers)].join(", ")}`;
+    const held = [...plans.values()].flat().filter((x) => x.collision).length;
+    this.say(`${label}: ${made} ${made === 1 ? "piece" : "pieces"}${set}${held ? `; ${held} held back so a note's tail is not cut` : ""}. ⌘Z undoes.`);
+    const big = biggestMove(plans);
+    if (big) {
+      const rate = p.rate;
+      const from = Math.max(0, big.start - Math.round(0.5 * rate));
+      if (this.playing) this.stop();
+      void this.#play(from, Math.min(projectLength(this.project), from + 2 * rate));
+    }
+  }
 
   /** The set whose name the context strip is asking for, right after ⌘G (p. 33). */
   namingSet: string | null = null;

@@ -40,6 +40,8 @@ const hasTakes = (p: Project, row: number): boolean => (takeEntries(p, row)?.len
 export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number | null): Chip[] {
   const chips: Chip[] = [];
   if (t.kind === "clips") {
+    chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
+    chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original."]);
     if (t.set && t.set.tier === v.tier) {
       chips.push(["rename", `✎ ${t.set.name}`, "", "Renames the set."]);
@@ -53,6 +55,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     if (hasTakes(p, t.row)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);
   } else if (t.kind === "area") {
+    if (t.first === t.last) chips.push(["snap", "Snap", "G", "Makes the strongest hit in the highlighted part the clip's hit, and snaps the clip by it."]);
     if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);

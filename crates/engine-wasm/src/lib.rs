@@ -456,3 +456,58 @@ pub unsafe extern "C" fn md_punch_window(l: *const f32, r: *const f32, n: usize,
         None => 0,
     }
 }
+
+/// Onsets of `n` samples (mono sum of `l` and optional `r`), written as (at, rise) pairs into
+/// `out` up to `cap` pairs. Returns how many there are (which may exceed `cap`).
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` f32 samples, `out` to `2 × cap` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_onsets(l: *const f32, r: *const f32, n: usize, rate: f64, min_rise_db: f64, out: *mut f64, cap: usize) -> usize {
+    if l.is_null() || n == 0 {
+        return 0;
+    }
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let found = dsp_core::onsets::onsets(std::slice::from_raw_parts(l, n), right, rate, min_rise_db);
+    if !out.is_null() {
+        for (k, o) in found.iter().take(cap).enumerate() {
+            *out.add(2 * k) = o.at as f64;
+            *out.add(2 * k + 1) = o.rise;
+        }
+    }
+    found.len()
+}
+
+/// The gaps between notes (Quantize), as (start, end) pairs into `out` up to `cap` pairs.
+/// Returns how many there are.
+///
+/// # Safety
+/// As for `md_onsets`.
+#[no_mangle]
+pub unsafe extern "C" fn md_gaps(l: *const f32, r: *const f32, n: usize, rate: f64, out: *mut f64, cap: usize) -> usize {
+    if l.is_null() || n == 0 {
+        return 0;
+    }
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let found = dsp_core::onsets::gaps(std::slice::from_raw_parts(l, n), right, rate);
+    if !out.is_null() {
+        for (k, g) in found.iter().take(cap).enumerate() {
+            *out.add(2 * k) = g.0 as f64;
+            *out.add(2 * k + 1) = g.1 as f64;
+        }
+    }
+    found.len()
+}
+
+/// Where the sound of `n` samples ends (Quantize).
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_audible_end(l: *const f32, r: *const f32, n: usize, rate: f64) -> f64 {
+    if l.is_null() || n == 0 {
+        return 0.0;
+    }
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    dsp_core::onsets::audible_end(std::slice::from_raw_parts(l, n), right, rate) as f64
+}

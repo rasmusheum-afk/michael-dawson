@@ -47,6 +47,9 @@ export interface Clip {
    *  the clip's edge and the ramp. 0 puts the ramp on the edge (p. 39, "Fades in both directions"). */
   readonly fadeInOffset: Samples;
   readonly fadeOutOffset: Samples;
+  /** The point in the source the user chose as the clip's hit for Snap, or null for the first
+   *  detected onset in the clip (p. 25). A source sample, so it stays with the audio. */
+  readonly anchor: Samples | null;
 }
 
 /** The EQ's band shapes (p. 42; one band engine shared with the Master EQ). */
