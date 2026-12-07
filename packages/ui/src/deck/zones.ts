@@ -5,12 +5,14 @@
 // Phase 3 builds: area edge, fade handle (its three parts from Phase 4), clip gain, trim, select (upper half or empty lane) and
 // grab (lower half). The area grabber and the crossfade zone arrive with area moves and seam
 // chips (docs/spec/gaps.md, "Deck zones not yet built").
-import { clipEnd, type Clip, type FadePart, type Project } from "@md/project";
-import { CLIP_INSET, rowAt, rowH, rowY, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { beatAt, beatTime, clipEnd, type Clip, type FadePart, type Project } from "@md/project";
+import { CLIP_INSET, RULER_H, rowAt, rowH, rowY, tAt, TOP_H, xOf, type DeckView } from "./geometry.ts";
 
 export type Zone =
   | { readonly kind: "none" }
   | { readonly kind: "ruler" }
+  /** A beat's tick in the tempo lane (p. 25): drag to correct the beat. */
+  | { readonly kind: "beat"; readonly index: number }
   | { readonly kind: "area-edge"; readonly side: "start" | "end" }
   | { readonly kind: "fade"; readonly clip: string; readonly side: "in" | "out"; readonly part: FadePart }
   | { readonly kind: "gain"; readonly clip: string }
@@ -33,6 +35,7 @@ export const GAIN_MIN_CLIP_PX = 100;
 export const HINTS: Record<Zone["kind"], string> = {
   none: "",
   ruler: "Click to place the playhead. Double-click fits the session.",
+  beat: "Drag the beat's tick to move it; its neighbours follow. ⇧ moves every later beat, ⌥ only this one.",
   "area-edge": "Drag to move the area's edge. ⌘ turns the magnet off.",
   fade: "Drag the fade's inner end for its length, its outer end in either direction, its middle to slide it.",
   gain: "Drag up or down to change the clip's gain. ⌥-click sets 0 dB.",
@@ -52,6 +55,7 @@ export const FADE_HINTS: Record<FadePart, string> = {
 export const CURSORS: Record<Zone["kind"], string> = {
   none: "default",
   ruler: "pointer",
+  beat: "ew-resize",
   "area-edge": "ew-resize",
   fade: "crosshair",
   gain: "ns-resize",
@@ -67,6 +71,11 @@ function clipBox(p: Project, v: DeckView, row: number, c: Clip): { x0: number; x
 }
 
 export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
+  if (y >= RULER_H && y < TOP_H) {
+    // The tempo lane: the nearest beat tick within 5 px (p. 25).
+    const k = Math.round(beatAt(p, tAt(p, v, x)));
+    for (const j of [k, k - 1, k + 1]) if (j >= 0 && Math.abs(xOf(p, v, beatTime(p, j)) - x) <= EDGE_PX) return { kind: "beat", index: j };
+  }
   if (y < TOP_H) return { kind: "ruler" };
   const row = rowAt(p, v, y);
   if (row < 0) return { kind: "none" };

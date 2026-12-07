@@ -142,24 +142,33 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   }
   // The tempo lane (p. 25): a tick on every beat of a grid that follows the music, amber "?"
   // markers on the doubtful beats, and what the grid follows with its tempo at the playhead.
+  // Every beat has a tick that can be dragged to correct it; a hand-moved beat (a pin) gets a dot.
   const followed = p.grid.beats !== null;
-  if (followed) {
-    const doubt = new Set(p.grid.doubt);
-    for (const l of lines) {
-      if (l.kind === "sub") continue;
-      const x = Math.round(xOf(p, v, l.t)) + 0.5;
-      const bad = doubt.has(l.index);
-      g.fillStyle = bad ? c.amber : alpha(c.text, l.kind === "bar" ? 0.55 : 0.3);
-      g.fillRect(x, TOP_H - (l.kind === "bar" ? 12 : 8), bad ? 2 : 1, l.kind === "bar" ? 11 : 7);
-      if (bad) {
-        g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
-        g.fillText("?", x + 4, TOP_H - 7);
-        g.font = "11px ui-monospace, 'DM Mono', monospace";
-      }
+  const doubt = new Set(p.grid.doubt);
+  const pins = new Set(p.grid.pins);
+  for (const l of lines) {
+    if (l.kind === "sub") continue;
+    const x = Math.round(xOf(p, v, l.t)) + 0.5;
+    const bad = doubt.has(l.index);
+    g.fillStyle = bad ? c.amber : alpha(c.text, (l.kind === "bar" ? 0.55 : 0.3) * (followed ? 1 : 0.7));
+    g.fillRect(x, TOP_H - (l.kind === "bar" ? 12 : 8), bad ? 2 : 1, l.kind === "bar" ? 11 : 7);
+    if (bad) {
+      g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
+      g.fillText("?", x + 4, TOP_H - 7);
+      g.font = "11px ui-monospace, 'DM Mono', monospace";
+    }
+    if (pins.has(l.index)) {
+      g.beginPath();
+      g.arc(x, TOP_H - 15, 3, 0, Math.PI * 2);
+      g.fillStyle = c.bg;
+      g.fill();
+      g.strokeStyle = c.text;
+      g.lineWidth = 1;
+      g.stroke();
     }
   }
   g.fillStyle = c.text3;
-  g.fillText(followed ? `follows ${p.grid.follows ?? "the music"} · ${Math.round(tempoAt(p, v.playhead))} bpm${p.grid.swing > 0.5 ? ` · swing ${(p.grid.swing * 100).toFixed(1)}%` : ""}` : "fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2 - 4);
+  g.fillText(followed ? `${p.grid.follows ? `follows ${p.grid.follows}` : "grid set by hand"} · ${Math.round(tempoAt(p, v.playhead))} bpm${p.grid.swing > 0.5 ? ` · swing ${(p.grid.swing * 100).toFixed(1)}%` : ""}` : "fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2 - 4);
 
   // Pointing at a member of a set outlines its mates in blue (p. 33).
   const hoverClip = "clip" in d.hover && typeof d.hover.clip === "string" ? d.hover.clip : null;

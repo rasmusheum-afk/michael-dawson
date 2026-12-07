@@ -3,8 +3,8 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { anyClip, clipEnd, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { anyClip, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { BEATS_PER_BAR, COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
@@ -308,6 +308,19 @@ export function Deck(props: DeckProps) {
         setDraft(r.project);
         d.select = r.moved ?? ids;
       }
+    } else if (z.kind === "beat") {
+      // Correcting a beat by hand (p. 25): the tick follows the pointer, free of the magnet.
+      const from = beatTime(p, z.index);
+      const how = e.shiftKey ? "later" : e.altKey ? "only" : "follow";
+      const k = z.index % BEATS_PER_BAR;
+      d.label = `Move beat ${Math.floor(z.index / BEATS_PER_BAR) + 1}.${k + 1}`;
+      d.edit = (q) => moveBeat(q, z.index, Math.round(from + dt), how);
+      const r = d.edit(p);
+      if (r.ok) {
+        setDraft(r.project);
+        const by = (beatTime(r.project, z.index) - from) / p.rate * 1000;
+        setReadout(`${d.label} · ${by >= 0 ? "+" : "−"}${Math.abs(Math.round(by))} ms${how === "later" ? " · every later beat" : how === "only" ? " · this beat only" : ""}`);
+      } else setReadout(r.reason);
     } else if (z.kind === "slip") {
       // The take stays; its audio slides under it, free of the grid: the manual fine-tuning for
       // sync (p. 31).
@@ -398,7 +411,7 @@ export function Deck(props: DeckProps) {
 
   function click(z: Zone, x: number, shift: boolean) {
     const t = Math.max(0, tAt(committed, view, x));
-    if (z.kind === "ruler") props.onView({ ...view, playhead: t });
+    if (z.kind === "ruler" || z.kind === "beat") props.onView({ ...view, playhead: t });
     else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;

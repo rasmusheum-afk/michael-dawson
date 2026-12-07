@@ -8,6 +8,7 @@ export * from "./edits.ts";
 export * from "./comping.ts";
 export * from "./sets.ts";
 export * from "./grid.ts";
+export * from "./beats.ts";
 export * from "./merge.ts";
 export * from "./history.ts";
 export * from "./resolve.ts";
