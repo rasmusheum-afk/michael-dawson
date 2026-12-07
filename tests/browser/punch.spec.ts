@@ -66,10 +66,11 @@ test("punches a take in over the area on the armed channel as one step", async (
   expect(take.start).toBe(144_000 - 0.05 * RATE);
   expect([take.fadeIn, take.fadeOut]).toEqual([0.005 * RATE, 0.005 * RATE]);
   expect(after.selected).toEqual([take.id]);
-  // The take covers the guide for exactly the captured stretch: the guide is cut around it.
+  // The take covers the guide for the captured stretch; the guide stays under each end for 10 ms,
+  // so the ends crossfade instead of dipping.
   const guide = after.clips.filter((c) => c.source !== src.id).sort((a, b) => a.start - b.start);
-  expect(guide[0]!.start + guide[0]!.length).toBe(take.start);
-  if (guide[1]) expect(guide[1].start).toBe(take.start + take.length);
+  expect(guide[0]!.start + guide[0]!.length).toBe(take.start + 0.01 * RATE);
+  if (guide[1]) expect(guide[1].start).toBe(take.start + take.length - 0.01 * RATE);
   // About 2 s of the recording follows the take's start (area plus post-roll), less the pre-roll kept.
   expect(take.length).toBeGreaterThan(1.5 * RATE);
 

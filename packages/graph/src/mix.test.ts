@@ -93,6 +93,29 @@ describe("rendering the mix", () => {
 });
 
 describe("overlaps", () => {
+  it("a take with a long fade over a clip makes no level dip anywhere in the fade (p. 39)", () => {
+    const { p: base, sources } = setup();
+    const src = base.pool[0]!.id;
+    const track = base.tracks[0]!.id;
+    // The clip runs to 1.5 s; the take, the same material in time, comes in at 1 s: a 500 ms fade.
+    let p = ok(trimEnd(base, base.tracks[0]!.clips[0]!.id, 72_000));
+    p = ok(placeClip(p, track, src, 48_000, 48_000, 48_000));
+    const take = p.tracks[0]!.clips[1]!.id;
+    p = ok(setFade(p, take, "in", 24_000));
+    const pieces = resolveTrack(p.tracks[0]!, RATE);
+    expect(pieces.map((x) => [x.fadeIn, x.fadeOut])).toEqual([[480, 24_000], [24_000, 480]]);
+    const out = renderMix(engine, p, sources, 0, RATE * 2).l;
+    // The level is read as the peak of each 100 Hz cycle (480 samples), from before the fade to after it.
+    const peakAt = (c: number) => {
+      let peak = 0;
+      for (let i = c; i < c + 480; i++) peak = Math.max(peak, Math.abs(out[i]!));
+      return peak;
+    };
+    const steady = peakAt(19_200);
+    expect(steady).toBeGreaterThan(0.3);
+    for (let c = 40_320; c < 90_000; c += 480) expect(peakAt(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
+  });
+
   it("crossfades a clip with the earlier clip that ends latest, not only its neighbour", () => {
     const { p: base, sources } = setup();
     // A long clip from 0, a short one inside it, and a third that starts inside the long one.

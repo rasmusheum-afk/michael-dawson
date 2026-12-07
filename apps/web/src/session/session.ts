@@ -5,7 +5,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { DEFAULT_FADE_MS, ms, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -1193,8 +1193,10 @@ export class Session {
         if (!src.ok) return src;
         sourceId = src.id!;
         const ti = src.project.tracks.findIndex((x) => x.id === job.track);
-        // The take covers what was under it for exactly the captured stretch.
-        const cut = removeArea(src.project, ti, ti, start, start + length);
+        // The take covers what was under it for the captured stretch. What was there stays under
+        // the take's ends for one default fade, so each end is a crossfade, not a dip.
+        const ov = Math.min(ms(rate, DEFAULT_FADE_MS), Math.floor(length / 4));
+        const cut = removeArea(src.project, ti, ti, start + ov, start + length - ov);
         const q = cut.ok ? cut.project : src.project;
         const placed = placeClip(q, job.track, sourceId, start, s, length);
         if (!placed.ok) return placed;
