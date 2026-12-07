@@ -1,6 +1,6 @@
 # Automation (room and lanes)
 
-**Status:** Not started. Phase P3 (one fader lane), P6 (the room).
+**Status:** Phase 3, one ridden fader lane built: A-click arms, a pass while playing becomes a take with Detail, Return keeps and Esc discards, the lane replaces the fader in the render, and the fader moves by itself (vitest `lanes.test.ts`, Playwright `desk.spec.ts`). The room is Phase 6.
 **Sources:** draft pp. 78–79; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Lane (build prompt §12, the plan's suggestion). **Path:** n/a (`docs/decisions.md`; game plan).
 

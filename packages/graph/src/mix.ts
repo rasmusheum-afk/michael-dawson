@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { resolveTrack, type Project, type Track } from "@md/project";
+import { activePoints, resolveTrack, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
@@ -92,10 +92,14 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
       try {
         chains.process(track.id, t.l, t.stereo ? t.r : null);
         if (!heard.has(track.id)) continue;
-        engine.addChannel(mixL, mixR, t.l, t.r, track.gain, track.pan, t.stereo);
+        // A fader lane, when one plays, takes the fader's place (pp. 78–79).
+        const lane = activePoints(track);
+        const gain = lane.length ? 1 : track.gain;
+        if (lane.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, lane);
+        engine.addChannel(mixL, mixR, t.l, t.r, gain, track.pan, t.stereo);
         if (options.peaks) {
-          const pl = peakOf(engine, t.l, track.gain);
-          options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, track.gain) : pl]);
+          const pl = peakOf(engine, t.l, gain);
+          options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
         }
       } finally {
         freeTrack(engine, t);
@@ -113,8 +117,11 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           engine.write(r, a.r.subarray(from, end));
         }
         chains.process(aux.id, l, r);
-        engine.addChannel(mixL, mixR, l, r, aux.gain, aux.pan, true);
-        if (options.peaks) options.peaks.set(aux.id, [peakOf(engine, l, aux.gain), peakOf(engine, r, aux.gain)]);
+        const lane = activePoints(aux);
+        const gain = lane.length ? 1 : aux.gain;
+        if (lane.length) engine.gainLane(l, r, from, lane);
+        engine.addChannel(mixL, mixR, l, r, gain, aux.pan, true);
+        if (options.peaks) options.peaks.set(aux.id, [peakOf(engine, l, gain), peakOf(engine, r, gain)]);
       } finally {
         engine.free(l);
         engine.free(r);

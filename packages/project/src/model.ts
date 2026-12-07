@@ -98,6 +98,22 @@ export interface Send {
   readonly db: number;
 }
 
+/** One point of a lane: a value at a project time (ridden lanes are anchored to project time). */
+export interface LanePoint {
+  readonly at: Samples;
+  readonly db: number;
+}
+
+/** A ridden lane (pp. 78–79; Phase 3: the fader). Each kept pass is a take on the lane; the
+ *  active one plays. */
+export interface Lane {
+  readonly id: string;
+  readonly target: "fader";
+  readonly passes: readonly (readonly LanePoint[])[];
+  /** Index of the pass that plays; −1 before the first pass. */
+  readonly active: number;
+}
+
 export interface Track {
   readonly id: string;
   readonly name: string;
@@ -113,6 +129,8 @@ export interface Track {
   readonly modules: readonly Module[];
   /** Sends to auxes (channels only). */
   readonly sends: readonly Send[];
+  /** Automation lanes on this strip. */
+  readonly lanes: readonly Lane[];
   readonly clips: readonly Clip[];
 }
 

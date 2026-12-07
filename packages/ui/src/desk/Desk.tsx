@@ -9,6 +9,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
+  activePoints, laneDbAt,
   addAux, addChannel, addModule, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type Module, type Project, type Track,
 } from "@md/project";
@@ -35,6 +36,13 @@ export interface DeskProps {
   compGain(trackId: string, index: number): number;
   /** A rendered-path node's state (sends and auxes). */
   renderState(node: string): RenderState;
+  /** Automation (pp. 78–79): A is held, which faders are armed, and where playback is. */
+  readonly aHeld: boolean;
+  readonly armed: ReadonlySet<string>;
+  readonly playing: boolean;
+  readonly playhead: number;
+  onArm(stripId: string): void;
+  onRide(stripId: string, db: number | null): void;
   onSelect(trackId: string | null): void;
   onEdit(label: string, edit: (p: Project) => Edit): void;
   /** A drag in progress: the project as it would be, so playback follows; null ends it. */
@@ -142,7 +150,12 @@ function Strip(p: StripProps) {
   const soloed = p.aux ? p.project.auxes.some((x) => x.solo) : p.project.tracks.some((x) => x.solo) || p.project.auxes.some((x) => x.solo);
   const silent = t.mute || (soloed && !t.solo);
   const kindName = p.aux ? "Aux" : "Channel";
-  const db = p.faderPreview ?? gainToDb(t.gain);
+  const lane = activePoints(t);
+  const laneDb = laneDbAt(lane, p.playhead);
+  const armed = p.armed.has(t.id);
+  const riding = armed && p.playing;
+  // An automated fader moves by itself; while a hand overrides it, a ghost marks the lane.
+  const db = p.faderPreview ?? laneDb ?? gainToDb(t.gain);
 
   const bypassLabel = (name: string, off: boolean) => `${off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`;
 
@@ -267,11 +280,19 @@ function Strip(p: StripProps) {
       </div>
       <div className="md-fbox">
         <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
-        <div className="md-fx">
+        <div
+          className={`md-fx${lane.length ? " md-automated" : ""}${armed ? " md-armed" : ""}`}
+          onPointerDownCapture={(e) => {
+            if (!p.aHeld) return;
+            e.stopPropagation();
+            e.preventDefault();
+            p.onArm(t.id);
+          }}
+        >
           <div className="md-scale" aria-hidden="true">{SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${posOf(d) * 100}%` }}>{l}</span>)}</div>
           <Slider
             className="md-track"
-            label={`Fader, ${t.name}`}
+            label={`Fader, ${t.name}${lane.length ? ", automated" : ""}${armed ? ", armed" : ""}`}
             value={db}
             min={FADER_MIN_DB}
             max={FADER_MAX_DB}
@@ -284,14 +305,20 @@ function Strip(p: StripProps) {
             text={(v) => `${fmtDb(v)} dB`}
             onPreview={(v) => {
               p.setFaderPreview(v);
+              if (riding) return p.onRide(t.id, v);
               if (v === null) p.onPreview(null);
               else {
                 const r = setFaderDb(p.project, t.id, v);
                 if (r.ok) p.onPreview(r.project);
               }
             }}
-            onCommit={(v) => p.onEdit(`Fader · ${t.name}`, (q) => setFaderDb(q, t.id, v))}
+            onCommit={(v) => {
+              // A ride is kept when playback stops; letting go glides back to the lane.
+              if (riding) return;
+              p.onEdit(`Fader · ${t.name}`, (q) => setFaderDb(q, t.id, v));
+            }}
           >
+            {p.faderPreview !== null && laneDb !== null && <div className="md-ghost-cap" style={{ ["--g" as string]: String(posOf(laneDb)) }} aria-hidden="true" />}
             <div className="md-cap" />
           </Slider>
           <Meter peaks={p.meters.get(t.id) ?? [0, 0]} label={t.name} />

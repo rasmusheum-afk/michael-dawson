@@ -58,6 +58,18 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
+      if (s.pendingRide && (e.key === "Enter" || e.key === "Escape")) {
+        e.preventDefault();
+        if (e.key === "Enter") s.keepRide();
+        else s.discardRide();
+        return;
+      }
+      if (e.code === "KeyA" && !cmd && !e.altKey) {
+        // A is a hold: with it down, clicking a control arms its lane (pp. 78–79).
+        s.setAHeld(true);
+        e.preventDefault();
+        return;
+      }
       if (e.code === "Space" && !cmd && !e.altKey) {
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
@@ -120,8 +132,18 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       e.preventDefault();
     };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === "KeyA") s.setAHeld(false);
+    };
+    const onBlur = () => s.setAHeld(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [s]);
 
   const p: Project = s.project;
@@ -163,6 +185,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             meters={s.meters}
             compGain={s.compGain}
             renderState={s.renderState}
+            aHeld={s.aHeld}
+            armed={s.armed}
+            playing={s.playing}
+            playhead={s.view.playhead}
+            onArm={(id) => s.armFader(id)}
+            onRide={(id, db) => s.ride(id, db)}
             onSelect={(id) => s.selectStrip(id)}
             onEdit={(label, edit) => s.edit(label, edit)}
             onPreview={(q) => s.preview(q)}
@@ -193,6 +221,17 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onBackTo={(id) => s.backTo(id)}
             onClose={() => s.toggleHistory()}
           />
+        )}
+        {s.pendingRide && (
+          <div className="md-context md-glass" role="toolbar" aria-label="Ride" data-testid="ride-strip">
+            <span>Ride on Fader · {[...p.tracks, ...p.auxes].find((t) => t.id === s.pendingRide!.strip)?.name}</span>
+            <span className="md-lbl">Detail</span>
+            {(["low", "medium", "high"] as const).map((d) => (
+              <button key={d} className="md-wb" aria-pressed={s.detail === d} onClick={() => s.setDetail(d)}>{d[0]!.toUpperCase() + d.slice(1)}</button>
+            ))}
+            <button className="md-btn md-primary" onClick={() => s.keepRide()} aria-keyshortcuts="Enter">Keep</button>
+            <button className="md-btn" onClick={() => s.discardRide()} aria-keyshortcuts="Escape">Discard</button>
+          </div>
         )}
         {toast && (
           <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>

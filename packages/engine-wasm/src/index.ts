@@ -43,6 +43,9 @@ interface Exports {
   md_chain_comp_gain(c: number, i: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
   md_db_to_gain(db: number): number;
+  md_alloc_f64(len: number): number;
+  md_free_f64(ptr: number, len: number): void;
+  md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
   md_reverb_tail(decayS: number, predelayMs: number, rate: number): number;
   md_reverb_render(inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, rate: number, decayS: number, density: number, predelayMs: number, mix: number, seed: bigint): number;
 }
@@ -228,6 +231,24 @@ export class Engine {
   /** dB to a gain multiplier, in the engine's maths; −80 dB and below is off. */
   dbToGain(db: number): number {
     return this.#x.md_db_to_gain(db);
+  }
+
+  /** Apply a fader lane (points of time in samples and dB) to a block starting at `from`. */
+  gainLane(l: EngineBuffer, r: EngineBuffer | null, from: number, points: readonly { readonly at: number; readonly db: number }[]): void {
+    if (points.length === 0) return;
+    if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    const x = this.#x;
+    const ptr = x.md_alloc_f64(points.length * 2);
+    try {
+      const v = new Float64Array(x.memory.buffer, ptr, points.length * 2);
+      points.forEach((p, i) => {
+        v[i * 2] = p.at;
+        v[i * 2 + 1] = p.db;
+      });
+      x.md_gain_lane(l.ptr, r ? r.ptr : 0, l.length, from, ptr, points.length);
+    } finally {
+      x.md_free_f64(ptr, points.length * 2);
+    }
   }
 
   /** Samples the Hall's tail adds after its input. */

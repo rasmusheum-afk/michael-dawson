@@ -320,3 +320,55 @@ pub unsafe extern "C" fn md_reverb_render(
 pub extern "C" fn md_db_to_gain(db: f64) -> f64 {
     if db <= -80.0 { 0.0 } else { libm::pow(10.0, db / 20.0) }
 }
+
+/// Allocate `len` f64 values, zeroed (lane points). Free once with `md_free_f64`.
+#[no_mangle]
+pub extern "C" fn md_alloc_f64(len: usize) -> *mut f64 {
+    let mut v = vec![0f64; len];
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `ptr` and `len` must come from one `md_alloc_f64` call and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_free_f64(ptr: *mut f64, len: usize) {
+    drop(Vec::from_raw_parts(ptr, len, len));
+}
+
+/// Apply a fader lane to `l[..n]` (and `r` unless null), where sample 0 is timeline sample
+/// `from`. `pts` holds `count` pairs (time in samples, dB), sorted by time: straight lines in dB
+/// between points, flat beyond the ends; −80 dB and below is off.
+///
+/// # Safety
+/// `l` (and `r`) must point to `n` f32 samples; `pts` to `2 × count` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_gain_lane(l: *mut f32, r: *mut f32, n: usize, from: f64, pts: *const f64, count: usize) {
+    if l.is_null() || pts.is_null() || count == 0 || n == 0 {
+        return;
+    }
+    let l = std::slice::from_raw_parts_mut(l, n);
+    let mut r = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(r, n)) };
+    let p = std::slice::from_raw_parts(pts, count * 2);
+    let mut k = 0usize; // the first point at or after the sample
+    for i in 0..n {
+        let t = from + i as f64;
+        while k < count && p[k * 2] < t {
+            k += 1;
+        }
+        let db = if k == 0 {
+            p[1]
+        } else if k == count {
+            p[count * 2 - 1]
+        } else {
+            let (a, da, b, dbb) = (p[k * 2 - 2], p[k * 2 - 1], p[k * 2], p[k * 2 + 1]);
+            if b > a { da + (dbb - da) * (t - a) / (b - a) } else { dbb }
+        };
+        let g = md_db_to_gain(db);
+        l[i] = (l[i] as f64 * g) as f32;
+        if let Some(rr) = r.as_deref_mut() {
+            rr[i] = (rr[i] as f64 * g) as f32;
+        }
+    }
+}

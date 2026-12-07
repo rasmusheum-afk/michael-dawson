@@ -5,7 +5,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { addSource, addTrack, createProject, History, placeClip, projectLength, type Edit, type Project, type Track } from "@md/project";
+import { addFaderLane, addSource, addTrack, createProject, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
@@ -56,6 +56,16 @@ export class Session {
   #renderTimer = 0;
   #job = 0;
   readonly #pendingAux = new Map<string, AuxAudio>();
+  /** A is held: clicking a control arms its lane (pp. 78–79). View state. */
+  aHeld = false;
+  /** Strips whose fader lane is armed. View state. */
+  armed: ReadonlySet<string> = new Set();
+  /** The ride in progress: spans of points per strip, recorded while the hand is on the fader. */
+  #ride = new Map<string, LanePoint[][]>();
+  #hand: string | null = null;
+  /** A finished ride waiting for Return (keep) or Esc (discard). */
+  pendingRide: { readonly strip: string; readonly spans: readonly (readonly LanePoint[])[] } | null = null;
+  detail: Detail = "medium";
   historyOpen = false;
   historyNote = "";
   #player: Player | null = null;
@@ -76,6 +86,75 @@ export class Session {
     this.#worker = new MixWorker();
     this.#worker.postMessage({ type: "init", module } satisfies MixRequest);
     this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+  }
+
+  setAHeld(on: boolean): void {
+    if (this.aHeld === on) return;
+    this.aHeld = on;
+    this.#changed();
+  }
+
+  /** Hold A and click a fader: create its lane if needed and arm it. */
+  armFader(stripId: string): void {
+    const f = findStrip(this.project, stripId);
+    if (!f) return;
+    if (!faderLane(f.strip)) this.edit(`Lane · Fader · ${f.strip.name}`, (p) => addFaderLane(p, stripId));
+    const next = new Set(this.armed);
+    if (next.has(stripId)) next.delete(stripId);
+    else next.add(stripId);
+    this.armed = next;
+    this.say(next.has(stripId) ? `Fader lane armed on ${f.strip.name}. Play and move the fader to ride it.` : `Fader lane disarmed on ${f.strip.name}.`);
+  }
+
+  /** The playhead as heard: where the sound coming out now was in the song, shifted by the
+   *  output latency so a move lands where it was heard (p. 78). */
+  #heardAt(): number {
+    const ctx = this.#context!;
+    const lat = (ctx.outputLatency || ctx.baseLatency || 0) * this.project.rate;
+    return Math.max(0, this.#playFrom + Math.round((ctx.currentTime - this.#playAt) * this.project.rate) - Math.round(lat));
+  }
+
+  /** The armed fader moved during playback (db), or the hand let go (null). */
+  ride(stripId: string, db: number | null): void {
+    if (!this.playing) return;
+    if (db === null) {
+      this.#hand = null;
+      this.#preview = null;
+      return;
+    }
+    const spans = this.#ride.get(stripId) ?? [];
+    if (this.#hand !== stripId) {
+      spans.push([]);
+      this.#hand = stripId;
+    }
+    this.#ride.set(stripId, spans);
+    const span = spans[spans.length - 1]!;
+    const at = this.#heardAt();
+    if (span.length && at <= span[span.length - 1]!.at) span[span.length - 1] = { at: span[span.length - 1]!.at, db } as LanePoint;
+    else span.push({ at, db } as LanePoint);
+    // While the hand is on it, the fader is heard live and the lane steps aside.
+    const set = (list: readonly Track[]) => list.map((t) => (t.id === stripId ? { ...t, gain: dbToGain(db), lanes: t.lanes.map((l) => ({ ...l, active: -1 })) } : t));
+    this.#preview = { ...this.project, tracks: set(this.project.tracks), auxes: set(this.project.auxes) };
+  }
+
+  setDetail(d: Detail): void {
+    this.detail = d;
+    this.#changed();
+  }
+
+  /** Return keeps the ride as a take on the lane: one step on that channel only. */
+  keepRide(): void {
+    const r = this.pendingRide;
+    if (!r) return;
+    this.pendingRide = null;
+    const name = findStrip(this.project, r.strip)?.strip.name ?? "";
+    this.edit(`Ride · Fader · ${name}`, (p) => keepRide(p, r.strip, r.spans.map((points) => ({ points })), this.detail));
+  }
+
+  discardRide(): void {
+    if (!this.pendingRide) return;
+    this.pendingRide = null;
+    this.say("Ride discarded. The lane is as it was.");
   }
 
   /** A rendered-path node's state, for hatched, progress and solid tiles. */
@@ -359,6 +438,14 @@ export class Session {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
+    this.#hand = null;
+    this.#preview = null;
+    const ridden = [...this.#ride].find(([, spans]) => spans.some((x) => x.length));
+    this.#ride = new Map();
+    if (ridden) {
+      this.pendingRide = { strip: ridden[0], spans: ridden[1].filter((x) => x.length) };
+      this.say("Ride recorded. Return keeps it as a take on the lane, Esc discards it.");
+    }
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
     this.#pendingAux.clear();
     this.meters = new Map();

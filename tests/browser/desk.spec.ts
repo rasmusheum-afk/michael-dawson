@@ -241,3 +241,62 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await page.screenshot({ path: "test-results/desk-aux.png" });
   await page.keyboard.press("Escape");
 });
+
+test("rides the fader: hold A and click arms its lane, a pass while playing becomes a take, and the fader then moves by itself", async ({ page }) => {
+  await page.getByRole("tab", { name: "Deck" }).click();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(4, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const fader = page.getByRole("slider", { name: /^Fader, Tone/ });
+  await page.keyboard.down("a");
+  await fader.click();
+  await page.keyboard.up("a");
+  await expect(fader).toHaveAccessibleName("Fader, Tone, armed");
+  expect(await undoLabel(page)).toBe("Lane · Fader · Tone");
+  expect((await tracks(page))[0]!.gain).toBe(1); // arming is not a fader move
+
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.waitForTimeout(400);
+  const box = (await fader.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y0 = box.y + box.height * 0.2;
+  await page.mouse.move(x, y0);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++) {
+    await page.mouse.move(x, y0 + i * 4);
+    await page.waitForTimeout(30);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Escape"); // stop
+  await expect(page.getByTestId("ride-strip")).toBeVisible();
+  expect((await tracks(page))[0]!.gain).toBe(1); // the static fader did not move
+  await page.getByRole("button", { name: "High" }).click();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("ride-strip")).toBeHidden();
+  expect(await undoLabel(page)).toBe("Ride · Fader · Tone");
+  const lane = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { lanes: { passes: { at: number; db: number }[][]; active: number }[] }[] } } }).mdSession.project.tracks[0]!.lanes[0]!);
+  expect(lane.passes).toHaveLength(1);
+  expect(lane.active).toBe(0);
+  const pts = lane.passes[0]!;
+  expect(pts.length).toBeGreaterThan(3);
+  expect(Math.min(...pts.map((q) => q.db))).toBeLessThan(-3);
+  // The ride sits where it was heard: after the start, inside the first two seconds.
+  expect(pts[1]!.at).toBeGreaterThan(0);
+  expect(pts[pts.length - 1]!.at).toBeLessThan(48_000 * 2.5);
+
+  // Replaying from the start, the automated fader moves by itself.
+  await page.evaluate(() => {
+    const s = (window as unknown as { mdSession: { view: object; setView(v: object): void } }).mdSession;
+    s.setView({ ...s.view, playhead: 0 });
+  });
+  await page.getByRole("button", { name: "Play" }).click();
+  const seen = new Set<string>();
+  for (let i = 0; i < 20; i++) {
+    seen.add((await fader.getAttribute("aria-valuenow")) ?? "");
+    await page.waitForTimeout(80);
+  }
+  await page.keyboard.press("Escape");
+  expect(seen.size).toBeGreaterThan(2);
+  await expect(fader).toHaveAccessibleName("Fader, Tone, automated, armed");
+});
