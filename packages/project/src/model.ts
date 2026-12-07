@@ -1,0 +1,109 @@
+// The project model (docs/spec/systems/project.md; build prompt §6; draft pp. 2–3, 23–24, 38).
+// A project holds recipes, never audio. Every position, length and offset is an integer number
+// of samples. Objects are never changed in place: every edit returns a new project that shares
+// the untouched parts, so a history snapshot costs little.
+import { samples, type Samples } from "./samples.ts";
+
+export const PROJECT_FORMAT = 1;
+
+/** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
+export interface Source {
+  readonly id: string;
+  readonly name: string;
+  /** Content hash of the original file (see docs/decisions.md when chosen). */
+  readonly fingerprint: string;
+  /** Length at the project rate. */
+  readonly length: Samples;
+  readonly channels: number;
+}
+
+export interface Clip {
+  readonly id: string;
+  readonly name: string;
+  readonly source: string;
+  /** Where in the source the clip starts. */
+  readonly sourceStart: Samples;
+  /** Where on the timeline the clip starts. */
+  readonly start: Samples;
+  readonly length: Samples;
+  /** A plain multiplier (p. 34); shown in dB. */
+  readonly gain: number;
+  readonly fadeIn: Samples;
+  readonly fadeOut: Samples;
+}
+
+export interface Track {
+  readonly id: string;
+  readonly name: string;
+  /** Index into the identity hues (view only, but saved so a channel keeps its colour). */
+  readonly hue: number;
+  readonly gain: number;
+  readonly pan: number;
+  readonly mute: boolean;
+  readonly solo: boolean;
+  readonly clips: readonly Clip[];
+}
+
+export interface Project {
+  readonly format: number;
+  readonly engine: number;
+  readonly rate: number;
+  readonly pool: readonly Source[];
+  readonly tracks: readonly Track[];
+  /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
+  readonly ho: readonly string[];
+  /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
+  readonly version: number;
+  /** The next id number. Ids are deterministic so the same edits give the same project. */
+  readonly nextId: number;
+}
+
+export function createProject(rate: number, engine = 1): Project {
+  if (!Number.isSafeInteger(rate) || rate < 8_000 || rate > 384_000) {
+    throw new RangeError(`The sample rate must be a whole number of hertz between 8000 and 384000, got ${rate}.`);
+  }
+  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], ho: [], version: 0, nextId: 1 };
+}
+
+/** A refusal says why in plain words and changes nothing (CLAUDE.md, engine rules). */
+export type Edit = { readonly ok: true; readonly project: Project; readonly id?: string } | { readonly ok: false; readonly reason: string };
+
+export function refuse(reason: string): Edit {
+  return { ok: false, reason };
+}
+
+export function done(project: Project, id?: string): Edit {
+  return id === undefined ? { ok: true, project } : { ok: true, project, id };
+}
+
+/** Take a fresh id with a readable prefix ("c12", "t3", "s4"). */
+export function takeId(p: Project, prefix: string): [string, Project] {
+  return [`${prefix}${p.nextId}`, { ...p, nextId: p.nextId + 1 }];
+}
+
+export function bump(p: Project): Project {
+  return { ...p, version: p.version + 1 };
+}
+
+export function findClip(p: Project, clipId: string): { track: Track; clip: Clip; ti: number; ci: number } | null {
+  for (let ti = 0; ti < p.tracks.length; ti++) {
+    const track = p.tracks[ti]!;
+    const ci = track.clips.findIndex((c) => c.id === clipId);
+    if (ci >= 0) return { track, clip: track.clips[ci]!, ti, ci };
+  }
+  return null;
+}
+
+export function findSource(p: Project, sourceId: string): Source | null {
+  return p.pool.find((s) => s.id === sourceId) ?? null;
+}
+
+export function replaceTrack(p: Project, ti: number, track: Track): Project {
+  const tracks = p.tracks.slice();
+  tracks[ti] = track;
+  return { ...p, tracks };
+}
+
+export function clipEnd(c: Clip): Samples {
+  return samples(c.start + c.length);
+}

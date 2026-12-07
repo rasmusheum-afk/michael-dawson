@@ -1,6 +1,6 @@
 # Interaction grammar: how the user acts
 
-**Status:** Not started. Phase 3 builds the grammar once in `packages/ui`.
+**Status:** Phase 3 in progress: the undo model (named steps, exact round trips, switching single edits off) is built in `packages/project/src/history.ts`. The pointer grammar follows in `packages/ui`.
 **Sources:** draft pp. 4–5, 19–22, 34–37, 47; build prompt §9; revision plan, "One interaction grammar".
 
 ## Purpose

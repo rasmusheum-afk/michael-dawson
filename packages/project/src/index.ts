@@ -3,3 +3,7 @@
 export const PACKAGE = "project" as const;
 export * from "./samples.ts";
 export * from "./takes.ts";
+export * from "./model.ts";
+export * from "./edits.ts";
+export * from "./merge.ts";
+export * from "./history.ts";

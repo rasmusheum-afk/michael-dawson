@@ -1,0 +1,152 @@
+// The undo model and History (draft pp. 4, 34–35; docs/spec/systems/grammar.md, "Undo").
+//
+// Every action that changes the project records one entry before it takes effect: a label, an
+// id, a category, a time and the project as it was just before. Undo restores that snapshot and
+// moves the entry to the redo list with the project it replaced; a new action empties the redo
+// list. Snapshots share untouched parts with each other, so thousands of steps cost little.
+// Selection, zoom and channel heights are view state and never part of a project.
+//
+// Switching one edit off merges three versions (p. 35): base = what the project was right after
+// the edit, ours = the project now, theirs = the project just before it. Switching it back on is
+// the mirror. The switch is itself one step ("Switched off: Trim · Bass"), so ⌘Z undoes it.
+import { merge3 } from "./merge.ts";
+import type { Edit, Project } from "./model.ts";
+
+export type Category = "Edits" | "Timing" | "Takes" | "Fades & level" | "Crossfades" | "Groups";
+
+/** The category is derived from the label by a short list of patterns (p. 34). */
+const PATTERNS: readonly [RegExp, Category][] = [
+  [/^(Magic crossfade|Crossfade|Edge to edge)/, "Crossfades"],
+  [/^(Snap|Quantize|Sync|Conform|Grid|Slip)/, "Timing"],
+  [/^Take/, "Takes"],
+  [/^(Fade|Clip gain|Gain|Normalize|Mute|Solo)/, "Fades & level"],
+  [/^(Make set|Break set|Set|Group)/, "Groups"],
+];
+
+export function categoryOf(label: string): Category {
+  return PATTERNS.find(([re]) => re.test(label))?.[1] ?? "Edits";
+}
+
+export interface Entry {
+  readonly id: string;
+  readonly label: string;
+  readonly category: Category;
+  /** Milliseconds since 1970, from the caller (the project package reads no clock). */
+  readonly time: number;
+  /** The project just before the action. */
+  readonly before: Project;
+  /** Switch entries are steps for ⌘Z but are not listed in the History window (p. 35). */
+  readonly listed: boolean;
+}
+
+export type Outcome = { readonly ok: true; readonly label: string; readonly note?: string } | { readonly ok: false; readonly reason: string };
+
+/** Keys the merge leaves alone: bookkeeping set after the merge. */
+const BOOKKEEPING = ["ho", "version", "nextId"] as const;
+
+function strip(p: Project): Omit<Project, (typeof BOOKKEEPING)[number]> {
+  const { ho: _ho, version: _v, nextId: _n, ...rest } = p;
+  return rest;
+}
+
+export class History {
+  #present: Project;
+  #done: Entry[] = [];
+  #undone: { entry: Entry; after: Project }[] = [];
+  #count = 0;
+
+  constructor(project: Project) {
+    this.#present = project;
+  }
+
+  get project(): Project {
+    return this.#present;
+  }
+
+  /** Entries, oldest first. */
+  get entries(): readonly Entry[] {
+    return this.#done;
+  }
+
+  get canUndo(): boolean {
+    return this.#done.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#undone.length > 0;
+  }
+
+  /** The label ⌘Z would undo, for the status line and menus. */
+  get undoLabel(): string | null {
+    return this.#done.at(-1)?.label ?? null;
+  }
+
+  get redoLabel(): string | null {
+    return this.#undone.at(-1)?.entry.label ?? null;
+  }
+
+  /** Whether an entry's edit is switched off. */
+  isOff(id: string): boolean {
+    return this.#present.ho.includes(id);
+  }
+
+  #record(label: string, next: Project, now: number, listed = true): Entry {
+    const entry: Entry = { id: `h${++this.#count}`, label, category: categoryOf(label), time: now, before: this.#present, listed };
+    this.#done.push(entry);
+    this.#undone = [];
+    this.#present = next;
+    return entry;
+  }
+
+  /** Run one action as one named step. A refusal records nothing and changes nothing. */
+  apply(label: string, edit: (p: Project) => Edit, now: number): Outcome {
+    const r = edit(this.#present);
+    if (!r.ok) return r;
+    if (r.project === this.#present) return { ok: false, reason: "Nothing changed." };
+    this.#record(label, r.project, now);
+    return { ok: true, label };
+  }
+
+  undo(): Outcome {
+    const entry = this.#done.pop();
+    if (!entry) return { ok: false, reason: "There is nothing to undo." };
+    this.#undone.push({ entry, after: this.#present });
+    this.#present = entry.before;
+    return { ok: true, label: entry.label };
+  }
+
+  redo(): Outcome {
+    const step = this.#undone.pop();
+    if (!step) return { ok: false, reason: "There is nothing to redo." };
+    this.#done.push(step.entry);
+    this.#present = step.after;
+    return { ok: true, label: step.entry.label };
+  }
+
+  /** Go back to just before an entry: undo it and everything after it (⇧⌘Z steps forward again). */
+  backTo(id: string): Outcome {
+    const i = this.#done.findIndex((e) => e.id === id);
+    if (i < 0) return { ok: false, reason: "That step is not in the history." };
+    let last: Outcome = { ok: false, reason: "There is nothing to undo." };
+    while (this.#done.length > i) last = this.undo();
+    return last;
+  }
+
+  /** Switch one edit off (or back on) without undoing the ones after it. */
+  switchEntry(id: string, on: boolean, now: number): Outcome {
+    const i = this.#done.findIndex((e) => e.id === id && e.listed);
+    if (i < 0) return { ok: false, reason: "That step is not in the history." };
+    const entry = this.#done[i]!;
+    if (this.isOff(id) !== on) return { ok: false, reason: on ? "That edit is already on." : "That edit is already off." };
+    const before = entry.before;
+    const after = this.#done[i + 1]?.before ?? this.#present;
+    const ours = this.#present;
+    const { value, conflicts } = on ? merge3(strip(before), strip(ours), strip(after)) : merge3(strip(after), strip(ours), strip(before));
+    const ho = on ? ours.ho.filter((x) => x !== id) : [...ours.ho, id];
+    const next: Project = { ...value, ho, version: ours.version + 1, nextId: Math.max(ours.nextId, before.nextId, after.nextId) };
+    const label = `${on ? "Switched on" : "Switched off"}: ${entry.label}`;
+    this.#record(label, next, now, false);
+    const note = conflicts.length > 0 ? "Later edits worked on the same things and kept their effect." : undefined;
+    return note === undefined ? { ok: true, label } : { ok: true, label, note };
+  }
+}

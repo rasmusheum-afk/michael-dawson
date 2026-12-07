@@ -1,6 +1,6 @@
 # Project and workspace
 
-**Status:** Started: integer-sample positions (`packages/project/src/samples.ts`). The rest is Phase 3.
+**Status:** Phase 3 in progress: the model (sources, channels, clips), Deck edits with refusals, and the undo model with History and the three-way merge are built and tested (`packages/project/src/{model,edits,history,merge}.ts`). Files, versions, autosave and migrations follow.
 **Sources:** draft pp. 2–3, 9–12, 23–24, 38; build prompt §6; revision plan, "Library roles".
 
 ## Purpose
