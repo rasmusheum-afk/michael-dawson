@@ -1,6 +1,6 @@
 # Guide panel (H), shortcut sheet and tour
 
-**Status:** Not started. Phase 3 (resolver and Deck entries); every later feature adds entries.
+**Status:** Built in Phase 3: H/F1 card from one resolver (zones on the timeline), entries for the top bar, Deck, Desk and panels, the ? shortcut sheet, and the tour with steps 13 and 14 marked by use (`tests/browser/guide.spec.ts`). Every later feature adds its entries and tour step.
 **Sources:** draft pp. 5–6, 37; build prompt §8 ("Help, messages and the egg"), §9 (Help); revision plan.
 
 ## Purpose
@@ -27,4 +27,4 @@ Panel over any room (build prompt §8).
 - Phase 3: a tour step is marked done by performing the action, not by a button.
 
 ## Gaps
-None logged.
+See `../gaps.md` (Guide).

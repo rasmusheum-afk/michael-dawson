@@ -292,6 +292,7 @@ function Strip(p: StripProps) {
           <div className="md-scale" aria-hidden="true">{SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${posOf(d) * 100}%` }}>{l}</span>)}</div>
           <Slider
             className="md-track"
+            guide="fader"
             label={`Fader, ${t.name}${lane.length ? ", automated" : ""}${armed ? ", armed" : ""}`}
             value={db}
             min={FADER_MIN_DB}
@@ -325,8 +326,8 @@ function Strip(p: StripProps) {
         </div>
       </div>
       <div className="md-ms">
-        <button className="md-m" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} title="Mute (M)" onClick={() => p.onTrack(t.id, { mute: !t.mute })}>M</button>
-        <button className="md-s" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} title="Solo (S)" onClick={() => p.onTrack(t.id, { solo: !t.solo })}>S</button>
+        <button className="md-m" data-guide="mute" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} title="Mute (M)" onClick={() => p.onTrack(t.id, { mute: !t.mute })}>M</button>
+        <button className="md-s" data-guide="solo" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} title="Solo (S)" onClick={() => p.onTrack(t.id, { solo: !t.solo })}>S</button>
       </div>
       {renaming ? (
         <input

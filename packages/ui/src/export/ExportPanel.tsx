@@ -40,6 +40,7 @@ export function ExportPanel(p: ExportPanelProps) {
       className="md-win md-glass md-export"
       role="dialog"
       aria-label="Export"
+      data-guide="export-panel"
       style={{ right: 16, top: 60 }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {

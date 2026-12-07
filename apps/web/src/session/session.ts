@@ -451,6 +451,7 @@ export class Session {
     const r = this.history.switchEntry(id, on, now());
     this.#prune();
     if (!r.ok) return this.say(r.reason, true);
+    if (!on) this.#markTour(14);
     this.historyNote = r.note ? `${r.label}. ${r.note}` : `${r.label}. Later edits kept their effect.`;
     this.say(`${r.label}. ⌘Z undoes.`);
   }
@@ -461,6 +462,7 @@ export class Session {
       if (this.history.isOff(id) === !on) continue;
       const r = this.history.switchEntry(id, on, now());
       if (r.ok) last = r.label;
+      if (r.ok && !on) this.#markTour(14);
     }
     this.#prune();
     this.historyNote = last ? `Switched ${on ? "on" : "off"} ${ids.length} edits.` : "Nothing to switch.";
@@ -613,6 +615,81 @@ export class Session {
     this.#meterQueue = [];
     if (this.#punch) void this.#finishPunch();
     this.#changed();
+  }
+
+  // ---- The Guide (H), the shortcut sheet (?) and the tour (draft p. 37) ----
+
+  guideOn = false;
+  sheetOpen = false;
+  tourOpen = false;
+  tourStep = 13;
+  /** Tour steps marked done by using their feature. Kept between visits. */
+  tourDone: ReadonlySet<number> = Session.#loadTour();
+
+  static #loadTour(): Set<number> {
+    try {
+      const v = JSON.parse(localStorage.getItem("md-tour-done") ?? "[]") as unknown;
+      return new Set(Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  toggleGuide(on = !this.guideOn): void {
+    this.guideOn = on;
+    if (!on) this.tourOpen = false;
+    this.#changed();
+  }
+
+  toggleSheet(open = !this.sheetOpen): void {
+    this.sheetOpen = open;
+    this.#changed();
+  }
+
+  toggleTour(open = !this.tourOpen): void {
+    this.tourOpen = open;
+    this.#changed();
+  }
+
+  setTourStep(n: number): void {
+    this.tourStep = n;
+    this.#changed();
+  }
+
+  /** The feature itself marks its step done, never a button. */
+  #markTour(n: number): void {
+    if (this.tourDone.has(n)) return;
+    const next = new Set(this.tourDone).add(n);
+    this.tourDone = next;
+    try {
+      localStorage.setItem("md-tour-done", JSON.stringify([...next].sort((a, b) => a - b)));
+    } catch {
+      // Private storage refused: the mark lasts for this visit.
+    }
+  }
+
+  /** "Set it up" for a tour step: selects what the step needs. */
+  async tourSetUp(n: number): Promise<void> {
+    this.tourStep = n;
+    if (n === 14) {
+      this.historyOpen = true;
+      this.room = "deck";
+      this.say(this.history.entries.length ? "History is open. Switch one step off with its switch; the steps after it keep their effect." : "History is open. Make an edit or two first, then switch one off.");
+      return;
+    }
+    if (n === 13) {
+      this.room = "deck";
+      const p = this.project;
+      const ti = Math.max(0, p.tracks.findIndex((t) => t.id === this.view.selectedTrack));
+      const t = p.tracks[ti];
+      if (!t) return this.say("Import audio first: the punch-in step needs a channel.", true);
+      const bar = beatSamples(p.rate) * BEATS_PER_BAR;
+      this.view = { ...this.view, selectedTrack: t.id, selectedClips: [], area: { from: 2 * bar, to: 4 * bar, first: ti, last: ti } };
+      if (this.recArmed !== t.id) await this.armRecord(t.id);
+      if (this.recArmed === t.id) this.say(`${t.name} is armed and bars 3–4 are highlighted. Press ⇧R to punch in.`);
+      return;
+    }
+    this.say("That step arrives with its feature.", true);
   }
 
   // ---- Recording: arm a channel and punch in over the Deck area (draft pp. 31–32) ----
@@ -801,6 +878,7 @@ export class Session {
         this.peaksVersion++;
       }
       this.view = { ...this.view, selectedClips: [clipId], area: null };
+      this.#markTour(13);
       this.say(`${stem} placed on ${t.name} at ${(start / rate).toFixed(3)} s, ${(length / rate).toFixed(2)} s long, ${this.roundTrip} samples earlier for the round trip. ⌘Z undoes.`);
     } catch (err) {
       this.say(`The take could not be placed (${err instanceof Error ? err.message : String(err)}).`, true);

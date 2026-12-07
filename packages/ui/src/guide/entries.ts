@@ -1,0 +1,104 @@
+// The Guide's text (draft p. 37; build prompt §8–9; docs/spec/panels/guide.md). Entries are keyed
+// by the element's data-guide key, and on the timeline canvas by the smart tool's zone
+// ("zone:<kind>"), so the card describes exactly what a drag there would do. Every feature adds
+// its entries here. The notes chord is never listed (build prompt §13).
+
+export interface GuideEntry {
+  readonly name: string;
+  /** What it does, in one or two sentences. */
+  readonly does: string;
+  readonly keys?: readonly string[];
+  readonly tip?: string;
+}
+
+export const GUIDE: Readonly<Record<string, GuideEntry>> = {
+  // Top bar
+  "rooms": { name: "Rooms", does: "Switches between the Deck, where clips are edited, and the Desk, where channels are mixed. The project is the same in both." },
+  "play": { name: "Play", does: "Plays from the playhead, or stops. Playback follows every edit at once.", keys: ["Space play or stop", "Esc stops"] },
+  "undo": { name: "Undo", does: "Takes back the last step. Every action is one named step, and the button names it.", keys: ["⌘Z"] },
+  "redo": { name: "Redo", does: "Does the undone step again.", keys: ["⇧⌘Z", "⌘Y"] },
+  "time": { name: "Playhead time", does: "Where the playhead is, in bars and beats on the fixed 100 bpm grid, and in seconds." },
+  "history": { name: "History", does: "Lists every step by channel. A single step can be switched off without undoing the ones after it.", keys: ["Y"] },
+  "import": { name: "Import audio", does: "Copies audio files into the Audio Library once and places each on a new channel. The originals are never changed.", tip: "Dropping files on the timeline does the same." },
+  "audio-input": { name: "Audio input", does: "Shows the interface that opened, which inputs a take records from, the input levels and the measured round trip.", tip: "The input opens when a channel is armed for recording." },
+  "export": { name: "Export", does: "Renders the mix, or the highlighted area, to a WAV file and reports its loudness and true peak." },
+  "workspace": { name: "Workspace folder", does: "The folder where the Audio Library, projects, renders and notes live. Until one is chosen, everything stays in the browser's private storage." },
+  "isolation": { name: "Shared memory", does: "Says whether the browser gave the app shared memory. Without it, audio still plays, passed between threads in messages." },
+  "build": { name: "Build", does: "Which build of the app this is, for notes and reports." },
+  "status": { name: "Status", does: "The last thing that happened, in plain words. A refusal is outlined in red and says why nothing changed." },
+  // The Deck
+  "channel-header": { name: "Channel", does: "One channel of the Deck. Clicking selects it.", keys: ["E height step", "⇧E reset all heights"] },
+  "mute": { name: "Mute", does: "Silences the channel. Its plug-ins keep running, so unmuting is seamless.", keys: ["M on the Desk"] },
+  "solo": { name: "Solo", does: "Plays only the soloed channels. Auxes stay heard so reverb is not lost.", keys: ["S on the Desk"] },
+  "record-arm": { name: "Arm for recording", does: "Arms the channel for punch-in recording. The first arm asks for the input, with the speech processing switched off.", keys: ["⇧R punches in over the highlighted area"] },
+  "timeline": { name: "Timeline", does: "The clips on their channels. The zone under the pointer decides what a drag does; the line under the timeline says so too.", keys: ["+ − zoom", "0 fit", "⌘A highlight all", "Delete removes"] },
+  "zone:none": { name: "Timeline", does: "Empty space below the channels." },
+  "zone:ruler": { name: "Ruler", does: "Click to place the playhead. Double-click fits the session.", keys: ["0 fit"] },
+  "zone:area-edge": { name: "Edge of the area", does: "Drag to move the highlighted area's edge.", keys: ["⌘ magnet off while dragging"] },
+  "zone:fade": { name: "Fade handle", does: "Drag to set the fade's length. Fades are shaped so the level never jumps." },
+  "zone:gain": { name: "Clip gain", does: "Drag up or down to change the clip's gain.", keys: ["⌥-click sets 0 dB"], tip: "Within 0.5 dB of 0 it snaps to 0." },
+  "zone:trim": { name: "Clip edge", does: "Drag to trim the clip. The audio stays in time; only the edge moves.", keys: ["⌘ magnet off while dragging"] },
+  "zone:select": { name: "Upper half of a clip", does: "Click selects the clip. Dragging highlights an area across channels.", keys: ["⇧-click adds to the selection", "⇧-drag selects every clip the area touches"] },
+  "zone:grab": { name: "Lower half of a clip", does: "Drag to move the clip, in time or to another channel.", keys: ["⇧ keeps the time", "⌥ copies", "⌘ magnet off"] },
+  "deck-hint": { name: "Hint line", does: "Says what a drag in the zone under the pointer would do." },
+  // The Desk
+  "add-channel": { name: "New channel", does: "Adds an empty channel strip." },
+  "add-aux": { name: "New aux", does: "Adds an aux strip. Channels feed it through their Send tile, and its reverb is rendered rather than run live." },
+  "remove-strip": { name: "Remove strip", does: "Removes the strip and what feeds it. One step, so ⌘Z brings it back." },
+  "add-module": { name: "Add module", does: "Adds a module to the strip at its usual place in the chain. Its window opens from its tile." },
+  "tile:U": { name: "Utility", does: "Trim gain before everything else on the strip. Click opens its window.", keys: ["⌥-click bypasses"] },
+  "tile:eq": { name: "EQ", does: "Shapes the tone with up to eight bands. Runs on the live path. Click opens its window.", keys: ["⌥-click bypasses", "Delete removes", "drag moves it in the chain"] },
+  "tile:comp": { name: "Compressor", does: "Evens out the level with a drawn curve. Runs on the live path. Click opens its window.", keys: ["⌥-click bypasses", "Delete removes", "drag moves it in the chain"] },
+  "tile:reverb": { name: "Reverb", does: "A hall on an aux, rendered in the background. Hatched means out of date, a moving bar means rendering, solid means ready.", keys: ["⌥-click bypasses", "Delete removes", "drag moves it in the chain"] },
+  "tile:send": { name: "Send", does: "How much of this channel feeds each aux. Click opens its window." },
+  "tile:pan": { name: "Pan", does: "Places the channel between left and right. Click opens its window." },
+  "fader": { name: "Fader", does: "The channel's level, from −∞ to +6 dB. A drag is one step.", keys: ["↑↓ steps 0.5 dB", "⌥ fine", "Home 0 dB", "hold A and click to arm automation"], tip: "Moving an armed fader while playing records a ride; Return keeps it, Esc discards it." },
+  "meter": { name: "Meter", does: "The strip's peak level after the fader, left and right." },
+  "name": { name: "Strip name", does: "The strip's name.", keys: ["double-click or Return renames"] },
+  "eq-graph": { name: "EQ graph", does: "The EQ's response. Drag a band's point to change its frequency and gain." },
+  "comp-curve": { name: "Compressor curve", does: "Input level against output level. Drag a node to bend the curve; the ends stay fixed." },
+  // Panels
+  "history-window": { name: "History window", does: "Every step, by channel and category. A switch turns one step off while the steps after it keep their effect; Go back undoes it and everything after.", keys: ["Y opens or closes", "⌘Z undoes a switch"] },
+  "export-panel": { name: "Export", does: "Choose the range and bit depth, render, then save. The file's hash, loudness and true peak are shown before saving." },
+  "input-panel": { name: "Audio input", does: "The interface that opened, which inputs a take records, the input levels and the round trip. Calibrate sends a click out and measures how late it comes back.", tip: "Connect an output to the input with a cable before calibrating." },
+  "guide-bar": { name: "Guide", does: "While the Guide is on, pointing at anything shows what it is. Nothing is clicked or changed by pointing.", keys: ["H or F1 on or off", "? shortcut sheet", "Esc closes"] },
+  "tour": { name: "Tour", does: "Short tasks that teach one feature each. A step is marked done when the feature is actually used." },
+};
+
+/** The shortcut sheet (?), in the draft's groups (p. 37). Only keys that work in this build. */
+export const SHORTCUTS: readonly { readonly group: string; readonly keys: readonly (readonly [string, string])[] }[] = [
+  { group: "Playing and listening", keys: [["Space", "Play or stop"], ["Esc", "Stop playback, then clear the selection"]] },
+  { group: "On the timeline (mouse)", keys: [["⌘ while dragging", "Magnet off"], ["⇧ while dragging", "Keep the time"], ["⌥ while dragging", "Copy instead of moving"], ["⇧-click", "Add or remove a clip from the selection"], ["⌥-click on gain", "Set 0 dB"]] },
+  { group: "Copy, cut and paste", keys: [["⌘X", "Cut the highlighted area"], ["Delete or Backspace", "Delete the selected clips or area"], ["⌘A", "Highlight every channel, the whole length"]] },
+  { group: "Undo", keys: [["⌘Z", "Undo"], ["⇧⌘Z or ⌘Y", "Redo"], ["Y", "History window"]] },
+  { group: "The mouse, view and recording", keys: [["+ / −", "Zoom in, zoom out"], ["0", "Fit the session"], ["E / ⇧E", "Channel height step / reset all"], ["⇧R", "Punch-in record on or off"]] },
+  { group: "The Desk", keys: [["M / S", "Mute / solo the selected strip"], ["hold A + click", "Arm a fader's automation"], ["Return / Esc", "Keep / discard a recorded ride"], ["⌥-click a tile", "Bypass the module"]] },
+  { group: "Help", keys: [["H or F1", "The Guide"], ["?", "This sheet"]] },
+];
+
+/** The Deck's tour (p. 37). A step is available once its feature is built. */
+export interface TourStep {
+  readonly n: number;
+  readonly step: string;
+  readonly setsUp: string;
+  readonly teaches: string;
+  readonly available: boolean;
+}
+
+export const TOUR: readonly TourStep[] = [
+  { n: 1, step: "Make the grid follow the drums", setsUp: "Whole session in view, nothing selected", teaches: "Follow the music", available: false },
+  { n: 2, step: "Snap the bass onto the beat", setsUp: "First bass clip selected", teaches: "Hold G; ⇧G, ⌥G", available: false },
+  { n: 3, step: "Line the pulse up with the band", setsUp: "First pulse clip selected", teaches: "T, ⇧T, ⌥T, dragging the clip", available: false },
+  { n: 4, step: "Crossfade the two keys takes", setsUp: "The area around the join selected", teaches: "Magic crossfade", available: false },
+  { n: 5, step: "Ask the same of the bass join", setsUp: "The area around the bass join selected", teaches: "A refusal that explains itself", available: false },
+  { n: 6, step: "Tighten the guitar without stretching", setsUp: "First guitar clip selected", teaches: "Quantize, ⇧Q, the automatic group", available: false },
+  { n: 7, step: "Group clips across channels", setsUp: "Three clips on three channels selected", teaches: "⌘G, naming, tiers, Shift editing", available: false },
+  { n: 8, step: "Level things out with one key", setsUp: "Guitar clip selected", teaches: "L, ⇧L, ⌥L", available: false },
+  { n: 9, step: "Put one bar of guitar from take 2", setsUp: "Bar 4 of guitar highlighted", teaches: "↓, ↑, Original; one ⌘Z", available: false },
+  { n: 10, step: "Comp the lead from three takes", setsUp: "Bar 1 of the empty lead highlighted", teaches: "Comping; automatic line-up", available: false },
+  { n: 11, step: "Nudge a take by hand", setsUp: "A take on the lead selected", teaches: "Dragging the audio; Shift", available: false },
+  { n: 12, step: "Copy an area between channels", setsUp: "Bars 1–2 of guitar highlighted", teaches: "Dragging an area, Option, Shift", available: false },
+  { n: 13, step: "Punch in on the lead", setsUp: "The selected channel armed, bars 3–4 highlighted", teaches: "⇧R", available: true },
+  { n: 14, step: "Switch one edit off without undoing the rest", setsUp: "History window open", teaches: "History", available: true },
+  { n: 15, step: "Listen at half speed, and hold B", setsUp: "Half speed playing", teaches: "⇧Space, Pitch kept / Tape, hold B", available: false },
+];

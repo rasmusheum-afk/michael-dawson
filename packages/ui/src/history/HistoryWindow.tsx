@@ -64,6 +64,7 @@ export function HistoryWindow(props: HistoryWindowProps) {
     <section
       role="dialog"
       aria-label="History"
+      data-guide="history-window"
       data-testid="history"
       className="md-glass"
       style={{ background: "rgba(50, 29, 49, 0.97)", position: "fixed", top: pos.top, right: pos.right, width: 340, maxHeight: "72vh", display: "flex", flexDirection: "column", border: "1px solid var(--md-line)", borderRadius: 12, zIndex: 20, boxShadow: "0 12px 40px rgba(20, 6, 19, 0.6)" }}

@@ -5,6 +5,8 @@ import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent as RP
 
 export interface SliderProps {
   readonly label: string;
+  /** The Guide entry key (data-guide). */
+  readonly guide?: string;
   readonly value: number;
   readonly min: number;
   readonly max: number;
@@ -75,6 +77,7 @@ export function Slider(p: SliderProps) {
       role="slider"
       tabIndex={0}
       aria-label={p.label}
+      data-guide={p.guide}
       aria-orientation={p.vertical ? "vertical" : "horizontal"}
       aria-valuemin={p.min}
       aria-valuemax={p.max}

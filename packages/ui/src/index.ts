@@ -10,3 +10,6 @@ export { Desk, type DeskProps, type DeskWindow } from "./desk/Desk.tsx";
 export { zoneOf } from "./desk/windows.tsx";
 export * from "./desk/taper.ts";
 export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./export/ExportPanel.tsx";
+export * from "./guide/entries.ts";
+export * from "./guide/resolve.ts";
+export { GuideCard, ShortcutSheet, TourCard } from "./guide/Guide.tsx";

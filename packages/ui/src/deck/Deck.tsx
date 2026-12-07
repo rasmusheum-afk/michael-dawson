@@ -208,13 +208,15 @@ export function Deck(props: DeckProps) {
             <div
               key={t.id}
               data-testid={`channel-${i}`}
+              data-guide="channel-header"
+              aria-label={`Channel ${t.name}`}
               onClick={() => props.onView({ ...view, selectedTrack: t.id })}
               style={{ position: "absolute", top: rowY(project, shown, i), height: rowH(project, shown, i) ?? ROW_H, left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
-                <button className="md-mini" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { mute: !t.mute }); }}>M</button>
-                <button className="md-mini" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { solo: !t.solo }); }}>S</button>
+                <button className="md-mini" data-guide="mute" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { mute: !t.mute }); }}>M</button>
+                <button className="md-mini" data-guide="solo" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { solo: !t.solo }); }}>S</button>
                 {props.onArmRecord && (
                   <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
                 )}
@@ -227,6 +229,7 @@ export function Deck(props: DeckProps) {
           <canvas
             ref={canvas}
             data-testid="deck-canvas"
+            data-guide="timeline"
             role="application"
             aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips. ${hint}`}
             style={{ width: "100%", height: "100%", display: "block", cursor: CURSORS[hover.kind], touchAction: "none" }}
@@ -242,7 +245,7 @@ export function Deck(props: DeckProps) {
           />
         </div>
       </div>
-      <div data-testid="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>
+      <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>
     </div>
   );

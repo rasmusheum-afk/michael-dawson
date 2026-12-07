@@ -4,7 +4,7 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
-import { Deck, Desk, ExportPanel, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
+import { cardAtTop, Deck, Desk, ExportPanel, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
@@ -35,14 +35,43 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   const deckBox = useRef<HTMLDivElement>(null);
   /** The Guide's name of the element under the pointer, for the notes card. */
   const pointer = useRef("");
+  const [help, setHelp] = useState<{ help: Help | null; top: boolean }>({ help: null, top: false });
   useEffect(() => {
+    let last = "";
+    // On the timeline the Guide asks the smart tool's zone function at the pointer (p. 37).
+    const resolve = (target: Element | null, x: number | null, y: number | null) =>
+      helpFor(target, (canvas) => {
+        if (x === null || y === null) return null;
+        const r = canvas.getBoundingClientRect();
+        return `zone:${zoneAt(s.project, s.view, x - r.left, y - r.top).kind}`;
+      });
+    const show = (h: Help | null, y: number) => {
+      const top = cardAtTop(y, window.innerHeight);
+      const sig = `${h?.key ?? ""}|${h?.entry.name ?? ""}|${h?.label ?? ""}|${top}`;
+      if (sig === last) return;
+      last = sig;
+      setHelp({ help: h, top });
+    };
     const onMove = (e: PointerEvent) => {
-      const el = (e.target as Element | null)?.closest?.("[data-guide], [aria-label]");
-      pointer.current = el ? (el.getAttribute("aria-label") ?? el.getAttribute("data-guide") ?? "") : "";
+      const h = resolve(e.target as Element | null, e.clientX, e.clientY);
+      pointer.current = h ? (h.label ?? h.entry.name) : "";
+      if (s.guideOn) show(h, e.clientY);
+    };
+    // Keyboard focus triggers the card too.
+    const onFocus = (e: FocusEvent) => {
+      if (!s.guideOn) return;
+      const el = e.target as Element | null;
+      if (!el || !(el instanceof Element)) return;
+      const r = el.getBoundingClientRect();
+      show(resolve(el, null, null), r.top + r.height / 2);
     };
     window.addEventListener("pointermove", onMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onMove);
-  }, []);
+    window.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("focusin", onFocus);
+    };
+  }, [s]);
 
   useEffect(() => {
     if (s.status.n === 0) return;
@@ -68,6 +97,23 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
+      if (s.sheetOpen) return; // the sheet handles its own keys
+      if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {
+        // H or F1: the Guide (p. 37).
+        e.preventDefault();
+        if (!e.repeat) s.toggleGuide();
+        return;
+      }
+      if (e.key === "?" && !cmd) {
+        e.preventDefault();
+        s.toggleSheet(true);
+        return;
+      }
+      if (e.key === "Escape" && s.guideOn) {
+        e.preventDefault();
+        s.toggleGuide(false);
+        return;
+      }
       if (e.code === "KeyN" && e.altKey && cmd) {
         // ⌥⌘N: the notes card (provisional chord; build prompt §13).
         e.preventDefault();
@@ -173,24 +219,24 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
       <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
-        <div className="md-room-tabs" role="tablist" aria-label="Rooms">
+        <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
           {(["deck", "desk"] as const).map((r) => (
             <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)}>{r === "deck" ? "Deck" : "Desk"}</button>
           ))}
         </div>
-        <button className="md-btn md-primary" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
-        <button className="md-btn" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
-        <button className="md-btn" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
-        <span data-testid="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
-        <button className="md-btn" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
-        <button className="md-btn" onClick={() => file.current?.click()}>Import audio</button>
-        <button className="md-btn" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
-        <button className="md-btn" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
+        <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
+        <button className="md-btn" data-guide="undo" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
+        <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
+        <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
+        <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
+        <button className="md-btn" data-guide="import" onClick={() => file.current?.click()}>Import audio</button>
+        <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
+        <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
-        <button className="md-btn" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
-        <span data-testid="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
-        <span data-testid="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
-        <output data-testid="status" role="status" aria-live="polite" style={{ marginLeft: "auto", maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
+        <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
+        <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
+        <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
+        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
         ref={deckBox}
@@ -263,6 +309,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </form>
         )}
         {s.inputOpen && <InputPanel s={s} />}
+        {s.guideOn && <GuideCard help={help.help} top={help.top} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onClose={() => s.toggleGuide(false)} />}
+        {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
+        {s.sheetOpen && <ShortcutSheet onClose={() => s.toggleSheet(false)} />}
         {s.exportOpen && (
           <ExportPanel
             state={s.exportState}
@@ -301,7 +350,7 @@ const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) 
 function InputPanel({ s }: { s: Session }) {
   const r = s.recorder;
   return (
-    <div className="md-win md-glass md-export" role="dialog" aria-label="Audio input" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
+    <div className="md-win md-glass md-export" role="dialog" aria-label="Audio input" data-guide="input-panel" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Audio input</b>
         <span style={{ flex: 1 }} />
