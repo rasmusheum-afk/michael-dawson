@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, cutClip, deleteClip, healCut, moveClip, placeClip, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
+import { addSource, addTrack, cutClip, deleteClip, healCut, moveClip, moveClips, placeClip, removeArea, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
 import { createProject, findClip, type Edit, type Project } from "./model.ts";
 
 function ok(e: Edit): Project {
@@ -89,5 +89,32 @@ describe("Deck edits", () => {
     expect(q.tracks[0]!.clips).toHaveLength(0);
     expect(q.tracks[1]!.clips[0]!.start).toBe(5_000);
     expect(ok(deleteClip(q, clip)).tracks[1]!.clips).toHaveLength(0);
+  });
+});
+
+describe("removing an area", () => {
+  it("cuts the clip at the area's edges and leaves the gap; the pieces line up with the original", () => {
+    const { p } = oneClip();
+    const r = removeArea(p, 0, 0, 10_000, 20_000);
+    const q = ok(r);
+    const [a, b] = q.tracks[0]!.clips;
+    expect([a!.start, a!.length, b!.start, b!.sourceStart, b!.length]).toEqual([1_000, 9_000, 20_000, 19_000, 29_000]);
+  });
+  it("refuses an area with no audio", () => {
+    const { p } = oneClip();
+    expect(removeArea(p, 0, 0, 60_000, 70_000)).toEqual({ ok: false, reason: "There is no audio in the area." });
+  });
+});
+
+describe("moving several clips", () => {
+  it("moves and copies by one delta and refuses before zero or past the channels", () => {
+    const { p, clip } = oneClip();
+    const m = moveClips(p, [clip], 500, 0);
+    expect(m.ok && findClip(m.project, clip)!.clip.start).toBe(1_500);
+    const c = moveClips(p, [clip], 0, 0, true);
+    expect(c.ok && c.project.tracks[0]!.clips).toHaveLength(2);
+    expect(c.ok && c.moved).toEqual(["c4"]);
+    expect(moveClips(p, [clip], -2_000, 0)).toEqual({ ok: false, reason: "Nothing can start before zero." });
+    expect(moveClips(p, [clip], 0, 1)).toEqual({ ok: false, reason: "There is no channel there." });
   });
 });

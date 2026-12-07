@@ -1,10 +1,49 @@
-/* Design tokens. The main background is #271126 and the app is dark only (build prompt section 3).
-   Every other colour is derived from it; Phase 3 fills in the full token set. */
+/* Design tokens (docs/spec/systems/interface.md; build prompt §8). The main background is
+   #271126 and the app is dark only; every colour derives from it. Fonts: system stacks until
+   the subsetted Manrope and DM Mono files are added (docs/spec/gaps.md, "Fonts"). */
 :root {
   color-scheme: dark;
   --md-bg: #271126;
-  --md-text: #f3e9f2;
-  --md-text-dim: #b79fb4;
+  --md-surface-1: #321D31;
+  --md-surface-2: #3A263A;
+  --md-surface-3: #453244;
+  --md-line: #4A3749;
+  --md-text: #F5EEF4;
+  --md-text-2: #C3B3C1;
+  --md-text-3: #9C8A9B;
+  --md-text-dim: #C3B3C1;
+  --md-outline: #7D707D;
+  --md-orange: #F0A45A;
+  --md-blue: #77A1FF;
+  --md-teal: #3FD1B0;
+  --md-pink: #F07CBA;
+  --md-purple: #B39BFF;
+  --md-gold: #E0C050;
+  --md-red: #FF6B5E;
+  --md-green: #3FD18A;
+  --md-amber: #F2C33B;
+  /* Channel identity hues (p. 18, dark values), in the order channels are added. */
+  --md-hue-0: #F0A45A;
+  --md-hue-1: #77A1FF;
+  --md-hue-2: #3FD1B0;
+  --md-hue-3: #B98AE8;
+  --md-hue-4: #EE7AA8;
+  --md-hue-5: #6FB7D8;
+  --md-hue-6: #E0C050;
+  --md-hue-7: #3FD18A;
+  --md-sans: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-mono: "DM Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 html, body, #root { height: 100%; margin: 0; }
-body { background: var(--md-bg); color: var(--md-text); font: 14px/1.4 system-ui, sans-serif; }
+body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-sans); }
+.md-btn { font: inherit; color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.md-btn:hover:not(:disabled) { background: var(--md-surface-3); }
+.md-btn:disabled { opacity: 0.45; cursor: default; }
+.md-btn:focus-visible, .md-mini:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-primary { background: var(--md-blue); color: #1b0d1a; border-color: var(--md-blue); font-weight: 700; }
+.md-primary:hover:not(:disabled) { background: #9bbaff; }
+.md-mini { font: 600 11px var(--md-mono); width: 21px; height: 22px; padding: 0; color: var(--md-text-2); background: var(--md-surface-3); border: 1px solid var(--md-line); border-radius: 5px; cursor: pointer; }
+.md-mini[aria-pressed="true"] { background: var(--md-amber); color: #1b0d1a; }
+.md-mini[aria-label^="Mute"][aria-pressed="true"] { background: var(--md-red); }
+.md-glass { background: rgba(39, 17, 38, 0.82); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+@media (prefers-reduced-transparency: reduce) { .md-glass { background: var(--md-surface-2); backdrop-filter: none; } }

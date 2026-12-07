@@ -29,6 +29,10 @@ class PlayerProcessor extends Base {
     // synchronously, once.
     this.sine = new WebAssembly.Instance(o.module, {}).exports.md_sine;
     this.ring = new Ring(o.ringBuffer ?? new ArrayBuffer(Ring.bytes(o.capacity)), o.capacity);
+    // The ring holds interleaved frames: 1 channel (mono, copied to both sides) or 2.
+    this.channels = o.channels ?? 1;
+    this.scratch = new Float32Array(128 * this.channels);
+    this.framesPlayed = 0;
     // Message-transfer mode: chunks that arrive while the ring is full wait here (in the
     // message handler, never in process()), and process() tops the ring up from them.
     this.pending = [];
@@ -55,13 +59,14 @@ class PlayerProcessor extends Base {
         this.primed = false;
         this.gain = 0;
         this.target = 1;
+        this.framesPlayed = 0;
         this.port.postMessage({ type: "ready", gen: m.gen });
       } else if (m.type === "stop") this.target = 0;
       else if (m.type === "tone") {
         this.toneTotal = m.frames;
         this.toneIndex = 0;
       } else if (m.type === "stats") {
-        this.port.postMessage({ type: "stats", underruns: this.ring.underruns, dropped: this.ring.dropped, ended: this.ring.ended, left: this.ring.available() });
+        this.port.postMessage({ type: "stats", underruns: this.ring.underruns, dropped: this.ring.dropped, ended: this.ring.ended, left: this.ring.available(), played: this.framesPlayed });
       }
     };
   }
@@ -102,25 +107,42 @@ class PlayerProcessor extends Base {
     } else if (this.playing) {
       if (this.pending.length > 0) this.drain();
       if (!this.primed) {
-        if (this.ring.available() < ch0.length && !this.ring.ended) {
+        if (this.ring.available() < ch0.length * this.channels && !this.ring.ended) {
           ch0.fill(0);
           for (let c = 1; c < out.length; c++) out[c].fill(0);
           return true;
         }
         this.primed = true;
       }
-      const have = this.ring.readInto(ch0);
+      const ch1 = out[1] ?? ch0;
+      const k = this.channels;
+      const frames = ch0.length;
+      const want = this.scratch.subarray(0, frames * k);
+      const got = this.ring.readInto(want);
+      const have = Math.floor(got / k);
       const step = 1 / this.rampN;
       for (let i = 0; i < have; i++) {
         if (this.gain !== this.target) {
           this.gain = this.target > this.gain ? Math.min(this.target, this.gain + step) : Math.max(this.target, this.gain - step);
         }
-        ch0[i] *= this.gain;
+        ch0[i] = want[i * k] * this.gain;
+        if (k === 2) ch1[i] = want[i * k + 1] * this.gain;
       }
-      if (have < ch0.length) {
+      for (let i = have; i < frames; i++) {
+        ch0[i] = 0;
+        if (k === 2) ch1[i] = 0;
+      }
+      if (have < frames) {
         // Ran short (underrun or the end): fade what there is, and ramp in again on resume.
         fadeTail(ch0, have, this.rampN);
+        if (k === 2) fadeTail(ch1, have, this.rampN);
         this.gain = 0;
+      }
+      this.framesPlayed += have;
+      if (k === 2) {
+        for (let c = 2; c < out.length; c++) out[c].fill(0);
+        if (this.target === 0 && this.gain === 0) this.playing = false;
+        return true;
       }
       if (this.target === 0 && this.gain === 0) this.playing = false;
     } else {

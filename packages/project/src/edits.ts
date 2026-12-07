@@ -178,3 +178,70 @@ export function deleteClip(p: Project, clipId: string): Edit {
 }
 
 export type { Samples };
+
+/**
+ * Take an area out of channels first..last (by index) and leave the gap (⌘X, p. 36). Clips the
+ * area passes through are cut at its edges; pieces of an edge that would be shorter than the
+ * shortest clip are trimmed away with it.
+ */
+export function removeArea(p: Project, first: number, last: number, from: number, to: number): Edit {
+  for (const [n, v] of [["The area's start", from], ["The area's end", to]] as const) {
+    const bad = whole(n, v);
+    if (bad) return refuse(bad);
+  }
+  if (to <= from) return refuse("The area is empty.");
+  let q = p;
+  let touched = false;
+  for (let ti = Math.max(0, first); ti <= Math.min(last, q.tracks.length - 1); ti++) {
+    const track = q.tracks[ti]!;
+    const next: Clip[] = [];
+    let n = q.nextId;
+    for (const c of track.clips) {
+      const end = clipEnd(c);
+      if (end <= from || c.start >= to) {
+        next.push(c);
+        continue;
+      }
+      touched = true;
+      if (c.start < from) next.push(fitFades({ ...c, length: samples(from - c.start), fadeOut: null }));
+      if (end > to) {
+        const cut = to - c.start;
+        const keepLeft = c.start < from;
+        const id = keepLeft ? `c${n++}` : c.id;
+        next.push(fitFades({ ...c, id, start: samples(to), sourceStart: samples(c.sourceStart + cut), length: samples(end - to), fadeIn: null }));
+      }
+    }
+    q = replaceTrack({ ...q, nextId: n }, ti, { ...track, clips: next });
+  }
+  if (!touched) return refuse("There is no audio in the area.");
+  return done(bump(q));
+}
+
+/**
+ * Move (or copy, with ⌥) clips by the same amount of time and the same number of channels
+ * (p. 20, Grab). Nothing goes before zero and nothing leaves the channels there are. Returns the
+ * ids of the moved clips, or of the copies, which become the selection.
+ */
+export function moveClips(p: Project, ids: readonly string[], dt: number, drow: number, copy = false): Edit & { readonly moved?: readonly string[] } {
+  const bad = whole("The move", dt);
+  if (bad) return refuse(bad);
+  const found = ids.map((id) => findClip(p, id));
+  if (found.some((f) => f === null) || found.length === 0) return refuse("That clip is no longer in the project.");
+  for (const f of found) {
+    if (f!.clip.start + dt < 0) return refuse("Nothing can start before zero.");
+    if (f!.ti + drow < 0 || f!.ti + drow >= p.tracks.length) return refuse("There is no channel there.");
+  }
+  let q = p;
+  const tracks = q.tracks.map((t) => ({ ...t, clips: t.clips.slice() as Clip[] }));
+  const moved: string[] = [];
+  let n = q.nextId;
+  for (const f of found) {
+    const c = f!.clip;
+    const nc: Clip = { ...c, id: copy ? `c${n++}` : c.id, start: samples(c.start + dt) };
+    if (!copy) tracks[f!.ti]!.clips = tracks[f!.ti]!.clips.filter((x) => x.id !== c.id);
+    tracks[f!.ti + drow]!.clips.push(nc);
+    moved.push(nc.id);
+  }
+  q = { ...q, nextId: n, tracks };
+  return { ok: true, project: bump(q), moved };
+}

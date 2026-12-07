@@ -5,3 +5,5 @@ export { Player, type PlayerSetup, type PlayerStats } from "./player.ts";
 export * from "./calibrate.ts";
 export * from "./wav.ts";
 export { Ring } from "./ring.js";
+export * from "./wav-read.ts";
+export * from "./peaks.ts";

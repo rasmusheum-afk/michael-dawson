@@ -9,7 +9,7 @@ test("after one visit the app opens offline, isolated, and still renders and pla
     if (/Content Security Policy|Refused/.test(m.text())) trouble.push(m.text());
   });
 
-  await page.goto("http://127.0.0.1:4173/?seconds=3");
+  await page.goto("http://127.0.0.1:4173/?spike&seconds=3");
   await page.evaluate(() => navigator.serviceWorker.ready);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state)).toBe("activated");
 

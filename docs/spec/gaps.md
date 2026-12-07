@@ -77,3 +77,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Pan on a stereo channel.** The draft gives the equal-power law for mono channels (p. 24). Built for stereo channels: balance, with the far side turned down along a quarter cosine and unity in the centre.
 - **Join tolerance.** The draft treats edges meeting within 0.1 ms as a join (p. 23); positions are now whole samples, so a join must meet exactly. MXF's tag joins (`ml`/`mr`) arrive with MXF in Phase 4.
 - **Mix golden.** The mix render (pieces, fades, pan) has a healed-cut null test but no golden hash yet. A golden needs the owner's approval; it is proposed at the Phase 3 gate.
+- **Deck zones not yet built.** The area grabber (lift and move an area's audio) and the crossfade zone with the seam chip ("How should they meet?") follow later in Phase 3 or Phase 4. Fade offsets (a fade starting in from the edge) and sliding a fade's body wait for fades pulled both ways.
+- **Magnet anchor.** The magnet snaps the clip's anchor, the first clear transient (p. 21). Onsets arrive with Follow the music (Phase 4); until then the anchor is the clip's start.
+- **Fingerprint (proposed).** SHA-256 of the file's bytes. To be confirmed by the owner and recorded in `docs/decisions.md`.
+- **Import conversion.** WAV files are read exactly. Other formats (AIFF, FLAC, MP3) and files at another rate go through the browser's decoder and resampler, which may differ by a few bits between browsers. A rate-converted source is converted on each open, not saved. An own resampler (the draft's 16-tap windowed sinc, p. 28) can replace it.
+- **Fonts.** Manrope and DM Mono are not embedded yet; system fonts stand in. Embedding needs the subsetted WOFF2 files and their licences.
+- **Before a workspace folder is chosen** imports go to the browser's private storage, and the top bar says so. Moving them to the folder when one is chosen is not built.
+- **Playback renders on the page.** The mix is rendered in 50 ms chunks on the main thread just ahead of the worklet. Render workers and the cache take over with the Desk's rendered path.

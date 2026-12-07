@@ -16,7 +16,7 @@ function watchForTrouble(page: Page): string[] {
 }
 
 async function ready(page: Page, url: string) {
-  await page.goto(url);
+  await page.goto(url.includes("?") ? url.replace("?", "?spike&") : `${url}?spike`);
   await expect(page.getByTestId("message")).toHaveText(/Engine 1 ready/);
 }
 

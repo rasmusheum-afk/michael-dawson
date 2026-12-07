@@ -1,0 +1,159 @@
+import { expect, test, type Page } from "@playwright/test";
+import { sineWav } from "./support/wav.ts";
+
+// Phase 3, the Deck core (docs/spec/rooms/deck.md): import, waveforms, the smart tool's drags
+// through real pointer events, one named undo step per drag, and refusals that change nothing.
+
+type Clip = { id: string; name: string; start: number; length: number; sourceStart: number; gain: number; fadeIn: number | null; fadeOut: number | null };
+
+async function clips(page: Page): Promise<Clip[][]> {
+  return page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { clips: Clip[] }[] } } }).mdSession.project.tracks.map((t) => t.clips));
+}
+
+async function geometry(page: Page, clipId: string) {
+  return page.evaluate((id) => {
+    const s = (window as unknown as { mdSession: { project: { rate: number; tracks: { clips: Clip[] }[] }; view: { t0: number; pps: number } } }).mdSession;
+    const ti = s.project.tracks.findIndex((t) => t.clips.some((c) => c.id === id));
+    const c = s.project.tracks[ti]!.clips.find((x) => x.id === id)!;
+    const x = (t: number) => ((t - s.view.t0) / s.project.rate) * s.view.pps;
+    const top = 58 + ti * 66;
+    return { x0: x(c.start), x1: x(c.start + c.length), top, bottom: top + 66, pps: s.view.pps, rate: s.project.rate };
+  }, clipId);
+}
+
+async function importTwo(page: Page) {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([
+    { name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(4, 110) },
+    { name: "Keys.wav", mimeType: "audio/wav", buffer: sineWav(3, 440) },
+  ]);
+  await expect(page.getByTestId("channel-1")).toContainText("Keys");
+  await expect(page.getByTestId("status")).toHaveText(/Copied into the Audio Library: Keys.wav|Already in the Audio Library: Keys.wav/);
+}
+
+test.beforeEach(async ({ page }) => {
+  // A fresh private workspace for every test.
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+  });
+});
+
+test("imports audio into the Library once and draws each file on its own channel", async ({ page }) => {
+  await importTwo(page);
+  const c = await clips(page);
+  expect(c.map((t) => t.map((x) => [x.name, x.start, x.length]))).toEqual([[["Bass", 0, 192_000]], [["Keys", 0, 144_000]]]);
+  // The same file again is recognised by its fingerprint: one Library file, a second use.
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass copy.wav", mimeType: "audio/wav", buffer: sineWav(4, 110) }]);
+  await expect(page.getByTestId("status")).toHaveText(/Already in the Audio Library: Bass.wav/);
+  const files = await page.evaluate(async () => {
+    const lib = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("md-workspace")).getDirectoryHandle("AudioLibrary");
+    const names: string[] = [];
+    for await (const [n] of lib as unknown as AsyncIterable<[string]>) names.push(n);
+    return names.sort();
+  });
+  expect(files).toEqual(["Bass.wav", "Keys.wav"]);
+  await page.screenshot({ path: "test-results/deck-import.png" });
+});
+
+test("moves a clip with the magnet, as one named step that undo reverses", async ({ page }) => {
+  await importTwo(page);
+  const [[bass]] = (await clips(page)) as [[Clip]];
+  const g = await geometry(page, bass.id);
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + g.top + 50; // lower half: grab
+  const x = box.x + (g.x0 + g.x1) / 2;
+  await page.mouse.move(x, y);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/Drag to move/);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.move(x + 130, y, { steps: 4 });
+  await page.mouse.up();
+  const moved = (await clips(page))[0]![0]!;
+  // The magnet puts the clip's start on an eighth: 0.3 s at 100 bpm = 14 400 samples.
+  expect(moved.start % 14_400).toBe(0);
+  expect(moved.start).toBeGreaterThan(0);
+  await expect(page.getByTestId("status")).toHaveText("Move · Bass. ⌘Z undoes.");
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await clips(page))[0]![0]!.start).toBe(0);
+  await expect(page.getByTestId("status")).toHaveText("Undid Move · Bass.");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  expect((await clips(page))[0]![0]!.start).toBe(moved.start);
+});
+
+test("trims with the audio in time, sets a fade, changes clip gain, and highlights and cuts an area", async ({ page }) => {
+  await importTwo(page);
+  const [[bass]] = (await clips(page)) as [[Clip]];
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  let g = await geometry(page, bass.id);
+
+  // Trim the end with ⌘ held: the edge follows the pointer exactly.
+  await page.mouse.move(box.x + g.x1 - 3, box.y + g.top + 40);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/Drag to trim/);
+  await page.keyboard.down("Control");
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x1 - 60, box.y + g.top + 40, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  let c = (await clips(page))[0]![0]!;
+  expect(c.length).toBeLessThan(192_000);
+  expect([c.start, c.sourceStart]).toEqual([0, 0]);
+  await expect(page.getByTestId("status")).toHaveText("Trim · Bass. ⌘Z undoes.");
+
+  // A fade-in from the top corner.
+  g = await geometry(page, bass.id);
+  await page.mouse.move(box.x + g.x0 + 15, box.y + g.top + 10);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/fade/);
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x0 + 60, box.y + g.top + 10, { steps: 6 });
+  await page.mouse.up();
+  c = (await clips(page))[0]![0]!;
+  expect(c.fadeIn).toBeGreaterThan(Math.round(0.4 * g.rate * (45 / g.pps)) );
+  await expect(page.getByTestId("status")).toHaveText("Fade in · Bass. ⌘Z undoes.");
+
+  // Clip gain from the lower-left pill: dragging up raises it.
+  await page.mouse.move(box.x + g.x0 + 20, box.y + g.bottom - 10);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/gain/);
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x0 + 20, box.y + g.bottom - 60, { steps: 6 });
+  await page.mouse.up();
+  c = (await clips(page))[0]![0]!;
+  expect(20 * Math.log10(c.gain)).toBeCloseTo(6, 0);
+
+  // Highlight an area on the Keys channel (upper half) and cut it with ⌘X.
+  const k = await geometry(page, (await clips(page))[1]![0]!.id);
+  const ay = box.y + k.top + 12;
+  await page.mouse.move(box.x + k.x0 + 120, ay);
+  await page.mouse.down();
+  await page.mouse.move(box.x + k.x0 + 260, ay, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press("ControlOrMeta+x");
+  const keys = (await clips(page))[1]!;
+  expect(keys).toHaveLength(2);
+  expect(keys[0]!.start + keys[0]!.length).toBeLessThan(keys[1]!.start);
+  await expect(page.getByTestId("status")).toHaveText("Cut area. ⌘Z undoes.");
+  await page.screenshot({ path: "test-results/deck-edits.png" });
+});
+
+test("a refusal says why and changes nothing", async ({ page }) => {
+  await importTwo(page);
+  await page.keyboard.press("Delete");
+  await expect(page.getByTestId("status")).toHaveText("Select a clip or highlight an area first.");
+  await expect(page.getByTestId("toast")).toHaveText("Select a clip or highlight an area first.");
+  expect((await clips(page)).flat()).toHaveLength(2);
+});
+
+test("plays the mix from the playhead and stops", async ({ page }) => {
+  await importTwo(page);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.waitForTimeout(600);
+  const t = await page.evaluate(() => (window as unknown as { mdSession: { view: { playhead: number } } }).mdSession.view.playhead);
+  expect(t).toBeGreaterThan(10_000);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+});

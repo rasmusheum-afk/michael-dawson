@@ -52,7 +52,7 @@ for (const server of SERVERS) {
   test(`records a take from the input, ${server.name}`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(server.url);
+    await page.goto(`${server.url}?spike`);
     expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(server.isolated);
 
     await page.getByRole("button", { name: "Arm" }).click();

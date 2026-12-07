@@ -1,0 +1,249 @@
+// The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
+// redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
+import { clipEnd, MICRO_FADE_MS, type Project } from "@md/project";
+import { peakRange, PEAK_BLOCK } from "@md/audio";
+import { CLIP_INSET, gridLines, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import type { Zone } from "./zones.ts";
+
+export interface Palette {
+  readonly bg: string;
+  readonly surface1: string;
+  readonly surface2: string;
+  readonly line: string;
+  readonly text: string;
+  readonly text2: string;
+  readonly text3: string;
+  readonly select: string;
+  readonly hues: readonly string[];
+}
+
+export function readPalette(el: Element): Palette {
+  const s = getComputedStyle(el);
+  const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
+  return {
+    bg: v("--md-bg", "#271126"),
+    surface1: v("--md-surface-1", "#321D31"),
+    surface2: v("--md-surface-2", "#3A263A"),
+    line: v("--md-line", "#4A3749"),
+    text: v("--md-text", "#F5EEF4"),
+    text2: v("--md-text-2", "#C3B3C1"),
+    text3: v("--md-text-3", "#9C8A9B"),
+    select: v("--md-blue", "#77A1FF"),
+    hues: Array.from({ length: 8 }, (_, i) => v(`--md-hue-${i}`, "#77A1FF")),
+  };
+}
+
+export interface PaintInput {
+  readonly project: Project;
+  readonly view: DeckView;
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+  /** Peaks per source id (min/max per 64 samples). */
+  readonly peaks: ReadonlyMap<string, Float32Array>;
+  readonly hover: Zone;
+  readonly palette: Palette;
+}
+
+function alpha(hex: string, a: number): string {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  g.beginPath();
+  g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+}
+
+export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
+  const { project: p, view: v, width, height, palette: c } = d;
+  g.setTransform(d.dpr, 0, 0, d.dpr, 0, 0);
+  g.clearRect(0, 0, width, height);
+  const t1 = v.t0 + (width / v.pps) * p.rate;
+
+  // Row backgrounds.
+  for (let i = 0; i < p.tracks.length; i++) {
+    const y = rowY(p, v, i);
+    const h = rowH(p, v, i);
+    g.fillStyle = p.tracks[i]!.id === v.selectedTrack ? c.surface2 : c.surface1;
+    g.fillRect(0, y, width, h);
+    g.fillStyle = c.line;
+    g.fillRect(0, y + h - 1, width, 1);
+  }
+  const rowsBottom = rowY(p, v, p.tracks.length);
+
+  // Grid lines, full height from the ruler down.
+  for (const l of gridLines(p.rate, v.pps, v.t0, t1)) {
+    const x = Math.round(xOf(p, v, l.t)) + 0.5;
+    g.fillStyle = alpha(c.text, l.kind === "bar" ? 0.3 : l.kind === "beat" ? 0.12 : 0.07);
+    g.fillRect(x, RULER_H, 1, Math.max(rowsBottom, height) - RULER_H);
+  }
+
+  // Ruler and tempo lane.
+  g.fillStyle = c.bg;
+  g.fillRect(0, 0, width, TOP_H);
+  g.fillStyle = c.line;
+  g.fillRect(0, RULER_H - 1, width, 1);
+  g.fillRect(0, TOP_H - 1, width, 1);
+  g.font = "11px ui-monospace, 'DM Mono', monospace";
+  g.textBaseline = "middle";
+  for (const l of gridLines(p.rate, v.pps, v.t0, t1)) {
+    const x = xOf(p, v, l.t);
+    if (l.kind === "bar") {
+      g.fillStyle = c.text;
+      g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
+      g.fillText(String(l.bar), x + 3, RULER_H / 2);
+      g.font = "11px ui-monospace, 'DM Mono', monospace";
+    } else if (l.kind === "beat" && v.pps >= 130) {
+      g.fillStyle = c.text3;
+      g.fillText(`${l.bar}.${l.beat}`, x + 3, RULER_H / 2);
+    }
+  }
+  g.fillStyle = c.text3;
+  g.fillText("fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2);
+
+  // Clips, in paint order (placed last on top).
+  const fadeVisible = v.pps >= 36;
+  const micro = (MICRO_FADE_MS / 1000) * p.rate;
+  p.tracks.forEach((track, i) => {
+    const y = rowY(p, v, i);
+    const h = rowH(p, v, i);
+    const hue = c.hues[track.hue % c.hues.length]!;
+    const dim = (p.tracks.some((t) => t.solo) ? !track.solo : track.mute) ? 0.4 : 1;
+    for (const clip of track.clips) {
+      const x0 = xOf(p, v, clip.start);
+      const x1 = xOf(p, v, clipEnd(clip));
+      if (x1 < 0 || x0 > width) continue;
+      const cy = y + CLIP_INSET;
+      const ch = h - CLIP_INSET * 2;
+      g.globalAlpha = dim;
+      roundRect(g, x0, cy, x1 - x0, ch, 5);
+      g.fillStyle = alpha(hue, 0.15);
+      g.fill();
+      // Waveform: one min/max column per pixel, from the source's peaks, scaled by clip gain.
+      const peaks = d.peaks.get(clip.source);
+      if (peaks) {
+        const mid = cy + ch / 2;
+        const half = ch / 2 - 8;
+        g.fillStyle = alpha(hue, 0.9);
+        const from = Math.max(0, Math.floor(x0));
+        const to = Math.min(width, Math.ceil(x1));
+        for (let x = from; x < to; x++) {
+          const ta = v.t0 + (x / v.pps) * p.rate - clip.start + clip.sourceStart;
+          const tb = ta + p.rate / v.pps;
+          const [lo, hi] = peakRange(peaks, Math.floor(ta / PEAK_BLOCK), Math.max(Math.floor(ta / PEAK_BLOCK) + 1, Math.ceil(tb / PEAK_BLOCK)));
+          const top = mid - Math.min(1, hi * clip.gain) * half;
+          const bottom = mid - Math.max(-1, lo * clip.gain) * half;
+          g.fillRect(x, top, 1, Math.max(1, bottom - top));
+        }
+      }
+      // Fades, from 36 pps; fades of 12.1 ms or less are heard but never drawn.
+      if (fadeVisible) {
+        g.fillStyle = alpha(c.bg, 0.7);
+        g.strokeStyle = c.text;
+        g.lineWidth = 1;
+        const fi = clip.fadeIn ?? 0;
+        if (fi > micro) {
+          const fx = xOf(p, v, clip.start + fi);
+          g.beginPath();
+          g.moveTo(x0, cy);
+          g.lineTo(fx, cy);
+          g.lineTo(x0, cy + ch);
+          g.closePath();
+          g.fill();
+          g.beginPath();
+          g.moveTo(x0, cy + ch);
+          g.lineTo(fx, cy);
+          g.stroke();
+        }
+        const fo = clip.fadeOut ?? 0;
+        if (fo > micro) {
+          const fx = xOf(p, v, clipEnd(clip) - fo);
+          g.beginPath();
+          g.moveTo(x1, cy);
+          g.lineTo(fx, cy);
+          g.lineTo(x1, cy + ch);
+          g.closePath();
+          g.fill();
+          g.beginPath();
+          g.moveTo(fx, cy);
+          g.lineTo(x1, cy + ch);
+          g.stroke();
+        }
+      }
+      roundRect(g, x0, cy, x1 - x0, ch, 5);
+      const selected = v.selectedClips.includes(clip.id);
+      g.strokeStyle = selected ? c.text : alpha(hue, 0.6);
+      g.lineWidth = selected ? 2.2 : 1;
+      g.stroke();
+      // Label and gain pill.
+      if (x1 - x0 > 46) {
+        g.fillStyle = c.text;
+        g.font = "bold 10.5px system-ui, sans-serif";
+        g.textBaseline = "top";
+        g.fillText(clip.name, x0 + 6, cy + 4, x1 - x0 - 12);
+      }
+      const hovered = (d.hover.kind === "grab" || d.hover.kind === "select" || d.hover.kind === "gain") && "clip" in d.hover && d.hover.clip === clip.id;
+      if (x1 - x0 >= 100 && (selected || hovered || clip.gain !== 1)) {
+        const db = 20 * Math.log10(clip.gain);
+        const text = clip.gain === 1 ? "gain" : `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+        g.font = "10px ui-monospace, monospace";
+        const tw = g.measureText(text).width + 10;
+        roundRect(g, x0 + 8, cy + ch - 18, tw, 14, 7);
+        g.fillStyle = alpha(c.bg, 0.8);
+        g.fill();
+        g.fillStyle = c.text2;
+        g.textBaseline = "middle";
+        g.fillText(text, x0 + 13, cy + ch - 11);
+      }
+      g.globalAlpha = 1;
+    }
+  });
+
+  // Zone tint under the pointer.
+  const z = d.hover;
+  if (z.kind === "trim" || z.kind === "fade" || z.kind === "grab" || (z.kind === "select" && z.clip)) {
+    const hit = p.tracks.flatMap((t, i) => t.clips.map((cl) => ({ cl, i }))).find((x) => x.cl.id === ("clip" in z ? z.clip : null));
+    if (hit) {
+      const x0 = xOf(p, v, hit.cl.start);
+      const x1 = xOf(p, v, clipEnd(hit.cl));
+      const y = rowY(p, v, hit.i) + CLIP_INSET;
+      const h = rowH(p, v, hit.i) - CLIP_INSET * 2;
+      g.fillStyle = alpha(c.select, 0.1);
+      if (z.kind === "trim") g.fillRect(z.side === "start" ? x0 : x1 - 3, y, 3, h);
+      else if (z.kind === "fade") g.fillRect(z.side === "in" ? x0 : x1 - 16, y, 16, 22);
+      else if (z.kind === "grab") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
+      else g.fillRect(x0, y, x1 - x0, h / 2);
+    }
+  }
+
+  // The highlighted area.
+  if (v.area) {
+    const a = v.area;
+    const x0 = xOf(p, v, a.from);
+    const x1 = xOf(p, v, a.to);
+    const y0 = rowY(p, v, a.first);
+    const y1 = rowY(p, v, a.last + 1);
+    g.fillStyle = alpha(c.select, 0.14);
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.strokeStyle = c.select;
+    g.lineWidth = 1.5;
+    g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    g.fillStyle = alpha(c.select, 0.3);
+    g.fillRect(x0, 0, x1 - x0, RULER_H);
+  }
+
+  // Playhead.
+  const px = Math.round(xOf(p, v, v.playhead)) + 0.5;
+  if (px >= 0 && px <= width) {
+    g.fillStyle = c.text;
+    g.fillRect(px - 0.75, RULER_H, 1.5, Math.max(rowsBottom, height) - RULER_H);
+    g.beginPath();
+    g.moveTo(px - 5, 0);
+    g.lineTo(px + 5, 0);
+    g.lineTo(px, 8);
+    g.closePath();
+    g.fill();
+  }
+}
