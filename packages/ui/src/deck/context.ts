@@ -1,8 +1,8 @@
 // The context strip (draft p. 22; build prompt "The context strip"): the only place options
 // appear. One function reads the selection and returns a target, another returns that target's
-// chips as [id, label, key, tooltip]. Chips for features not built yet (Snap, Quantize, Sync,
-// Normalize, Magic crossfade) arrive with them (docs/spec/gaps.md).
-import { findTake, selectionSet, takeEntries, type ClipSet, type Project } from "@md/project";
+// chips as [id, label, key, tooltip]. Chips for features not built yet (Normalize) arrive with
+// them (docs/spec/gaps.md).
+import { clipEnd, findClip, findTake, selectionSet, takeEntries, type ClipSet, type Project } from "@md/project";
 import type { DeckView } from "./geometry.ts";
 
 export type CtxTarget =
@@ -37,9 +37,20 @@ export function ctxTarget(p: Project, v: DeckView): CtxTarget {
 
 const hasTakes = (p: Project, row: number): boolean => (takeEntries(p, row)?.length ?? 0) > 1;
 
+/** Whether an area on one channel holds a seam between clips of different sources (p. 22). */
+function hasSeam(p: Project, row: number, from: number, to: number): boolean {
+  const cl = (p.tracks[row]?.clips ?? []).filter((c) => clipEnd(c) > from && c.start < to && !c.magic).sort((x, y) => x.start - y.start);
+  return cl.some((c, i) => i > 0 && c.source !== cl[i - 1]!.source);
+}
+
 export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number | null): Chip[] {
   const chips: Chip[] = [];
   if (t.kind === "clips") {
+    const magic = t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip.magic : null;
+    if (magic) {
+      chips.push(["how", "✦ How it worked", "", "Opens the steps the magic crossfade took, each with a switch to hear what it adds."]);
+      return chips;
+    }
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
@@ -58,6 +69,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);
   } else if (t.kind === "area") {
     if (t.first === t.last) chips.push(["snap", "Snap", "G", "Makes the strongest hit in the highlighted part the clip's hit, and snaps the clip by it."]);
+    if (t.first === t.last && hasSeam(p, t.first, t.from, t.to)) chips.push(["magic", "Magic crossfade", "⌥X", "Joins the two takes in the area into one sound: matches pitch and phase, then blends them."]);
     if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);

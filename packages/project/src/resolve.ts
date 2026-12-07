@@ -42,7 +42,10 @@ export function ms(rate: number, milliseconds: number): number {
 }
 
 function joins(a: Clip, b: Clip): boolean {
-  return a.fadeOutOffset === 0 && b.fadeInOffset === 0 && a.source === b.source && a.start + a.length === b.start && a.sourceStart + a.length === b.sourceStart;
+  if (a.fadeOutOffset !== 0 || b.fadeInOffset !== 0 || a.start + a.length !== b.start) return false;
+  // Tied clips (a magic crossfade and its neighbours, p. 30) touch with no fade.
+  if (a.joinNext === b.id) return true;
+  return a.source === b.source && a.sourceStart + a.length === b.sourceStart;
 }
 
 /** The pieces of one channel, ordered by start (then by clip order, which is fixed). */

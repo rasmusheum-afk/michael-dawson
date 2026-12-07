@@ -12,6 +12,7 @@ pub mod gain;
 pub mod hash;
 pub mod loudness;
 pub mod mix;
+pub mod mxf;
 pub mod onsets;
 pub mod pcm;
 pub mod punch;

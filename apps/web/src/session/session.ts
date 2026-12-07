@@ -1,12 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyQuantize, applySync, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
+import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer } from "@md/engine-wasm";
 import { auxNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, type MagicRecipe, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -405,6 +405,7 @@ export class Session {
   getVersion = (): number => this.version;
 
   #changed(): void {
+    this.#ensureMagic();
     if (this.graph.sync(this.project).length) this.#scheduleRenders();
     if (this.project !== this.#watched) {
       this.#watched = this.project;
@@ -789,6 +790,7 @@ export class Session {
     clearTimeout(this.#autosaveTimer);
     for (const a of this.audio.values()) for (const b of a.channels) this.engine.free(b);
     this.audio.clear();
+    this.#magicKeys.clear();
     this.peaks.clear();
     this.files.clear();
     this.auxAudio.clear();
@@ -1308,6 +1310,160 @@ export class Session {
     this.#endTap();
     if (reason) this.say(reason, true);
     else this.say("Sync cancelled. Nothing changed.");
+  }
+
+  /** Magic crossfade audio by source id, with the key of the recipe it was made from. */
+  #magicKeys = new Map<string, string>();
+
+  /** Render a magic crossfade's recipe with the engine (p. 29). */
+  #renderMagic(r: MagicRecipe): { channels: Float32Array<ArrayBuffer>[]; shift: number; coherence: number } | null {
+    const a = this.audio.get(r.a.source);
+    const b = this.audio.get(r.b.source);
+    if (!a || !b) return null;
+    const rd = magicRead(this.project.rate, r);
+    const count = Math.max(a.channels.length, b.channels.length) > 1 ? 2 : 1;
+    const out = Array.from({ length: count }, () => this.engine.alloc(rd.n));
+    try {
+      const got = this.engine.mxfRender(a.channels, rd.aAt, b.channels, rd.bAt, { detune: r.cents, cap: rd.cap, steps: r.steps, join: rd.join, gainA: r.a.gain, gainB: r.b.gain }, out);
+      return { channels: out.map((o) => this.engine.read(o)), ...got };
+    } finally {
+      for (const o of out) this.engine.free(o);
+    }
+  }
+
+  #storeMagic(clipId: string, r: MagicRecipe, channels: Float32Array[]): void {
+    const sid = magicSourceId(clipId);
+    const old = this.audio.get(sid);
+    if (old) for (const c of old.channels) this.engine.free(c);
+    this.audio.set(sid, { channels: channels.map((c) => this.engine.load(c)) });
+    this.#worker.postMessage({ type: "source", id: sid, channels } satisfies MixRequest);
+    this.peaks.set(sid, computePeaks(channels));
+    this.#magicKeys.set(sid, magicKey(r));
+    this.peaksVersion++;
+  }
+
+  /** Every magic crossfade's audio matches its recipe (p. 30, ensureMagic): after an undo, a redo
+   *  or a History switch the cache is made again from the recipe, so snapshots never hold audio. */
+  #ensureMagic(): void {
+    for (const t of this.project.tracks) {
+      for (const c of t.clips) {
+        if (!c.magic || this.#magicKeys.get(magicSourceId(c.id)) === magicKey(c.magic)) continue;
+        const got = this.#renderMagic(c.magic);
+        if (got) this.#storeMagic(c.id, c.magic, got.channels);
+      }
+    }
+  }
+
+  /** The engine's ear for the magic crossfade's analysis. */
+  readonly #ear: MxfEar = {
+    analyze: (a, b) => {
+      const x = this.audio.get(a.source);
+      const y = this.audio.get(b.source);
+      return x && y ? this.engine.mxfAnalyze(x.channels, a.centre, y.channels, b.centre, this.project.rate) : null;
+    },
+  };
+
+  /** The area a refusal shakes, for half a second (p. 29). */
+  shake: { readonly row: number; readonly from: number; readonly to: number; readonly dx: number } | null = null;
+  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
+  sparkle: { readonly row: number; readonly from: number; readonly to: number } | null = null;
+  /** The last refusal, mentioned on the steps card while it is open (p. 29). */
+  magicNote: string | null = null;
+
+  /** ⌥X: join two takes over the highlighted area (pp. 28–30). With one clip selected and another
+   *  after it, the area is the join and 0.35 s either side. */
+  magicCrossfade(): void {
+    const p = this.project;
+    const v = this.view;
+    let area = v.area && v.area.first === v.area.last ? v.area : null;
+    if (!area && v.selectedClips.length === 1) {
+      const f = findClip(p, v.selectedClips[0]!);
+      const next = f ? f.track.clips.filter((c) => c.id !== f.clip.id && c.start >= f.clip.start).sort((x, y) => x.start - y.start)[0] : undefined;
+      if (f && next) {
+        const j = Math.min(clipEnd(f.clip), next.start) === next.start ? next.start : clipEnd(f.clip);
+        const pad = Math.round(0.35 * p.rate);
+        area = { first: f.ti, last: f.ti, from: Math.max(0, j - pad), to: j + pad };
+      }
+    }
+    const plan = planMagic(p, area, this.#ear);
+    if (!plan.ok) {
+      if (area) {
+        // Shaken side to side for half a second; held still under reduced motion.
+        const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const shaken = area;
+        let k = 0;
+        this.shake = { row: shaken.first, from: shaken.from, to: shaken.to, dx: 0 };
+        const tick = setInterval(() => {
+          k++;
+          this.shake = k >= 10 ? null : { row: shaken.first, from: shaken.from, to: shaken.to, dx: still ? 0 : [3, -3][k % 2]! };
+          if (k >= 10) clearInterval(tick);
+          this.#changed();
+        }, 50);
+      }
+      if (this.magicCard) this.magicNote = plan.reason;
+      return this.say(plan.reason, true);
+    }
+    const got = this.#renderMagic(plan.recipe);
+    if (!got) return this.say("The audio of these clips is not loaded yet. Try again in a moment.", true);
+    const recipe: MagicRecipe = { ...plan.recipe, shift: got.shift, coherence: got.coherence };
+    let id = "";
+    const r = this.history.apply(MXF_NAME, (q) => {
+      const e = applyMagic(q, plan.row, recipe);
+      if (e.ok) id = e.id!;
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#storeMagic(id, recipe, got.channels);
+    this.magicNote = null;
+    this.sparkle = { row: plan.row, from: recipe.from, to: recipe.to };
+    setTimeout(() => {
+      this.sparkle = null;
+      this.#changed();
+    }, 1500);
+    this.view = { ...this.view, selectedClips: [id], area: null, selectedTrack: p.tracks[plan.row]!.id };
+    this.#prune();
+    this.say(`${MXF_NAME}: ${magicSummary(p.rate, recipe)}. ⌘Z undoes.`);
+    this.#playJoin(recipe);
+  }
+
+  /** Play the join with 1.2 s either side (p. 30). */
+  #playJoin(r: MagicRecipe): void {
+    const rate = this.project.rate;
+    const from = Math.max(0, r.from - Math.round(1.2 * rate));
+    if (this.playing) this.stop();
+    void this.#play(from, Math.min(projectLength(this.project), r.to + Math.round(1.2 * rate)));
+  }
+
+  /** The magic crossfade whose steps card is open (✦ How it worked). */
+  magicCard: string | null = null;
+
+  openMagicCard(id: string | null): void {
+    this.magicCard = id && findClip(this.project, id)?.clip.magic ? id : null;
+    this.magicNote = null;
+    this.#changed();
+  }
+
+  /** A switch or the cap on the steps card: rendered again from the recipe, one step (p. 30). */
+  magicStep(id: string, change: { readonly steps?: MagicRecipe["steps"]; readonly capMs?: number }): void {
+    const c = findClip(this.project, id)?.clip;
+    if (!c?.magic) return this.say("That magic crossfade is no longer in the channel.", true);
+    const next: MagicRecipe = { ...c.magic, ...change };
+    if (!(next.capMs >= 0 && next.capMs <= 20)) return this.say("The phase cap goes from 0 to 20 ms.", true);
+    const room = change.capMs !== undefined ? magicCapRoom(this.project, id, next.capMs) : null;
+    if (room) {
+      this.magicNote = room;
+      return this.say(room, true);
+    }
+    const got = this.#renderMagic(next);
+    if (!got) return this.say("The audio of these clips is not loaded yet. Try again in a moment.", true);
+    const made: MagicRecipe = { ...next, shift: got.shift, coherence: got.coherence };
+    const what = change.capMs !== undefined ? `phase cap ${change.capMs} ms` : (["pitch", "phase", "blend"] as const).filter((k) => change.steps![k] !== c.magic!.steps[k]).map((k) => `${k === "blend" ? "crossfade" : k} ${change.steps![k] ? "on" : "off"}`).join(", ");
+    const label = `${MXF_NAME} · ${what}`;
+    const r = this.history.apply(label, (q) => restyleMagic(q, id, { steps: made.steps, capMs: made.capMs, shift: made.shift, coherence: made.coherence }), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#storeMagic(id, made, got.channels);
+    this.say(`${label}: ${magicSummary(this.project.rate, made)}. ⌘Z undoes.`);
+    this.#playJoin(made);
   }
 
   /** Click (p. 24): the metronome mixed into playback on the grid's beats. View state. */

@@ -58,7 +58,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       helpFor(target, (canvas) => {
         if (x === null || y === null) return null;
         const r = canvas.getBoundingClientRect();
-        return `zone:${zoneAt(s.project, s.view, x - r.left, y - r.top).kind}`;
+        const z = zoneAt(s.project, s.view, x - r.left, y - r.top);
+        // A magic crossfade has its own card wherever the pointer is on it.
+        if ("clip" in z && typeof z.clip === "string" && anyClip(s.project, z.clip)?.magic) return "magic-crossfade";
+        return `zone:${z.kind}`;
       });
     const show = (h: Help | null, y: number) => {
       const top = cardAtTop(y, window.innerHeight);
@@ -242,6 +245,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         else s.sync(e.shiftKey ? "selection" : "channel");
         return;
       }
+      // ⌥X joins two takes with a magic crossfade (pp. 28–30).
+      if (s.room === "deck" && e.code === "KeyX" && e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) s.magicCrossfade();
+        return;
+      }
       // ⌥K follows the music (⇧⌥K the selected channel); N visits the doubtful beats (p. 25).
       if (s.room === "deck" && e.code === "KeyK" && e.altKey) {
         e.preventDefault();
@@ -412,7 +421,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "jump") s.jumpToSetTier();
             else if (id === "original" && sel[0]) s.originalBack(sel[0]);
             else if (id === "punch") void s.punch();
+            else if (id === "magic") s.magicCrossfade();
+            else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
           }}
+          shake={s.shake}
+          sparkle={s.sparkle}
+          magicNote={s.magicNote}
+          magicCard={s.magicCard ? (s.project.tracks.flatMap((t) => t.clips).find((c) => c.id === s.magicCard) ?? null) : null}
+          onMagicStep={(id, change) => (change === null ? s.openMagicCard(null) : s.magicStep(id, change))}
           naming={s.namingSet ? { id: s.namingSet, name: s.project.sets.find((x) => x.id === s.namingSet)?.name ?? "" } : null}
           onName={(n) => (n === null ? s.stopNaming() : s.nameSet(s.namingSet!, n))}
           click={s.click}

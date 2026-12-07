@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 4;
+export const PROJECT_FORMAT = 5;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -51,6 +51,55 @@ export interface Clip {
   /** The point in the source the user chose as the clip's hit for Snap, or null for the first
    *  detected onset in the clip (p. 25). A source sample, so it stays with the audio. */
   readonly anchor: Samples | null;
+  /** The clip this one is tied to at its end (p. 30): tied clips that touch are a join in
+   *  resolve, with no fade between them. A magic crossfade ties itself to both neighbours. */
+  readonly joinNext: string | null;
+  /** A magic crossfade's recipe (pp. 28–30); its audio is a cache made from it. */
+  readonly magic: MagicRecipe | null;
+}
+
+/** One of the two clips a magic crossfade joined, as it was (p. 30). */
+export interface MagicSide {
+  readonly id: string;
+  readonly name: string;
+  readonly source: string;
+  readonly sourceStart: Samples;
+  readonly start: Samples;
+  readonly length: Samples;
+  readonly gain: number;
+}
+
+/** The steps a magic crossfade takes (the steps card's switches). */
+export interface MagicSteps {
+  readonly pitch: boolean;
+  readonly phase: boolean;
+  readonly blend: boolean;
+}
+
+/** Everything a magic crossfade is made from (p. 30, "What is put into the project"): the two
+ *  original clips, the area and the join, the detune and reference, the phase cap and the steps,
+ *  and what the analysis named. `shift` and `coherence` are what the render found; the render is
+ *  deterministic, so they are the same every time it is made again. */
+export interface MagicRecipe {
+  readonly a: MagicSide;
+  readonly b: MagicSide;
+  readonly from: Samples;
+  readonly to: Samples;
+  readonly join: Samples;
+  readonly cents: number;
+  readonly reference: number;
+  readonly capMs: number;
+  readonly steps: MagicSteps;
+  readonly shift: number;
+  readonly coherence: number;
+  readonly note: string;
+  readonly notesA: string;
+  readonly notesB: string;
+}
+
+/** The source id of a magic crossfade's audio: a cache, never in the pool. */
+export function magicSourceId(clipId: string): string {
+  return `mxf:${clipId}`;
 }
 
 /** The EQ's band shapes (p. 42; one band engine shared with the Master EQ). */

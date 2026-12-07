@@ -15,6 +15,8 @@ export interface Palette {
   readonly text3: string;
   readonly select: string;
   readonly amber: string;
+  readonly purple: string;
+  readonly red: string;
   readonly hues: readonly string[];
 }
 
@@ -31,6 +33,8 @@ export function readPalette(el: Element): Palette {
     text3: v("--md-text-3", "#9C8A9B"),
     select: v("--md-blue", "#77A1FF"),
     amber: v("--md-amber", "#F2B84B"),
+    purple: v("--md-purple", "#B39BFF"),
+    red: v("--md-red", "#FF6B5E"),
     hues: Array.from({ length: 8 }, (_, i) => v(`--md-hue-${i}`, "#77A1FF")),
   };
 }
@@ -52,6 +56,10 @@ export interface PaintInput {
   readonly anchors?: ReadonlyMap<string, { readonly at: number; readonly user: boolean }>;
   /** While G is held: the selection drawn dashed where Snap would put it (p. 25). */
   readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
+  /** A refused magic crossfade: the area outlined in red for half a second (p. 39). */
+  readonly shake?: { readonly row: number; readonly from: number; readonly to: number; readonly dx?: number } | null;
+  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
+  readonly sparkle?: { readonly row: number; readonly from: number; readonly to: number } | null;
 }
 
 /** Set colours, used in turn by each set's place among the project's sets (p. 33). The blue that
@@ -162,11 +170,13 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   p.tracks.forEach((track, i) => {
     const y = rowY(p, v, i);
     const h = rowH(p, v, i);
-    const hue = c.hues[track.hue % c.hues.length]!;
+    const trackHue = c.hues[track.hue % c.hues.length]!;
     const dim = (p.tracks.some((t) => t.solo) ? !track.solo : track.mute) ? 0.4 : 1;
     // Takes put into the channel are drawn over its clips, like clips (p. 18).
     const drawn: [Clip, boolean][] = [...track.clips.map((x): [Clip, boolean] => [x, false]), ...track.takes.map((x): [Clip, boolean] => [x, true])];
     for (const [clip, isTake] of drawn) {
+      // A magic crossfade is drawn in purple and carries a ✦ (p. 39).
+      const hue = clip.magic ? c.purple : trackHue;
       const x0 = xOf(p, v, clip.start);
       const x1 = xOf(p, v, clipEnd(clip));
       if (x1 < 0 || x0 > width) continue;
@@ -294,11 +304,16 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           g.fillStyle = alpha(hue, 0.85);
           g.fill();
           g.fillStyle = c.bg;
-        } else g.fillStyle = c.text;
-        g.fillText(clip.name, x0 + 6 + (isTake ? 3 : 0), cy + 4, x1 - x0 - 12);
+        } else g.fillStyle = clip.magic ? c.purple : c.text;
+        g.fillText(clip.magic ? `✦ ${clip.name}` : clip.name, x0 + 6 + (isTake ? 3 : 0), cy + 4, x1 - x0 - 12);
+      } else if (clip.magic && x1 - x0 > 10) {
+        g.font = "bold 10.5px system-ui, sans-serif";
+        g.textBaseline = "top";
+        g.fillStyle = c.purple;
+        g.fillText("✦", (x0 + x1) / 2 - 4, cy + 4);
       }
       const hovered = (d.hover.kind === "grab" || d.hover.kind === "select" || d.hover.kind === "gain") && "clip" in d.hover && d.hover.clip === clip.id;
-      if (x1 - x0 >= 100 && (selected || hovered || clip.gain !== 1)) {
+      if (!clip.magic && x1 - x0 >= 100 && (selected || hovered || clip.gain !== 1)) {
         const db = 20 * Math.log10(clip.gain);
         const text = clip.gain === 1 ? "gain" : `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
         g.font = "10px ui-monospace, monospace";
@@ -426,6 +441,19 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.fillRect(gx + 2, RULER_H + 2, w, 16);
     g.fillStyle = c.bg;
     g.fillText(label, gx + 6, RULER_H + 10);
+  }
+
+  // Over everything but the playhead: a refused magic crossfade shakes its area in red; the words are on the status line.
+  // A new one is outlined in purple (a static outline; see docs/spec/gaps.md).
+  for (const [o, col] of [[d.shake, c.red], [d.sparkle, c.purple]] as const) {
+    if (!o || o.row < 0 || o.row >= p.tracks.length) continue;
+    const dx = "dx" in o ? (o.dx ?? 0) : 0;
+    const x0 = xOf(p, v, o.from) + dx;
+    const x1 = xOf(p, v, o.to) + dx;
+    roundRect(g, x0, rowY(p, v, o.row) + 1, Math.max(2, x1 - x0), rowH(p, v, o.row) - 2, 5);
+    g.strokeStyle = col;
+    g.lineWidth = 2;
+    g.stroke();
   }
 
   // Playhead.

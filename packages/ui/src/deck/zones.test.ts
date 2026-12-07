@@ -70,4 +70,19 @@ describe("ruler labels", () => {
     expect(barLabelEvery(5, 30)).toBe(8);
     for (const px of [0.3, 1, 7, 13, 29, 31]) expect(barLabelEvery(px, 30) * px).toBeGreaterThanOrEqual(30);
   });
+  it("a magic crossfade and the edges tied to it offer no trim, fade or gain (p. 30)", () => {
+    // Clip 1 s–1.5 s, the magic crossfade 1.5 s–2 s, then the second take 2 s–3 s (x 100–300).
+    const { p, v } = setup();
+    const top = rowY(p, v, 0);
+    const c = p.tracks[0]!.clips[0]!;
+    const a = { ...c, id: "a", length: 24_000 as never, joinNext: "m" };
+    const m = { ...c, id: "m", start: 72_000 as never, length: 24_000 as never, joinNext: "b", magic: {} as never };
+    const b = { ...c, id: "b", start: 96_000 as never, length: 48_000 as never, joinNext: null };
+    const q: Project = { ...p, tracks: [{ ...p.tracks[0]!, clips: [a, m, b] }] };
+    expect(zoneAt(q, v, 198, top + 40)).toEqual({ kind: "grab", clip: "m", row: 0 });
+    expect(zoneAt(q, v, 152, top + 40)).toEqual({ kind: "grab", clip: "m", row: 0 });
+    expect(zoneAt(q, v, 175, top + 10)).toEqual({ kind: "select", clip: "m", row: 0 });
+    expect(zoneAt(q, v, 202, top + 40).kind).toBe("grab"); // the second take's tied start
+    expect(zoneAt(q, v, 297, top + 40)).toEqual({ kind: "trim", clip: "b", side: "end" });
+  });
 });

@@ -129,3 +129,18 @@ export function drumsWav(rate = 48_000, late = 0): { wav: Buffer; beats: number[
   y.set(x, pad);
   return { wav: monoWav(y, rate), beats };
 }
+
+/** A held chord (draft p. 28's two takes of a sustained part): equal partials at `hz`, each
+ *  detuned by `cents`, with a 20 ms rise and fall. Mono, at `rate`. */
+export function chordWav(seconds: number, hz: readonly number[], cents = 0, rate = 48_000): Buffer {
+  const n = Math.round(seconds * rate);
+  const x = new Float32Array(n);
+  const k = 2 ** (cents / 1200);
+  const edge = Math.round(0.02 * rate);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    hz.forEach((f, j) => (v += Math.sin((2 * Math.PI * f * k * i) / rate + j) / (j + 1)));
+    x[i] = 0.3 * v * Math.min(1, i / edge, (n - 1 - i) / edge);
+  }
+  return monoWav(x, rate);
+}

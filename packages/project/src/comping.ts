@@ -111,6 +111,8 @@ export function putTake(p: Project, ti: number, from: number, to: number, source
     fadeInOffset: samples(0),
     fadeOutOffset: samples(0),
     anchor: null,
+    joinNext: null,
+    magic: null,
     fence: { from: samples(fence?.from ?? from), to: samples(fence?.to ?? to) },
     win: 0,
   };

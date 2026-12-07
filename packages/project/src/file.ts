@@ -4,7 +4,7 @@
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -84,6 +84,34 @@ function clip(v: unknown): Clip {
     fadeInOffset: pos(o.fadeInOffset, "A fade-in offset"),
     fadeOutOffset: pos(o.fadeOutOffset, "A fade-out offset"),
     anchor: o.anchor === null ? null : pos(o.anchor, "A clip's anchor"),
+    joinNext: o.joinNext === null ? null : str(o.joinNext, "A clip's tie"),
+    magic: o.magic === null ? null : magic(o.magic),
+  };
+}
+
+function magicSide(v: unknown): MagicSide {
+  const o = obj(v, "A magic crossfade's clip");
+  return { id: str(o.id, "A clip id"), name: str(o.name, "A clip name"), source: str(o.source, "A clip's source"), sourceStart: pos(o.sourceStart, "A clip's source start"), start: pos(o.start, "A clip's start"), length: pos(o.length, "A clip's length"), gain: num(o.gain, "A clip's gain") };
+}
+
+function magic(v: unknown): MagicRecipe {
+  const o = obj(v, "A magic crossfade");
+  const st = obj(o.steps, "The steps");
+  return {
+    a: magicSide(o.a),
+    b: magicSide(o.b),
+    from: pos(o.from, "The area's start"),
+    to: pos(o.to, "The area's end"),
+    join: pos(o.join, "The join"),
+    cents: num(o.cents, "The detune"),
+    reference: num(o.reference, "The reference"),
+    capMs: num(o.capMs, "The phase cap"),
+    steps: { pitch: bool(st.pitch, "The pitch step"), phase: bool(st.phase, "The phase step"), blend: bool(st.blend, "The blend step") },
+    shift: int(o.shift, "The phase shift"),
+    coherence: num(o.coherence, "The coherence"),
+    note: str(o.note, "The shared note"),
+    notesA: str(o.notesA, "The first chord"),
+    notesB: str(o.notesB, "The second chord"),
   };
 }
 
@@ -196,18 +224,29 @@ function from2(o: Obj): Obj {
 
 /** Format 3 → 4: take families and takes put in (p. 30), sets of clips (p. 33) and clip anchors
  *  for Snap (p. 25). Sources join no family, sit at time 0 and are not synced; channels use no
- *  family and hold no takes; there are no sets; anchors are automatic; the grid is the straight
- *  100 bpm grid it always was (p. 24). Everything sounds as before. */
+ *  family and hold no takes; there are no sets; anchors are automatic. Everything sounds as before. */
 function from3(o: Obj): Obj {
   const withTakes = (t: unknown) => {
     const x = obj(t, "A channel");
     return { family: null, takes: [], ...x, clips: arr(x.clips, "Clips").map((c) => ({ anchor: null, ...obj(c, "A clip") })) };
   };
   const pool = arr(o.pool, "Sources").map((x) => ({ family: null, origin: 0, syncOffset: 0, synced: false, ...obj(x, "A source") }));
-  return { sets: [], grid: STRAIGHT_GRID, ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
+  return { sets: [], ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3 };
+/** Format 4 → 5: the grid that follows the music (pp. 24–25) and magic crossfades (pp. 28–30).
+ *  The grid is the straight 100 bpm grid it always was; no clip is tied to another and none is a
+ *  magic crossfade. Everything sounds as before. */
+function from4(o: Obj): Obj {
+  const withTies = (t: unknown) => {
+    const x = obj(t, "A channel");
+    const tie = (c: unknown) => ({ joinNext: null, magic: null, ...obj(c, "A clip") });
+    return { ...x, clips: arr(x.clips, "Clips").map(tie), takes: arr(x.takes, "Takes").map(tie) };
+  };
+  return { grid: STRAIGHT_GRID, ...o, format: 5, tracks: arr(o.tracks, "Channels").map(withTies), auxes: arr(o.auxes, "Auxes").map(withTies) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {
@@ -233,8 +272,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       tracks: arr(o.tracks, "Channels").map(track),
       auxes: arr(o.auxes, "Auxes").map(track),
       sets: arr(o.sets, "Sets").map(clipSet),
-      // Format 4 files saved before the grid existed (never released) open on the straight grid.
-      grid: o.grid === undefined ? STRAIGHT_GRID : grid(o.grid),
+      grid: grid(o.grid),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

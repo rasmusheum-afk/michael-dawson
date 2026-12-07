@@ -2,6 +2,13 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, Magic crossfade:** record or import two takes of the same held chord or note (a
+  sustained guitar chord, a held vocal note) and put them end to end on one channel. Highlight
+  about half a second around the join and press ⌥X. A purple ✦ clip appears and the join plays.
+  **Listen for:** one continuous sound with no bump, dip, flanging or pitch jump. **Try:** select
+  the purple clip, press "✦ How it worked" and switch each step off to hear what it adds. Try two
+  takes of different chords too: it should refuse and say why.
+
 - **Phase 4, Sync:** record or import a part played a little late against the drums (or nudge a
   clip off by dragging with ⌘). Select it and press T. The status says how far it moved and how
   sure it is. Then try ⌥T: tap Space with the band, then with the part. **Listen for:** the part

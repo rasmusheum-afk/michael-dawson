@@ -54,12 +54,23 @@ interface Exports {
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
   md_audible_end(l: number, r: number, n: number, rate: number): number;
   md_sync_refine(bandL: number, bandR: number, partL: number, partR: number, n: number, rate: number, around: number, range: number, out: number): number;
+  md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
+  md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
   md_reverb_tail(decayS: number, predelayMs: number, rate: number): number;
   md_reverb_render(inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, rate: number, decayS: number, density: number, predelayMs: number, mix: number, seed: bigint): number;
+}
+
+/** What the magic crossfade heard on either side of a join (pp. 28–29). */
+export interface MxfAnalysis {
+  readonly shared: boolean;
+  readonly cents: number;
+  readonly reference: number;
+  readonly a: readonly { readonly f: number; readonly mag: number }[];
+  readonly b: readonly { readonly f: number; readonly mag: number }[];
 }
 
 /** What Follow the music found (pp. 24–25). */
@@ -429,6 +440,53 @@ export class Engine {
       return { shift: v[0]!, score: v[1]!, second: v[2]! };
     } finally {
       x.md_free_f64(out, 3);
+    }
+  }
+
+  /** The pointers for a source's channels, the shorter length for both. */
+  #pair(ch: readonly EngineBuffer[]): { l: number; r: number; n: number } {
+    const l = ch[0];
+    if (!l) throw new RangeError("A source has at least one channel.");
+    const r = ch[1];
+    return { l: l.ptr, r: r ? r.ptr : 0, n: r ? Math.min(l.length, r.length) : l.length };
+  }
+
+  /** Magic crossfade analysis (pp. 28–29): each side's chord (around a source sample) and
+   *  whether they share a note, with the detune in cents and the reference frequency. */
+  mxfAnalyze(a: readonly EngineBuffer[], aCentre: number, b: readonly EngineBuffer[], bCentre: number, rate: number): MxfAnalysis | null {
+    const x = this.#x;
+    const pa = this.#pair(a);
+    const pb = this.#pair(b);
+    const cap = 5 + 4 * 6;
+    const out = x.md_alloc_f64(cap);
+    try {
+      const used = x.md_mxf_analyze(pa.l, pa.r, pa.n, aCentre, pb.l, pb.r, pb.n, bCentre, rate, out, cap);
+      if (used === 0) return null;
+      const v = new Float64Array(x.memory.buffer, out, used);
+      const na = v[3]!;
+      const nb = v[4]!;
+      const partials = (from: number, k: number) => Array.from({ length: k }, (_, i) => ({ f: v[from + 2 * i]!, mag: v[from + 2 * i + 1]! }));
+      return { shared: v[0] === 1, cents: v[1]!, reference: v[2]!, a: partials(5, na), b: partials(5 + 2 * na, nb) };
+    } finally {
+      x.md_free_f64(out, cap);
+    }
+  }
+
+  /** Magic crossfade render (p. 29) into `out` (one or two buffers of the area's length). */
+  mxfRender(a: readonly EngineBuffer[], aAt: number, b: readonly EngineBuffer[], bAt: number, r: { detune: number; cap: number; steps: { pitch: boolean; phase: boolean; blend: boolean }; join: number; gainA: number; gainB: number }, out: readonly EngineBuffer[]): { shift: number; coherence: number } {
+    const x = this.#x;
+    const pa = this.#pair(a);
+    const pb = this.#pair(b);
+    const l = out[0]!;
+    const n = out[1] ? Math.min(l.length, out[1].length) : l.length;
+    const res = x.md_alloc_f64(2);
+    try {
+      const steps = (r.steps.pitch ? 1 : 0) | (r.steps.phase ? 2 : 0) | (r.steps.blend ? 4 : 0);
+      if (x.md_mxf_render(pa.l, pa.r, pa.n, aAt, pb.l, pb.r, pb.n, bAt, r.detune, r.cap, steps, r.join, r.gainA, r.gainB, l.ptr, out[1]?.ptr ?? 0, n, res) === 0) throw new RangeError("The magic crossfade had nothing to render.");
+      const v = new Float64Array(x.memory.buffer, res, 2);
+      return { shift: v[0]!, coherence: v[1]! };
+    } finally {
+      x.md_free_f64(res, 2);
     }
   }
 

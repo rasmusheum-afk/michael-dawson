@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, placeClip } from "./edits.ts";
-import { checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, versionOf } from "./file.ts";
+import { checkProjectName, historyFile, parseHistory, parseProject, parseProjectFile, projectFile, versionFileName, versionOf } from "./file.ts";
+import { STRAIGHT_GRID } from "./grid.ts";
 import { History } from "./history.ts";
 import { createProject, PROJECT_FORMAT, type Project } from "./model.ts";
 import { setFaderDb } from "./desk.ts";
@@ -30,7 +31,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3]);
+    expect(r.migrated).toEqual([1, 2, 3, 4]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -38,6 +39,24 @@ describe("project files", () => {
     expect(t.clips[0]!.fadeOut).toBe(480);
     expect([t.clips[0]!.fadeInOffset, t.clips[0]!.fadeOutOffset]).toEqual([0, 0]);
     expect([t.family, t.takes, r.value.project.pool[0]!.family, r.value.project.pool[0]!.origin, r.value.project.pool[0]!.synced]).toEqual([null, [], null, 0, false]);
+    expect([r.value.project.grid, t.clips[0]!.joinNext, t.clips[0]!.magic]).toEqual([STRAIGHT_GRID, null, null]);
+  });
+
+  it("opens a format-4 project on the straight grid, with no ties and no magic crossfades", () => {
+    const r1 = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
+    if (!r1.ok) throw new Error(r1.reason);
+    // The same project as format 4 wrote it: no grid, no ties, no magic.
+    const four = JSON.parse(JSON.stringify(r1.value.project)) as Record<string, unknown> & { tracks: { clips: Record<string, unknown>[]; takes: Record<string, unknown>[] }[] };
+    delete four.grid;
+    four.format = 4;
+    for (const t of four.tracks) for (const c of [...t.clips, ...t.takes]) {
+      delete c.joinNext;
+      delete c.magic;
+    }
+    const r = parseProject(four);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([4]);
+    expect(r.value).toEqual(r1.value.project);
   });
 
   it("refuses a newer format and a damaged file in plain words", () => {

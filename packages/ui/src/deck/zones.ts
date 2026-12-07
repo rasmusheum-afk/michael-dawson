@@ -81,10 +81,14 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   const track = p.tracks[row]!;
   // The topmost clip under the pointer: the one placed last (drawn last).
   // Takes put into the channel lie on top of its clips (p. 21).
-  const hit = [...track.clips, ...track.takes].reverse().find((c) => {
+  // A magic crossfade the pointer is inside wins over a neighbour's trim margin, so it is never
+  // trimmed through the clip beside it.
+  const all = [...track.clips, ...track.takes].reverse();
+  const inside = (c: (typeof all)[number], m: number) => {
     const b = clipBox(p, v, row, c);
-    return x >= b.x0 - TRIM_PX && x <= b.x1 + TRIM_PX && y >= b.y0 && y <= b.y1;
-  });
+    return x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 && y <= b.y1;
+  };
+  const hit = all.find((c) => "magic" in c && c.magic && inside(c, 0)) ?? all.find((c) => inside(c, TRIM_PX));
   if (!hit) return { kind: "select", clip: null, row };
   const b = clipBox(p, v, row, hit);
   const w = b.x1 - b.x0;
@@ -92,7 +96,9 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   // Fade handle: top 24 px of a clip at least 60 px wide (p. 21). Each fade has three parts
   // (p. 39): the outer end (at the clip's edge unless pulled in, and then ahead of trim), the
   // inner end, and the ramp between them.
-  if (w >= FADE_MIN_CLIP_PX && y - b.y0 <= FADE_TOP_PX) {
+  // A magic crossfade has no fade, gain or trim handles (p. 30).
+  const handles = !("magic" in hit && hit.magic);
+  if (handles && w >= FADE_MIN_CLIP_PX && y - b.y0 <= FADE_TOP_PX) {
     const px = (n: number): number => (n / p.rate) * v.pps;
     const ends = (side: "in" | "out"): { outer: number; inner: number } => {
       const len = px((side === "in" ? hit.fadeIn : hit.fadeOut) ?? 0);
@@ -115,11 +121,15 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   }
 
   // Clip gain: the lower 22 px, 8 to 46 px in from the left, on a clip at least 100 px wide.
-  if (w >= GAIN_MIN_CLIP_PX && b.y1 - y <= GAIN_H_PX && x - b.x0 >= GAIN_FROM_PX && x - b.x0 <= GAIN_TO_PX) return { kind: "gain", clip: hit.id };
+  if (handles && w >= GAIN_MIN_CLIP_PX && b.y1 - y <= GAIN_H_PX && x - b.x0 >= GAIN_FROM_PX && x - b.x0 <= GAIN_TO_PX) return { kind: "gain", clip: hit.id };
 
   // Trim: within 7 px of either edge.
-  if (Math.abs(x - b.x0) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "start" };
-  if (Math.abs(x - b.x1) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "end" };
+  // An edge tied to a magic crossfade stays where the crossfade put it.
+  const tiedMagic = (id: string | null | undefined) => !!id && track.clips.some((c) => c.id === id && c.magic);
+  const startTied = track.clips.some((c) => c.magic && c.joinNext === hit.id);
+  const endTied = "joinNext" in hit && tiedMagic(hit.joinNext);
+  if (handles && !startTied && Math.abs(x - b.x0) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "start" };
+  if (handles && !endTied && Math.abs(x - b.x1) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "end" };
 
   const mid = (b.y0 + b.y1) / 2;
   if (y < mid) return { kind: "select", clip: hit.id, row };

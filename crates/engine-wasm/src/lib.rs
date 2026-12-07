@@ -587,3 +587,64 @@ pub unsafe extern "C" fn md_sync_refine(band_l: *const f32, band_r: *const f32, 
         None => 0,
     }
 }
+
+/// # Safety
+/// `l` must point to `n` f32 samples and `r`, when not null, too.
+unsafe fn audio<'a>(l: *const f32, r: *const f32, n: usize) -> dsp_core::mxf::Audio<'a> {
+    dsp_core::mxf::Audio { l: std::slice::from_raw_parts(l, n), r: if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) } }
+}
+
+/// Magic crossfade analysis (pp. 28–29): the chords of the first take around `a_centre` and the
+/// second around `b_centre` (source samples), matched. Writes shared (0 or 1), cents, reference,
+/// the counts of each side's partials, then each side's (frequency, magnitude) pairs into `out`
+/// (up to `cap` values). Returns how many values that is.
+///
+/// # Safety
+/// `a_l`/`b_l` (and `a_r`/`b_r` when not null) must point to `a_n`/`b_n` f32 samples, `out` to
+/// `cap` f64 values.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_mxf_analyze(a_l: *const f32, a_r: *const f32, a_n: usize, a_centre: f64, b_l: *const f32, b_r: *const f32, b_n: usize, b_centre: f64, rate: f64, out: *mut f64, cap: usize) -> usize {
+    if a_l.is_null() || b_l.is_null() || out.is_null() || a_n == 0 || b_n == 0 || !(rate > 0.0) {
+        return 0;
+    }
+    let a = audio(a_l, a_r, a_n);
+    let b = audio(b_l, b_r, b_n);
+    let m = dsp_core::mxf::match_chords(dsp_core::mxf::chord(&a, a_centre as i64, rate), dsp_core::mxf::chord(&b, b_centre as i64, rate));
+    let mut v = vec![if m.shared { 1.0 } else { 0.0 }, m.cents, m.reference, m.a.len() as f64, m.b.len() as f64];
+    for p in m.a.iter().chain(m.b.iter()) {
+        v.push(p.f);
+        v.push(p.mag);
+    }
+    for (k, x) in v.iter().take(cap).enumerate() {
+        *out.add(k) = *x;
+    }
+    v.len()
+}
+
+/// Magic crossfade render (p. 29): `n` samples into `out_l` (and `out_r` when not null). Steps
+/// are bits: 1 pitch, 2 phase, 4 blend. Writes the second take's slide (whole samples) and the
+/// coherence into `res`. Returns 1, or 0 when nothing was rendered.
+///
+/// # Safety
+/// The inputs as for `md_mxf_analyze`; `out_l` (and `out_r`) must point to `n` f32 samples,
+/// `res` to two f64 values.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: usize, a_at: f64, b_l: *const f32, b_r: *const f32, b_n: usize, b_at: f64, detune: f64, cap: f64, steps: u32, join: f64, gain_a: f64, gain_b: f64, out_l: *mut f32, out_r: *mut f32, n: usize, res: *mut f64) -> u32 {
+    if a_l.is_null() || b_l.is_null() || out_l.is_null() || res.is_null() || a_n == 0 || b_n == 0 || n < 2 || !detune.is_finite() || !(cap >= 0.0) {
+        return 0;
+    }
+    let a = audio(a_l, a_r, a_n);
+    let b = audio(b_l, b_r, b_n);
+    let steps = dsp_core::mxf::Steps { pitch: steps & 1 != 0, phase: steps & 2 != 0, blend: steps & 4 != 0 };
+    let l = std::slice::from_raw_parts_mut(out_l, n);
+    let r = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
+    let got = match r {
+        Some(r) => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, (gain_a, gain_b), &mut [l, r]),
+        None => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, (gain_a, gain_b), &mut [l]),
+    };
+    *res = got.shift as f64;
+    *res.add(1) = got.coherence;
+    1
+}

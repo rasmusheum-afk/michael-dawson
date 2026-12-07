@@ -9,6 +9,7 @@ import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
+import { MagicCard } from "./MagicCard.tsx";
 
 export interface DeckProps {
   readonly project: Project;
@@ -42,6 +43,15 @@ export interface DeckProps {
   /** Sync by tapping (p. 28): which pass is playing and the taps so far. */
   readonly tapping?: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null;
   onTapping?(action: "virtual" | "cancel"): void;
+  /** A refused magic crossfade's area, outlined in red for half a second (p. 29). */
+  readonly shake?: { readonly row: number; readonly from: number; readonly to: number; readonly dx?: number } | null;
+  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
+  readonly sparkle?: { readonly row: number; readonly from: number; readonly to: number } | null;
+  /** The magic crossfade whose steps card is open, and the last refusal to mention on it. */
+  readonly magicCard?: Clip | null;
+  readonly magicNote?: string | null;
+  /** A switch or the cap changed on the steps card; null closes it (p. 30). */
+  onMagicStep?(id: string, change: { readonly steps?: { readonly pitch: boolean; readonly phase: boolean; readonly blend: boolean }; readonly capMs?: number } | null): void;
 }
 
 /** The Sync by tapping strip at the top of the canvas (p. 28): what is playing, how many taps
@@ -235,8 +245,8 @@ export function Deck(props: DeckProps) {
     c.height = Math.round(size.h * dpr);
     const g = c.getContext("2d");
     if (!g) return;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: props.shake ?? null, sparkle: props.sparkle ?? null, ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();
@@ -474,6 +484,7 @@ export function Deck(props: DeckProps) {
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
           {props.tapping && <TapStrip {...props} />}
+          {props.magicCard?.magic && props.onMagicStep && <MagicCard clip={props.magicCard} rate={project.rate} note={props.magicNote ?? null} onStep={props.onMagicStep} />}
         </div>
       </div>
       <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>

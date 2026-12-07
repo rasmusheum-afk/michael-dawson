@@ -51,6 +51,26 @@ describe("rendering the mix", () => {
     expect(bits(renderMix(engine, healed, sources, 0, RATE * 2).l)).toBe(bits(before.l));
   });
 
+  it("a magic crossfade's three tied clips meet sample-exactly with no fade: the same bits as one clip (p. 30)", () => {
+    const { p, clip, sources } = setup();
+    const c = p.tracks[0]!.clips[0]!;
+    const S = 36_000;
+    const E = 60_001; // an odd length, so rounding would show
+    const whole = sineSource(RATE * 2);
+    const m = "mxf:m1";
+    const tied = new Map(sources);
+    tied.set(m, { channels: [engine.load(whole.slice(S, E))] });
+    const clips = [
+      { ...c, length: S as never, joinNext: "m1" },
+      { ...c, id: "m1", source: m, start: S as never, sourceStart: 0 as never, length: (E - S) as never, joinNext: "b1" },
+      { ...c, id: "b1", start: E as never, sourceStart: E as never, length: (RATE * 2 - E) as never, joinNext: null },
+    ];
+    const q: Project = { ...p, tracks: [{ ...p.tracks[0]!, clips }] };
+    const pieces = resolveTrack(q.tracks[0]!, RATE);
+    expect(pieces.map((x) => [x.clip, x.fadeIn, x.fadeOut])).toEqual([[clip, pieces[0]!.fadeIn, 0], ["m1", 0, 0], ["b1", 0, pieces[2]!.fadeOut]]);
+    expect(bits(renderMix(engine, q, tied, 0, RATE * 2).l)).toBe(bits(renderMix(engine, p, sources, 0, RATE * 2).l));
+  });
+
   it("renders the same bits for a window as for the whole", () => {
     const { p, sources } = setup();
     const whole = renderMix(engine, p, sources, 0, RATE * 2);

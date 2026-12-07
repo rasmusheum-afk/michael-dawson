@@ -88,7 +88,7 @@ export function placeClip(p: Project, trackId: string, sourceId: string, start: 
   if (sourceStart < 0 || len <= 0 || sourceStart + len > src.length) return refuse(`That part is outside ${src.name}.`);
   if (len < minClip(p)) return refuse(`A clip must be at least ${MIN_CLIP_MS} ms long.`);
   const [id, q] = takeId(p, "c");
-  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null };
+  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null, joinNext: null, magic: null };
   const track = q.tracks[ti]!;
   return done(bump(replaceTrack(q, ti, { ...track, clips: [...track.clips, clip] })), id);
 }
@@ -113,11 +113,16 @@ export function moveClip(p: Project, clipId: string, start: number, toTrackId?: 
   return done(bump(q));
 }
 
+/** A magic crossfade is made from its recipe; its edges, fades and gain are not handles (p. 30). */
+export const MAGIC_FIXED = "A magic crossfade keeps its area and has no fade or gain of its own. Undo it, or highlight another area and make it again.";
+
 /** Move a clip's left edge; the audio stays in time (p. 20). */
+
 export function trimStart(p: Project, clipId: string, start: number): Edit {
   const bad = whole("The edge", start);
   if (bad) return refuse(bad);
   return withClip(p, clipId, (c) => {
+    if (c.magic) return MAGIC_FIXED;
     const delta = start - c.start;
     const sourceStart = c.sourceStart + delta;
     if (start < 0) return "Nothing can start before zero.";
@@ -136,6 +141,7 @@ export function trimEnd(p: Project, clipId: string, end: number): Edit {
   const found = anyClip(p, clipId);
   const src = found ? findSource(p, found.source) : null;
   return withClip(p, clipId, (c) => {
+    if (c.magic) return MAGIC_FIXED;
     const length = end - c.start;
     if (length < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
     if (src && c.sourceStart + length > src.length) return `${c.name} has no audio after that point.`;
@@ -151,12 +157,14 @@ export function cutClip(p: Project, clipId: string, at: number): Edit {
   const found = findClip(p, clipId);
   if (!found) return refuse("That clip is no longer in the project.");
   const c = found.clip;
+  if (c.magic) return refuse("A crossfaded clip cannot be cut apart.");
   if (at <= c.start || at >= clipEnd(c)) return refuse(`The cut must fall inside ${c.name}.`);
   if (at - c.start < minClip(p) || clipEnd(c) - at < minClip(p)) return refuse(`Both pieces must be at least ${MIN_CLIP_MS} ms long.`);
   const left = at - c.start;
   const [id, q] = takeId(p, "c");
   // The cut edges keep the default fade; resolve finds the join and gives it none (p. 23).
-  const a: Clip = fitFades({ ...c, length: samples(left), fadeOut: null, fadeOutOffset: samples(0) });
+  // The left piece now ends at the cut; the tie at the clip's end goes with the right piece.
+  const a: Clip = fitFades({ ...c, length: samples(left), fadeOut: null, fadeOutOffset: samples(0), joinNext: null });
   const b: Clip = fitFades({ ...c, id, start: samples(at), sourceStart: samples(c.sourceStart + left), length: samples(c.length - left), fadeIn: null, fadeInOffset: samples(0) });
   const clips = found.track.clips.slice();
   clips.splice(found.ci, 1, a, b);
@@ -174,7 +182,7 @@ export function healCut(p: Project, leftId: string, rightId: string): Edit {
   if (a.source !== b.source || clipEnd(a) !== b.start || a.sourceStart + a.length !== b.sourceStart || a.gain !== b.gain) {
     return refuse("These pieces do not continue each other, so they cannot be joined.");
   }
-  const joined: Clip = { ...a, length: samples(a.length + b.length), fadeOut: b.fadeOut, fadeOutOffset: b.fadeOutOffset };
+  const joined: Clip = { ...a, length: samples(a.length + b.length), fadeOut: b.fadeOut, fadeOutOffset: b.fadeOutOffset, joinNext: b.joinNext };
   const clips = l.track.clips.filter((c) => c.id !== b.id).map((c) => (c.id === a.id ? joined : c));
   return done(bump(replaceTrack(p, l.ti, { ...l.track, clips })));
 }
@@ -184,6 +192,7 @@ export function setFade(p: Project, clipId: string, which: "in" | "out", length:
   if (bad) return refuse(bad);
   if (length < 0) return refuse("A fade cannot be shorter than nothing.");
   return withClip(p, clipId, (c) => {
+    if (c.magic) return MAGIC_FIXED;
     const other = (which === "in" ? c.fadeOut : c.fadeIn) ?? 0;
     if (length + other + c.fadeInOffset + c.fadeOutOffset > c.length) return `The fades would overlap: ${c.name} is only ${c.length} samples long.`;
     return which === "in" ? { ...c, fadeIn: samples(length) } : { ...c, fadeOut: samples(length) };
@@ -195,7 +204,7 @@ export function setClipGainDb(p: Project, clipId: string, db: number): Edit {
   if (!Number.isFinite(db)) return refuse("The gain must be a number of decibels.");
   if (db < CLIP_GAIN_MIN_DB || db > CLIP_GAIN_MAX_DB) return refuse(`Clip gain goes from ${CLIP_GAIN_MIN_DB} to +${CLIP_GAIN_MAX_DB} dB.`);
   const snapped = Math.abs(db) < 0.5 ? 0 : db;
-  return withClip(p, clipId, (c) => ({ ...c, gain: snapped === 0 ? 1 : 10 ** (snapped / 20) }));
+  return withClip(p, clipId, (c) => (c.magic ? MAGIC_FIXED : { ...c, gain: snapped === 0 ? 1 : 10 ** (snapped / 20) }));
 }
 
 export function deleteClip(p: Project, clipId: string): Edit {
@@ -308,6 +317,7 @@ export function pullFade(p: Project, clipId: string, side: "in" | "out", part: F
   if (!found) return refuse("That clip is no longer in the project.");
   const src = findSource(p, found.source);
   return withClip(p, clipId, (c) => {
+    if (c.magic) return MAGIC_FIXED;
     const end = c.start + c.length;
     const lenIn = c.fadeIn ?? 0;
     const lenOut = c.fadeOut ?? 0;
