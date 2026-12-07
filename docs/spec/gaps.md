@@ -174,4 +174,16 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - **"Keep the hit playing."** Release plays from 0.3 s before the line for 2 s; Quantize plays from 0.5 s before the biggest move for 2 s.
   - **A piece with no clear hit** is moved by its start. A first piece at time 0 cannot move earlier.
   - **The quantized badge**, the amber ghost for held-back pieces, the Quantize chip on an area, and modifiers relabelling the Snap and Quantize chips wait for the badge row and the chip relabelling pass.
-  - **Swing-aware lines** wait for Follow the music, which brings the swing.
+  - **Swing-aware lines** came with Follow the music: Snap, Quantize and the magnet read the followed beats and put the off-beat eighth at the swing.
+- **Follow the music (Phase 4, pp. 24–25).** Built: the engine's beat tracker (`crates/dsp-core/src/follow.rs`) on the channel rendered through resolve, steps 2–9 as written; the grid as a beat list with swing, interpolated per beat, extended outside; lines, the magnet, Snap, Quantize, the ruler's bar.beat and the click all read it; ⌥K (⇧⌥K or ⇧-click: the selected channel), one step "Conform grid to <channel>", the click on and six seconds played from 0.1 s before the playhead; the grid bar (Follow the music / Follow music again, ? N, Reset grid, Click) at the top right of the tempo lane; ticks per beat and amber ? on doubtful beats; N visits them. Values the draft leaves open, taken from the Deck demo or chosen smallest:
+  - **Filters** are RBJ second-order sections with Q 0.7 (the demo's); the draft says only "second-order filters (two passes each)". Analysis only, never heard, so rule 5's linear-phase splits do not apply.
+  - **Score width.** The Gaussian of distance uses a spread of 0.4 × the ±30 % window (the demo's).
+  - **Tracking stops** one starting period past the channel's end, then the list is completed to 60 beats.
+  - **"Where it was found"** (doubts, step 7) is the event the tracker moved towards, or the prediction when it coasted (the demo's).
+  - **Doubts after the performance.** The demo ignored doubts after its scripted end; the build ignores those later than 0.3 s before the channel's audible end.
+  - **The shape hint** (step 5) is read beat by beat by index from the current grid.
+  - **No hits.** A channel with no strong event refuses: "<channel> has no clear hits to follow. Nothing changed." The draft is silent.
+  - **The click** is the demo's: 20 ms, 1180 Hz on a beat and 1760 Hz on a bar, half scale, 4 ms decay. It plays in playback only, never in an export. Click is view state, not part of the project or of an undo step; it has a button in the grid bar and no key (the draft names none).
+  - **The status after following** reads "Grid follows <channel>. Click is on." plus the count of doubtful beats and "press N"; "Pick Drums." in the refusal names channel 0.
+  - **Not built yet:** dragging a beat's tick to correct it (plain, ⇧, ⌥, pins as black dots, 120 ms minimum), the feel offset on beats 2 and 4, drawn tempo marks, slide mode (the draft says it has no control), holding B to hear the project as it was (B compare is its own feature), and running the tracker on a worker with a cancel (it runs on the page; a 3-minute channel takes well under a second).
+

@@ -1,6 +1,6 @@
 // The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
-import { clipEnd, MICRO_FADE_MS, setOf, type Clip, type Project } from "@md/project";
+import { clipEnd, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
@@ -14,6 +14,7 @@ export interface Palette {
   readonly text2: string;
   readonly text3: string;
   readonly select: string;
+  readonly amber: string;
   readonly hues: readonly string[];
 }
 
@@ -29,6 +30,7 @@ export function readPalette(el: Element): Palette {
     text2: v("--md-text-2", "#C3B3C1"),
     text3: v("--md-text-3", "#9C8A9B"),
     select: v("--md-blue", "#77A1FF"),
+    amber: v("--md-amber", "#F2B84B"),
     hues: Array.from({ length: 8 }, (_, i) => v(`--md-hue-${i}`, "#77A1FF")),
   };
 }
@@ -89,7 +91,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   const rowsBottom = rowY(p, v, p.tracks.length);
 
   // Grid lines, full height from the ruler down.
-  for (const l of gridLines(p.rate, v.pps, v.t0, t1)) {
+  for (const l of gridLines(p, v.pps, v.t0, t1)) {
     const x = Math.round(xOf(p, v, l.t)) + 0.5;
     g.fillStyle = alpha(c.text, l.kind === "bar" ? 0.3 : l.kind === "beat" ? 0.12 : 0.07);
     g.fillRect(x, RULER_H, 1, Math.max(rowsBottom, height) - RULER_H);
@@ -105,12 +107,13 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   g.textBaseline = "middle";
   // Labels never overlap: a bar number is written every 1, 2, 4, 8… bars, whichever leaves room
   // for the widest number in view, and beat labels only where a beat is wide enough (R's notes).
-  const lines = gridLines(p.rate, v.pps, v.t0, t1);
+  const lines = gridLines(p, v.pps, v.t0, t1);
   const lastBar = lines.length ? lines[lines.length - 1]!.bar : 1;
   g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
   const barText = g.measureText(String(lastBar)).width + 10;
   g.font = "11px ui-monospace, 'DM Mono', monospace";
-  const beatPx = (60 / DEFAULT_BPM) * v.pps;
+  // The narrowest beat in view decides whether beat labels fit (the grid may follow the music).
+  const beatPx = (60 / Math.max(DEFAULT_BPM, ...lines.filter((l) => l.kind !== "sub").map((l) => tempoAt(p, l.t)))) * v.pps;
   const barPx = beatPx * BEATS_PER_BAR;
   const every = barLabelEvery(barPx, barText);
   const beatText = g.measureText(`${lastBar}.4`).width + 10;
@@ -127,8 +130,26 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.fillText(`${l.bar}.${l.beat}`, x + 3, RULER_H / 2);
     }
   }
+  // The tempo lane (p. 25): a tick on every beat of a grid that follows the music, amber "?"
+  // markers on the doubtful beats, and what the grid follows with its tempo at the playhead.
+  const followed = p.grid.beats !== null;
+  if (followed) {
+    const doubt = new Set(p.grid.doubt);
+    for (const l of lines) {
+      if (l.kind === "sub") continue;
+      const x = Math.round(xOf(p, v, l.t)) + 0.5;
+      const bad = doubt.has(l.index);
+      g.fillStyle = bad ? c.amber : alpha(c.text, l.kind === "bar" ? 0.55 : 0.3);
+      g.fillRect(x, TOP_H - (l.kind === "bar" ? 12 : 8), bad ? 2 : 1, l.kind === "bar" ? 11 : 7);
+      if (bad) {
+        g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
+        g.fillText("?", x + 4, TOP_H - 7);
+        g.font = "11px ui-monospace, 'DM Mono', monospace";
+      }
+    }
+  }
   g.fillStyle = c.text3;
-  g.fillText("fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2);
+  g.fillText(followed ? `follows ${p.grid.follows ?? "the music"} · ${Math.round(tempoAt(p, v.playhead))} bpm${p.grid.swing > 0.5 ? ` · swing ${(p.grid.swing * 100).toFixed(1)}%` : ""}` : "fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2 - 4);
 
   // Pointing at a member of a set outlines its mates in blue (p. 33).
   const hoverClip = "clip" in d.hover && typeof d.hover.clip === "string" ? d.hover.clip : null;
@@ -398,7 +419,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.lineTo(gx, Math.max(rowsBottom, height));
     g.stroke();
     g.setLineDash([]);
-    const label = timeLabel(p.rate, ghostLine).split(" · ")[0]!;
+    const label = timeLabel(p, ghostLine).split(" · ")[0]!;
     g.font = "11px ui-monospace, 'DM Mono', monospace";
     const w = g.measureText(label).width + 8;
     g.fillStyle = c.select;

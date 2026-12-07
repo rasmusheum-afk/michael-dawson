@@ -1,12 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyQuantize, biggestMove, planQuantize, planSnap, type Analysis } from "@md/features";
+import { anchorOf, applyQuantize, biggestMove, cannotFollow, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
-import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { auxNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { anyClip, barBeat, beatTime, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -905,7 +905,7 @@ export class Session {
     this.#meterQueue = [];
     const source = (at: number, n: number): Float32Array => {
       const peaks = new Map<string, [number, number]>();
-      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio });
+      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, click: this.click });
       this.#meterQueue.push({ at: from + at, peaks });
       const out = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
@@ -1018,7 +1018,7 @@ export class Session {
     }
     this.snapGhost = plan;
     const msMove = Math.round((plan.delta / this.project.rate) * 1000);
-    this.say(`Snap ${choice === "nearest" ? "" : `${choice} `}to ${barBeat(this.project.rate, plan.line)}: ${msMove >= 0 ? "+" : "−"}${Math.abs(msMove)} ms. Release G to apply, Esc cancels.`);
+    this.say(`Snap ${choice === "nearest" ? "" : `${choice} `}to ${barBeat(this.project, plan.line)}: ${msMove >= 0 ? "+" : "−"}${Math.abs(msMove)} ms. Release G to apply, Esc cancels.`);
     this.#changed();
   }
 
@@ -1086,6 +1086,73 @@ export class Session {
       if (this.playing) this.stop();
       void this.#play(from, Math.min(projectLength(this.project), from + 2 * rate));
     }
+  }
+
+  /** Click (p. 24): the metronome mixed into playback on the grid's beats. View state. */
+  click = false;
+
+  toggleClick(): void {
+    this.click = !this.click;
+    this.say(this.click ? "Click is on." : "Click is off.");
+    if (this.playing) {
+      const at = this.view.playhead;
+      this.stop();
+      void this.#play(at, projectLength(this.project));
+    }
+  }
+
+  /** ⌥K: Follow the music (pp. 24–25). Listens to channel 0, or with ⇧ to the selected channel;
+   *  the grid takes the beats found in one step, the click comes on and six seconds from just
+   *  before the playhead play. */
+  followMusic(useSelected = false): void {
+    const p = this.project;
+    const ti = followChannel(p, this.view.selectedTrack, useSelected);
+    const why = cannotFollow(p, ti);
+    if (why) return this.say(why, true);
+    const track = p.tracks[ti]!;
+    const length = projectLength(p);
+    // Heard as it plays now: rendered through resolve, cuts, takes and gains included (step 1).
+    const t = renderTrack(this.engine, p, track, this.audio, 0, length);
+    let found: FoundBeats | null;
+    try {
+      found = this.engine.follow(t.stereo ? [t.l, t.r] : [t.l], 0, length, p.rate, FOLLOW_START_BPM, followHint(p));
+    } finally {
+      freeTrack(this.engine, t);
+    }
+    const label = `Conform grid to ${track.name}`;
+    const r = this.history.apply(label, (q) => conformGrid(q, ti, found), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#doubtAt = null;
+    this.click = true;
+    const g = this.project.grid;
+    const n = g.doubt.length;
+    this.say(`Grid follows ${track.name}. Click is on.${n ? ` ${n} ${n === 1 ? "beat is" : "beats are"} doubtful: press N to look at ${n === 1 ? "it" : "them"}.` : " ⌘Z undoes."}`);
+    const from = Math.max(0, this.view.playhead - Math.round(0.1 * p.rate));
+    if (this.playing) this.stop();
+    void this.#play(from, Math.min(length, from + 6 * p.rate));
+  }
+
+  /** Reset grid (p. 25): the straight 100 bpm grid, one step. */
+  resetGrid(): void {
+    const r = this.history.apply("Reset grid", resetGrid, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#doubtAt = null;
+    this.say("The grid is straight again: 100 bpm. ⌘Z undoes.");
+  }
+
+  #doubtAt: number | null = null;
+
+  /** N: centre the view on the next doubtful beat (p. 25). */
+  nextDoubt(): void {
+    const p = this.project;
+    const i = nextDoubt(p, this.#doubtAt);
+    if (i === null) return this.say("No doubtful beats.");
+    this.#doubtAt = i;
+    const at = Math.round(beatTime(p, i));
+    const span = (this.width / Math.max(1, this.view.pps)) * p.rate;
+    this.view = { ...this.view, playhead: at, t0: Math.max(0, Math.round(at - span / 2)) };
+    this.say(`Beat ${barBeat(p, at)} is doubtful: the drums thin out here. Listen with the click, and if the line is off, Follow the music again from another channel or Reset grid.`);
+    this.#changed();
   }
 
   /** The set whose name the context strip is asking for, right after ⌘G (p. 33). */

@@ -44,7 +44,7 @@ export function planQuantize(p: Project, c: Clip, strength: number, a: Analysis)
     const endSrc = a.audibleEnd(c.source, w.from, w.to - w.from);
     const hit = c.start + (hitSrc - c.sourceStart);
     // 4. Towards the nearest eighth line by the strength.
-    let move = Math.round(strength * (eighthLine(rate, hit) - hit));
+    let move = Math.round(strength * (eighthLine(p, hit) - hit));
     let start = Math.max(0, at + move);
     move = start - at;
     // 5. Never into the previous note's tail: its audible end plus 15 ms.

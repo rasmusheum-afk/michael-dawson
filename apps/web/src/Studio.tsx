@@ -223,6 +223,17 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         s.snapCancel();
         return;
       }
+      // ⌥K follows the music (⇧⌥K the selected channel); N visits the doubtful beats (p. 25).
+      if (s.room === "deck" && e.code === "KeyK" && e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) s.followMusic(e.shiftKey);
+        return;
+      }
+      if (s.room === "deck" && e.code === "KeyN" && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        s.nextDoubt();
+        return;
+      }
       // Q quantizes without stretching; ⇧Q halfway (p. 26).
       if (s.room === "deck" && e.code === "KeyQ" && !e.altKey) {
         e.preventDefault();
@@ -310,7 +321,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
         <button className="md-btn" data-guide="undo" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
-        <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
+        <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" data-guide="import" onClick={() => file.current?.click()}>Import audio</button>
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
@@ -384,6 +395,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           }}
           naming={s.namingSet ? { id: s.namingSet, name: s.project.sets.find((x) => x.id === s.namingSet)?.name ?? "" } : null}
           onName={(n) => (n === null ? s.stopNaming() : s.nameSet(s.namingSet!, n))}
+          click={s.click}
+          onGrid={(a) => {
+            if (a === "follow" || a === "follow-selected") s.followMusic(a === "follow-selected");
+            else if (a === "doubt") s.nextDoubt();
+            else if (a === "reset") s.resetGrid();
+            else s.toggleClick();
+          }}
         />
         )}
         {s.historyOpen && (

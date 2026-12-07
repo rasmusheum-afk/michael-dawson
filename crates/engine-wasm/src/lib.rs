@@ -511,3 +511,52 @@ pub unsafe extern "C" fn md_audible_end(l: *const f32, r: *const f32, n: usize, 
     let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
     dsp_core::onsets::audible_end(std::slice::from_raw_parts(l, n), right, rate) as f64
 }
+
+/// Follow the music (pp. 24–25) on `n` samples (mono sum of `l` and optional `r`), starting at
+/// `bpm0`, with the grid's current beats (`hint_n` f64 sample times, or none) as a hint. Writes
+/// into `out` (up to `cap` f64 values): swing, the counts of beats, confidences and doubts,
+/// then the beats, the confidences and the doubtful indices. Returns how many values that is
+/// (which may exceed `cap`, in which case nothing past `cap` is written), or 0 when the
+/// channel has no hit to follow.
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` f32 samples, `hint` (when not null) to `hint_n`
+/// f64 values, `out` to `cap` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_follow(l: *const f32, r: *const f32, n: usize, rate: f64, bpm0: f64, hint: *const f64, hint_n: usize, out: *mut f64, cap: usize) -> usize {
+    if l.is_null() || n == 0 {
+        return 0;
+    }
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let hint = if hint.is_null() || hint_n == 0 { None } else { Some(std::slice::from_raw_parts(hint, hint_n)) };
+    let Some(f) = dsp_core::follow::follow(std::slice::from_raw_parts(l, n), right, rate, bpm0, hint) else {
+        return 0;
+    };
+    let mut v: Vec<f64> = Vec::with_capacity(4 + f.beats.len() + f.conf.len() + f.doubt.len());
+    v.push(f.swing);
+    v.push(f.beats.len() as f64);
+    v.push(f.conf.len() as f64);
+    v.push(f.doubt.len() as f64);
+    v.extend(f.beats.iter().map(|&b| b as f64));
+    v.extend(f.conf.iter().copied());
+    v.extend(f.doubt.iter().map(|&d| d as f64));
+    if !out.is_null() {
+        for (k, x) in v.iter().take(cap).enumerate() {
+            *out.add(k) = *x;
+        }
+    }
+    v.len()
+}
+
+/// Add the metronome click (p. 24) to both sides of a stereo mix of `n` samples, starting at
+/// `at` (relative to the buffers; it may be negative when the burst began in an earlier block).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples from `md_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn md_add_click(l: *mut f32, r: *mut f32, n: usize, at: f64, accent: u32, rate: f64) {
+    if n == 0 || l.is_null() || r.is_null() {
+        return;
+    }
+    dsp_core::mix::add_click(std::slice::from_raw_parts_mut(l, n), Some(std::slice::from_raw_parts_mut(r, n)), at as i64, accent != 0, rate);
+}

@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, resolveTrack, type Project, type Track } from "@md/project";
+import { activePoints, beatAt, beatTime, GRID_BEATS_PER_BAR, resolveTrack, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
@@ -54,7 +54,25 @@ export interface MixOptions {
   readonly peaks?: Map<string, [number, number]>;
   /** Rendered auxes (rendered path), read like clips. An aux without a render is silent. */
   readonly auxes?: ReadonlyMap<string, { readonly l: Float32Array; readonly r: Float32Array }>;
+  /** Mix in the metronome click on the grid's beats (p. 24), for playback when Click is on. */
+  readonly click?: boolean;
 }
+
+/** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
+ *  burst lasts 20 ms, so one that began just before the block is carried into it. */
+export function clickBeats(project: Project, from: number, length: number): { at: number; accent: boolean }[] {
+  const out: { at: number; accent: boolean }[] = [];
+  const reach = Math.round((CLICK_MS * project.rate) / 1000);
+  for (let k = Math.floor(beatAt(project, Math.max(0, from - reach))); ; k++) {
+    const t = Math.round(beatTime(project, k));
+    if (t >= from + length) break;
+    if (t < 0 || t + reach <= from) continue;
+    out.push({ at: t, accent: ((k % GRID_BEATS_PER_BAR) + GRID_BEATS_PER_BAR) % GRID_BEATS_PER_BAR === 0 });
+  }
+  return out;
+}
+
+const CLICK_MS = 20;
 
 /** Auxes are heard unless muted; when any aux is soloed, only soloed auxes are heard. Auxes
  *  stay heard when a channel is soloed (solo-safe). */
@@ -127,6 +145,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         engine.free(r);
       }
     }
+    if (options.click) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
     return { l: engine.read(mixL), r: engine.read(mixR) };
   } finally {
     engine.free(mixL);

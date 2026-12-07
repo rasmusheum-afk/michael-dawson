@@ -27,7 +27,7 @@ export function edgeTarget(p: Project, clipId: string, side: "start" | "end", ra
   const hi = side === "start" ? end - minFree : c.start + ((src?.length ?? c.sourceStart + c.length) - c.sourceStart);
   const clamp = (t: number) => Math.max(lo, Math.min(hi, Math.round(t)));
   if (magnet) {
-    const s = snapToEighth(p.rate, raw);
+    const s = snapToEighth(p, raw);
     const longEnough = side === "start" ? end - s >= minSnap : s - c.start >= minSnap;
     if (s >= lo && s <= hi && longEnough) return { at: s, snapped: true };
   }

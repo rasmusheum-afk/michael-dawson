@@ -86,6 +86,34 @@ pub fn add_channel(mix_l: &mut [f32], mix_r: &mut [f32], l: &[f32], r: &[f32], g
     }
 }
 
+/// The metronome click (p. 24): a 20 ms sine burst, 1180 Hz on a beat and an accented 1760 Hz on
+/// a bar, at half scale, decaying with a 4 ms time constant, as the Deck demo plays it. Added to
+/// both sides; `at` is where the burst starts, relative to the buffer (it may start before it).
+pub const CLICK_MS: f64 = 20.0;
+
+pub fn add_click(l: &mut [f32], r: Option<&mut [f32]>, at: i64, accent: bool, rate: f64) {
+    let n = libm::round(CLICK_MS * rate / 1000.0) as i64;
+    let f = if accent { 1760.0 } else { 1180.0 };
+    let mut r = r;
+    for i in 0..n {
+        let j = at + i;
+        if j < 0 {
+            continue;
+        }
+        if j as usize >= l.len() {
+            break;
+        }
+        let t = i as f64 / rate;
+        let v = (libm::sin(2.0 * core::f64::consts::PI * f * t) * libm::exp(-t / 0.004) * 0.5) as f32;
+        l[j as usize] += v;
+        if let Some(r) = r.as_deref_mut() {
+            if (j as usize) < r.len() {
+                r[j as usize] += v;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +185,21 @@ mod tests {
         assert!(pan_gains(-1.0).1.abs() < 1e-7);
         let (bl, br) = balance_gains(0.0);
         assert_eq!((bl, br), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_click_is_the_same_wherever_the_block_starts() {
+        let rate = 48_000.0;
+        let mut whole = [0.0f32; 2_000];
+        add_click(&mut whole, None, 100, true, rate);
+        // The same click rendered in two blocks that split it.
+        let (mut a, mut b) = ([0.0f32; 600], [0.0f32; 1_400]);
+        add_click(&mut a, None, 100, true, rate);
+        add_click(&mut b, None, 100 - 600, true, rate);
+        assert_eq!(&whole[..600], &a[..]);
+        assert_eq!(&whole[600..], &b[..]);
+        assert_eq!(whole[99], 0.0);
+        assert_eq!(whole[100 + 960], 0.0);
+        assert!(whole[100..1_060].iter().any(|&v| v > 0.4));
     }
 }

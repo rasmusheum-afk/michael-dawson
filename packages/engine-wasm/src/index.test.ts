@@ -24,4 +24,22 @@ describe("the engine as WebAssembly", () => {
     expect(() => engine.renderTestNode({ ...GOLDEN_TEST_NODE, seed: 2 ** 60 })).toThrow(/seed must be a whole number/);
     expect(() => engine.renderTestNode({ ...GOLDEN_TEST_NODE, seed: 1.5 })).toThrow(/seed must be a whole number/);
   });
+
+  it("follows a steady pulse and refuses a starting tempo that is not a positive number", async () => {
+    const engine = Engine.fromModule(await compileEngine());
+    const rate = 48_000;
+    // A 1 kHz blip every 0.6 s from 0.1 s, as a kick-and-snare stand-in in the mid band.
+    const x = new Float32Array(rate * 8);
+    for (let b = 0; b < 13; b++) {
+      const at = Math.round((0.1 + 0.6 * b) * rate);
+      for (let k = 0; k < 2_400; k++) x[at + k] = 0.8 * engine.sine(k, 1_000, rate) * (1 - k / 2_400);
+    }
+    const buf = engine.load(x);
+    const f = engine.follow([buf], 0, x.length, rate, 100, null)!;
+    expect(f.beats.length).toBeGreaterThanOrEqual(60);
+    for (let b = 0; b < 12; b++) expect(Math.abs(f.beats[b]! - Math.round((0.1 + 0.6 * b) * rate))).toBeLessThan(0.015 * rate);
+    expect(f.swing).toBe(0.5);
+    expect(engine.follow([buf], 0, x.length, rate, 0, null)).toBeNull();
+    expect(engine.follow([engine.load(new Float32Array(rate))], 0, rate, rate, 100, null)).toBeNull();
+  });
 });

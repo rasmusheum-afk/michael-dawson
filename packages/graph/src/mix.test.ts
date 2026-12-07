@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
 import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, putTake, setFade, setFromArea, stepTake, trimEnd, trimStart, type Edit, type Project } from "@md/project";
-import { renderMix, type SourceAudio } from "./mix.ts";
+import { clickBeats, renderMix, type SourceAudio } from "./mix.ts";
 import { resolveTrack } from "@md/project";
 
 let engine: Engine;
@@ -230,5 +230,23 @@ describe("overlaps", () => {
       const b = renderMix(engine, base, sources, 0, RATE * 2).l;
       expect(bits(a)).toBe(bits(b));
     });
+  });
+});
+
+describe("the click (p. 24)", () => {
+  it("sounds on the grid's beats only when on, accented on the bar, the same in any block size", () => {
+    const empty = ok(addTrack(createProject(RATE), "Drums"));
+    const p = { ...empty, grid: { ...empty.grid, beats: [2_880, 31_680, 55_680, 91_680, 120_000], conformed: true, follows: "Drums" } };
+    const none = renderMix(engine, p, new Map(), 0, RATE * 2);
+    expect(none.l.every((v) => v === 0)).toBe(true);
+    const whole = renderMix(engine, p, new Map(), 0, RATE * 2, { click: true });
+    expect(clickBeats(p, 0, RATE * 2).map((c) => [c.at, c.accent])).toEqual([[2_880, true], [31_680, false], [55_680, false], [91_680, false]]);
+    expect(whole.l[2_879]).toBe(0);
+    expect(Math.abs(whole.l[2_881]!)).toBeGreaterThan(0);
+    expect(whole.l).toEqual(whole.r);
+    // Rendered in 128-frame blocks, as playback does: the same samples.
+    const parts: number[] = [];
+    for (let at = 0; at < RATE * 2; at += 128) parts.push(...renderMix(engine, p, new Map(), at, Math.min(128, RATE * 2 - at), { click: true }).l);
+    expect(bits(Float32Array.from(parts))).toBe(bits(whole.l));
   });
 });

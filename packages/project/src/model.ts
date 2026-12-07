@@ -2,6 +2,7 @@
 // A project holds recipes, never audio. Every position, length and offset is an integer number
 // of samples. Objects are never changed in place: every edit returns a new project that shares
 // the untouched parts, so a history snapshot costs little.
+import { STRAIGHT_GRID, type Grid } from "./grid.ts";
 import { samples, type Samples } from "./samples.ts";
 
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
@@ -176,6 +177,8 @@ export interface Project {
   readonly auxes: readonly Track[];
   /** Sets of clips on the Deck, in set tiers 2 to 9 (pp. 33–34). */
   readonly sets: readonly ClipSet[];
+  /** The grid: straight, or the beats Follow the music found (pp. 24–25). */
+  readonly grid: Grid;
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
@@ -197,7 +200,7 @@ export function createProject(rate: number, engine = 1): Project {
   if (!Number.isSafeInteger(rate) || rate < 8_000 || rate > 384_000) {
     throw new RangeError(`The sample rate must be a whole number of hertz between 8000 and 384000, got ${rate}.`);
   }
-  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], sets: [], ho: [], version: 0, nextId: 1 };
+  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], sets: [], grid: STRAIGHT_GRID, ho: [], version: 0, nextId: 1 };
 }
 
 /** A refusal says why in plain words and changes nothing (CLAUDE.md, engine rules). */

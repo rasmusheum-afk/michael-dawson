@@ -4,7 +4,7 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { anyClip, clipEnd, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { COLUMN_W, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
@@ -35,6 +35,42 @@ export interface DeckProps {
   /** The set whose name the strip asks for after ⌘G, and the answer: a name, or null to keep it. */
   readonly naming?: { readonly id: string; readonly name: string } | null;
   onName?(name: string | null): void;
+  /** Whether the click is on, and the grid bar's buttons (p. 24): Follow the music (⇧ follows
+   *  the selected channel), the next doubtful beat, Reset grid and Click. */
+  readonly click?: boolean;
+  onGrid?(action: GridAction): void;
+}
+
+export type GridAction = "follow" | "follow-selected" | "doubt" | "reset" | "click";
+
+/** Grid-bar buttons size to their words, on one line, and leave the tempo lane's ticks below. */
+const GRID_BTN = { width: "auto", height: 18, whiteSpace: "nowrap", padding: "0 8px" } as const;
+
+/** The grid bar at the top right of the canvas, in the tempo lane (pp. 24–25). */
+function GridBar(props: DeckProps) {
+  const g = props.project.grid;
+  const act = (a: GridAction) => props.onGrid?.(a);
+  const n = g.doubt.length;
+  return (
+    <div role="toolbar" aria-label="Grid" data-testid="grid-bar" data-guide="grid-bar" style={{ position: "absolute", right: 6, top: RULER_H + 2, height: 18, display: "flex", gap: 4, zIndex: 4 }}>
+      <button className="md-mini" data-testid="follow" aria-keyshortcuts="Alt+K" title={`Listen to ${props.project.tracks[0]?.name ?? "channel 1"} and let the grid follow its beats (⌥K). Shift: follow the selected channel.`} onClick={(e) => act(e.shiftKey ? "follow-selected" : "follow")} style={{ ...GRID_BTN }}>
+        {g.conformed ? "Follow music again" : "Follow the music"} <span style={{ color: "var(--md-text-3)" }}>⌥K</span>
+      </button>
+      {n > 0 && (
+        <button className="md-mini" data-testid="doubts" aria-keyshortcuts="N" aria-label={`${n} doubtful ${n === 1 ? "beat" : "beats"}: show the next (N)`} title="Show the next doubtful beat (N)" onClick={() => act("doubt")} style={{ ...GRID_BTN, color: "var(--md-amber)", borderColor: "var(--md-amber)" }}>
+          ? {n}
+        </button>
+      )}
+      {(g.beats !== null || g.conformed) && (
+        <button className="md-mini" data-testid="reset-grid" title="Return to the straight 100 bpm grid" onClick={() => act("reset")} style={{ ...GRID_BTN }}>
+          Reset grid
+        </button>
+      )}
+      <button className="md-mini" data-testid="click" aria-pressed={!!props.click} title="The metronome click on the grid's beats" onClick={() => act("click")} style={{ ...GRID_BTN }}>
+        Click
+      </button>
+    </div>
+  );
 }
 
 const STRIP_H = 26;
@@ -43,6 +79,12 @@ const STRIP_H = 26;
  *  under it when the tempo lane would be covered; hidden during a drag (p. 22). */
 function Strip(props: DeckProps & { width: number }) {
   const { project: p, view: v } = props;
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [stripW, setStripW] = useState(0);
+  useLayoutEffect(() => {
+    const w = stripRef.current?.offsetWidth ?? 0;
+    if (w !== stripW) setStripW(w);
+  });
   const armedRow = props.recArmed ? p.tracks.findIndex((t) => t.id === props.recArmed) : -1;
   const t = ctxTarget(p, v);
   const chips = ctxChips(t, p, v, armedRow >= 0 ? armedRow : null);
@@ -54,9 +96,11 @@ function Strip(props: DeckProps & { width: number }) {
   let y = rowY(p, v, top) - 4 - STRIP_H;
   if (y < TOP_H) y = rowY(p, v, bottom) + rowH(p, v, bottom) + 4;
   const mid = (xOf(p, v, t.from) + xOf(p, v, t.to)) / 2;
-  const x = Math.max(4, Math.min(props.width - 4, mid));
+  // Kept whole inside the canvas: its centre stays half its width from either side.
+  const half = stripW / 2 + 4;
+  const x = props.width > 2 * half ? Math.max(half, Math.min(props.width - half, mid)) : props.width / 2;
   return (
-    <div className="md-glass md-ctx" role="toolbar" aria-label="Context strip" data-testid="context-strip" data-guide="context-strip" style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
+    <div ref={stripRef} className="md-glass md-ctx" role="toolbar" aria-label="Context strip" data-testid="context-strip" data-guide="context-strip" style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
       {naming ? (
         <NameField key={naming.id} name={naming.name} onName={(n) => props.onName?.(n)} />
       ) : (
@@ -219,7 +263,7 @@ export function Deck(props: DeckProps) {
       const ids = view.selectedClips.includes(z.clip) ? view.selectedClips : [z.clip];
       const lead = anyClip(p, z.clip)!;
       let delta = e.shiftKey ? 0 : dt;
-      if (magnet && !e.shiftKey) delta = snapToEighth(p.rate, lead.start + dt) - lead.start;
+      if (magnet && !e.shiftKey) delta = snapToEighth(p, lead.start + dt) - lead.start;
       const startRow = rowAt(p, view, d.y);
       const nowRow = rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1)));
       const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
@@ -282,13 +326,13 @@ export function Deck(props: DeckProps) {
       // Drag highlights an area, down across channels for more of them (p. 20).
       const a = tAt(p, view, Math.min(d.x, x));
       const b = tAt(p, view, Math.max(d.x, x));
-      const from = magnet ? snapToEighth(p.rate, a) : a;
-      const to = magnet ? snapToEighth(p.rate, b) : b;
+      const from = magnet ? snapToEighth(p, a) : a;
+      const to = magnet ? snapToEighth(p, b) : b;
       const r1 = z.row;
       const r2 = Math.max(0, rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1))));
       setDraftView({ ...view, area: to > from ? { from: Math.max(0, from), to, first: Math.min(r1, r2), last: Math.max(r1, r2) } : null, selectedClips: [] });
     } else if (z.kind === "area-edge" && view.area) {
-      const t = magnet ? snapToEighth(p.rate, tAt(p, view, x)) : tAt(p, view, x);
+      const t = magnet ? snapToEighth(p, tAt(p, view, x)) : tAt(p, view, x);
       const minLen = Math.round(0.02 * p.rate); // an area keeps at least 20 ms (p. 19)
       const a = view.area;
       const next = z.side === "start" ? { ...a, from: Math.max(0, Math.min(t, a.to - minLen)) } : { ...a, to: Math.max(t, a.from + minLen) };
@@ -409,6 +453,7 @@ export function Deck(props: DeckProps) {
             }}
           />
           {!draft && !draftView && <Strip {...props} project={committed} view={view} width={size.w} />}
+          {props.onGrid && <GridBar {...props} />}
         </div>
       </div>
       <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>

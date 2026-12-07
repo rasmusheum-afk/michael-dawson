@@ -7,6 +7,7 @@
 #![no_std]
 
 pub mod biquad;
+pub mod follow;
 pub mod gain;
 pub mod hash;
 pub mod loudness;

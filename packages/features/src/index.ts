@@ -3,3 +3,4 @@
 export const PACKAGE = "features" as const;
 export * from "./snap.ts";
 export * from "./quantize.ts";
+export * from "./follow.ts";

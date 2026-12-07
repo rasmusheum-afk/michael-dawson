@@ -22,8 +22,8 @@ function setup() {
 describe("the magnet on clip edges", () => {
   it("snaps an edge to the nearest eighth it can reach", () => {
     const { p, clip } = setup();
-    expect(edgeTarget(p, clip, "end", 100_000, true)).toEqual({ at: snapToEighth(RATE, 100_000), snapped: true });
-    expect(snapToEighth(RATE, 100_000) % EIGHTH).toBe(0);
+    expect(edgeTarget(p, clip, "end", 100_000, true)).toEqual({ at: snapToEighth(p, 100_000), snapped: true });
+    expect(snapToEighth(p, 100_000) % EIGHTH).toBe(0);
     expect(edgeTarget(p, clip, "start", 40_000, true)).toEqual({ at: 43_200, snapped: true });
   });
 
@@ -56,7 +56,7 @@ describe("a take's edges", () => {
     const q = ok(putTake(p, 0, 48_000, 72_000, p.pool[0]!.id));
     const take = q.tracks[0]!.takes[0]!.id;
     const t = edgeTarget(q, take, "end", 80_000, true);
-    expect(t).toEqual({ at: snapToEighth(RATE, 80_000), snapped: true });
+    expect(t).toEqual({ at: snapToEighth(p, 80_000), snapped: true });
     expect(ok(trimEnd(q, take, t!.at)).tracks[0]!.takes[0]!.length).toBe(t!.at - 48_000);
   });
 });

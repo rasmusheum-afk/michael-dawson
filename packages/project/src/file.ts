@@ -3,6 +3,7 @@
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
+import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
 import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
@@ -157,6 +158,27 @@ function track(v: unknown): Track {
   };
 }
 
+function grid(v: unknown): Grid {
+  const o = obj(v, "The grid");
+  const swing = num(o.swing, "The swing");
+  if (swing < SWING_MIN || swing > SWING_MAX) throw new Bad(`The swing ${swing} is out of range.`);
+  let beats: number[] | null = null;
+  if (o.beats !== null) {
+    beats = arr(o.beats, "Beats").map((b) => int(b, "A beat"));
+    if (beats.length < 2 || beats.some((b, i) => i > 0 && b <= beats![i - 1]!)) throw new Bad("The beats are not a rising list of at least two.");
+  }
+  const indices = (x: unknown, what: string) => arr(x, what).map((i) => pos(i, what));
+  return {
+    beats,
+    swing,
+    conformed: bool(o.conformed, "Conformed"),
+    follows: o.follows === null ? null : str(o.follows, "The followed channel"),
+    doubt: indices(o.doubt, "Doubtful beats"),
+    conf: arr(o.conf, "Confidences").map((c) => num(c, "A confidence")),
+    pins: indices(o.pins, "Pinned beats"),
+  };
+}
+
 /** Format 1 → 2: strips gain Utility, modules, sends and lanes; the project gains auxes. */
 function from1(o: Obj): Obj {
   const tracks = arr(o.tracks, "Channels").map((t) => ({ utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], ...obj(t, "A channel") }));
@@ -174,14 +196,15 @@ function from2(o: Obj): Obj {
 
 /** Format 3 → 4: take families and takes put in (p. 30), sets of clips (p. 33) and clip anchors
  *  for Snap (p. 25). Sources join no family, sit at time 0 and are not synced; channels use no
- *  family and hold no takes; there are no sets; anchors are automatic. Everything sounds as before. */
+ *  family and hold no takes; there are no sets; anchors are automatic; the grid is the straight
+ *  100 bpm grid it always was (p. 24). Everything sounds as before. */
 function from3(o: Obj): Obj {
   const withTakes = (t: unknown) => {
     const x = obj(t, "A channel");
     return { family: null, takes: [], ...x, clips: arr(x.clips, "Clips").map((c) => ({ anchor: null, ...obj(c, "A clip") })) };
   };
   const pool = arr(o.pool, "Sources").map((x) => ({ family: null, origin: 0, syncOffset: 0, synced: false, ...obj(x, "A source") }));
-  return { sets: [], ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
+  return { sets: [], grid: STRAIGHT_GRID, ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
 }
 
 const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3 };
@@ -210,6 +233,8 @@ export function parseProject(v: unknown): Parsed<Project> {
       tracks: arr(o.tracks, "Channels").map(track),
       auxes: arr(o.auxes, "Auxes").map(track),
       sets: arr(o.sets, "Sets").map(clipSet),
+      // Format 4 files saved before the grid existed (never released) open on the straight grid.
+      grid: o.grid === undefined ? STRAIGHT_GRID : grid(o.grid),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

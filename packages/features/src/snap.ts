@@ -62,7 +62,7 @@ export function planSnap(p: Project, ids: readonly string[], choice: LineChoice,
     if (!an) return { ok: false, reason: `${lead.name} has no clear hit to snap by. Highlight a note's start inside it and press G again.` };
     hit = lead.start + (an.at - lead.sourceStart);
   }
-  const line = eighthLine(p.rate, hit, choice);
+  const line = eighthLine(p, hit, choice);
   const delta = line - hit;
   if (delta === 0 && !anchor) return { ok: false, reason: `${lead.name}'s hit is already on the line.`, onLine: true };
   return anchor ? { ok: true, ids: targets, delta, hit, line, anchor } : { ok: true, ids: targets, delta, hit, line };

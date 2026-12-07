@@ -29,6 +29,7 @@ interface Exports {
   md_hash(ptr: number, len: number): bigint;
   md_sine(i: number, freq: number, rate: number): number;
   md_add_piece(out: number, outLen: number, outStart: number, src: number, srcLen: number, sourceStart: number, start: number, length: number, gain: number, fadeIn: number, fadeOut: number, root: number): void;
+  md_add_click(l: number, r: number, n: number, at: number, accent: number, rate: number): void;
   md_add_channel(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, pan: number, stereo: number): void;
   md_chain_new(rate: number): number;
   md_chain_free(c: number): void;
@@ -52,11 +53,20 @@ interface Exports {
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
   md_audible_end(l: number, r: number, n: number, rate: number): number;
+  md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
   md_reverb_tail(decayS: number, predelayMs: number, rate: number): number;
   md_reverb_render(inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, rate: number, decayS: number, density: number, predelayMs: number, mix: number, seed: bigint): number;
+}
+
+/** What Follow the music found (pp. 24–25). */
+export interface FollowResult {
+  readonly beats: number[];
+  readonly conf: number[];
+  readonly doubt: number[];
+  readonly swing: number;
 }
 
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
@@ -176,6 +186,13 @@ export class Engine {
   }
 
   /** Add a channel's left and right into the mix with its gain and pan. */
+  /** Add the metronome click to a stereo mix (p. 24): accented on a bar. `at` is where the
+   *  burst starts relative to the buffers, a whole number of samples, and may be negative. */
+  addClick(l: EngineBuffer, r: EngineBuffer, at: number, accent: boolean, rate: number): void {
+    if (!Number.isSafeInteger(at)) throw new RangeError("A click starts on a whole sample.");
+    this.#x.md_add_click(l.ptr, r.ptr, Math.min(l.length, r.length), at, accent ? 1 : 0, rate);
+  }
+
   addChannel(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, pan: number, stereo: boolean): void {
     const n = Math.min(mixL.length, mixR.length, l.length, r.length);
     this.#x.md_add_channel(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, pan, stereo ? 1 : 0);
@@ -350,6 +367,48 @@ export class Engine {
   audibleEnd(ch: readonly EngineBuffer[], from: number, n: number, rate: number): number {
     const w = this.#window(ch, from, n);
     return w.n === 0 ? 0 : this.#x.md_audible_end(w.l, w.r, w.n, rate);
+  }
+
+  /** Follow the music (pp. 24–25) on a rendered channel's mono sum: the beats the band played,
+   *  in whole samples from the window's start, the tracker's confidences, the doubtful beats
+   *  and the swing. `hint` is the grid's current beat list when it already has a shape. Null
+   *  when the channel has no hit to follow. */
+  follow(ch: readonly EngineBuffer[], from: number, n: number, rate: number, bpm0: number, hint: readonly number[] | null): FollowResult | null {
+    const w = this.#window(ch, from, n);
+    if (w.n === 0 || !(bpm0 > 0) || !Number.isFinite(bpm0)) return null;
+    const x = this.#x;
+    const h = hint && hint.length > 0 ? x.md_alloc_f64(hint.length) : 0;
+    // A first guess at the room needed: beats rarely come closer than half a starting period,
+    // and there are at least 60. When more are found, the engine says how many; ask again.
+    const per0 = (60 / bpm0) * rate;
+    let cap = 4 + 3 * Math.max(60, Math.ceil((w.n + per0) / (0.5 * per0)) + 4);
+    try {
+      if (h) new Float64Array(x.memory.buffer, h, hint!.length).set(hint!);
+      for (;;) {
+        const size = cap;
+        const out = x.md_alloc_f64(size);
+        try {
+          const used = x.md_follow(w.l, w.r, w.n, rate, bpm0, h, hint?.length ?? 0, out, size);
+          if (used === 0) return null;
+          if (used > size) {
+            cap = used;
+            continue;
+          }
+          const v = new Float64Array(x.memory.buffer, out, used);
+          const nb = v[1]!, nc = v[2]!, nd = v[3]!;
+          return {
+            swing: v[0]!,
+            beats: Array.from(v.subarray(4, 4 + nb)),
+            conf: Array.from(v.subarray(4 + nb, 4 + nb + nc)),
+            doubt: Array.from(v.subarray(4 + nb + nc, 4 + nb + nc + nd)),
+          };
+        } finally {
+          x.md_free_f64(out, size);
+        }
+      }
+    } finally {
+      if (h) x.md_free_f64(h, hint!.length);
+    }
   }
 
   /** Samples the Hall's tail adds after its input. */

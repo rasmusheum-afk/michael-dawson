@@ -1,7 +1,7 @@
 // Deck geometry (draft pp. 16–19; docs/spec/rooms/deck.md). Every y comes from rowH and rowY;
 // no code counts rows by multiplication. Time maps to x with X(t) = (t − t0) × pps, here with t
 // in samples: x = (t − t0) / rate × pps.
-import type { Project } from "@md/project";
+import { barAndBeat, beatAt, beatTime, eighthLine, subdivisions, type Project, type Timed } from "@md/project";
 
 export const RULER_H = 24;
 export const TEMPO_H = 34;
@@ -70,36 +70,46 @@ export function beatSamples(rate: number, bpm = DEFAULT_BPM): number {
   return (60 / bpm) * rate;
 }
 
-/** Grid lines visible between two times, with their kind (p. 17: density follows zoom). */
-export function gridLines(rate: number, pps: number, from: number, to: number): { t: number; kind: "bar" | "beat" | "sub"; bar: number; beat: number }[] {
-  const beat = beatSamples(rate);
+export interface GridLine {
+  readonly t: number;
+  readonly kind: "bar" | "beat" | "sub";
+  readonly bar: number;
+  readonly beat: number;
+  /** The beat's index in the grid's list (bars and beats only). */
+  readonly index: number;
+}
+
+/** Grid lines visible between two times, with their kind (p. 17: density follows zoom). The
+ *  lines read the project's grid, so they follow the music once it has been followed, and the
+ *  sub-beat lines sit at the swing (p. 25). Zoom thresholds are for the straight grid's beat. */
+export function gridLines(p: Timed, pps: number, from: number, to: number): GridLine[] {
   const subs = pps >= 520 ? 4 : pps >= 170 ? 2 : 1;
-  const step = beat / subs;
-  const out: { t: number; kind: "bar" | "beat" | "sub"; bar: number; beat: number }[] = [];
-  const first = Math.max(0, Math.floor(from / step));
-  for (let k = first; k * step <= to; k++) {
-    const t = Math.round(k * step);
-    const isBeat = k % subs === 0;
-    const beatIndex = Math.floor(k / subs);
-    const kind = isBeat && beatIndex % BEATS_PER_BAR === 0 ? "bar" : isBeat ? "beat" : "sub";
-    out.push({ t, kind, bar: Math.floor(beatIndex / BEATS_PER_BAR) + 1, beat: (beatIndex % BEATS_PER_BAR) + 1 });
+  const fr = subdivisions(p.grid.swing, subs);
+  const out: GridLine[] = [];
+  const k0 = Math.floor(beatAt(p, Math.max(0, from)));
+  for (let k = k0; ; k++) {
+    if (beatTime(p, k) > to) break;
+    const inBar = ((k % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
+    const bar = Math.floor(k / BEATS_PER_BAR) + 1;
+    for (let j = 0; j < fr.length; j++) {
+      const t = Math.round(beatTime(p, k + fr[j]!));
+      if (t < 0 || t < from || t > to) continue;
+      const kind = j === 0 ? (inBar === 0 ? "bar" : "beat") : "sub";
+      out.push({ t, kind, bar, beat: inBar + 1, index: k });
+    }
   }
   return out;
 }
 
 /** The magnet's grid: eighths (p. 21). The nearest eighth to t, in whole samples. */
-export function snapToEighth(rate: number, t: number): number {
-  const step = beatSamples(rate) / 2;
-  return Math.max(0, Math.round(Math.round(t / step) * step));
+export function snapToEighth(p: Timed, t: number): number {
+  return eighthLine(p, t);
 }
 
 /** "2.3 · 3.60 s": bar.beat (with + past the beat) and seconds, for the time readout (p. 15). */
-export function timeLabel(rate: number, t: number): string {
-  const beat = beatSamples(rate);
-  const b = t / beat;
-  const whole = Math.floor(b + 1e-9);
-  const plus = b - whole > 1e-6 ? "+" : "";
-  return `${Math.floor(whole / BEATS_PER_BAR) + 1}.${(whole % BEATS_PER_BAR) + 1}${plus} · ${(t / rate).toFixed(2)} s`;
+export function timeLabel(p: Timed, t: number): string {
+  const { bar, beat, past } = barAndBeat(p, t);
+  return `${bar}.${beat}${past ? "+" : ""} · ${(t / p.rate).toFixed(2)} s`;
 }
 
 /** pps that fits the whole session in `width` pixels, within the allowed range. */

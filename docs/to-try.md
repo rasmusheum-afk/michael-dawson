@@ -2,6 +2,13 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, Follow the music:** import a drum recording played without a click (or a whole song),
+  put it on the first channel and press ⌥K. The grid lines move onto the drum hits, the tempo
+  lane shows the tempo and any amber ? marks; the click comes on and six seconds play. Press N to
+  visit each ?. **Listen for:** the click sitting on the kick and snare through tempo changes, and
+  whether the ? marks fall where the drums really thin out. **Try:** Snap (G) and Quantize (Q)
+  afterwards; they now land on the followed beats.
+
 - **Phase 4, Snap and Quantize:** import a loose guitar or bass part. Select a clip and hold G:
   the dashed outline shows where it goes; release to apply. Then press Q on a part with gaps
   between notes. **Listen for:** each note landing on the beat with its own sound untouched, no
