@@ -6,8 +6,9 @@ What the owner should listen to or try next. Newest first.
   "Recording spike (Phase 2)".
   1. Choose the Scarlett under **Input** (press **Arm** once first if the list is empty, and
      allow the microphone), then press **Arm**. "Processing" must read `echo false, noise false, gain false`.
-  2. Speak or play into input 1: **Level** should move. Note the Opened rate.
-  3. **Calibrate:** connect a cable from output 1 to input 1, turn the input gain up a little,
+  2. Speak or play into one jack: the level for that input should move. Under **Record from**,
+     pick that input (a mono take, heard in both ears), or Inputs 1 and 2 for a stereo take.
+  3. **Calibrate:** connect a cable from an output to the input chosen under Record from, turn its gain up a little,
      press **Calibrate**. Note the round trip it reports. Remove the cable.
   4. Press **Record**, play or sing for about ten seconds, press **Stop**. It should say
      "Saved Take 1 (punch 2.1).wav to the Library", with no gap warning. Press **Play take**

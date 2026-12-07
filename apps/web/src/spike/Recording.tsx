@@ -1,16 +1,27 @@
 // The Phase 2 recording spike panel (game plan, P2). Temporary: Phase 3 moves these controls
 // into the Audio input panel and punch-in on the Deck (docs/spec/panels/audio-input.md).
 import { useRef, useState } from "react";
-import { RecorderClient, SPIKE_PUNCH_SECONDS, type OpenedInput, type Take } from "./recorder-client.ts";
+import { RecorderClient, SPIKE_PUNCH_SECONDS, type InputChoice, type OpenedInput, type Take } from "./recorder-client.ts";
 
 const ROUND_TRIP_KEY = (label: string, rate: number) => `md-round-trip:${label}:${rate}`;
+
+function toDb(peak: number): number {
+  return peak > 0 ? Math.round(20 * Math.log10(peak) * 10) / 10 : -Infinity;
+}
+
+function showDb(db: number | undefined): string {
+  return db === undefined ? "–" : db === -Infinity ? "silent" : `${db} dBFS`;
+}
 
 export function Recording() {
   const rec = useRef<RecorderClient | null>(null);
   const [inputs, setInputs] = useState<{ id: string; label: string }[]>([]);
   const [chosen, setChosen] = useState<string>("");
   const [opened, setOpened] = useState<OpenedInput | null>(null);
-  const [peakDb, setPeakDb] = useState<number | null>(null);
+  const [peaksDb, setPeaksDb] = useState<readonly [number, number] | null>(null);
+  const [choice, setChoice] = useState<InputChoice>("1");
+  const [inputCount, setInputCount] = useState(0);
+  const [calibration, setCalibration] = useState<string>("not calibrated");
   const [roundTrip, setRoundTrip] = useState<number>(0);
   const [recording, setRecording] = useState(false);
   const [take, setTake] = useState<Take | null>(null);
@@ -19,7 +30,7 @@ export function Recording() {
   async function arm() {
     try {
       rec.current = await RecorderClient.arm(chosen || null, {
-        meter: (peak) => setPeakDb(peak > 0 ? Math.round(20 * Math.log10(peak) * 10) / 10 : -Infinity),
+        meter: (p) => setPeaksDb([toDb(p[0]), toDb(p[1])]),
         lost: (t) => {
           setRecording(false);
           if (t) setTake(t);
@@ -28,9 +39,12 @@ export function Recording() {
       });
       const r = rec.current;
       setOpened(r.input);
+      setInputCount(r.inputCount);
+      if (r.inputCount < 2) setChoice("1");
       setInputs(await RecorderClient.inputs());
       const stored = localStorage.getItem(ROUND_TRIP_KEY(r.input.label, r.context.sampleRate));
       setRoundTrip(stored ? Number(stored) : 0);
+      setCalibration(stored ? `${stored} samples, stored from an earlier calibration` : "not calibrated");
       setMessage(`Armed: ${r.input.label}. ${r.rateWarning ?? "Calibrate once for this interface and rate, or enter the round trip by hand."}`);
     } catch (e) {
       setMessage(`Could not open the input: ${e instanceof Error ? e.message : String(e)}. Check the browser's microphone permission and try again.`);
@@ -47,17 +61,21 @@ export function Recording() {
     const r = rec.current;
     if (!r) return;
     setMessage("Calibrating: a click goes out and comes back…");
-    const c = await r.calibrate();
+    const c = await r.calibrate(choice);
     if (c.ok) {
       keepRoundTrip(c.roundTrip);
+      setCalibration(`${c.roundTrip} samples, measured on input ${choice === "2" ? 2 : 1}`);
       setMessage(`Round trip measured: ${c.roundTrip} samples (${((c.roundTrip / r.context.sampleRate) * 1000).toFixed(1)} ms). Stored for this interface and rate.`);
-    } else setMessage(c.reason);
+    } else {
+      setCalibration(`failed on input ${choice === "2" ? 2 : 1}: ${c.reason}`);
+      setMessage(c.reason);
+    }
   }
 
   function record() {
     const r = rec.current;
     if (!r) return;
-    const name = r.record();
+    const name = r.record(choice);
     setRecording(true);
     setMessage(`Recording ${name}…`);
   }
@@ -104,11 +122,14 @@ export function Recording() {
       browser: navigator.userAgent,
       crossOriginIsolated: self.crossOriginIsolated,
       inputs,
+      inputCount,
+      recordFrom: choice,
       opened,
       projectRate: r?.context.sampleRate ?? null,
       baseLatency: r?.context.baseLatency ?? null,
       outputLatency: r?.context.outputLatency ?? null,
       roundTripSamples: roundTrip,
+      calibration,
       lastTake: take,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
@@ -144,6 +165,14 @@ export function Recording() {
         <button disabled={!armed} onClick={diagnostics}>Save diagnostics</button>
       </div>
       <label>
+        Record from{" "}
+        <select aria-label="Record from" value={choice} disabled={recording} onChange={(e) => setChoice(e.target.value as InputChoice)}>
+          <option value="1">Input 1 (mono take)</option>
+          <option value="2" disabled={inputCount < 2}>Input 2 (mono take)</option>
+          <option value="1+2" disabled={inputCount < 2}>Inputs 1 and 2 (stereo take)</option>
+        </select>
+      </label>
+      <label>
         Round trip (samples){" "}
         <input aria-label="Round trip in samples" type="number" min={0} step={1} value={roundTrip} onChange={(e) => keepRoundTrip(Math.max(0, Math.round(Number(e.target.value) || 0)))} style={{ width: 90 }} />
       </label>
@@ -152,10 +181,16 @@ export function Recording() {
         <dd data-testid="opened">{opened ? `${opened.channelCount ?? "?"} ch, ${opened.sampleRate ?? "?"} Hz` : "–"}</dd>
         <dt>Processing</dt>
         <dd data-testid="processing">{opened ? `echo ${String(opened.echoCancellation)}, noise ${String(opened.noiseSuppression)}, gain ${String(opened.autoGainControl)}` : "–"}</dd>
-        <dt>Level</dt>
-        <dd data-testid="level">{peakDb === null ? "–" : peakDb === -Infinity ? "silent" : `${peakDb} dBFS`}</dd>
+        <dt>Level, input 1</dt>
+        <dd data-testid="level-1">{showDb(peaksDb?.[0])}</dd>
+        <dt>Level, input 2</dt>
+        <dd data-testid="level-2">{inputCount < 2 ? "not open" : showDb(peaksDb?.[1])}</dd>
+        <dt>Calibration</dt>
+        <dd data-testid="calibration">{calibration}</dd>
         <dt>Take</dt>
         <dd data-testid="take">{take ? take.name : "–"}</dd>
+        <dt>Channels</dt>
+        <dd data-testid="channels">{take ? (take.channels === 1 ? "mono" : "stereo") : "–"}</dd>
         <dt>Frames</dt>
         <dd data-testid="frames">{take ? String(take.frames) : "–"}</dd>
         <dt>Placed at</dt>

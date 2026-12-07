@@ -16,19 +16,22 @@ class RecorderProcessor extends Base {
   constructor(options) {
     super();
     const o = options.processorOptions;
-    this.channels = o.channels;
+    // A take records one input (a mono take) or the first two as a stereo pair; the page picks
+    // which with each record message. Buffers are sized for two, so nothing is made later.
+    this.source = [0];
+    this.channels = 1;
     this.recording = false;
     this.ring = o.ringBuffer ? new Ring(o.ringBuffer, o.capacity) : null;
     // In shared mode the meter is a shared slot the page reads; otherwise it is posted.
     this.meter = o.meterBuffer ? new Float32Array(o.meterBuffer) : null;
-    this.chans = new Array(o.channels).fill(null);
+    this.lists = [null, [null], [null, null]]; // channel lists by take width, made once
     this.pool = [];
-    if (!this.ring) for (let i = 0; i < POOL; i++) this.pool.push(new Float32Array(BATCH_FRAMES * o.channels));
+    if (!this.ring) for (let i = 0; i < POOL; i++) this.pool.push(new Float32Array(BATCH_FRAMES * 2));
     this.batch = null;
     this.batchFrames = 0;
     this.disk = null; // a MessagePort to the disk worker, in message-transfer mode
     this.lost = 0; // frames there was no room for
-    this.peak = 0;
+    this.peaks = [0, 0]; // per input, made once
     this.meterCount = 0;
     this.cal = null;
     this.port.onmessage = (e) => {
@@ -40,6 +43,8 @@ class RecorderProcessor extends Base {
           if (r.data.type === "return") this.pool.push(r.data.samples);
         };
       } else if (m.type === "record") {
+        this.source = m.source;
+        this.channels = m.source.length;
         this.recording = true;
         this.lost = 0;
       } else if (m.type === "stop") {
@@ -49,7 +54,7 @@ class RecorderProcessor extends Base {
         this.port.postMessage({ type: "stopped", lost: this.lost });
       } else if (m.type === "calibrate") {
         // The page sends the capture buffer, so nothing is made on the audio thread.
-        this.cal = { buf: m.buffer, sentAt: m.sentAt, i: 0 };
+        this.cal = { buf: m.buffer, sentAt: m.sentAt, i: 0, input: m.input ?? 0 };
       }
     };
   }
@@ -68,19 +73,23 @@ class RecorderProcessor extends Base {
     const out = outputs[0]?.[0];
     if (out) out.fill(0);
 
-    // Meter the raw input, before any module (step 4).
-    for (let c = 0; c < input.length; c++) {
+    // Meter each raw input, before any module (step 4).
+    const peaks = this.peaks;
+    for (let c = 0; c < input.length && c < 2; c++) {
       const x = input[c];
       for (let i = 0; i < frames; i++) {
         const a = x[i] < 0 ? -x[i] : x[i];
-        if (a > this.peak) this.peak = a;
+        if (a > peaks[c]) peaks[c] = a;
       }
     }
     this.meterCount += frames || 128;
     if (this.meterCount >= METER_FRAMES) {
-      if (this.meter) this.meter[0] = this.peak;
-      else this.port.postMessage({ type: "meter", peak: this.peak });
-      this.peak = 0;
+      if (this.meter) {
+        this.meter[0] = peaks[0];
+        this.meter[1] = peaks[1];
+      } else this.port.postMessage({ type: "meter", peaks: [peaks[0], peaks[1]] });
+      peaks[0] = 0;
+      peaks[1] = 0;
       this.meterCount = 0;
     }
 
@@ -91,7 +100,7 @@ class RecorderProcessor extends Base {
       for (let i = 0; i < n; i++) {
         const k = cal.i + i;
         if (out && k === cal.sentAt) out[i] = 1;
-        if (k < cal.buf.length) cal.buf[k] = frames ? input[0][i] : 0;
+        if (k < cal.buf.length) cal.buf[k] = frames ? (input[cal.input] ?? input[0])[i] : 0;
       }
       cal.i += n;
       if (cal.i >= cal.buf.length) {
@@ -101,9 +110,8 @@ class RecorderProcessor extends Base {
     }
 
     if (this.recording && frames) {
-      const chans = this.chans;
-      chans[0] = input[0];
-      if (this.channels === 2) chans[1] = input[1] ?? input[0];
+      const chans = this.lists[this.channels];
+      for (let c = 0; c < this.channels; c++) chans[c] = input[this.source[c]] ?? input[0];
       if (this.ring) {
         this.lost += frames - this.ring.writeFrames(chans, frames);
       } else {

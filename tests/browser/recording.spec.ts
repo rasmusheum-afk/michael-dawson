@@ -58,7 +58,13 @@ for (const server of SERVERS) {
     await page.getByRole("button", { name: "Arm" }).click();
     await expect(page.getByTestId("rec-message")).toHaveText(/Armed:/);
     await expect(page.getByTestId("processing")).toHaveText("echo false, noise false, gain false");
-    await expect(page.getByTestId("level")).toHaveText(/-?\d+(\.\d)? dBFS/);
+    await expect(page.getByTestId("level-1")).toHaveText(/-?\d+(\.\d)? dBFS/);
+
+    // Calibrate reports its result on the panel and in the diagnostics. The fake input plays a
+    // sine, not the click, so only the reporting is checked here; the real loopback is the owner's.
+    await expect(page.getByTestId("calibration")).toHaveText("not calibrated");
+    await page.getByRole("button", { name: "Calibrate" }).click();
+    await expect(page.getByTestId("calibration")).toHaveText(/on input 1/);
 
     await page.getByLabel("Round trip in samples").fill(String(ROUND_TRIP));
     await page.getByRole("button", { name: "Record" }).click();
@@ -72,10 +78,27 @@ for (const server of SERVERS) {
     expect(frames).toBeLessThan(4 * 48_000);
     await expect(page.getByTestId("placed")).toHaveText(`${PUNCH - ROUND_TRIP} (punch ${PUNCH} − round trip ${ROUND_TRIP})`);
     await expect(page.getByTestId("fades")).toHaveText("240 / 240");
+    await expect(page.getByTestId("channels")).toHaveText("mono");
 
     const wav = await readTake(page, "Take 1 (punch 2.1).wav");
     expect([wav.riff, wav.wave, wav.data]).toEqual(["RIFF", "WAVE", "data"]);
     expect(wav.rate).toBe(48_000);
+    expect(wav.channels).toBe(1); // one input records a mono take
+    // A mono take plays in both ears: through a stereo output both sides carry it equally.
+    const sides = await page.evaluate(async (name) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("md-library");
+      const bytes = await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer();
+      const ctx = new OfflineAudioContext(2, 48_000, 48_000);
+      const src = ctx.createBufferSource();
+      src.buffer = await ctx.decodeAudioData(bytes);
+      src.connect(ctx.destination);
+      src.start();
+      const out = await ctx.startRendering();
+      const peak = (x: Float32Array) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      return [peak(out.getChannelData(0)), peak(out.getChannelData(1))];
+    }, "Take 1 (punch 2.1).wav");
+    expect(sides[0]).toBeGreaterThan(0.3);
+    expect(sides[1]).toBeCloseTo(sides[0], 5);
     expect(wav.frames).toBe(frames);
     expect(wav.riffSize).toBe(wav.size - 8);
     expect(wav.dataBytes).toBe(wav.size - 44);
@@ -92,12 +115,23 @@ for (const server of SERVERS) {
     expect(takeFile.suggestedFilename()).toBe("Take 1 (punch 2.1).wav");
     expect(readFileSync(await takeFile.path()).length).toBe(wav.size);
 
+    // Inputs 1 and 2 together record a stereo take.
+    await page.getByLabel("Record from").selectOption("1+2");
+    await page.getByRole("button", { name: "Record" }).click();
+    await page.waitForTimeout(1_000);
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByTestId("rec-message")).toHaveText("Saved Take 2 (punch 2.1).wav to the Library.");
+    await expect(page.getByTestId("channels")).toHaveText("stereo");
+    const pair = await readTake(page, "Take 2 (punch 2.1).wav");
+    expect(pair.channels).toBe(2);
+    expect(pair.peak).toBeGreaterThan(0.3);
+
     // An unplugged input during a take keeps what was written as a valid file.
     await page.getByRole("button", { name: "Record" }).click();
     await page.waitForTimeout(1_000);
     await page.getByRole("button", { name: "Simulate lost device" }).click();
-    await expect(page.getByTestId("rec-message")).toHaveText("The input was disconnected. The take so far is kept as Take 2 (punch 2.1).wav.");
-    const kept = await readTake(page, "Take 2 (punch 2.1).wav");
+    await expect(page.getByTestId("rec-message")).toHaveText("The input was disconnected. The take so far is kept as Take 3 (punch 2.1).wav.");
+    const kept = await readTake(page, "Take 3 (punch 2.1).wav");
     expect(kept.frames).toBeGreaterThan(0.5 * 48_000);
     expect(kept.riffSize).toBe(kept.size - 8);
 
@@ -109,8 +143,9 @@ for (const server of SERVERS) {
     expect(report.crossOriginIsolated).toBe(server.isolated);
     expect(report.projectRate).toBe(48_000);
     expect(report.roundTripSamples).toBe(ROUND_TRIP);
+    expect(report.calibration).toMatch(/on input 1/);
     expect(report.opened.echoCancellation).toBe(false);
-    expect(report.lastTake.name).toBe("Take 2 (punch 2.1).wav");
+    expect(report.lastTake.name).toBe("Take 3 (punch 2.1).wav");
     expect(report.lastTake.interrupted).toBe(true);
     expect(errors).toEqual([]);
   });
