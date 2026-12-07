@@ -224,7 +224,7 @@ test("makes a set across channels, names it, picks it in its tier, and breaks it
   await expect(name).toHaveValue("Set 1");
   await page.keyboard.type("Chorus");
   await page.keyboard.press("Enter");
-  expect(await sets()).toEqual([{ id: expect.any(String), name: "Chorus", tier: 2, ids: [bass.id, keys.id] }]);
+  expect(await sets()).toEqual([{ id: expect.any(String), name: "Chorus", tier: 2, ids: [bass.id, keys.id], effects: [] }]);
   // Making and naming it is one undo step.
   expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel)).toBe("Make set · Chorus");
   await expect(page.getByRole("button", { name: "Tier 2, 1 set" })).toHaveAttribute("aria-pressed", "true");

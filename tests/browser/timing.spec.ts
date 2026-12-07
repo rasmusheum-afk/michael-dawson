@@ -61,7 +61,7 @@ test("Q cuts the clip into its notes in the gaps, moves each onto the grid, and 
   await expect(page.getByTestId("status")).toHaveText(/^Quantize · Stabs: 3 pieces, a set in tier 2\. ⌘Z undoes\.$/);
   const { clips, sets, undo } = await session(page);
   expect(undo).toBe("Quantize · Stabs");
-  expect(sets).toEqual([{ id: expect.any(String), name: "Stabs", tier: 2, ids: clips.map((x) => x.id) }]);
+  expect(sets).toEqual([{ id: expect.any(String), name: "Stabs", tier: 2, ids: clips.map((x) => x.id), effects: [] }]);
   // Each note's hit is on its eighth within a millisecond; nothing was stretched.
   const hits = [1.18, 1.76, 2.425].map((t) => Math.round(t * 48_000));
   const lines = [57_600, 86_400, 115_200];
