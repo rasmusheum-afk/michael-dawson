@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, setFade, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, putTake, setFade, stepTake, trimEnd, trimStart, type Edit, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { resolveTrack } from "@md/project";
 
@@ -152,5 +152,72 @@ describe("overlaps", () => {
     expect(third.fadeIn).toBe(8_000);
     expect(third.fadeInShape).toBe("root");
     expect(first.fadeOut).toBe(8_000);
+  });
+
+  describe("takes put into a channel (pp. 30–31)", () => {
+    // The family's take is the same material at the same place, so any dip would be the fades'.
+    function withFamily() {
+      const { p: base, sources } = setup();
+      const orig = base.pool[0]!;
+      let p: Project = { ...base, tracks: base.tracks.map((t) => ({ ...t, family: "bass" })) };
+      const s = addSource(p, { name: "Bass take 2", fingerprint: "f2", length: orig.length, channels: 1, family: "bass", synced: true });
+      p = ok(s);
+      const id = s.ok ? s.id! : "";
+      const m = new Map(sources);
+      m.set(id, sources.get(orig.id)!);
+      return { p, sources: m, take: id };
+    }
+    const peaks = (out: Float32Array) => (c: number) => {
+      let peak = 0;
+      for (let i = c; i < c + 480; i++) peak = Math.max(peak, Math.abs(out[i]!));
+      return peak;
+    };
+
+    it("a long fade on a take is a true crossfade with the clip beneath: no dip", () => {
+      const { p: base, sources, take } = withFamily();
+      let p = ok(putTake(base, 0, 48_000, 72_000, take));
+      const k = p.tracks[0]!.takes[0]!.id;
+      p = ok(setFade(p, k, "in", 12_000));
+      p = ok(setFade(p, k, "out", 12_000));
+      const out = renderMix(engine, p, sources, 0, RATE * 2).l;
+      const at = peaks(out);
+      const steady = at(19_200);
+      for (let c = 40_320; c < 86_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
+    });
+
+    it("neighbouring takes in a comp join with the 10 ms fades and no dip", () => {
+      const { p: base, sources, take } = withFamily();
+      let p = ok(putTake(base, 0, 24_000, 48_000, take));
+      p = ok(putTake(p, 0, 48_000, 72_000, take));
+      const pieces = resolveTrack(p.tracks[0]!, RATE);
+      for (const x of pieces.filter((x) => x.clip.startsWith("k"))) expect([x.fadeIn, x.fadeOut]).toEqual([480, 480]);
+      const out = renderMix(engine, p, sources, 0, RATE * 2).l;
+      const at = peaks(out);
+      const steady = at(9_600);
+      for (let c = 20_160; c < 76_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
+    });
+
+    it("a take put in at a cut point, or ending at one, crossfades with no click and no dip", () => {
+      const { p: base, sources, take } = withFamily();
+      const clip = base.tracks[0]!.clips[0]!.id;
+      let p = ok(cutClip(base, clip, 48_000));
+      p = ok(putTake(p, 0, 48_000, 72_000, take)); // starts at the cut
+      p = ok(putTake(p, 0, 12_000, 48_000, take)); // ends at it
+      const out = renderMix(engine, p, sources, 0, RATE * 2).l;
+      const at = peaks(out);
+      const steady = at(2_400);
+      for (let c = 4_800; c < 80_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
+    });
+
+    it("Back to the original sounds bit-identical to never having taken", () => {
+      const { p: base, sources } = withFamily();
+      const down = stepTake(base, 0, 24_000, 48_000, 1);
+      expect(down.label).toBe("Take: Bass take 2");
+      const back = stepTake(ok(down.edit), 0, 24_000, 48_000, -1);
+      expect(back.label).toBe("Back to the original");
+      const a = renderMix(engine, ok(back.edit), sources, 0, RATE * 2).l;
+      const b = renderMix(engine, base, sources, 0, RATE * 2).l;
+      expect(bits(a)).toBe(bits(b));
+    });
   });
 });

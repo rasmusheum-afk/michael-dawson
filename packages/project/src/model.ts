@@ -7,7 +7,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 3;
+export const PROJECT_FORMAT = 4;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -18,6 +18,15 @@ export interface Source {
   /** Length at the project rate. */
   readonly length: Samples;
   readonly channels: number;
+  /** The take family it belongs to (p. 30), or null. */
+  readonly family: string | null;
+  /** The timeline sample where the source's sample 0 sits: 0 for an imported file (sources are
+   *  aligned to the timeline, p. 23), where capture began for a recorded take. A whole number of
+   *  samples that may be below zero: a take recorded at the very start, less the round trip. */
+  readonly origin: number;
+  /** How much later than the band the whole take was played (p. 23); a take's window adds it. */
+  readonly syncOffset: number;
+  readonly synced: boolean;
 }
 
 export interface Clip {
@@ -139,6 +148,19 @@ export interface Track {
   /** Automation lanes on this strip. */
   readonly lanes: readonly Lane[];
   readonly clips: readonly Clip[];
+  /** The take family this channel uses (p. 30), or null. */
+  readonly family: string | null;
+  /** Takes put into the channel, later ones on top: they override the clips beneath when the
+   *  channel is resolved, so Original back is always possible (p. 30). */
+  readonly takes: readonly Take[];
+}
+
+/** A take put into a channel (p. 23): a clip in every respect the user sees, plus its fence, the
+ *  stretch that was selected when it went in (used by Original back), and its window, how far its
+ *  audio was dragged from where the family's sync put it. */
+export interface Take extends Clip {
+  readonly fence: { readonly from: Samples; readonly to: Samples };
+  readonly win: number;
 }
 
 export interface Project {

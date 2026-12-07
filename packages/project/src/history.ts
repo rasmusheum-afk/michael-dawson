@@ -133,6 +133,37 @@ export class History {
     return { ok: true, label };
   }
 
+  /** The id of the newest step, so a run of presses can replace it (p. 31). */
+  get latestId(): string | null {
+    return this.#done.at(-1)?.id ?? null;
+  }
+
+  /**
+   * Run one action that continues a run: when the newest step is `runId` and nothing was done
+   * since, this replaces it, so ⌘Z returns to the state before the whole run (p. 31). Otherwise
+   * it is a new step. Returns the id of the step that now stands for the run.
+   */
+  applyRun(label: string, edit: (p: Project) => Edit, now: number, runId: string | null): Outcome & { readonly id?: string } {
+    const r = edit(this.#present);
+    if (!r.ok) return r;
+    const last = this.#done.at(-1);
+    if (runId !== null && last && last.id === runId && this.#undone.length === 0) {
+      this.#done.pop();
+      const before = last.before;
+      const entry: Entry = { ...last, label, category: categoryOf(label), time: now, channels: changedChannels(before, r.project) };
+      if (r.project === before) {
+        this.#present = before; // the run came back to where it started: no step at all
+        return { ok: true, label };
+      }
+      this.#done.push(entry);
+      this.#present = r.project;
+      return { ok: true, label, id: entry.id };
+    }
+    if (r.project === this.#present) return { ok: false, reason: "Nothing changed." };
+    const entry = this.#record(label, r.project, now);
+    return { ok: true, label, id: entry.id };
+  }
+
   undo(): Outcome {
     const entry = this.#done.pop();
     if (!entry) return { ok: false, reason: "There is nothing to undo." };

@@ -3,6 +3,7 @@
 // Labels name what was done and which clip ("Move · Guitar stabs"), so History reads as a list.
 import { bump, clipEnd, done, findClip, findSource, refuse, replaceTrack, takeId, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
 import { samples, type Samples } from "./samples.ts";
+import { changeTake, cutTakes, findTake } from "./comping.ts";
 
 /** The manual clip-gain range (p. 20); normalize may go beyond it (p. 34). */
 export const CLIP_GAIN_MIN_DB = -24;
@@ -18,9 +19,22 @@ function whole(name: string, v: number): string | null {
   return Number.isSafeInteger(v) ? null : `${name} must be a whole number of samples, got ${v}.`;
 }
 
+/** A clip, or a take put into a channel, by id. */
+export function anyClip(p: Project, id: string): Clip | null {
+  return findClip(p, id)?.clip ?? findTake(p, id)?.take ?? null;
+}
+
 function withClip(p: Project, clipId: string, change: (c: Clip, track: Track) => Clip | string): Edit {
   const found = findClip(p, clipId);
-  if (!found) return refuse("That clip is no longer in the project.");
+  if (!found) {
+    // A take put into a channel is edited like a clip, and stays on top of the other takes.
+    const k = findTake(p, clipId);
+    if (k) return changeTake(p, clipId, (t) => {
+      const next = change(t, k.track);
+      return typeof next === "string" ? next : { ...t, ...next };
+    });
+    return refuse("That clip is no longer in the project.");
+  }
   const next = change(found.clip, found.track);
   if (typeof next === "string") return refuse(next);
   const clips = found.track.clips.slice();
@@ -40,17 +54,21 @@ function fitFades(c: Clip): Clip {
   return { ...c, fadeIn: fadeIn === null ? null : samples(fadeIn), fadeOut: fadeOut === null ? null : samples(fadeOut), fadeInOffset: samples(offIn), fadeOutOffset: samples(offOut) };
 }
 
-export function addSource(p: Project, s: Omit<Source, "id">): Edit {
+/** The fields a new source may leave out: no family, aligned to the timeline, not yet synced. */
+export type NewSource = Omit<Source, "id" | "family" | "origin" | "syncOffset" | "synced"> & Partial<Pick<Source, "family" | "origin" | "syncOffset" | "synced">>;
+
+export function addSource(p: Project, s: NewSource): Edit {
   if (!Number.isSafeInteger(s.length) || s.length <= 0) return refuse(`${s.name} has no audio.`);
   const existing = p.pool.find((x) => x.fingerprint === s.fingerprint);
   if (existing) return done(p, existing.id); // the same file is one source, never two
   const [id, q] = takeId(p, "s");
-  return done(bump({ ...q, pool: [...q.pool, { ...s, id }] }), id);
+  const full: Source = { family: null, origin: 0, syncOffset: 0, synced: false, ...s, id };
+  return done(bump({ ...q, pool: [...q.pool, full] }), id);
 }
 
 export function addTrack(p: Project, name: string): Edit {
   const [id, q] = takeId(p, "t");
-  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [] };
+  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [] };
   return done(bump({ ...q, tracks: [...q.tracks, track] }), id);
 }
 
@@ -114,8 +132,8 @@ export function trimStart(p: Project, clipId: string, start: number): Edit {
 export function trimEnd(p: Project, clipId: string, end: number): Edit {
   const bad = whole("The edge", end);
   if (bad) return refuse(bad);
-  const found = findClip(p, clipId);
-  const src = found ? findSource(p, found.clip.source) : null;
+  const found = anyClip(p, clipId);
+  const src = found ? findSource(p, found.source) : null;
   return withClip(p, clipId, (c) => {
     const length = end - c.start;
     if (length < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
@@ -220,6 +238,11 @@ export function removeArea(p: Project, first: number, last: number, from: number
       }
     }
     q = replaceTrack({ ...q, nextId: n }, ti, { ...track, clips: next });
+    // Takes in the area go too, cut at its edges like clips.
+    if (q.tracks[ti]!.takes.some((k) => k.start < to && clipEnd(k) > from)) {
+      touched = true;
+      q = cutTakes(q, ti, from, to);
+    }
   }
   if (!touched) return refuse("There is no audio in the area.");
   return done(bump(q));
@@ -277,9 +300,9 @@ export type FadePart = "outer" | "inner" | "body";
 export function pullFade(p: Project, clipId: string, side: "in" | "out", part: FadePart, t: number): Edit {
   const bad = whole("The fade's end", t);
   if (bad) return refuse(bad);
-  const found = findClip(p, clipId);
+  const found = anyClip(p, clipId);
   if (!found) return refuse("That clip is no longer in the project.");
-  const src = findSource(p, found.clip.source);
+  const src = findSource(p, found.source);
   return withClip(p, clipId, (c) => {
     const end = c.start + c.length;
     const lenIn = c.fadeIn ?? 0;

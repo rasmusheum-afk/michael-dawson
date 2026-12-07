@@ -3,7 +3,7 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { clipEnd, findClip, moveClips, pullFade, setClipGainDb, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { anyClip, clipEnd, moveClips, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { COLUMN_W, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
@@ -104,12 +104,12 @@ export function Deck(props: DeckProps) {
     drag.current = { zone, x, y, origin: committed, moved: false, label: "", edit: null };
     // ⌥-click on the gain pill sets 0 dB (p. 20).
     if (zone.kind === "gain" && e.altKey) {
-      const name = findClip(committed, zone.clip)!.clip.name;
+      const name = anyClip(committed, zone.clip)!.name;
       props.onEdit(`Clip gain · ${name}`, (p) => setClipGainDb(p, zone.clip, 0));
       drag.current = null;
       return;
     }
-    if (zone.kind === "grab" && !view.selectedClips.includes(zone.clip)) {
+    if ((zone.kind === "grab" || zone.kind === "slip") && !view.selectedClips.includes(zone.clip)) {
       props.onView({ ...view, selectedClips: e.shiftKey ? [...view.selectedClips, zone.clip] : [zone.clip], area: null });
     }
   }
@@ -130,7 +130,7 @@ export function Deck(props: DeckProps) {
     const z = d.zone;
     if (z.kind === "grab") {
       const ids = view.selectedClips.includes(z.clip) ? view.selectedClips : [z.clip];
-      const lead = findClip(p, z.clip)!.clip;
+      const lead = anyClip(p, z.clip)!;
       let delta = e.shiftKey ? 0 : dt;
       if (magnet && !e.shiftKey) delta = snapToEighth(p.rate, lead.start + dt) - lead.start;
       const startRow = rowAt(p, view, d.y);
@@ -144,8 +144,20 @@ export function Deck(props: DeckProps) {
         setDraft(r.project);
         d.select = r.moved ?? ids;
       }
+    } else if (z.kind === "slip") {
+      // The take stays; its audio slides under it, free of the grid: the manual fine-tuning for
+      // sync (p. 31).
+      const k = anyClip(p, z.clip)!;
+      const by = Math.round(dt);
+      d.label = `Slide audio · ${k.name}`;
+      d.edit = (q) => slipTake(q, z.clip, by);
+      const r = d.edit(p);
+      if (r.ok) {
+        setDraft(r.project);
+        setReadout(`Slide audio · ${by >= 0 ? "+" : "−"}${Math.abs(Math.round((by / p.rate) * 1000))} ms`);
+      } else setReadout(r.reason);
     } else if (z.kind === "trim") {
-      const c = findClip(p, z.clip)!.clip;
+      const c = anyClip(p, z.clip)!;
       const edge = z.side === "start" ? c.start : c.start + c.length;
       // The magnet holds clip edges too; ⌘ frees them, and an edge stops at its limit (p. 21).
       const target = edgeTarget(p, z.clip, z.side, edge + dt, magnet);
@@ -159,7 +171,7 @@ export function Deck(props: DeckProps) {
     } else if (z.kind === "fade") {
       // Fades stay free: their values are durations, not positions (p. 21). The held part moves
       // by the pointer's travel, so grabbing never jumps (p. 39).
-      const c = findClip(p, z.clip)!.clip;
+      const c = anyClip(p, z.clip)!;
       const outer = z.side === "in" ? c.start + c.fadeInOffset : clipEnd(c) - c.fadeOutOffset;
       const len = (z.side === "in" ? c.fadeIn : c.fadeOut) ?? 0;
       const inner = z.side === "in" ? outer + len : outer - len;
@@ -169,10 +181,10 @@ export function Deck(props: DeckProps) {
       const r = d.edit(p);
       if (r.ok) {
         setDraft(r.project);
-        setReadout(fadeReadout(findClip(r.project, z.clip)!.clip, z.side, p.rate));
+        setReadout(fadeReadout(anyClip(r.project, z.clip)!, z.side, p.rate));
       } else setReadout(r.reason);
     } else if (z.kind === "gain") {
-      const c = findClip(p, z.clip)!.clip;
+      const c = anyClip(p, z.clip)!;
       const startDb = 20 * Math.log10(c.gain);
       const db = Math.max(-24, Math.min(12, startDb - (y - d.y) * GAIN_DB_PER_PX));
       d.label = `Clip gain · ${c.name}`;
@@ -218,7 +230,7 @@ export function Deck(props: DeckProps) {
   function click(z: Zone, x: number, shift: boolean) {
     const t = Math.max(0, tAt(committed, view, x));
     if (z.kind === "ruler") props.onView({ ...view, playhead: t });
-    else if (z.kind === "select" || z.kind === "grab") {
+    else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;
       const sel = clip === null ? (shift ? view.selectedClips : []) : shift ? (view.selectedClips.includes(clip) ? view.selectedClips.filter((c) => c !== clip) : [...view.selectedClips, clip]) : [clip];
@@ -250,6 +262,11 @@ export function Deck(props: DeckProps) {
                   <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
                 )}
               </div>
+              {(() => {
+                // The reminder that ↑ ↓ tries the channel's other takes (p. 19).
+                const n = t.family === null ? 0 : project.pool.filter((x) => x.family === t.family).length;
+                return n > 0 ? <div data-testid={`takes-${i}`} data-guide="takes-label" style={{ color: "var(--md-text-3)", fontSize: 11, marginTop: 3, whiteSpace: "nowrap" }}>{n} {n === 1 ? "take" : "takes"} · ↑ ↓</div> : null;
+              })()}
             </div>
           ))}
           <div style={{ position: "absolute", top: rowsBottom, left: 0, right: 0, bottom: 0 }} />

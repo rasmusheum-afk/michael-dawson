@@ -90,7 +90,7 @@ export function addChannel(p: Project): Edit {
 /** Add an aux strip from the green + (p. 12). */
 export function addAux(p: Project): Edit {
   const [id, q] = takeId(p, "a");
-  const aux: Track = { id, name: `Aux ${p.auxes.length + 1}`, hue: 7, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [] };
+  const aux: Track = { id, name: `Aux ${p.auxes.length + 1}`, hue: 7, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [] };
   return done(bump({ ...q, auxes: [...q.auxes, aux] }), id);
 }
 

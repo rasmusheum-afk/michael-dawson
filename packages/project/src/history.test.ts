@@ -171,3 +171,22 @@ describe("undo by channel", () => {
     expect(findClip(h.project, keysClip)!.clip.start).toBe(5_000);
   });
 });
+
+describe("a run of take presses (p. 31)", () => {
+  it("replaces its own step, so ⌘Z returns to before the run; anything else in between starts a new step", () => {
+    const { p, clip } = oneClip();
+    const h = new History(p);
+    const a = h.applyRun("Take: one", (q) => setClipGainDb(q, clip, -3), NOW, null);
+    expect(a.ok && a.id).toBeTruthy();
+    const id = a.ok ? a.id! : null;
+    const b = h.applyRun("Take: two", (q) => setClipGainDb(q, clip, -6), NOW, id);
+    expect(b.ok && b.id).toBe(id);
+    expect(h.undoLabel).toBe("Take: two");
+    h.undo();
+    expect(h.project).toBe(p);
+    h.redo();
+    h.apply("Fade in", (q) => setFade(q, clip, "in", 100), NOW);
+    const c = h.applyRun("Take: three", (q) => setClipGainDb(q, clip, -9), NOW, id);
+    expect(c.ok && c.id).not.toBe(id);
+  });
+});

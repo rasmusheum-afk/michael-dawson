@@ -40,6 +40,8 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "zone:gain": { name: "Clip gain", does: "Drag up or down to change the clip's gain.", keys: ["⌥-click sets 0 dB"], tip: "Within 0.5 dB of 0 it snaps to 0." },
   "zone:trim": { name: "Clip edge", does: "Drag to trim the clip. The audio stays in time; only the edge moves.", keys: ["⌘ magnet off while dragging"] },
   "zone:select": { name: "Upper half of a clip", does: "Click selects the clip. Dragging highlights an area across channels.", keys: ["⇧-click adds to the selection", "⇧-drag selects every clip the area touches"] },
+  "zone:slip": { name: "Lower half of a take", does: "A take put into a channel stays where it is; dragging its lower half slides its audio into line underneath it, free of the grid.", tip: "Delete removes the take and the original is back underneath. ↑ ↓ tries the other takes for its stretch." },
+  "takes-label": { name: "Takes", does: "This channel has other takes. Highlight a stretch on it, or select a clip, and press ↓ or ↑ to hear each take there, or Original. A run of presses is one ⌘Z.", tip: "Comping is doing this stretch by stretch. Recording over the channel with ⇧R adds a take." },
   "zone:grab": { name: "Lower half of a clip", does: "Drag to move the clip, in time or to another channel.", keys: ["⇧ keeps the time", "⌥ copies", "⌘ magnet off"] },
   "deck-hint": { name: "Hint line", does: "Says what a drag in the zone under the pointer would do." },
   // The Desk
@@ -77,6 +79,7 @@ export const SHORTCUTS: readonly { readonly group: string; readonly keys: readon
   { group: "Playing and listening", keys: [["Space", "Play or stop"], ["Esc", "Stop playback, then clear the selection"]] },
   { group: "On the timeline (mouse)", keys: [["⌘ while dragging", "Magnet off"], ["⇧ while dragging", "Keep the time"], ["⌥ while dragging", "Copy instead of moving"], ["⇧-click", "Add or remove a clip from the selection"], ["⌥-click on gain", "Set 0 dB"]] },
   { group: "Copy, cut and paste", keys: [["⌘X", "Cut the highlighted area"], ["Delete or Backspace", "Delete the selected clips or area"], ["⌘A", "Highlight every channel, the whole length"]] },
+  { group: "Takes", keys: [["↓ / ↑", "Next / previous take for the highlighted stretch or selected clip, then Original"], ["Delete on a take", "Remove it; the original is back underneath"]] },
   { group: "Undo", keys: [["⌘Z", "Undo"], ["⇧⌘Z or ⌘Y", "Redo"], ["Y", "History window"]] },
   { group: "The mouse, view and recording", keys: [["+ / −", "Zoom in, zoom out"], ["0", "Fit the session"], ["E / ⇧E", "Channel height step / reset all"], ["⇧R", "Punch-in record on or off"]] },
   { group: "The Desk", keys: [["@", "Switch between the Deck and the Desk"], ["⌥-drag a tile", "Copy its settings onto another strip"], ["⌘C on a tile, ⌘V", "Copy its settings onto the selected strip"], ["M / S", "Mute / solo the selected strip"], ["hold A + click", "Arm a fader's automation"], ["Return / Esc", "Keep / discard a recorded ride"], ["⌥-click a tile", "Bypass the module"]] },

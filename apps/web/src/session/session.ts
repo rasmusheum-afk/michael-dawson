@@ -5,7 +5,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { copyTile, type TileKey, DEFAULT_FADE_MS, ms, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -117,7 +117,7 @@ export class Session {
     if (text.trim() === "") return this.say("Type a note first, then press Return.", true);
     const p = this.project;
     const strips = [...p.tracks, ...p.auxes];
-    const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => t.clips).find((c) => c.id === id)?.name ?? id);
+    const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((c) => c.id === id)?.name ?? id);
     const a = this.view.area;
     const sec = (n: number) => (n / p.rate).toFixed(2);
     const selection = this.room === "desk"
@@ -426,7 +426,7 @@ export class Session {
 
   /** Drop selections that no longer exist (after undo, a delete or a switch). */
   #prune(): void {
-    const ids = new Set(this.project.tracks.flatMap((t) => t.clips.map((c) => c.id)));
+    const ids = new Set(this.project.tracks.flatMap((t) => [...t.clips, ...t.takes].map((c) => c.id)));
     const sel = this.view.selectedClips.filter((id) => ids.has(id));
     const area = this.view.area && this.view.area.last < this.project.tracks.length ? this.view.area : null;
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
@@ -958,6 +958,55 @@ export class Session {
 
   tileClipboard: { readonly strip: string; readonly key: TileKey; readonly name: string } | null = null;
 
+  /** The run of take presses on one strip, so it stays one undo step (p. 31). */
+  #takeRun: { readonly ti: number; readonly from: number; readonly to: number; readonly id: string; readonly after: Project } | null = null;
+
+  /** The strip ↑ ↓ work on: a stretch highlighted on one channel, a selected clip, or a selected
+   *  take, whose strip is its fence (p. 30). Null with no strip: the arrows then scroll. */
+  takeStrip(): { ti: number; from: number; to: number } | null {
+    const v = this.view;
+    const p = this.project;
+    if (v.area && v.area.first === v.area.last) return { ti: v.area.first, from: v.area.from, to: v.area.to };
+    if (v.selectedClips.length !== 1) return null;
+    const id = v.selectedClips[0]!;
+    const k = findTake(p, id);
+    if (k) return { ti: k.ti, from: k.take.fence.from, to: k.take.fence.to };
+    const c = findClip(p, id);
+    return c ? { ti: c.ti, from: c.clip.start, to: c.clip.start + c.clip.length } : null;
+  }
+
+  /** ↓ (1) or ↑ (−1): try the next or previous take for the strip, then play it (p. 31). Returns
+   *  false when there is no strip, so the arrows keep scrolling the page. */
+  stepTake(dir: 1 | -1): boolean {
+    const st = this.takeStrip();
+    if (!st) return false;
+    const run = this.#takeRun;
+    const again = run !== null && run.ti === st.ti && run.from === st.from && run.to === st.to && run.after === this.project ? run.id : null;
+    const t = this.project.tracks[st.ti]!;
+    let entryName = "";
+    const r = this.history.applyRun(stepTake(this.project, st.ti, st.from, st.to, dir).label || "Take", (p) => {
+      const step = stepTake(p, st.ti, st.from, st.to, dir);
+      entryName = step.entry?.name ?? "";
+      return step.edit;
+    }, now(), again);
+    this.#preview = null;
+    if (!r.ok) {
+      this.say(r.reason, true);
+      return true;
+    }
+    this.#takeRun = r.id ? { ...st, id: r.id, after: this.project } : null;
+    this.view = { ...this.view, area: { from: st.from, to: st.to, first: st.ti, last: st.ti }, selectedClips: [], selectedTrack: t.id };
+    this.#prune();
+    this.say(`${t.name}: ${entryName}. ⌘Z undoes.`);
+    // The strip is played from 0.3 s before it, for at most 6 s.
+    const rate = this.project.rate;
+    const from = Math.max(0, st.from - Math.round(0.3 * rate));
+    const end = Math.min(st.to, from + 6 * rate);
+    if (this.playing) this.stop();
+    void this.#play(from, end);
+    return true;
+  }
+
   copyTileSettings(strip: string, key: TileKey, name: string): void {
     const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === strip);
     this.tileClipboard = { strip, key, name };
@@ -1216,19 +1265,21 @@ export class Session {
       let clipId = "";
       const fade = Math.min(Math.round((TAKE_FADE_MS / 1000) * rate), Math.floor(length / 2));
       const res = this.history.apply("Record take", (p) => {
-        const src = addSource(p, { name: stem, fingerprint: imp.file.fingerprint, length: dec.audio.frames as never, channels: ch.length });
+        // The take joins the channel's family (named after the channel when it has none yet), is
+        // already synced, and sits where capture began (p. 31; build prompt §13).
+        const ti0 = p.tracks.findIndex((x) => x.id === job.track);
+        if (ti0 < 0) return { ok: false, reason: "The armed channel is no longer in the project." };
+        const family = p.tracks[ti0]!.family ?? job.track;
+        const withFamily = replaceTrack(p, ti0, { ...p.tracks[ti0]!, family });
+        const src = addSource(withFamily, { name: stem, fingerprint: imp.file.fingerprint, length: dec.audio.frames as never, channels: ch.length, family, origin: zero, synced: true });
         if (!src.ok) return src;
         sourceId = src.id!;
-        const ti = src.project.tracks.findIndex((x) => x.id === job.track);
-        // The take covers what was under it for the captured stretch. What was there stays under
-        // the take's ends for one default fade, so each end is a crossfade, not a dip.
-        const ov = Math.min(ms(rate, DEFAULT_FADE_MS), Math.floor(length / 4));
-        const cut = removeArea(src.project, ti, ti, start + ov, start + length - ov);
-        const q = cut.ok ? cut.project : src.project;
-        const placed = placeClip(q, job.track, sourceId, start, s, length);
-        if (!placed.ok) return placed;
-        clipId = placed.id!;
-        const fi = setFade(placed.project, clipId, "in", fade);
+        // It is put in as a take for exactly the captured stretch, over what was there, which stays
+        // underneath for Original back. Its ends crossfade with what is beneath (p. 23, rule 2).
+        const put = putTake(src.project, ti0, start, start + length, sourceId);
+        if (!put.ok) return put;
+        clipId = put.id!;
+        const fi = setFade(put.project, clipId, "in", fade);
         if (!fi.ok) return fi;
         const fo = setFade(fi.project, clipId, "out", fade);
         return fo.ok ? { ...fo, id: clipId } : fo;

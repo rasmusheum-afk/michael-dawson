@@ -30,13 +30,14 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2]);
+    expect(r.migrated).toEqual([1, 2, 3]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
     expect([t.modules, t.sends, t.lanes, r.value.project.auxes]).toEqual([[], [], [], []]);
     expect(t.clips[0]!.fadeOut).toBe(480);
     expect([t.clips[0]!.fadeInOffset, t.clips[0]!.fadeOutOffset]).toEqual([0, 0]);
+    expect([t.family, t.takes, r.value.project.pool[0]!.family, r.value.project.pool[0]!.origin, r.value.project.pool[0]!.synced]).toEqual([null, [], null, 0, false]);
   });
 
   it("refuses a newer format and a damaged file in plain words", () => {

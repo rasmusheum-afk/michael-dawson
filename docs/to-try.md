@@ -2,6 +2,12 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, takes and comping:** arm a channel with a guide on it and punch in twice over the
+  same bars (⇧R). The channel header reads "2 takes · ↑ ↓". Highlight one bar on it and press ↓
+  and ↑: each press plays that bar with the next take, then Original. Do the next bar the same way.
+  **Listen for:** no click or dip where one take meets the next or the guide, and one ⌘Z taking
+  back a whole run of presses.
+
 - **Phase 4, fades pulled either way (at the Phase 4 build):** zoom in on a clip and hover its
   top-left corner. The hint line names the part: the **outer end** at the edge, the **ramp**, the
   **inner end**. Drag the outer end inwards: the fade starts later with silence before it; drag it

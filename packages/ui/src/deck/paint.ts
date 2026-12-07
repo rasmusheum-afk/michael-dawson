@@ -1,6 +1,6 @@
 // The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
-import { clipEnd, MICRO_FADE_MS, type Project } from "@md/project";
+import { clipEnd, MICRO_FADE_MS, type Clip, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
@@ -125,7 +125,9 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     const h = rowH(p, v, i);
     const hue = c.hues[track.hue % c.hues.length]!;
     const dim = (p.tracks.some((t) => t.solo) ? !track.solo : track.mute) ? 0.4 : 1;
-    for (const clip of track.clips) {
+    // Takes put into the channel are drawn over its clips, like clips (p. 18).
+    const drawn: [Clip, boolean][] = [...track.clips.map((x): [Clip, boolean] => [x, false]), ...track.takes.map((x): [Clip, boolean] => [x, true])];
+    for (const [clip, isTake] of drawn) {
       const x0 = xOf(p, v, clip.start);
       const x1 = xOf(p, v, clipEnd(clip));
       if (x1 < 0 || x0 > width) continue;
@@ -133,7 +135,12 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       const ch = h - CLIP_INSET * 2;
       g.globalAlpha = dim;
       roundRect(g, x0, cy, x1 - x0, ch, 5);
-      g.fillStyle = alpha(hue, 0.15);
+      if (isTake) {
+        // A take hides what it covers: the lane's ground, then a 28% channel-colour fill.
+        g.fillStyle = c.bg;
+        g.fill();
+        g.fillStyle = alpha(hue, 0.28);
+      } else g.fillStyle = alpha(hue, 0.15);
       g.fill();
       // Waveform: one min/max column per pixel, from the source's peaks, scaled by clip gain.
       const peaks = d.peaks.get(clip.source);
@@ -193,16 +200,27 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         }
       }
       roundRect(g, x0, cy, x1 - x0, ch, 5);
+      if (isTake) {
+        // The paler overlay that tells a take from a clip, besides its outline and chip.
+        g.fillStyle = alpha(c.text, 0.06);
+        g.fill();
+      }
       const selected = v.selectedClips.includes(clip.id);
-      g.strokeStyle = selected ? c.text : alpha(hue, 0.6);
-      g.lineWidth = selected ? 2.2 : 1;
+      g.strokeStyle = selected ? c.text : isTake ? hue : alpha(hue, 0.6);
+      g.lineWidth = selected ? 2.2 : isTake ? 1.6 : 1;
       g.stroke();
-      // Label and gain pill.
+      // Label (a chip on a take) and gain pill.
       if (x1 - x0 > 46) {
-        g.fillStyle = c.text;
         g.font = "bold 10.5px system-ui, sans-serif";
         g.textBaseline = "top";
-        g.fillText(clip.name, x0 + 6, cy + 4, x1 - x0 - 12);
+        if (isTake) {
+          const tw = Math.min(g.measureText(clip.name).width + 10, x1 - x0 - 8);
+          roundRect(g, x0 + 4, cy + 2, tw, 15, 7);
+          g.fillStyle = alpha(hue, 0.85);
+          g.fill();
+          g.fillStyle = c.bg;
+        } else g.fillStyle = c.text;
+        g.fillText(clip.name, x0 + 6 + (isTake ? 3 : 0), cy + 4, x1 - x0 - 12);
       }
       const hovered = (d.hover.kind === "grab" || d.hover.kind === "select" || d.hover.kind === "gain") && "clip" in d.hover && d.hover.clip === clip.id;
       if (x1 - x0 >= 100 && (selected || hovered || clip.gain !== 1)) {
@@ -223,8 +241,8 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
 
   // Zone tint under the pointer.
   const z = d.hover;
-  if (z.kind === "trim" || z.kind === "fade" || z.kind === "grab" || (z.kind === "select" && z.clip)) {
-    const hit = p.tracks.flatMap((t, i) => t.clips.map((cl) => ({ cl, i }))).find((x) => x.cl.id === ("clip" in z ? z.clip : null));
+  if (z.kind === "trim" || z.kind === "fade" || z.kind === "grab" || z.kind === "slip" || (z.kind === "select" && z.clip)) {
+    const hit = p.tracks.flatMap((t, i) => [...t.clips, ...t.takes].map((cl) => ({ cl, i }))).find((x) => x.cl.id === ("clip" in z ? z.clip : null));
     if (hit) {
       const x0 = xOf(p, v, hit.cl.start);
       const x1 = xOf(p, v, clipEnd(hit.cl));
@@ -244,7 +262,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           g.fillRect(at - 3, y, 6, 22);
         }
       }
-      else if (z.kind === "grab") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
+      else if (z.kind === "grab" || z.kind === "slip") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
       else g.fillRect(x0, y, x1 - x0, h / 2);
     }
   }

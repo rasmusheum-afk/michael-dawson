@@ -2,7 +2,7 @@
 // is on, a dragged edge lands on the nearest grid line it can reach. It cannot reach a line where
 // the source has no audio, or where the clip would become shorter than 50 ms: there it stops at
 // the limit and does not snap. ⌘ frees the edge to follow the pointer exactly.
-import { findClip, findSource, MIN_CLIP_MS, type Project } from "@md/project";
+import { anyClip, findSource, MIN_CLIP_MS, type Project } from "@md/project";
 import { snapToEighth } from "./geometry.ts";
 
 export const EDGE_SNAP_MIN_MS = 50;
@@ -15,9 +15,9 @@ export interface EdgeTarget {
 }
 
 export function edgeTarget(p: Project, clipId: string, side: "start" | "end", raw: number, magnet: boolean): EdgeTarget | null {
-  const found = findClip(p, clipId);
-  if (!found) return null;
-  const c = found.clip;
+  // A clip, or a take put into a channel: its edge resizes it either way (p. 21).
+  const c = anyClip(p, clipId);
+  if (!c) return null;
   const src = findSource(p, c.source);
   const minFree = Math.round((MIN_CLIP_MS / 1000) * p.rate);
   const minSnap = Math.round((EDGE_SNAP_MIN_MS / 1000) * p.rate);

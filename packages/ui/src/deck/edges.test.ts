@@ -48,3 +48,15 @@ describe("the magnet on clip edges", () => {
     expect(edgeTarget(p, clip, "end", 48_500, false)).toEqual({ at: 48_960, snapped: false }); // 20 ms shortest
   });
 });
+
+describe("a take's edges", () => {
+  it("move with the magnet like a clip's", async () => {
+    const { putTake, trimEnd } = await import("@md/project");
+    const { p } = setup();
+    const q = ok(putTake(p, 0, 48_000, 72_000, p.pool[0]!.id));
+    const take = q.tracks[0]!.takes[0]!.id;
+    const t = edgeTarget(q, take, "end", 80_000, true);
+    expect(t).toEqual({ at: snapToEighth(RATE, 80_000), snapped: true });
+    expect(ok(trimEnd(q, take, t!.at)).tracks[0]!.takes[0]!.length).toBe(t!.at - 48_000);
+  });
+});

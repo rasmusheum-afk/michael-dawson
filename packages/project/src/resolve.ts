@@ -3,10 +3,14 @@
 // disagree. A channel's clips become a flat, time-ordered list of pieces with whole-sample
 // positions and fade lengths.
 //
-// Rules, in order (p. 23). Swaps (takes put into a channel) arrive in Phase 4, and onsets (the
-// 1.5 ms fade on a drum hit) with Follow the music; both are logged in docs/spec/gaps.md.
+// Rules, in order (p. 23). Onsets (the 1.5 ms fade on a drum hit) arrive with Follow the music;
+// logged in docs/spec/gaps.md.
 //  1. Clips become pieces. Two neighbouring clips of the same source whose source windows and
 //     timeline edges meet exactly are a join and get no fade, so a healed cut is bit-identical.
+//  2. Takes put into the channel override the clips, later takes on top. What lies beneath is cut
+//     at the take's edges; the piece that ends where the take begins keeps full level until the
+//     take's ramp starts and then crossfades with it for exactly that ramp, and the piece after it
+//     does the mirror image. A long fade on a take is a true crossfade, never a dip.
 //  3. Every other edge gets the default 10 ms fade; a user-set fade replaces it.
 //  4. Where two pieces overlap by more than 1 ms, the first's fade-out and the second's fade-in
 //     both become the overlap: a crossfade of exactly the overlap.
@@ -47,9 +51,9 @@ export function resolveTrack(track: Track, rate: number): Piece[] {
   const minOverlap = ms(rate, CROSSFADE_MIN_MS);
   // A fade offset leaves silence between the clip's edge and its ramp: the piece starts and ends
   // where the ramps do (p. 39). With no offsets this is the clip itself.
-  const clips = track.clips
-    .map((c, i) => ({ c: c.fadeInOffset === 0 && c.fadeOutOffset === 0 ? c : { ...c, start: (c.start + c.fadeInOffset) as typeof c.start, sourceStart: (c.sourceStart + c.fadeInOffset) as typeof c.sourceStart, length: (c.length - c.fadeInOffset - c.fadeOutOffset) as typeof c.length }, i }))
-    .filter((x) => x.c.length > 0)
+  const effective = (c: Clip): Clip => (c.fadeInOffset === 0 && c.fadeOutOffset === 0 ? c : { ...c, start: (c.start + c.fadeInOffset) as typeof c.start, sourceStart: (c.sourceStart + c.fadeInOffset) as typeof c.sourceStart, length: (c.length - c.fadeInOffset - c.fadeOutOffset) as typeof c.length });
+  const clips = overlayTakes(track.clips.map(effective), track.takes.map(effective), fade)
+    .map((c, i) => ({ c, i }))
     .sort((x, y) => x.c.start - y.c.start || x.i - y.i)
     .map((x) => x.c);
   // Fades first, from joins and user settings.
@@ -97,6 +101,50 @@ export function resolveTrack(track: Track, rate: number): Piece[] {
   return pieces;
 }
 
+/**
+ * Rule 2, worked out on clips before the other rules: each take, in order, cuts what lies beneath
+ * it (clips and earlier takes) so that the part before it runs on to the end of the take's
+ * fade-in ramp and the part after it starts where the take's fade-out ramp starts. Rule 4 then
+ * makes each of those overlaps a crossfade of exactly the ramp, and rule 1 still finds the joins
+ * of what was cut, so a take put in at a cut point never clicks.
+ */
+function overlayTakes(clips: Clip[], takes: Clip[], fade: number): Clip[] {
+  let items = clips.filter((c) => c.length > 0);
+  for (const k of takes) {
+    if (k.length <= 0) continue;
+    const a = k.start;
+    const b = k.start + k.length;
+    let fi = Math.max(k.fadeIn ?? fade, fade);
+    let fo = Math.max(k.fadeOut ?? fade, fade);
+    if (fi + fo > k.length) {
+      const total = fi + fo;
+      fi = Number((BigInt(fi) * BigInt(k.length)) / BigInt(total));
+      fo = k.length - fi;
+    }
+    const next: Clip[] = [];
+    for (const q of items) {
+      const end = q.start + q.length;
+      if (end <= a || q.start >= b) {
+        next.push(q);
+        continue;
+      }
+      if (q.start < a + fi) {
+        const stop = Math.min(end, a + fi);
+        next.push({ ...q, length: (stop - q.start) as typeof q.length, fadeOut: stop === end ? q.fadeOut : null, fadeOutOffset: (stop === end ? q.fadeOutOffset : 0) as typeof q.fadeOutOffset });
+      }
+      if (end > b - fo) {
+        const from = Math.max(q.start, b - fo);
+        const d = from - q.start;
+        // Only a part that does not start where the left part already covers it.
+        if (!(q.start < a + fi && from < a + fi)) next.push({ ...q, start: from as typeof q.start, sourceStart: (q.sourceStart + d) as typeof q.sourceStart, length: (end - from) as typeof q.length, fadeIn: d === 0 ? q.fadeIn : null, fadeInOffset: (d === 0 ? q.fadeInOffset : 0) as typeof q.fadeInOffset });
+      }
+    }
+    next.push(k);
+    items = next;
+  }
+  return items;
+}
+
 export function resolve(p: Project): Map<string, Piece[]> {
   return new Map(p.tracks.map((t) => [t.id, resolveTrack(t, p.rate)]));
 }
@@ -104,6 +152,6 @@ export function resolve(p: Project): Map<string, Piece[]> {
 /** The last sample any clip reaches. */
 export function projectLength(p: Project): number {
   let end = 0;
-  for (const t of p.tracks) for (const c of t.clips) end = Math.max(end, c.start + c.length);
+  for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) end = Math.max(end, c.start + c.length);
   return end;
 }

@@ -3,7 +3,7 @@
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type CurveNode, type EqBand, type Lane, type LanePoint, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -64,7 +64,7 @@ const BANDS: readonly BandKind[] = ["lowpass", "highpass", "peaking", "lowshelf"
 
 function source(v: unknown, i: number): Source {
   const o = obj(v, `Source ${i + 1}`);
-  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length: pos(o.length, "A source length"), channels: int(o.channels, "A channel count") };
+  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length: pos(o.length, "A source length"), channels: int(o.channels, "A channel count"), family: o.family === null ? null : str(o.family, "A take family"), origin: int(o.origin, "A source's origin"), syncOffset: int(o.syncOffset, "A sync offset"), synced: bool(o.synced, "A synced flag") };
 }
 
 function clip(v: unknown): Clip {
@@ -83,6 +83,12 @@ function clip(v: unknown): Clip {
     fadeInOffset: pos(o.fadeInOffset, "A fade-in offset"),
     fadeOutOffset: pos(o.fadeOutOffset, "A fade-out offset"),
   };
+}
+
+function take(v: unknown): Take {
+  const o = obj(v, "A take");
+  const f = obj(o.fence, "A take's fence");
+  return { ...clip(v), fence: { from: pos(f.from, "A fence start"), to: pos(f.to, "A fence end") }, win: int(o.win, "A take's window") };
 }
 
 function band(v: unknown): EqBand {
@@ -138,6 +144,8 @@ function track(v: unknown): Track {
     sends: arr(o.sends, "Sends").map(send),
     lanes: arr(o.lanes, "Lanes").map(lane),
     clips: arr(o.clips, "Clips").map(clip),
+    family: o.family === null ? null : str(o.family, "A take family"),
+    takes: arr(o.takes, "Takes").map(take),
   };
 }
 
@@ -156,7 +164,15 @@ function from2(o: Obj): Obj {
   return { ...o, format: 3, tracks: arr(o.tracks, "Channels").map(withOffsets), auxes: arr(o.auxes, "Auxes").map(withOffsets) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2 };
+/** Format 3 → 4: take families and takes put in (p. 30). Sources join no family, sit at time 0
+ *  and are not synced; channels use no family and hold no takes, so everything sounds as before. */
+function from3(o: Obj): Obj {
+  const withTakes = (t: unknown) => ({ family: null, takes: [], ...obj(t, "A channel") });
+  const pool = arr(o.pool, "Sources").map((x) => ({ family: null, origin: 0, syncOffset: 0, synced: false, ...obj(x, "A source") }));
+  return { ...o, format: 4, pool, tracks: arr(o.tracks, "Channels").map(withTakes), auxes: arr(o.auxes, "Auxes").map(withTakes) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

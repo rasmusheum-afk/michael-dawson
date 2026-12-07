@@ -3,7 +3,7 @@
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
+import { anyClip, findTake, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
 import { cardAtTop, Deck, Desk, ExportPanel, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
@@ -25,8 +25,16 @@ function deleteSelection(s: Session): void {
     return;
   }
   const ids = v.selectedClips;
-  const names = ids.map((id) => s.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id)?.name ?? "clip");
-  s.edit(`Delete · ${names[0]}${ids.length > 1 ? ` and ${ids.length - 1} more` : ""}`, (p) => ids.reduce<Edit>((r, id) => (r.ok ? deleteClip(r.project, id) : r), { ok: true, project: p } as Edit));
+  const isTake = (id: string) => findTake(s.project, id) !== null;
+  // Deleting a take put into a channel brings back what it covered (p. 31).
+  if (ids.length === 1 && isTake(ids[0]!)) {
+    const name = findTake(s.project, ids[0]!)!.take.name;
+    s.edit(`Remove take · ${name}`, (p) => removeTake(p, ids[0]!));
+    if (!findTake(s.project, ids[0]!)) s.say("Removed the take. The original is back underneath. ⌘Z undoes.");
+    return;
+  }
+  const names = ids.map((id) => anyClip(s.project, id)?.name ?? "clip");
+  s.edit(`Delete · ${names[0]}${ids.length > 1 ? ` and ${ids.length - 1} more` : ""}`, (p) => ids.reduce<Edit>((r, id) => (r.ok ? (isTake(id) ? removeTake(r.project, id) : deleteClip(r.project, id)) : r), { ok: true, project: p } as Edit));
 }
 
 export function Studio({ session: s, build, isolated }: { session: Session; build: string; isolated: boolean }) {
@@ -197,6 +205,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (s.room === "desk" && (e.code === "Delete" || e.code === "Backspace")) return;
+      // ↑ ↓ try the strip's other takes; with no strip they keep scrolling the page (p. 30).
+      if (s.room === "deck" && (e.code === "ArrowUp" || e.code === "ArrowDown") && !e.altKey && !e.shiftKey) {
+        if (s.stepTake(e.code === "ArrowDown" ? 1 : -1)) e.preventDefault();
+        return;
+      }
       switch (e.code) {
         case "Delete":
         case "Backspace":

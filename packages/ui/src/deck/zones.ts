@@ -16,7 +16,8 @@ export type Zone =
   | { readonly kind: "gain"; readonly clip: string }
   | { readonly kind: "trim"; readonly clip: string; readonly side: "start" | "end" }
   | { readonly kind: "select"; readonly clip: string | null; readonly row: number }
-  | { readonly kind: "grab"; readonly clip: string; readonly row: number };
+  | { readonly kind: "grab"; readonly clip: string; readonly row: number }
+  | { readonly kind: "slip"; readonly clip: string; readonly row: number };
 
 export const EDGE_PX = 5;
 export const TRIM_PX = 7;
@@ -38,6 +39,7 @@ export const HINTS: Record<Zone["kind"], string> = {
   trim: "Drag to trim; the audio stays in time. ⌘ turns the magnet off.",
   select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
   grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
+  slip: "Drag to slide this take's audio into line; the take stays where it is. ↑ ↓ tries other takes.",
 };
 
 /** The fade zone names the part under the pointer (p. 39). */
@@ -56,6 +58,7 @@ export const CURSORS: Record<Zone["kind"], string> = {
   trim: "col-resize",
   select: "text",
   grab: "grab",
+  slip: "ew-resize",
 };
 
 function clipBox(p: Project, v: DeckView, row: number, c: Clip): { x0: number; x1: number; y0: number; y1: number } {
@@ -77,7 +80,8 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
 
   const track = p.tracks[row]!;
   // The topmost clip under the pointer: the one placed last (drawn last).
-  const hit = [...track.clips].reverse().find((c) => {
+  // Takes put into the channel lie on top of its clips (p. 21).
+  const hit = [...track.clips, ...track.takes].reverse().find((c) => {
     const b = clipBox(p, v, row, c);
     return x >= b.x0 - TRIM_PX && x <= b.x1 + TRIM_PX && y >= b.y0 && y <= b.y1;
   });
@@ -118,5 +122,7 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   if (Math.abs(x - b.x1) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "end" };
 
   const mid = (b.y0 + b.y1) / 2;
-  return y < mid ? { kind: "select", clip: hit.id, row } : { kind: "grab", clip: hit.id, row };
+  if (y < mid) return { kind: "select", clip: hit.id, row };
+  // A take's lower half drags its audio into line rather than moving it (p. 21).
+  return track.takes.some((k) => k.id === hit.id) ? { kind: "slip", clip: hit.id, row } : { kind: "grab", clip: hit.id, row };
 }
