@@ -2,6 +2,19 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 5 gate, the clip layer.** Open: unzip `michael-dawson-phase5.zip` and start it as
+  before. Import a real recording with steady background noise (hiss, hum, fan or room tone) and
+  some quiet before the playing starts. Click the clip, then the **Effects** chip under it, then
+  **+ Noise editor**. Pick **Noise sample** and drag a box over a stretch where only the noise is
+  heard (a second or more, from the bottom to the top of the picture). **Listen for:** the noise
+  gone or much lower, the voice or instrument not watery, swirly or dull, no clicks where the
+  clip starts and ends. **Try:** Reduction 12 and 40 dB, Sensitivity −6 and +6, Smoothing 20 and
+  400 ms, a Treat area over just one part, Bypass (the On button) for before and after, and ⌘Z.
+  **Then** + EQ and + Reverb on a clip (the reverb should ring past the clip's end without a
+  click), and on a set (⌘G, then the Effects chip): one change should affect every clip in the
+  set. **How to report:** the Notes window (⌥⌘N) or a message in the project thread. Name the
+  recording, the settings, and where in it you heard a problem.
+
 - **Phase 4 gate, the Deck in depth.** Open: unzip `michael-dawson-phase4.zip`, double-click
   `michael-dawson.html` (or run `pnpm serve`), press Import and bring in a real multitrack
   session (drums, bass, a held part in two takes). **Try** the entries below in order: Follow

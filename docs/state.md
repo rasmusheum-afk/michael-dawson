@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 5, the clip layer (in progress; Phase 4 passed its tests, the owner's checks were deferred). **Updated:** 2026-12-07.
+**Phase:** 5, the clip layer (built; waiting on the owner's check of the Noise editor on real recordings). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -45,8 +45,18 @@ Read at the start of every session; update at the end. Keep it short.
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Open items in
   `docs/spec/gaps.md` (dragging beat ticks, pulling an MXF region, badges, workers with cancel).
 
+- Phase 5 (the clip layer): the notes bank as a window outside the rooms; effects on a clip, a
+  take or a set from the Effects chip (EQ, Reverb, the Noise editor), rendered into the clip's
+  cache with reverb tails past its end; project format 6. The Noise editor: the demo's model in
+  the engine, a spectrogram window with Noise samples, Treat areas, a table, settings and tiles.
+  Gate tests pass: a clip edit marks only its own cache; a set effect runs on every member with
+  one setting; the hum down at least 18 dB with the note within 1 dB at 44.1 and 48 kHz; moving a
+  clip keeps its noise model (`packages/graph/src/clipfx.test.ts`, `tests/browser/noise.spec.ts`).
+  Unit 226, e2e 52. Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Open items
+  in `docs/spec/gaps.md` (Noise editor zoom, audition and resizing; streaming render for long clips).
+
 ## Next
-- Phase 5 (the clip layer), started 2026-12-07 at the owner's word.
+- Phase 6, after the owner's Phase 5 check.
 - Owed from Phase 4 feedback, before the owner can test editing: zoom on clips and the missing
   timeline-editing options, importing files as takes of a channel, and Follow the music on real
   music (needs the file or a description of what went wrong).
@@ -56,8 +66,9 @@ Read at the start of every session; update at the end. Keep it short.
   the Deck demo.
 - Phase 3 checks in docs/to-try.md: mix a short session, latency feel, punch-in, export,
   save and restore; first usability notes via ⌥⌘N.
-- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb and now the magic
-  crossfade render; SHA-256 as
+- Phase 5 check in docs/to-try.md: judge the Noise editor on real recordings.
+- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
+  crossfade, processed clips and the Noise editor; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
