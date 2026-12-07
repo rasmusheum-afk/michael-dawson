@@ -4,9 +4,10 @@
 // the untouched parts, so a history snapshot costs little.
 import { samples, type Samples } from "./samples.ts";
 
-/** Format 2 (Phase 3) adds the Desk: Utility, modules, sends and lanes on each strip, and auxes.
+/** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
+ *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 2;
+export const PROJECT_FORMAT = 3;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -33,6 +34,10 @@ export interface Clip {
   /** User-set fade lengths. null means the default fade that resolve chooses (p. 23). */
   readonly fadeIn: Samples | null;
   readonly fadeOut: Samples | null;
+  /** How far inside the clip each ramp starts (fade-in) or ends (fade-out); silence lies between
+   *  the clip's edge and the ramp. 0 puts the ramp on the edge (p. 39, "Fades in both directions"). */
+  readonly fadeInOffset: Samples;
+  readonly fadeOutOffset: Samples;
 }
 
 /** The EQ's band shapes (p. 42; one band engine shared with the Master EQ). */

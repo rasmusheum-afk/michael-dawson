@@ -2,17 +2,17 @@
 // the canvas belongs to exactly one zone, found by this one function from x, y and the
 // selection; it drives the cursor, the tint, the hint line and the drag. First match wins.
 //
-// Phase 3 builds: area edge, fade handle, clip gain, trim, select (upper half or empty lane) and
+// Phase 3 builds: area edge, fade handle (its three parts from Phase 4), clip gain, trim, select (upper half or empty lane) and
 // grab (lower half). The area grabber and the crossfade zone arrive with area moves and seam
 // chips (docs/spec/gaps.md, "Deck zones not yet built").
-import { clipEnd, type Clip, type Project } from "@md/project";
+import { clipEnd, type Clip, type FadePart, type Project } from "@md/project";
 import { CLIP_INSET, rowAt, rowH, rowY, TOP_H, xOf, type DeckView } from "./geometry.ts";
 
 export type Zone =
   | { readonly kind: "none" }
   | { readonly kind: "ruler" }
   | { readonly kind: "area-edge"; readonly side: "start" | "end" }
-  | { readonly kind: "fade"; readonly clip: string; readonly side: "in" | "out" }
+  | { readonly kind: "fade"; readonly clip: string; readonly side: "in" | "out"; readonly part: FadePart }
   | { readonly kind: "gain"; readonly clip: string }
   | { readonly kind: "trim"; readonly clip: string; readonly side: "start" | "end" }
   | { readonly kind: "select"; readonly clip: string | null; readonly row: number }
@@ -33,11 +33,18 @@ export const HINTS: Record<Zone["kind"], string> = {
   none: "",
   ruler: "Click to place the playhead. Double-click fits the session.",
   "area-edge": "Drag to move the area's edge. ⌘ turns the magnet off.",
-  fade: "Drag to set the fade's length.",
+  fade: "Drag the fade's inner end for its length, its outer end in either direction, its middle to slide it.",
   gain: "Drag up or down to change the clip's gain. ⌥-click sets 0 dB.",
   trim: "Drag to trim; the audio stays in time. ⌘ turns the magnet off.",
   select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
   grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
+};
+
+/** The fade zone names the part under the pointer (p. 39). */
+export const FADE_HINTS: Record<FadePart, string> = {
+  outer: "Drag the fade's outer end: outwards grows the clip, inwards starts the fade later.",
+  inner: "Drag the fade's inner end to set its length.",
+  body: "Drag the fade's ramp to slide it; its length stays.",
 };
 
 export const CURSORS: Record<Zone["kind"], string> = {
@@ -78,16 +85,29 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   const b = clipBox(p, v, row, hit);
   const w = b.x1 - b.x0;
 
-  // Fade handle: top 24 px of a clip at least 60 px wide.
+  // Fade handle: top 24 px of a clip at least 60 px wide (p. 21). Each fade has three parts
+  // (p. 39): the outer end (at the clip's edge unless pulled in, and then ahead of trim), the
+  // inner end, and the ramp between them.
   if (w >= FADE_MIN_CLIP_PX && y - b.y0 <= FADE_TOP_PX) {
-    const fadeInPx = ((hit.fadeIn ?? 0) / p.rate) * v.pps;
-    const fadeOutPx = ((hit.fadeOut ?? 0) / p.rate) * v.pps;
-    const fromLeft = x - b.x0;
-    const fromRight = b.x1 - x;
-    const reachIn = Math.max(FADE_REACH_PX, fadeInPx + TRIM_PX);
-    const reachOut = Math.max(FADE_REACH_PX, fadeOutPx + TRIM_PX);
-    if (fromLeft > TRIM_PX && fromLeft <= reachIn && fromLeft < w / 2) return { kind: "fade", clip: hit.id, side: "in" };
-    if (fromRight > TRIM_PX && fromRight <= reachOut && fromRight < w / 2) return { kind: "fade", clip: hit.id, side: "out" };
+    const px = (n: number): number => (n / p.rate) * v.pps;
+    const ends = (side: "in" | "out"): { outer: number; inner: number } => {
+      const len = px((side === "in" ? hit.fadeIn : hit.fadeOut) ?? 0);
+      const off = px(side === "in" ? hit.fadeInOffset : hit.fadeOutOffset);
+      // Distances in from the clip's own edge.
+      return { outer: off, inner: off + len };
+    };
+    const part = (from: number, e: { outer: number; inner: number }): FadePart | null => {
+      if (from > w / 2) return null;
+      if (Math.abs(from - e.outer) <= TRIM_PX) return "outer";
+      if (from < e.outer) return null;
+      const reach = Math.max(e.outer + FADE_REACH_PX, e.inner + TRIM_PX);
+      if (from > reach) return null;
+      return e.inner - e.outer > 2 * TRIM_PX && from < e.inner - TRIM_PX ? "body" : "inner";
+    };
+    const pin = part(x - b.x0, ends("in"));
+    if (pin) return { kind: "fade", clip: hit.id, side: "in", part: pin };
+    const pout = part(b.x1 - x, ends("out"));
+    if (pout) return { kind: "fade", clip: hit.id, side: "out", part: pout };
   }
 
   // Clip gain: the lower 22 px, 8 to 46 px in from the left, on a clip at least 100 px wide.

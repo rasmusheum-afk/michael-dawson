@@ -2,6 +2,12 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4, fades pulled either way (at the Phase 4 build):** zoom in on a clip and hover its
+  top-left corner. The hint line names the part: the **outer end** at the edge, the **ramp**, the
+  **inner end**. Drag the outer end inwards: the fade starts later with silence before it; drag it
+  outwards: the clip grows. Drag the ramp to slide it. **Listen for:** no click where the silence
+  meets the ramp, and the ramp sounding exactly where it is drawn.
+
 - **Phase 3 gate, the vertical slice (Mac, Chrome, with the Scarlett):**
   **What to open:** unzip `michael-dawson-phase3.zip`, double-click "Start Michael Dawson.command",
   keep its window open. Press **Choose workspace folder** and pick (or make) an empty folder, e.g.

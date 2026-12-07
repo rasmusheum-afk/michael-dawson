@@ -157,32 +157,38 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.fillStyle = alpha(c.bg, 0.7);
         g.strokeStyle = c.text;
         g.lineWidth = 1;
+        // A fade pulled inwards starts after (or ends before) the clip's edge: the silence is
+        // shaded and the ramp is drawn where it sounds (p. 39).
         const fi = clip.fadeIn ?? 0;
+        const sx = xOf(p, v, clip.start + clip.fadeInOffset);
+        if (sx > x0) g.fillRect(x0, cy, sx - x0, ch);
         if (fi > micro) {
-          const fx = xOf(p, v, clip.start + fi);
+          const fx = xOf(p, v, clip.start + clip.fadeInOffset + fi);
           g.beginPath();
-          g.moveTo(x0, cy);
+          g.moveTo(sx, cy);
           g.lineTo(fx, cy);
-          g.lineTo(x0, cy + ch);
+          g.lineTo(sx, cy + ch);
           g.closePath();
           g.fill();
           g.beginPath();
-          g.moveTo(x0, cy + ch);
+          g.moveTo(sx, cy + ch);
           g.lineTo(fx, cy);
           g.stroke();
         }
         const fo = clip.fadeOut ?? 0;
+        const ex = xOf(p, v, clipEnd(clip) - clip.fadeOutOffset);
+        if (ex < x1) g.fillRect(ex, cy, x1 - ex, ch);
         if (fo > micro) {
-          const fx = xOf(p, v, clipEnd(clip) - fo);
+          const fx = xOf(p, v, clipEnd(clip) - clip.fadeOutOffset - fo);
           g.beginPath();
-          g.moveTo(x1, cy);
+          g.moveTo(ex, cy);
           g.lineTo(fx, cy);
-          g.lineTo(x1, cy + ch);
+          g.lineTo(ex, cy + ch);
           g.closePath();
           g.fill();
           g.beginPath();
           g.moveTo(fx, cy);
-          g.lineTo(x1, cy + ch);
+          g.lineTo(ex, cy + ch);
           g.stroke();
         }
       }
@@ -226,7 +232,18 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       const h = rowH(p, v, hit.i) - CLIP_INSET * 2;
       g.fillStyle = alpha(c.select, 0.1);
       if (z.kind === "trim") g.fillRect(z.side === "start" ? x0 : x1 - 3, y, 3, h);
-      else if (z.kind === "fade") g.fillRect(z.side === "in" ? x0 : x1 - 16, y, 16, 22);
+      else if (z.kind === "fade") {
+        // Tint the part a drag would hold: the outer end, the inner end or the whole ramp.
+        const cl = hit.cl;
+        const len = (z.side === "in" ? cl.fadeIn : cl.fadeOut) ?? 0;
+        const outer = z.side === "in" ? xOf(p, v, cl.start + cl.fadeInOffset) : xOf(p, v, clipEnd(cl) - cl.fadeOutOffset);
+        const inner = z.side === "in" ? xOf(p, v, cl.start + cl.fadeInOffset + len) : xOf(p, v, clipEnd(cl) - cl.fadeOutOffset - len);
+        if (z.part === "body") g.fillRect(Math.min(outer, inner), y, Math.abs(inner - outer), 22);
+        else {
+          const at = z.part === "outer" ? outer : inner;
+          g.fillRect(at - 3, y, 6, 22);
+        }
+      }
       else if (z.kind === "grab") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
       else g.fillRect(x0, y, x1 - x0, h / 2);
     }

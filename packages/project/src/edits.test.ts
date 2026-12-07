@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, cutClip, deleteClip, healCut, moveClip, moveClips, placeClip, removeArea, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
+import { addSource, addTrack, cutClip, deleteClip, healCut, moveClip, moveClips, placeClip, pullFade, removeArea, setClipGainDb, setFade, trimEnd, trimStart } from "./edits.ts";
 import { createProject, findClip, type Edit, type Project } from "./model.ts";
 
 function ok(e: Edit): Project {
@@ -116,5 +116,70 @@ describe("moving several clips", () => {
     expect(c.ok && c.moved).toEqual(["c4"]);
     expect(moveClips(p, [clip], -2_000, 0)).toEqual({ ok: false, reason: "Nothing can start before zero." });
     expect(moveClips(p, [clip], 0, 1)).toEqual({ ok: false, reason: "There is no channel there." });
+  });
+});
+
+describe("fades pulled in either direction (p. 39)", () => {
+  async function clipAt() {
+    const { pullFade } = await import("./edits.ts");
+    // A 2 s source; the clip uses 0.5 s to 1.5 s of it, placed at 1 s; fade-in 100 ms.
+    let p = ok(addSource(createProject(48_000), { name: "Bass", fingerprint: "f", length: 96_000 as never, channels: 1 }));
+    p = ok(addTrack(p, "Bass"));
+    const c = placeClip(p, p.tracks[0]!.id, p.pool[0]!.id, 48_000, 24_000, 48_000);
+    const id = c.ok ? c.id! : "";
+    p = ok(setFade(ok(c), id, "in", 4_800));
+    return { p, id, pullFade, clip: (q: Project) => findClip(q, id)!.clip };
+  }
+
+  it("the outer end pulled outwards grows the clip with the audio unchanged; inwards the ramp starts later", async () => {
+    const { p, id, pullFade, clip } = await clipAt();
+    const out = ok(pullFade(p, id, "in", "outer", 40_000));
+    expect(clip(out)).toMatchObject({ start: 40_000, sourceStart: 16_000, length: 56_000, fadeIn: 12_800, fadeInOffset: 0 });
+    // The audio stays in time: timeline 48 000 still plays source sample 24 000.
+    expect(clip(out).start - clip(out).sourceStart).toBe(48_000 - 24_000);
+    const inw = ok(pullFade(p, id, "in", "outer", 50_000));
+    expect(clip(inw)).toMatchObject({ start: 48_000, fadeInOffset: 2_000, fadeIn: 2_800 });
+    expect(pullFade(p, id, "in", "outer", 10_000)).toEqual({ ok: false, reason: "Bass has no audio before that point." });
+  });
+
+  it("the inner end sets the length; the body slides the ramp; fade-outs mirror it", async () => {
+    const { p, id, pullFade, clip } = await clipAt();
+    expect(clip(ok(pullFade(p, id, "in", "inner", 60_000)))).toMatchObject({ fadeIn: 12_000, fadeInOffset: 0 });
+    expect(clip(ok(pullFade(p, id, "in", "body", 58_000)))).toMatchObject({ fadeIn: 4_800, fadeInOffset: 10_000 });
+    const fo = ok(pullFade(p, id, "out", "outer", 100_000));
+    expect(clip(fo)).toMatchObject({ length: 52_000, fadeOut: 4_000, fadeOutOffset: 0 }); // the source ends at 120 000 on the timeline
+    expect(pullFade(p, id, "out", "outer", 130_000)).toEqual({ ok: false, reason: "Bass has no audio after that point." });
+    const fi = ok(pullFade(p, id, "out", "outer", 90_000));
+    expect(clip(fi)).toMatchObject({ length: 48_000, fadeOutOffset: 6_000, fadeOut: 0 });
+  });
+});
+
+describe("fades pulled inwards, under other edits", () => {
+  it("trimming an edge keeps a pulled-in ramp on the same audio, and setFade counts the offsets", () => {
+    const m = { addSource, addTrack, createProject, findClip, placeClip, pullFade, setFade, trimEnd, trimStart };
+    const okp = ok;
+    let p = m.createProject(48_000);
+    const s = m.addSource(p, { name: "A", fingerprint: "a", length: 96_000 as never, channels: 1 });
+    p = okp(s);
+    const t = m.addTrack(p, "A");
+    p = okp(t);
+    const c = m.placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0);
+    p = okp(c);
+    const id = c.ok ? c.id! : "";
+    p = okp(m.setFade(p, id, "in", 4_800));
+    p = okp(m.pullFade(p, id, "in", "outer", 9_600)); // ramp from 9 600 to 9 600 (carried), then length
+    p = okp(m.setFade(p, id, "in", 4_800));
+    p = okp(m.trimStart(p, id, 2_000));
+    let clip = m.findClip(p, id)!.clip;
+    expect(clip.start + clip.fadeInOffset).toBe(9_600);
+    expect(clip.sourceStart + clip.fadeInOffset).toBe(9_600);
+    p = okp(m.pullFade(p, id, "out", "outer", 96_000 - 1_000));
+    p = okp(m.trimEnd(p, id, 96_000 - 400));
+    clip = m.findClip(p, id)!.clip;
+    expect(clip.start + clip.length - clip.fadeOutOffset).toBe(96_000 - 1_000);
+    // The fades plus their offsets may not exceed the clip.
+    const room = clip.length - clip.fadeInOffset - clip.fadeOutOffset - (clip.fadeIn ?? 0);
+    expect(m.setFade(p, id, "out", room + 1).ok).toBe(false);
+    expect(m.setFade(p, id, "out", room).ok).toBe(true);
   });
 });

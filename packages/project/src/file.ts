@@ -80,6 +80,8 @@ function clip(v: unknown): Clip {
     gain: num(o.gain, "A clip's gain"),
     fadeIn: fade(o.fadeIn, "A fade-in"),
     fadeOut: fade(o.fadeOut, "A fade-out"),
+    fadeInOffset: pos(o.fadeInOffset, "A fade-in offset"),
+    fadeOutOffset: pos(o.fadeOutOffset, "A fade-out offset"),
   };
 }
 
@@ -145,7 +147,16 @@ function from1(o: Obj): Obj {
   return { ...o, format: 2, tracks, auxes: o.auxes ?? [] };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1 };
+/** Format 2 → 3: clips gain fade offsets, 0 (the ramp on the clip's edge, as before). */
+function from2(o: Obj): Obj {
+  const withOffsets = (t: unknown) => {
+    const x = obj(t, "A channel");
+    return { ...x, clips: arr(x.clips, "Clips").map((c) => ({ fadeInOffset: 0, fadeOutOffset: 0, ...obj(c, "A clip") })) };
+  };
+  return { ...o, format: 3, tracks: arr(o.tracks, "Channels").map(withOffsets), auxes: arr(o.auxes, "Auxes").map(withOffsets) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

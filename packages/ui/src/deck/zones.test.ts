@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, createProject, placeClip, setFade, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, placeClip, pullFade, setFade, type Edit, type Project } from "@md/project";
 import { EMPTY_VIEW, rowY, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import { zoneAt } from "./zones.ts";
 
@@ -29,8 +29,8 @@ describe("smart-tool zones", () => {
   });
   it("tests zones in the draft's order", () => {
     expect(xOf(p, v, 48_000)).toBe(100);
-    expect(zoneAt(p, v, 115, top + 10)).toEqual({ kind: "fade", clip, side: "in" });
-    expect(zoneAt(p, v, 290, top + 10)).toEqual({ kind: "fade", clip, side: "out" });
+    expect(zoneAt(p, v, 115, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "inner" });
+    expect(zoneAt(p, v, 290, top + 10)).toEqual({ kind: "fade", clip, side: "out", part: "inner" });
     expect(zoneAt(p, v, 120, top + 55)).toEqual({ kind: "gain", clip });
     expect(zoneAt(p, v, 103, top + 40)).toEqual({ kind: "trim", clip, side: "start" });
     expect(zoneAt(p, v, 297, top + 40)).toEqual({ kind: "trim", clip, side: "end" });
@@ -39,7 +39,21 @@ describe("smart-tool zones", () => {
   });
   it("reaches a long fade's inner end", () => {
     const q = ok(setFade(p, clip, "in", 24_000)); // 0.5 s = 50 px
-    expect(zoneAt(q, v, 155, top + 10)).toEqual({ kind: "fade", clip, side: "in" });
+    expect(zoneAt(q, v, 155, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "inner" });
+  });
+  it("splits a fade into its outer end, its ramp and its inner end (p. 39)", () => {
+    const q = ok(setFade(p, clip, "in", 24_000)); // 0.5 s = 50 px, x 100 to 150
+    expect(zoneAt(q, v, 102, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "outer" });
+    expect(zoneAt(q, v, 98, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "outer" });
+    expect(zoneAt(q, v, 125, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "body" });
+    expect(zoneAt(q, v, 148, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "inner" });
+    expect(zoneAt(q, v, 298, top + 10)).toEqual({ kind: "fade", clip, side: "out", part: "outer" });
+    // Below the fade band the clip's edge is still the trim.
+    expect(zoneAt(q, v, 102, top + 40)).toEqual({ kind: "trim", clip, side: "start" });
+    // Pulled inwards by 0.2 s, the outer end sits 20 px in; the edge in the band is not the fade.
+    const r = ok(pullFade(q, clip, "in", "outer", 48_000 + 9_600));
+    expect(zoneAt(r, v, 120, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "outer" });
+    expect(zoneAt(r, v, 102, top + 10).kind).not.toBe("fade");
   });
   it("puts the area edge first, on the channels the area covers", () => {
     const w: DeckView = { ...v, area: { from: 48_000 * 2, to: 48_000 * 2.5, first: 0, last: 0 } };

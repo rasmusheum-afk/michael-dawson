@@ -34,6 +34,6 @@ test("the app offers what Chrome needs to install it", async ({ page }) => {
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
   const manifest = await (await page.request.get("http://127.0.0.1:4173/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ name: "Michael Dawson", start_url: "/", display: "standalone" });
-  expect(manifest.icons[0].src).toBe("/icon.svg");
+  expect(manifest.icons[0].src).toBe("/icon.svg?v=segno");
   expect((await page.request.get("http://127.0.0.1:4173/icon.svg")).ok()).toBe(true);
 });

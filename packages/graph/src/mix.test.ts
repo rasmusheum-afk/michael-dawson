@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, setFade, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, setFade, trimEnd, trimStart, type Edit, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { resolveTrack } from "@md/project";
 
@@ -114,6 +114,28 @@ describe("overlaps", () => {
     const steady = peakAt(19_200);
     expect(steady).toBeGreaterThan(0.3);
     for (let c = 40_320; c < 90_000; c += 480) expect(peakAt(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
+  });
+
+  it("a fade pulled inwards is silence and then the ramp, the same bits as the clip trimmed to the ramp", () => {
+    const { p: base, clip, sources } = setup();
+    const offset = ok(setFade(ok(pullFade(base, clip, "in", "outer", 9_600)), clip, "in", 4_800));
+    const trimmed = ok(setFade(ok(trimStart(base, clip, 9_600)), clip, "in", 4_800));
+    const a = renderMix(engine, offset, sources, 0, RATE * 2).l;
+    const b = renderMix(engine, trimmed, sources, 0, RATE * 2).l;
+    expect(bits(a)).toBe(bits(b));
+    expect(Math.max(...a.subarray(0, 9_600).map(Math.abs))).toBe(0);
+  });
+
+  it("a fade-out pulled inwards is the ramp and then silence, the same bits as the clip trimmed to the ramp", () => {
+    const { p: base, clip, sources } = setup();
+    const c = base.tracks[0]!.clips[0]!;
+    const end = c.start + c.length;
+    const offset = ok(setFade(ok(pullFade(base, clip, "out", "outer", end - 9_600)), clip, "out", 4_800));
+    const trimmed = ok(setFade(ok(trimEnd(base, clip, end - 9_600)), clip, "out", 4_800));
+    const a = renderMix(engine, offset, sources, 0, RATE * 2).l;
+    const b = renderMix(engine, trimmed, sources, 0, RATE * 2).l;
+    expect(bits(a)).toBe(bits(b));
+    expect(Math.max(...a.subarray(end - 9_600, end).map(Math.abs))).toBe(0);
   });
 
   it("crossfades a clip with the earlier clip that ends latest, not only its neighbour", () => {

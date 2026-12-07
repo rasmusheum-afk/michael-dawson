@@ -36,7 +36,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "zone:none": { name: "Timeline", does: "Empty space below the channels." },
   "zone:ruler": { name: "Ruler", does: "Click to place the playhead. Double-click fits the session.", keys: ["0 fit"] },
   "zone:area-edge": { name: "Edge of the area", does: "Drag to move the highlighted area's edge.", keys: ["⌘ magnet off while dragging"] },
-  "zone:fade": { name: "Fade handle", does: "Drag to set the fade's length. Fades are shaped so the level never jumps." },
+  "zone:fade": { name: "Fade handle", does: "A fade has three parts. Drag its inner end to set its length, its outer end in either direction, or the ramp itself to slide it. Pulled outwards past the edge, the clip grows; pulled inwards, the fade starts later with silence before it. Fades are shaped so the level never jumps.", tip: "While you drag, the hint line shows where the fade starts and ends, in ms. Fades stay off the grid." },
   "zone:gain": { name: "Clip gain", does: "Drag up or down to change the clip's gain.", keys: ["⌥-click sets 0 dB"], tip: "Within 0.5 dB of 0 it snaps to 0." },
   "zone:trim": { name: "Clip edge", does: "Drag to trim the clip. The audio stays in time; only the edge moves.", keys: ["⌘ magnet off while dragging"] },
   "zone:select": { name: "Upper half of a clip", does: "Click selects the clip. Dragging highlights an area across channels.", keys: ["⇧-click adds to the selection", "⇧-drag selects every clip the area touches"] },

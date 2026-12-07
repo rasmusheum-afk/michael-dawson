@@ -4,7 +4,7 @@ import { sineWav } from "./support/wav.ts";
 // Phase 3, the Deck core (docs/spec/rooms/deck.md): import, waveforms, the smart tool's drags
 // through real pointer events, one named undo step per drag, and refusals that change nothing.
 
-type Clip = { id: string; name: string; start: number; length: number; sourceStart: number; gain: number; fadeIn: number | null; fadeOut: number | null };
+type Clip = { id: string; name: string; start: number; length: number; sourceStart: number; gain: number; fadeIn: number | null; fadeOut: number | null; fadeInOffset: number; fadeOutOffset: number };
 
 async function clips(page: Page): Promise<Clip[][]> {
   return page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { clips: Clip[] }[] } } }).mdSession.project.tracks.map((t) => t.clips));
@@ -137,6 +137,65 @@ test("trims with the audio in time, sets a fade, changes clip gain, and highligh
   expect(keys[0]!.start + keys[0]!.length).toBeLessThan(keys[1]!.start);
   await expect(page.getByTestId("status")).toHaveText("Cut area. ⌘Z undoes.");
   await page.screenshot({ path: "test-results/deck-edits.png" });
+});
+
+test("pulls a fade's ends in either direction and slides its ramp, reading out ms (p. 39)", async ({ page }) => {
+  await importTwo(page);
+  const [[bass]] = (await clips(page)) as [[Clip]];
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const g = await geometry(page, bass.id);
+  const y = box.y + g.top + 10;
+  const ms = (px: number) => Math.round((px / g.pps) * g.rate);
+
+  // A 60 px fade-in from its inner end.
+  await page.mouse.move(box.x + g.x0 + 15, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x0 + 75, y, { steps: 6 });
+  await page.mouse.up();
+  let c = (await clips(page))[0]![0]!;
+  expect(c.fadeIn).toBeGreaterThan(ms(55));
+
+  // The outer end, pulled inwards 30 px: silence and then the ramp, its inner end where it was.
+  const innerBefore = c.fadeInOffset + c.fadeIn!;
+  await page.mouse.move(box.x + g.x0 + 2, y);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/outer end/);
+  await page.mouse.down();
+  await page.mouse.move(box.x + g.x0 + 32, y, { steps: 6 });
+  await expect(page.getByTestId("deck-hint")).toHaveText(/^Fade in · from \d+ ms to \d+ ms, \d+ ms long$/);
+  await page.mouse.up();
+  c = (await clips(page))[0]![0]!;
+  expect(c.fadeInOffset).toBeGreaterThan(ms(25));
+  expect(c.fadeInOffset + c.fadeIn!).toBe(innerBefore);
+  expect([c.start, c.length]).toEqual([bass.start, bass.length]);
+  await expect(page.getByTestId("status")).toHaveText("Fade in · Bass. ⌘Z undoes.");
+
+  // The ramp, slid 20 px later as one piece.
+  const offBefore = c.fadeInOffset;
+  const lenBefore = c.fadeIn!;
+  const mid = g.x0 + ((offBefore + lenBefore / 2) / g.rate) * g.pps;
+  await page.mouse.move(box.x + mid, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + mid + 20, y, { steps: 5 });
+  await page.mouse.up();
+  c = (await clips(page))[0]![0]!;
+  expect(c.fadeIn).toBe(lenBefore);
+  expect(c.fadeInOffset).toBeGreaterThan(offBefore + ms(15));
+
+  // Undo takes the slide back as one step.
+  await page.keyboard.press("Control+z");
+  c = (await clips(page))[0]![0]!;
+  expect([c.fadeInOffset, c.fadeIn]).toEqual([offBefore, lenBefore]);
+
+  // Pulled outwards past a clip with no audio before it: refused, nothing changes.
+  const outer = g.x0 + (c.fadeInOffset / g.rate) * g.pps;
+  await page.mouse.move(box.x + outer + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + outer - 60, y, { steps: 6 });
+  await page.mouse.up();
+  c = (await clips(page))[0]![0]!;
+  expect([c.fadeInOffset, c.fadeIn, c.start]).toEqual([offBefore, lenBefore, bass.start]);
+  await expect(page.getByTestId("status")).toHaveText(/no audio before that point|before zero/);
 });
 
 test("a refusal says why and changes nothing", async ({ page }) => {

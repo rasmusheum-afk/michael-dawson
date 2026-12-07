@@ -3,10 +3,10 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { findClip, moveClips, setClipGainDb, setFade, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { clipEnd, findClip, moveClips, pullFade, setClipGainDb, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { COLUMN_W, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
-import { CURSORS, HINTS, zoneAt, type Zone } from "./zones.ts";
+import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 
 export interface DeckProps {
@@ -40,6 +40,18 @@ interface Drag {
   select?: readonly string[];
 }
 
+const ms = (n: number, rate: number): number => Math.round((n / rate) * 1000);
+
+/** "Fade in · from 0 ms to 250 ms, 250 ms long", measured from the clip's start. */
+export function fadeReadout(c: Clip, side: "in" | "out", rate: number): string {
+  const len = (side === "in" ? c.fadeIn : c.fadeOut) ?? 0;
+  const from = side === "in" ? c.fadeInOffset : c.length - c.fadeOutOffset - len;
+  // Rounded once each, so "from" plus "long" always gives "to".
+  const a = ms(from, rate);
+  const l = ms(len, rate);
+  return `${side === "in" ? "Fade in" : "Fade out"} · from ${a} ms to ${a + l} ms, ${l} ms long`;
+}
+
 const free = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
 
 export function Deck(props: DeckProps) {
@@ -52,6 +64,8 @@ export function Deck(props: DeckProps) {
   const [draftView, setDraftView] = useState<DeckView | null>(null);
   /** The grid line a dragged edge will land on: a dashed ghost line with its bar.beat. */
   const [ghost, setGhost] = useState<number | null>(null);
+  /** What a fade drag reads out in the hint line: where the ramp starts and ends, in ms (p. 39). */
+  const [readout, setReadout] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const project = draft ?? committed;
   const shown = draftView ?? view;
@@ -143,14 +157,20 @@ export function Deck(props: DeckProps) {
       const r = d.edit(p);
       if (r.ok) setDraft(r.project);
     } else if (z.kind === "fade") {
-      // Fades stay free: their values are durations, not positions (p. 21).
+      // Fades stay free: their values are durations, not positions (p. 21). The held part moves
+      // by the pointer's travel, so grabbing never jumps (p. 39).
       const c = findClip(p, z.clip)!.clip;
-      const t = tAt(p, view, x);
-      const len = Math.max(0, z.side === "in" ? t - c.start : c.start + c.length - t);
+      const outer = z.side === "in" ? c.start + c.fadeInOffset : clipEnd(c) - c.fadeOutOffset;
+      const len = (z.side === "in" ? c.fadeIn : c.fadeOut) ?? 0;
+      const inner = z.side === "in" ? outer + len : outer - len;
+      const at = Math.round((z.part === "inner" ? inner : outer) + dt);
       d.label = `${z.side === "in" ? "Fade in" : "Fade out"} · ${c.name}`;
-      d.edit = (q) => setFade(q, z.clip, z.side, len);
+      d.edit = (q) => pullFade(q, z.clip, z.side, z.part, at);
       const r = d.edit(p);
-      if (r.ok) setDraft(r.project);
+      if (r.ok) {
+        setDraft(r.project);
+        setReadout(fadeReadout(findClip(r.project, z.clip)!.clip, z.side, p.rate));
+      } else setReadout(r.reason);
     } else if (z.kind === "gain") {
       const c = findClip(p, z.clip)!.clip;
       const startDb = 20 * Math.log10(c.gain);
@@ -192,6 +212,7 @@ export function Deck(props: DeckProps) {
     setDraft(null);
     setDraftView(null);
     setGhost(null);
+    setReadout(null);
   }
 
   function click(z: Zone, x: number, shift: boolean) {
@@ -205,7 +226,7 @@ export function Deck(props: DeckProps) {
     }
   }
 
-  const hint = HINTS[hover.kind];
+  const hint = readout ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
   const rowsBottom = rowY(project, shown, project.tracks.length);
   return (
     <div style={{ display: "grid", gridTemplateRows: "1fr auto", height: "100%", minHeight: 0 }}>

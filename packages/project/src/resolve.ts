@@ -38,14 +38,20 @@ export function ms(rate: number, milliseconds: number): number {
 }
 
 function joins(a: Clip, b: Clip): boolean {
-  return a.source === b.source && a.start + a.length === b.start && a.sourceStart + a.length === b.sourceStart;
+  return a.fadeOutOffset === 0 && b.fadeInOffset === 0 && a.source === b.source && a.start + a.length === b.start && a.sourceStart + a.length === b.sourceStart;
 }
 
 /** The pieces of one channel, ordered by start (then by clip order, which is fixed). */
 export function resolveTrack(track: Track, rate: number): Piece[] {
   const fade = ms(rate, DEFAULT_FADE_MS);
   const minOverlap = ms(rate, CROSSFADE_MIN_MS);
-  const clips = track.clips.map((c, i) => ({ c, i })).sort((x, y) => x.c.start - y.c.start || x.i - y.i).map((x) => x.c);
+  // A fade offset leaves silence between the clip's edge and its ramp: the piece starts and ends
+  // where the ramps do (p. 39). With no offsets this is the clip itself.
+  const clips = track.clips
+    .map((c, i) => ({ c: c.fadeInOffset === 0 && c.fadeOutOffset === 0 ? c : { ...c, start: (c.start + c.fadeInOffset) as typeof c.start, sourceStart: (c.sourceStart + c.fadeInOffset) as typeof c.sourceStart, length: (c.length - c.fadeInOffset - c.fadeOutOffset) as typeof c.length }, i }))
+    .filter((x) => x.c.length > 0)
+    .sort((x, y) => x.c.start - y.c.start || x.i - y.i)
+    .map((x) => x.c);
   // Fades first, from joins and user settings.
   const fadeIn: number[] = [];
   const fadeOut: number[] = [];
