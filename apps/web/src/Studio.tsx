@@ -4,7 +4,7 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
-import { Deck, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
+import { Deck, Desk, HistoryWindow, MAX_PPS, ROW_H, timeLabel } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
@@ -74,6 +74,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
+      if (s.room === "desk" && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey) {
+        const t = s.project.tracks.find((x) => x.id === s.deskSelected);
+        if (!t) s.say("Select a strip first: click it.", true);
+        else s.setTrack(t.id, e.code === "KeyM" ? { mute: !t.mute } : { solo: !t.solo });
+        e.preventDefault();
+        return;
+      }
+      if (s.room === "desk" && (e.code === "Delete" || e.code === "Backspace")) return;
       switch (e.code) {
         case "Delete":
         case "Backspace":
@@ -121,6 +129,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
       <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
+        <div className="md-room-tabs" role="tablist" aria-label="Rooms">
+          {(["deck", "desk"] as const).map((r) => (
+            <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)}>{r === "deck" ? "Deck" : "Desk"}</button>
+          ))}
+        </div>
         <button className="md-btn md-primary" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
         <button className="md-btn" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
@@ -138,8 +151,24 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         style={{ position: "relative", minHeight: 0 }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); void s.importFiles([...e.dataTransfer.files]); }}
-        aria-label="The Deck"
+        id="md-room"
+        role="tabpanel"
+        aria-label={s.room === "deck" ? "The Deck" : "The Desk"}
       >
+        {s.room === "desk" ? (
+          <Desk
+            project={p}
+            selected={s.deskSelected}
+            windows={s.windows}
+            meters={s.meters}
+            compGain={s.compGain}
+            onSelect={(id) => s.selectStrip(id)}
+            onEdit={(label, edit) => s.edit(label, edit)}
+            onPreview={(q) => s.preview(q)}
+            onWindows={(w) => s.setWindows(w)}
+            onTrack={(id, patch) => s.setTrack(id, patch)}
+          />
+        ) : (
         <Deck
           project={p}
           view={s.view}
@@ -150,6 +179,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}
         />
+        )}
         {s.historyOpen && (
           <HistoryWindow
             entries={s.history.entries}

@@ -1,0 +1,635 @@
+// Module windows on the Desk (docs/spec/rooms/desk.md; pp. 12–13, 40, 42–50). A floating,
+// draggable glass window beside its strip. Header: logo, name, strip chip, bypass, remove, close.
+// Esc closes it. Bodies: Utility (gain), Pan+ (pan, until the full module arrives), the EQ graph
+// and the Compressor curve. Every change is one named step; drags preview and commit on release.
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import {
+  removeModule, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
+  CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
+  type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
+} from "@md/project";
+import type { DeskProps, DeskWindow } from "./Desk.tsx";
+import { Slider } from "./Slider.tsx";
+import { bandDb, fmtDb } from "./taper.ts";
+
+interface WinProps extends DeskProps {
+  readonly win: DeskWindow;
+  readonly track: Track;
+  readonly number: number;
+}
+
+export function ModuleWindow(p: WinProps) {
+  const t = p.track;
+  const m = t.modules.find((x) => x.id === p.win.key) ?? null;
+  const name = p.win.key === "utility" ? "Utility" : p.win.key === "pan" ? "Pan+" : m ? MODULE_NAMES[m.kind] : null;
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [pos, setPos] = useState({ x: p.win.x, y: p.win.y });
+  useEffect(() => box.current?.focus(), []);
+  if (!name) return null;
+  const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
+  const close = () => p.onWindows(p.windows.filter((w) => w !== p.win));
+  const bypass = () => {
+    if (p.win.key === "utility") p.onEdit(`${!off ? "Bypass" : "Unbypass"} · Utility · ${t.name}`, (q) => setUtility(q, t.id, { bypass: !off }));
+    else if (m) p.onEdit(`${!off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`, (q) => setModuleBypass(q, t.id, m.id, !off));
+  };
+  const head = (e: RPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
+  };
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
+  };
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : m?.kind === "eq" ? [214, 68] : [24, 78];
+  return (
+    <div
+      ref={box}
+      className={`md-win md-lv md-glass${off ? " md-off" : ""}`}
+      style={{ left: pos.x, top: pos.y, ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
+      role="dialog"
+      aria-label={`${name}, channel ${p.number} ${t.name}`}
+      tabIndex={-1}
+      onKeyDown={key}
+      onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
+    >
+      <header
+        onPointerDown={head}
+        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
+        onPointerUp={() => (drag.current = null)}
+      >
+        <b>{name}</b>
+        <span className="md-chip">{p.number} · {t.name}</span>
+        <span style={{ flex: 1 }} />
+        {p.win.key !== "pan" && (
+          <button className="md-wb" aria-pressed={off} aria-label={off ? `Switch ${name} back on` : `Bypass ${name}`} title="Bypass (⌥-click the tile)" onClick={bypass}>{off ? "Bypassed" : "On"}</button>
+        )}
+        {m && (
+          <button className="md-wb" aria-label={`Remove ${name}`} title="Remove (Delete on the tile)" onClick={() => {
+            p.onEdit(`Remove · ${name} · ${t.name}`, (q) => removeModule(q, t.id, m.id));
+            close();
+          }}>Remove</button>
+        )}
+        <button className="md-wb" aria-label={`Close ${name}`} title="Close (Esc)" onClick={close}>×</button>
+      </header>
+      <div className="md-wbody">
+        {p.win.key === "utility" && <UtilityBody {...p} />}
+        {p.win.key === "pan" && <PanBody {...p} />}
+        {m?.kind === "eq" && <EqBody {...p} m={m} />}
+        {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
+      </div>
+    </div>
+  );
+}
+
+function preview(p: WinProps, r: ReturnType<typeof setPan>): void {
+  if (r.ok) p.onPreview(r.project);
+}
+
+function UtilityBody(p: WinProps) {
+  const t = p.track;
+  const [live, setLive] = useState<number | null>(null);
+  const v = live ?? t.utility.db;
+  return (
+    <div className="md-row">
+      <span className="md-lbl">Gain</span>
+      <Slider
+        className="md-hbar"
+        label={`Utility gain, ${t.name}`}
+        value={v}
+        min={UTILITY_MIN_DB}
+        max={UTILITY_MAX_DB}
+        step={0.5}
+        fine={0.1}
+        neutral={0}
+        text={(x) => `${fmtDb(x)} dB`}
+        onPreview={(x) => { setLive(x); if (x === null) p.onPreview(null); else preview(p, setUtility(p.project, t.id, { db: x })); }}
+        onCommit={(x) => p.onEdit(`Utility · ${t.name}`, (q) => setUtility(q, t.id, { db: x }))}
+      ><i /></Slider>
+      <output className="md-val">{fmtDb(v)} dB</output>
+    </div>
+  );
+}
+
+function PanBody(p: WinProps) {
+  const t = p.track;
+  const [live, setLive] = useState<number | null>(null);
+  const v = live ?? t.pan;
+  const text = (x: number) => (Math.abs(x) < 0.005 ? "Centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
+  return (
+    <div className="md-row">
+      <span className="md-lbl">Pan</span>
+      <Slider
+        className="md-hbar md-centred"
+        label={`Pan, ${t.name}`}
+        value={v}
+        min={-1}
+        max={1}
+        step={0.05}
+        fine={0.01}
+        neutral={0}
+        text={text}
+        onPreview={(x) => { setLive(x); if (x === null) p.onPreview(null); else preview(p, setPan(p.project, t.id, x)); }}
+        onCommit={(x) => p.onEdit(`Pan · ${t.name}`, (q) => setPan(q, t.id, x))}
+      ><i /></Slider>
+      <output className="md-val">{text(v)}</output>
+    </div>
+  );
+}
+
+/** Read colours from CSS variables on every redraw (CLAUDE.md, interface rules). */
+function paintSetup(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number; v: (n: string) => string } | null {
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth;
+  const h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(c);
+  return { g, w, h, v: (n) => css.getPropertyValue(n).trim() };
+}
+
+// ---- EQ (pp. 42–47): add a point, drag it; everything else only for the selected point. ----
+
+const KINDS: readonly [BandKind, string][] = [["peaking", "Bell"], ["lowshelf", "Low shelf"], ["highshelf", "High shelf"], ["highpass", "High-pass"], ["lowpass", "Low-pass"]];
+
+function EqBody(p: WinProps & { m: EqModule }) {
+  const t = p.track;
+  const rate = p.project.rate;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [draft, setDraft] = useState<readonly EqBand[] | null>(null);
+  const drag = useRef<{ i: number; fx: number; gy: number; x0: number; y0: number; moved: boolean } | null>(null);
+  const wheelTimer = useRef(0);
+  const bands = draft ?? p.m.bands;
+  const W = 420;
+  const H = 210;
+  const lx = (f: number) => (Math.log(f / EQ_MIN_HZ) / Math.log(EQ_MAX_HZ / EQ_MIN_HZ)) * W;
+  const fx = (x: number) => EQ_MIN_HZ * (EQ_MAX_HZ / EQ_MIN_HZ) ** (x / W);
+  const gy = (db: number) => H / 2 - (db / EQ_MAX_DB) * (H / 2 - 8);
+  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 8)) * EQ_MAX_DB;
+  const total = (f: number) => bands.reduce((s, b) => (b.on ? s + bandDb(b, f, rate) : s), 0);
+  const label = (b: EqBand) => `${KINDS.find((k) => k[0] === b.kind)?.[1]} at ${b.freq < 1000 ? `${Math.round(b.freq)} Hz` : `${(b.freq / 1000).toFixed(2)} kHz`}${b.kind === "peaking" || b.kind.endsWith("shelf") ? `, ${fmtDb(b.gainDb)} dB` : ""}, Q ${b.q.toFixed(2)}`;
+
+  useEffect(() => {
+    const c = canvas.current;
+    const s = c && paintSetup(c);
+    if (!s) return;
+    const { g, v } = s;
+    g.strokeStyle = v("--md-line");
+    g.lineWidth = 1;
+    for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+      g.beginPath();
+      g.moveTo(lx(f) + 0.5, 0);
+      g.lineTo(lx(f) + 0.5, H);
+      g.stroke();
+    }
+    for (const d of [-12, -6, 0, 6, 12]) {
+      g.beginPath();
+      g.moveTo(0, gy(d) + 0.5);
+      g.lineTo(W, gy(d) + 0.5);
+      g.stroke();
+    }
+    g.fillStyle = v("--md-text-3");
+    g.font = `10px ${v("--md-mono")}`;
+    for (const [f, l] of [[100, "100"], [1000, "1k"], [10000, "10k"]] as const) g.fillText(l, lx(f) + 3, H - 4);
+    if (sel !== null && bands[sel]) {
+      const b = bands[sel]!;
+      g.fillStyle = v("--md-blue");
+      g.globalAlpha = 0.18;
+      g.beginPath();
+      g.moveTo(0, gy(0));
+      for (let x = 0; x <= W; x += 2) g.lineTo(x, gy(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, bandDb(b, fx(x), rate)))));
+      g.lineTo(W, gy(0));
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = p.m.bypass ? v("--md-text-3") : v("--md-orange");
+    g.lineWidth = 2;
+    g.setLineDash(p.m.bypass ? [4, 4] : []);
+    g.beginPath();
+    for (let x = 0; x <= W; x += 2) {
+      const y = gy(Math.max(-EQ_MAX_DB - 2, Math.min(EQ_MAX_DB + 2, total(fx(x)))));
+      if (x === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+    g.setLineDash([]);
+    bands.forEach((b, i) => {
+      const y = b.kind === "peaking" || b.kind.endsWith("shelf") ? gy(b.gainDb) : gy(0);
+      g.beginPath();
+      g.arc(lx(b.freq), y, i === sel ? 7 : 5.5, 0, Math.PI * 2);
+      g.fillStyle = b.on ? v("--md-text") : v("--md-surface-3");
+      g.fill();
+      g.strokeStyle = i === sel ? v("--md-blue") : v("--md-bg");
+      g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = v("--md-bg");
+      g.font = `600 8px ${v("--md-mono")}`;
+      g.fillText(String(i + 1), lx(b.freq) - 2.5, y + 3);
+    });
+  });
+
+  const commit = (next: readonly EqBand[], what: string) => p.onEdit(`EQ ${what} · ${t.name}`, (q) => setEqBands(q, t.id, p.m.id, next));
+  const hit = (x: number, y: number) => bands.findIndex((b) => Math.hypot(lx(b.freq) - x, (b.kind === "peaking" || b.kind.endsWith("shelf") ? gy(b.gainDb) : gy(0)) - y) < 9);
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.current!.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H] as const;
+  };
+  const clampBand = (b: EqBand): EqBand => ({ ...b, freq: Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, b.freq)), gainDb: Math.round(Math.min(EQ_MAX_DB, Math.max(-EQ_MAX_DB, b.gainDb)) * 10) / 10 });
+
+  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const [x, y] = at(e);
+    const i = hit(x, y);
+    e.currentTarget.focus();
+    if (i < 0) return setSel(null);
+    setSel(i);
+    if (e.altKey) {
+      commit(bands.filter((_, k) => k !== i), "remove point");
+      setSel(null);
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { i, fx: lx(bands[i]!.freq), gy: gy(bands[i]!.gainDb), x0: x, y0: y, moved: false };
+  };
+  const move = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const [x, y] = at(e);
+    const k = e.altKey ? 0.2 : 1;
+    const b = bands[d.i]!;
+    const next = bands.slice();
+    next[d.i] = clampBand({ ...b, freq: Math.round(fx(d.fx + (x - d.x0) * k)), gainDb: yg(d.gy + (y - d.y0) * k) });
+    d.moved = true;
+    setDraft(next);
+    const r = setEqBands(p.project, t.id, p.m.id, next);
+    if (r.ok) p.onPreview(r.project);
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    p.onPreview(null);
+    if (d?.moved && draft) commit(draft, "point");
+    setDraft(null);
+  };
+  const dbl = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const [x, y] = at(e);
+    if (hit(x, y) >= 0) return;
+    if (bands.length >= EQ_MAX_BANDS) return p.onEdit("EQ add point", () => ({ ok: false, reason: `An EQ holds at most ${EQ_MAX_BANDS} points.` }));
+    commit([...bands, clampBand({ kind: "peaking", freq: Math.round(fx(x)), q: 1, gainDb: yg(y), on: true })], "add point");
+    setSel(bands.length);
+  };
+  const wheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const [x, y] = at(e);
+    const i = hit(x, y);
+    if (i < 0) return;
+    const next = bands.slice();
+    const b = next[i]!;
+    next[i] = { ...b, q: Math.round(Math.min(18, Math.max(0.1, b.q * (e.deltaY > 0 ? 0.92 : 1.087) ** (e.shiftKey ? 0.25 : 1))) * 100) / 100 };
+    setSel(i);
+    setDraft(next);
+    const r = setEqBands(p.project, t.id, p.m.id, next);
+    if (r.ok) p.onPreview(r.project);
+    window.clearTimeout(wheelTimer.current);
+    wheelTimer.current = window.setTimeout(() => {
+      p.onPreview(null);
+      commit(next, "width");
+      setDraft(null);
+    }, 400);
+  };
+  const keys = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    if (sel === null || !bands[sel]) return;
+    const b = bands[sel]!;
+    let nb: EqBand | null = null;
+    const fine = e.altKey ? 0.2 : 1;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      e.stopPropagation();
+      commit(bands.filter((_, k) => k !== sel), "remove point");
+      setSel(null);
+      return;
+    }
+    if (e.key === "ArrowUp") nb = { ...b, gainDb: b.gainDb + 0.5 * fine };
+    if (e.key === "ArrowDown") nb = { ...b, gainDb: b.gainDb - 0.5 * fine };
+    if (e.key === "ArrowRight") nb = { ...b, freq: Math.round(b.freq * 2 ** (fine / 12)) };
+    if (e.key === "ArrowLeft") nb = { ...b, freq: Math.round(b.freq / 2 ** (fine / 12)) };
+    if (!nb) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = bands.slice();
+    next[sel] = clampBand(nb);
+    commit(next, "point");
+  };
+
+  const b = sel !== null ? bands[sel] : undefined;
+  const set = (patch: Partial<EqBand>) => {
+    if (sel === null || !b) return;
+    const next = bands.slice();
+    next[sel] = { ...b, ...patch };
+    commit(next, "point");
+  };
+  return (
+    <div>
+      <canvas
+        ref={canvas}
+        className="md-graph"
+        style={{ width: W, height: H }}
+        tabIndex={0}
+        role="img"
+        aria-label={`EQ graph. ${bands.length === 0 ? "No points." : bands.map((x, i) => `Point ${i + 1}: ${label(x)}${x.on ? "" : " (off)"}`).join(". ")}`}
+        data-guide="eq-graph"
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onDoubleClick={dbl}
+        onWheel={wheel}
+        onKeyDown={keys}
+      />
+      <div className="md-panel" aria-live="polite">
+        {!b ? (
+          <span className="md-hint">{bands.length === 0 ? "Double-click the graph to add a point." : "Drag a point to move it, scroll over it to change its width."}</span>
+        ) : (
+          <>
+            <label>Shape <select value={b.kind} onChange={(e) => set({ kind: e.target.value as BandKind })}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <NumberField label="Frequency" unit="Hz" value={b.freq} min={EQ_MIN_HZ} max={EQ_MAX_HZ} onCommit={(v) => set({ freq: Math.round(v) })} />
+            <NumberField label="Gain" unit="dB" value={b.gainDb} min={-EQ_MAX_DB} max={EQ_MAX_DB} onCommit={(v) => set({ gainDb: v })} />
+            <NumberField label="Q" unit="" value={b.q} min={0.1} max={18} onCommit={(v) => set({ q: v })} />
+            <button className="md-wb" aria-pressed={b.on} onClick={() => set({ on: !b.on })}>{b.on ? "Point on" : "Point off"}</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NumberField({ label, unit, value, min, max, onCommit }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void }) {
+  return (
+    <label>
+      {label}{" "}
+      <input
+        key={value}
+        type="number"
+        defaultValue={Number(value.toFixed(2))}
+        min={min}
+        max={max}
+        step="any"
+        aria-label={`${label}${unit ? ` in ${unit}` : ""}`}
+        onBlur={(e) => {
+          const v = Number(e.currentTarget.value);
+          if (Number.isFinite(v) && v !== value) onCommit(Math.min(max, Math.max(min, v)));
+        }}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      />{unit && ` ${unit}`}
+    </label>
+  );
+}
+
+// ---- Compressor (pp. 48–50): one curve, labelled in plain words by what each stretch does. ----
+
+/** What a stretch of the curve does, from its slope and where it sits (p. 48). */
+export function zoneOf(a: CurveNode, b: CurveNode): { name: string; colour: string } {
+  const slope = (b.out - a.out) / (b.in - a.in);
+  const mid = (a.out + b.out) / 2 - (a.in + b.in) / 2;
+  if (Math.abs(slope - 1) < 0.02 && Math.abs(mid) < 0.25) return { name: "No change", colour: "--md-text-3" };
+  if (mid > 0.25 && slope <= 1.02) return { name: "Lift", colour: "--md-blue" };
+  if (slope < 0.12) return { name: "Limiter", colour: "--md-red" };
+  if (slope < 1) return { name: "Compressor", colour: "--md-amber" };
+  if (slope > 3) return { name: "Gate", colour: "--md-purple" };
+  return { name: "Expander", colour: "--md-teal" };
+}
+
+function ratio(a: CurveNode, b: CurveNode): string {
+  const s = (b.out - a.out) / (b.in - a.in);
+  if (s <= 0.001) return "∞:1";
+  return s < 1 ? `${(1 / s).toFixed(1)}:1` : `1:${s.toFixed(1)}`;
+}
+
+function CompBody(p: WinProps & { m: CompModule; index: number }) {
+  const t = p.track;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [draft, setDraft] = useState<readonly CurveNode[] | null>(null);
+  const drag = useRef<{ i: number; moved: boolean } | null>(null);
+  const nodes = draft ?? p.m.nodes;
+  const S = 260;
+  const PAD = 8;
+  const span = CURVE_MAX - CURVE_MIN;
+  const px = (db: number) => PAD + ((db - CURVE_MIN) / span) * (S - 2 * PAD);
+  const py = (db: number) => S - PAD - ((db - CURVE_MIN) / span) * (S - 2 * PAD);
+  const dx = (x: number) => CURVE_MIN + ((x - PAD) / (S - 2 * PAD)) * span;
+  const dy = (y: number) => CURVE_MIN + ((S - PAD - y) / (S - 2 * PAD)) * span;
+  const gain = p.compGain(t.id, p.index);
+
+  useEffect(() => {
+    const c = canvas.current;
+    const s = c && paintSetup(c);
+    if (!s) return;
+    const { g, v } = s;
+    g.strokeStyle = v("--md-line");
+    g.lineWidth = 1;
+    for (let d = CURVE_MIN; d <= CURVE_MAX; d += 10) {
+      g.beginPath();
+      g.moveTo(px(d) + 0.5, PAD);
+      g.lineTo(px(d) + 0.5, S - PAD);
+      g.moveTo(PAD, py(d) + 0.5);
+      g.lineTo(S - PAD, py(d) + 0.5);
+      g.stroke();
+    }
+    // The diagonal: no change. Dotted target lines at −23 and −14 LUFS (p. 49).
+    g.setLineDash([4, 4]);
+    g.strokeStyle = v("--md-text-3");
+    g.beginPath();
+    g.moveTo(px(CURVE_MIN), py(CURVE_MIN));
+    g.lineTo(px(CURVE_MAX), py(CURVE_MAX));
+    g.stroke();
+    g.setLineDash([1, 4]);
+    for (const d of [-23, -14]) {
+      g.beginPath();
+      g.moveTo(px(d), PAD);
+      g.lineTo(px(d), S - PAD);
+      g.stroke();
+    }
+    g.setLineDash([]);
+    g.font = `10px ${v("--md-mono")}`;
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1]!;
+      const b = nodes[i]!;
+      const z = zoneOf(a, b);
+      // The shaded area between the curve and the diagonal; lift is dotted, not hatched.
+      g.fillStyle = v(z.colour);
+      g.globalAlpha = 0.16;
+      g.beginPath();
+      g.moveTo(px(a.in), py(a.in));
+      g.lineTo(px(a.in), py(a.out));
+      g.lineTo(px(b.in), py(b.out));
+      g.lineTo(px(b.in), py(b.in));
+      g.fill();
+      g.globalAlpha = 1;
+      g.strokeStyle = v(z.colour);
+      g.lineWidth = 2.5;
+      g.setLineDash(z.name === "Lift" ? [2, 3] : z.name === "No change" ? [6, 3] : []);
+      g.beginPath();
+      g.moveTo(px(a.in), py(a.out));
+      g.lineTo(px(b.in), py(b.out));
+      g.stroke();
+      g.setLineDash([]);
+      if (px(b.in) - px(a.in) > 50 && z.name !== "No change") {
+        g.fillStyle = v(z.colour);
+        g.fillText(z.name, (px(a.in) + px(b.in)) / 2 - 24, (py(a.out) + py(b.out)) / 2 - 8);
+      }
+    }
+    nodes.forEach((n, i) => {
+      g.beginPath();
+      if (i === 0 || i === nodes.length - 1) g.rect(px(n.in) - 5, py(n.out) - 5, 10, 10);
+      else g.arc(px(n.in), py(n.out), i === sel ? 7 : 5.5, 0, Math.PI * 2);
+      g.fillStyle = v("--md-text");
+      g.fill();
+      g.strokeStyle = i === sel ? v("--md-blue") : v("--md-bg");
+      g.lineWidth = 2;
+      g.stroke();
+    });
+  });
+
+  const commit = (next: readonly CurveNode[], what: string) => p.onEdit(`Compressor ${what} · ${t.name}`, (q) => setCurve(q, t.id, p.m.id, next));
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.current!.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * S, ((e.clientY - r.top) / r.height) * S] as const;
+  };
+  const hit = (x: number, y: number) => nodes.findIndex((n) => Math.hypot(px(n.in) - x, py(n.out) - y) < 9);
+  const round = (v: number) => Math.round(v * 10) / 10;
+  /** A node stays between its neighbours and keeps the curve rising; anchors move only up and down. */
+  const place = (list: readonly CurveNode[], i: number, inDb: number, outDb: number): CurveNode[] => {
+    const next = list.slice();
+    const prev = list[i - 1];
+    const after = list[i + 1];
+    const end = i === 0 || i === list.length - 1;
+    const ni = end ? list[i]!.in : round(Math.min((after?.in ?? CURVE_MAX) - 0.5, Math.max((prev?.in ?? CURVE_MIN) + 0.5, inDb)));
+    const no = round(Math.min(after?.out ?? CURVE_MAX + 30, Math.max(prev?.out ?? CURVE_MIN - 30, outDb)));
+    next[i] = { in: ni, out: no };
+    return next;
+  };
+
+  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const [x, y] = at(e);
+    const i = hit(x, y);
+    e.currentTarget.focus();
+    if (i < 0) return setSel(null);
+    setSel(i);
+    if (e.altKey && i > 0 && i < nodes.length - 1) {
+      commit(nodes.filter((_, k) => k !== i), "remove point");
+      setSel(null);
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { i, moved: false };
+  };
+  const move = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const [x, y] = at(e);
+    const next = place(nodes, d.i, dx(x), dy(y));
+    d.moved = true;
+    setDraft(next);
+    const r = setCurve(p.project, t.id, p.m.id, next);
+    if (r.ok) p.onPreview(r.project);
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    p.onPreview(null);
+    if (d?.moved && draft) commit(draft, "point");
+    setDraft(null);
+  };
+  const dbl = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const [x, y] = at(e);
+    const i = hit(x, y);
+    if (i > 0 && i < nodes.length - 1) {
+      // Double-click a point to snap it back onto the diagonal (p. 49).
+      const n = nodes[i]!;
+      return commit(place(nodes, i, n.in, n.in), "point to diagonal");
+    }
+    if (i >= 0) return;
+    if (nodes.length >= CURVE_MAX_NODES) return p.onEdit("Compressor add point", () => ({ ok: false, reason: `The curve holds at most ${CURVE_MAX_NODES} points.` }));
+    const inDb = round(dx(x));
+    const k = nodes.findIndex((n) => n.in > inDb);
+    if (k <= 0 || inDb - nodes[k - 1]!.in < 0.5 || nodes[k]!.in - inDb < 0.5) return;
+    const withNode = [...nodes.slice(0, k), { in: inDb, out: nodes[k - 1]!.out }, ...nodes.slice(k)];
+    commit(place(withNode, k, inDb, dy(y)), "add point");
+    setSel(k);
+  };
+  const keys = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    if (sel === null || !nodes[sel]) return;
+    const n = nodes[sel]!;
+    const s = e.altKey ? 0.1 : 1;
+    let next: CurveNode[] | null = null;
+    if ((e.key === "Delete" || e.key === "Backspace") && sel > 0 && sel < nodes.length - 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      commit(nodes.filter((_, k) => k !== sel), "remove point");
+      setSel(null);
+      return;
+    }
+    if (e.key === "ArrowUp") next = place(nodes, sel, n.in, n.out + s);
+    if (e.key === "ArrowDown") next = place(nodes, sel, n.in, n.out - s);
+    if (e.key === "ArrowRight") next = place(nodes, sel, n.in + s, n.out);
+    if (e.key === "ArrowLeft") next = place(nodes, sel, n.in - s, n.out);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    commit(next, "point");
+  };
+
+  const describe = nodes.slice(1).map((b, i) => `${zoneOf(nodes[i]!, b).name} from ${nodes[i]!.in} to ${b.in} LUFS, ${ratio(nodes[i]!, b)}`).join("; ");
+  const n = sel !== null ? nodes[sel] : undefined;
+  return (
+    <div className="md-comp">
+      <div>
+        <label className="md-axis">Input:{" "}
+          <select value={p.m.measure} aria-label="What the input axis measures" onChange={(e) => p.onEdit(`Compressor measure · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { measure: e.target.value as CompModule["measure"] }))}>
+            <option value="momentary">Loudness (momentary)</option>
+            <option value="short-term">Loudness (short-term)</option>
+          </select>
+        </label>
+        <canvas
+          ref={canvas}
+          className="md-graph"
+          style={{ width: S, height: S }}
+          tabIndex={0}
+          role="img"
+          aria-label={`Compressor curve, input against output in LUFS. ${describe}.`}
+          data-guide="comp-curve"
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onDoubleClick={dbl}
+          onKeyDown={keys}
+        />
+      </div>
+      <div className="md-side">
+        <div className="md-gr" data-testid="gain-change" aria-label={`Gain change ${fmtDb(gain)} dB`}>
+          <span className="md-lbl">Gain change</span>
+          <b>{fmtDb(gain)} dB</b>
+        </div>
+        <div className="md-panel md-col" aria-live="polite">
+          {n ? (
+            <span>{sel === 0 || sel === nodes.length - 1 ? "End point" : "Point"}: {n.in} in, {n.out} out, {fmtDb(n.out - n.in)} dB{sel! > 0 ? `, ${ratio(nodes[sel! - 1]!, n)}, ${zoneOf(nodes[sel! - 1]!, n).name}` : ""}</span>
+          ) : (
+            <span className="md-hint">Double-click to add a point.</span>
+          )}
+        </div>
+        <NumberField label="Attack" unit="ms" value={p.m.attackMs} min={0} max={500} onCommit={(v) => p.onEdit(`Compressor attack · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { attackMs: v }))} />
+        <NumberField label="Release" unit="ms" value={p.m.releaseMs} min={1} max={5000} onCommit={(v) => p.onEdit(`Compressor release · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { releaseMs: v }))} />
+        <NumberField label="Output" unit="dB" value={p.m.outDb} min={-24} max={24} onCommit={(v) => p.onEdit(`Compressor output · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { outDb: v }))} />
+      </div>
+    </div>
+  );
+}
+

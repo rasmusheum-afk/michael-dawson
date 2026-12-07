@@ -4,3 +4,4 @@ export const PACKAGE = "graph" as const;
 export * from "./key.ts";
 export * from "./graph.ts";
 export * from "./mix.ts";
+export * from "./chains.ts";

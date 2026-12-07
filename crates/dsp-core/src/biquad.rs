@@ -86,6 +86,17 @@ pub struct State {
 }
 
 impl State {
+    /// Filter one sample in f64.
+    #[inline]
+    pub fn step(&mut self, c: &Coeffs, x: f64) -> f64 {
+        let y = c.b0 * x + c.b1 * self.x1 + c.b2 * self.x2 - c.a1 * self.y1 - c.a2 * self.y2;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
+        y
+    }
+
     pub fn process(&mut self, c: &Coeffs, buf: &mut [f32]) {
         for s in buf.iter_mut() {
             let x = *s as f64;

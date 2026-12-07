@@ -6,3 +6,6 @@ export { Deck, type DeckProps } from "./deck/Deck.tsx";
 export * from "./deck/geometry.ts";
 export { zoneAt, type Zone } from "./deck/zones.ts";
 export { HistoryWindow, type HistoryWindowProps } from "./history/HistoryWindow.tsx";
+export { Desk, type DeskProps, type DeskWindow } from "./desk/Desk.tsx";
+export { zoneOf } from "./desk/windows.tsx";
+export * from "./desk/taper.ts";

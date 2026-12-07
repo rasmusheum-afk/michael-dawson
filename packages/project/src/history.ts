@@ -19,7 +19,7 @@ const PATTERNS: readonly [RegExp, Category][] = [
   [/^(Magic crossfade|Crossfade|Edge to edge)/, "Crossfades"],
   [/^(Snap|Quantize|Sync|Conform|Grid|Slip)/, "Timing"],
   [/^Take/, "Takes"],
-  [/^(Fade|Clip gain|Gain|Normalize|Mute|Solo)/, "Fades & level"],
+  [/^(Fade|Clip gain|Gain|Normalize|Mute|Unmute|Solo|Unsolo|Fader|Utility)/, "Fades & level"],
   [/^(Make set|Break set|Set|Group)/, "Groups"],
 ];
 

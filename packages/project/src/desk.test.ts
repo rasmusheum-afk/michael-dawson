@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { addChannel, addModule, dbToGain, gainToDb, History, moveModule, removeChannel, removeModule, renameChannel, setCurve, setEqBands, setFaderDb, setModuleBypass, setPan, setUtility, createProject, type Edit, type Project } from "./index.ts";
+
+function ok(e: Edit): Project {
+  if (!e.ok) throw new Error(e.reason);
+  return e.project;
+}
+
+function strip() {
+  const a = addChannel(createProject(48_000));
+  return { p: ok(a), t: a.ok ? a.id! : "" };
+}
+
+describe("Desk edits", () => {
+  it("adds modules at the drawn default position: EQ before the compressor", () => {
+    const { p, t } = strip();
+    const c = addModule(p, t, "comp");
+    const e = addModule(ok(c), t, "eq");
+    expect(ok(e).tracks[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
+  });
+
+  it("moving a module is one step and undo restores the exact chain", () => {
+    const { p, t } = strip();
+    const h = new History(p);
+    let eq = "";
+    h.apply("Add EQ", (q) => { const r = addModule(q, t, "eq"); eq = r.ok ? r.id! : ""; return r; }, 0);
+    h.apply("Add Compressor", (q) => addModule(q, t, "comp"), 0);
+    const before = h.project.tracks[0]!.modules;
+    expect(h.apply("Move EQ", (q) => moveModule(q, t, eq, 1), 0).ok).toBe(true);
+    expect(h.project.tracks[0]!.modules.map((m) => m.kind)).toEqual(["comp", "eq"]);
+    h.undo();
+    expect(h.project.tracks[0]!.modules).toBe(before);
+  });
+
+  it("refuses with a reason and changes nothing", () => {
+    const { p, t } = strip();
+    for (const r of [setFaderDb(p, t, 9), setPan(p, t, 2), setUtility(p, t, { db: 40 }), renameChannel(p, t, "  "), setFaderDb(p, "nope", 0)]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason.length).toBeGreaterThan(10);
+    }
+    const c = addModule(p, t, "comp");
+    const q = ok(c);
+    const id = c.ok ? c.id! : "";
+    expect(setCurve(q, t, id, [{ in: -60, out: -60 }, { in: -20, out: -10 }, { in: 0, out: -20 }]).ok).toBe(false); // falling
+    expect(setCurve(q, t, id, [{ in: -50, out: -50 }, { in: 0, out: 0 }]).ok).toBe(false); // anchor moved
+    expect(setEqBands(q, t, id, []).ok).toBe(false); // not an EQ
+  });
+
+  it("the fader maps the bottom to off and keeps dB round trips", () => {
+    expect(dbToGain(-80)).toBe(0);
+    expect(gainToDb(dbToGain(-6))).toBeCloseTo(-6, 10);
+    const { p, t } = strip();
+    expect(ok(setFaderDb(ok(setFaderDb(p, t, -10)), t, 0)).tracks[0]!.gain).toBe(1);
+  });
+
+  it("bypass, remove, rename and remove strip are each one named step", () => {
+    const { p, t } = strip();
+    const h = new History(p);
+    let id = "";
+    h.apply("Add EQ", (q) => { const r = addModule(q, t, "eq"); id = r.ok ? r.id! : ""; return r; }, 0);
+    expect(h.apply("Bypass · EQ", (q) => setModuleBypass(q, t, id, true), 0).ok).toBe(true);
+    expect(h.apply("Remove · EQ", (q) => removeModule(q, t, id), 0).ok).toBe(true);
+    expect(h.apply("Rename · Bass", (q) => renameChannel(q, t, "Bass"), 0).ok).toBe(true);
+    expect(h.apply("Pan · Bass", (q) => setPan(q, t, -0.5), 0).ok).toBe(true);
+    expect(h.apply("Remove strip · Bass", (q) => removeChannel(q, t), 0).ok).toBe(true);
+    expect(h.project.tracks).toHaveLength(0);
+    for (let i = 0; i < 5; i++) h.undo();
+    expect(h.project.tracks[0]!.modules[0]!.bypass).toBe(false);
+  });
+});

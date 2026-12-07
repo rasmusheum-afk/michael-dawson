@@ -33,6 +33,46 @@ export interface Clip {
   readonly fadeOut: Samples | null;
 }
 
+/** The EQ's band shapes (p. 42; one band engine shared with the Master EQ). */
+export type BandKind = "lowpass" | "highpass" | "peaking" | "lowshelf" | "highshelf";
+
+export interface EqBand {
+  readonly kind: BandKind;
+  readonly freq: number;
+  readonly q: number;
+  readonly gainDb: number;
+  readonly on: boolean;
+}
+
+export interface EqModule {
+  readonly id: string;
+  readonly kind: "eq";
+  readonly bypass: boolean;
+  readonly bands: readonly EqBand[];
+}
+
+/** One node of the compressor's curve: input level to output level, in LUFS (p. 48). */
+export interface CurveNode {
+  readonly in: number;
+  readonly out: number;
+}
+
+export interface CompModule {
+  readonly id: string;
+  readonly kind: "comp";
+  readonly bypass: boolean;
+  /** Sorted by input; the first and last are the fixed end anchors (p. 49). */
+  readonly nodes: readonly CurveNode[];
+  readonly attackMs: number;
+  readonly releaseMs: number;
+  readonly outDb: number;
+  /** What the input axis measures (p. 49): momentary (400 ms) or short-term (3 s) loudness. */
+  readonly measure: "momentary" | "short-term";
+}
+
+/** An added module on a strip. Utility, Send and Pan+ are fixed tiles, not entries here. */
+export type Module = EqModule | CompModule;
+
 export interface Track {
   readonly id: string;
   readonly name: string;
@@ -42,6 +82,10 @@ export interface Track {
   readonly pan: number;
   readonly mute: boolean;
   readonly solo: boolean;
+  /** The fixed first tile: the strip's input trim (pp. 12–13, 40). */
+  readonly utility: { readonly db: number; readonly bypass: boolean };
+  /** Added modules in signal order; the owner's decision lets them be reordered. */
+  readonly modules: readonly Module[];
   readonly clips: readonly Clip[];
 }
 

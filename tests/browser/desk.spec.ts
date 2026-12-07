@@ -1,0 +1,196 @@
+import { expect, test, type Page } from "@playwright/test";
+import { sineWav } from "./support/wav.ts";
+
+// Phase 3, the Desk (docs/spec/rooms/desk.md): strips, the fader, Utility, module tiles and their
+// windows, driven with real pointer and key events. Every change is one named undo step.
+
+type T = { id: string; name: string; gain: number; pan: number; mute: boolean; solo: boolean; utility: { db: number; bypass: boolean }; modules: { id: string; kind: string; bypass: boolean; bands?: unknown[]; nodes?: { in: number; out: number }[] }[] };
+
+async function tracks(page: Page): Promise<T[]> {
+  return page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: T[] } } }).mdSession.project.tracks);
+}
+
+async function undoLabel(page: Page): Promise<string | null> {
+  return page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+  });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await expect(page.getByRole("tabpanel", { name: "The Desk" })).toBeVisible();
+});
+
+test("adds a strip from the ghost, opens a module window, bypasses with ⌥-click and removes it", async ({ page }) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  await expect(page.getByRole("listitem", { name: "Channel 1, Channel 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Add module to Channel 1" }).click();
+  await page.getByRole("menuitem", { name: "Compressor" }).click();
+  await page.getByRole("button", { name: "Add module to Channel 1" }).click();
+  await page.getByRole("menuitem", { name: "EQ" }).click();
+  // The EQ drops at its drawn default position, before the compressor.
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
+
+  await page.getByRole("button", { name: "Compressor, Channel 1" }).click();
+  const win = page.getByRole("dialog", { name: "Compressor, channel 1 Channel 1" });
+  await expect(win).toBeVisible();
+  await expect(page.getByRole("button", { name: "Compressor, Channel 1" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.keyboard.down("Alt");
+  await page.getByRole("button", { name: "Compressor, Channel 1" }).click();
+  await page.keyboard.up("Alt");
+  expect((await tracks(page))[0]!.modules[1]!.bypass).toBe(true);
+  expect(await undoLabel(page)).toBe("Bypass · Compressor · Channel 1");
+  await expect(page.getByRole("button", { name: "Compressor, bypassed, Channel 1" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await tracks(page))[0]!.modules[1]!.bypass).toBe(false);
+
+  await page.getByRole("button", { name: "Compressor, Channel 1" }).focus();
+  await page.keyboard.press("Delete");
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["eq"]);
+  await expect(win).toBeHidden();
+  expect(await undoLabel(page)).toBe("Remove · Compressor · Channel 1");
+  await page.screenshot({ path: "test-results/desk-strip.png" });
+});
+
+test("a fader drag is one step; keys step it; M and S toggle the selected strip", async ({ page }) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  const fader = page.getByRole("slider", { name: "Fader, Channel 1" });
+  const box = (await fader.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const cap = box.y + box.height * (1 - 0.8); // 0 dB sits four-fifths up
+  await page.mouse.move(x, cap);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x, cap + i * 6);
+  await page.mouse.up();
+  const t = (await tracks(page))[0]!;
+  expect(t.gain).toBeLessThan(1);
+  expect(await undoLabel(page)).toBe("Fader · Channel 1");
+  const labels = await page.evaluate(() => (window as unknown as { mdSession: { history: { entries: { label: string }[] } } }).mdSession.history.entries.map((e) => e.label));
+  expect(labels.filter((l) => l.startsWith("Fader"))).toHaveLength(1);
+
+  await fader.focus();
+  await page.keyboard.press("Home");
+  expect((await tracks(page))[0]!.gain).toBe(1);
+  await page.keyboard.press("ArrowDown");
+  expect(20 * Math.log10((await tracks(page))[0]!.gain)).toBeCloseTo(-0.5, 6);
+  await expect(fader).toHaveAttribute("aria-valuetext", "−0.5 dB");
+
+  await page.getByRole("listitem", { name: "Channel 1, Channel 1" }).click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press("m");
+  expect((await tracks(page))[0]!.mute).toBe(true);
+  await page.keyboard.press("s");
+  expect((await tracks(page))[0]!.solo).toBe(true);
+  await expect(page.getByRole("button", { name: "Mute Channel 1" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("dragging a module tile moves it in one step and undo restores the chain", async ({ page }) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  for (const k of ["EQ", "Compressor"]) {
+    await page.getByRole("button", { name: "Add module to Channel 1" }).click();
+    await page.getByRole("menuitem", { name: k }).click();
+  }
+  const eq = (await page.getByRole("button", { name: "EQ, Channel 1" }).boundingBox())!;
+  const comp = (await page.getByRole("button", { name: "Compressor, Channel 1" }).boundingBox())!;
+  await page.mouse.move(eq.x + eq.width / 2, eq.y + eq.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(eq.x + eq.width / 2, eq.y + eq.height / 2 + ((comp.y - eq.y + comp.height * 0.4) * i) / 8);
+  await page.mouse.up();
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["comp", "eq"]);
+  expect(await undoLabel(page)).toBe("Move · EQ · Channel 1");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // a drag is not a click
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
+});
+
+test("the EQ adds a point on double-click and the compressor curve takes a point; Utility trims", async ({ page }) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  for (const k of ["EQ", "Compressor"]) {
+    await page.getByRole("button", { name: "Add module to Channel 1" }).click();
+    await page.getByRole("menuitem", { name: k }).click();
+  }
+  await page.getByRole("button", { name: "EQ, Channel 1" }).click();
+  const graph = page.getByRole("img", { name: /^EQ graph/ });
+  await expect(graph).toHaveAttribute("aria-label", "EQ graph. No points.");
+  const g = (await graph.boundingBox())!;
+  await page.mouse.dblclick(g.x + g.width * 0.6, g.y + g.height * 0.3);
+  const bands = (await tracks(page))[0]!.modules[0]!.bands as { freq: number; gainDb: number }[];
+  expect(bands).toHaveLength(1);
+  expect(bands[0]!.gainDb).toBeGreaterThan(3);
+  expect(await undoLabel(page)).toBe("EQ add point · Channel 1");
+  // Drag the point down: one step.
+  await page.mouse.move(g.x + g.width * 0.6, g.y + g.height * 0.3);
+  await page.mouse.down();
+  for (let i = 1; i <= 5; i++) await page.mouse.move(g.x + g.width * 0.6, g.y + g.height * 0.3 + i * 10);
+  await page.mouse.up();
+  const after = (await tracks(page))[0]!.modules[0]!.bands as { gainDb: number }[];
+  expect(after[0]!.gainDb).toBeLessThan(bands[0]!.gainDb);
+  expect(await undoLabel(page)).toBe("EQ point · Channel 1");
+  await page.screenshot({ path: "test-results/desk-eq.png" });
+  await page.getByRole("button", { name: "Close EQ" }).click();
+
+  await page.getByRole("button", { name: "Compressor, Channel 1" }).click();
+  const curve = page.getByRole("img", { name: /^Compressor curve/ });
+  const c = (await curve.boundingBox())!;
+  // Double-click at −20 in, −25 out: a point below the diagonal, so a compressor below and an expander above.
+  const px = (db: number) => c.x + 8 + ((db + 60) / 60) * (c.width - 16);
+  const py = (db: number) => c.y + c.height - 8 - ((db + 60) / 60) * (c.height - 16);
+  await page.mouse.dblclick(px(-20), py(-25));
+  const nodes = (await tracks(page))[0]!.modules[1]!.nodes!;
+  expect(nodes).toHaveLength(3);
+  expect(nodes[1]!.in).toBeCloseTo(-20, 0);
+  expect(nodes[1]!.out).toBeCloseTo(-25, 0);
+  await expect(curve).toHaveAttribute("aria-label", /Compressor from -60 to -20/);
+  await page.screenshot({ path: "test-results/desk-comp.png" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Utility, Channel 1" }).click();
+  await page.getByRole("slider", { name: "Utility gain, Channel 1" }).focus();
+  await page.keyboard.press("ArrowUp");
+  expect((await tracks(page))[0]!.utility.db).toBe(0.5);
+  expect(await undoLabel(page)).toBe("Utility · Channel 1");
+});
+
+test("renames a strip with a double-click and refuses an empty name", async ({ page }) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  await page.getByRole("button", { name: /^Channel 1: double-click/ }).dblclick();
+  const input = page.getByRole("textbox", { name: "Name of channel 1" });
+  await input.fill("Bass");
+  await input.press("Enter");
+  expect((await tracks(page))[0]!.name).toBe("Bass");
+  await page.getByRole("button", { name: /^Bass: double-click/ }).dblclick();
+  await page.getByRole("textbox", { name: "Name of channel 1" }).fill("  ");
+  await page.getByRole("textbox", { name: "Name of channel 1" }).press("Enter");
+  await expect(page.getByTestId("status")).toHaveText("A strip needs a name. Type at least one letter.");
+  expect((await tracks(page))[0]!.name).toBe("Bass");
+});
+
+test("plays imported audio through the Desk with a compressor working and the meters moving", async ({ page }) => {
+  await page.getByRole("tab", { name: "Deck" }).click();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "Add module to Tone" }).click();
+  await page.getByRole("menuitem", { name: "Compressor" }).click();
+  await page.getByRole("button", { name: "Compressor, Tone" }).click();
+  const curve = page.getByRole("img", { name: /^Compressor curve/ });
+  const c = (await curve.boundingBox())!;
+  const px = (db: number) => c.x + 8 + ((db + 60) / 60) * (c.width - 16);
+  const py = (db: number) => c.y + c.height - 8 - ((db + 60) / 60) * (c.height - 16);
+  await page.mouse.dblclick(px(-40), py(-40));
+  // Pull the right end point down: everything above −40 LUFS is now held there (a limiter).
+  await page.mouse.move(px(0), py(0));
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(px(0), py(0) + (i * (py(-40) - py(0))) / 8);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.getByTestId("gain-change")).not.toHaveText(/^Gain change\s*0\.0 dB$/, { timeout: 5_000 });
+  await expect(page.getByRole("img", { name: /^Tone level: left -/ })).toBeVisible({ timeout: 5_000 });
+  await page.screenshot({ path: "test-results/desk-playing.png" });
+  await page.keyboard.press("Escape");
+});

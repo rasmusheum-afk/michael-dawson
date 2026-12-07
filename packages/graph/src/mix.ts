@@ -3,6 +3,7 @@
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
 import { resolveTrack, type Project, type Track } from "@md/project";
+import { LiveChains } from "./chains.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
 export interface SourceAudio {
@@ -45,18 +46,48 @@ export function audible(project: Project): Track[] {
   return project.tracks.filter((t) => (soloed ? t.solo : !t.mute));
 }
 
+export interface MixOptions {
+  /** Live chains that carry state from the previous block (playback). Without them the render
+   *  uses fresh chains, as a render from silence. */
+  readonly chains?: LiveChains;
+  /** Filled with each heard strip's post-fader peak per side, for the meters. */
+  readonly peaks?: Map<string, [number, number]>;
+}
+
+function peakOf(engine: Engine, b: EngineBuffer, gain: number): number {
+  const a = engine.read(b);
+  let m = 0;
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i]! < 0 ? -a[i]! : a[i]!;
+    if (v > m) m = v;
+  }
+  return m * gain;
+}
+
 /** Render the stereo mix over [from, from + length). */
-export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
+export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number, options: MixOptions = {}): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(length) || from < 0 || length < 0) {
     throw new RangeError(`The range must be whole samples from zero, got ${from} + ${length}.`);
   }
+  const own = options.chains ? null : new LiveChains(engine, project.rate);
+  const chains = options.chains ?? own!;
+  chains.sync(project);
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
   try {
-    for (const track of audible(project)) {
+    const heard = new Set(audible(project).map((t) => t.id));
+    for (const track of project.tracks) {
+      // Every strip's chain runs, heard or not, so unmuting never brings back stale state.
+      if (!heard.has(track.id) && track.modules.length === 0) continue;
       const t = renderTrack(engine, project, track, sources, from, length);
       try {
+        chains.process(track.id, t.l, t.stereo ? t.r : null);
+        if (!heard.has(track.id)) continue;
         engine.addChannel(mixL, mixR, t.l, t.r, track.gain, track.pan, t.stereo);
+        if (options.peaks) {
+          const pl = peakOf(engine, t.l, track.gain);
+          options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, track.gain) : pl]);
+        }
       } finally {
         freeTrack(engine, t);
       }
@@ -65,5 +96,6 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   } finally {
     engine.free(mixL);
     engine.free(mixR);
+    own?.dispose();
   }
 }

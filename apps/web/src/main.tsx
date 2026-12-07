@@ -9,6 +9,7 @@ import { BUILD } from "./build.ts";
 import { Studio } from "./Studio.tsx";
 import { Session } from "./session/session.ts";
 import "./tokens.css";
+import "./desk.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("The page is missing its root element.");

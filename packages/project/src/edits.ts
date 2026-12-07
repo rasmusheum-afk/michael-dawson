@@ -45,7 +45,7 @@ export function addSource(p: Project, s: Omit<Source, "id">): Edit {
 
 export function addTrack(p: Project, name: string): Edit {
   const [id, q] = takeId(p, "t");
-  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, clips: [] };
+  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], clips: [] };
   return done(bump({ ...q, tracks: [...q.tracks, track] }), id);
 }
 

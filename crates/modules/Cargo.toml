@@ -7,3 +7,4 @@ description = "One Rust module per entry of the module table, each with a recipe
 
 [dependencies]
 dsp-core = { path = "../dsp-core" }
+libm = "0.2.16"

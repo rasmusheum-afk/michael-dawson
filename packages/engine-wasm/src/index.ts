@@ -30,7 +30,24 @@ interface Exports {
   md_sine(i: number, freq: number, rate: number): number;
   md_add_piece(out: number, outLen: number, outStart: number, src: number, srcLen: number, sourceStart: number, start: number, length: number, gain: number, fadeIn: number, fadeOut: number, root: number): void;
   md_add_channel(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, pan: number, stereo: number): void;
+  md_chain_new(rate: number): number;
+  md_chain_free(c: number): void;
+  md_chain_truncate(c: number, n: number): void;
+  md_chain_reset(c: number): void;
+  md_chain_reset_slot(c: number, i: number): void;
+  md_chain_set_utility(c: number, i: number, db: number, bypass: number): void;
+  md_chain_set_eq(c: number, i: number, bypass: number): void;
+  md_chain_set_eq_band(c: number, i: number, b: number, n: number, kind: number, freq: number, q: number, gainDb: number, on: number): number;
+  md_chain_set_comp(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void;
+  md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
+  md_chain_comp_gain(c: number, i: number): number;
+  md_chain_process(c: number, l: number, r: number, n: number): void;
 }
+
+/** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
+export type ChainHandle = number & { readonly __chain: true };
+
+export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** A buffer living in the engine's memory. Free it once with `Engine.free`. */
 export interface EngineBuffer {
@@ -141,6 +158,62 @@ export class Engine {
   addChannel(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, pan: number, stereo: boolean): void {
     const n = Math.min(mixL.length, mixR.length, l.length, r.length);
     this.#x.md_add_channel(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, pan, stereo ? 1 : 0);
+  }
+
+  chainNew(rate: number): ChainHandle {
+    return this.#x.md_chain_new(rate) as ChainHandle;
+  }
+
+  chainFree(c: ChainHandle): void {
+    this.#x.md_chain_free(c);
+  }
+
+  /** Keep the first `n` slots. */
+  chainTruncate(c: ChainHandle, n: number): void {
+    this.#x.md_chain_truncate(c, n);
+  }
+
+  /** Clear every filter and envelope, as at the start of a render. */
+  chainReset(c: ChainHandle): void {
+    this.#x.md_chain_reset(c);
+  }
+
+  /** Clear one slot's state (a different module now sits there). */
+  chainResetSlot(c: ChainHandle, slot: number): void {
+    this.#x.md_chain_reset_slot(c, slot);
+  }
+
+  chainUtility(c: ChainHandle, slot: number, db: number, bypass: boolean): void {
+    this.#x.md_chain_set_utility(c, slot, db, bypass ? 1 : 0);
+  }
+
+  chainEq(c: ChainHandle, slot: number, bypass: boolean): void {
+    this.#x.md_chain_set_eq(c, slot, bypass ? 1 : 0);
+  }
+
+  chainEqBand(c: ChainHandle, slot: number, band: number, count: number, kind: FilterKind, freq: number, q: number, gainDb: number, on: boolean): void {
+    const k = FILTER_KINDS.indexOf(kind);
+    if (k < 0) throw new RangeError(`"${kind}" is not a filter kind.`);
+    this.#x.md_chain_set_eq_band(c, slot, band, count, k, freq, q, gainDb, on ? 1 : 0);
+  }
+
+  chainComp(c: ChainHandle, slot: number, bypass: boolean, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void {
+    this.#x.md_chain_set_comp(c, slot, bypass ? 1 : 0, attackMs, releaseMs, outDb, windowMs);
+  }
+
+  chainCompNode(c: ChainHandle, slot: number, k: number, count: number, inDb: number, outDb: number): void {
+    this.#x.md_chain_set_comp_node(c, slot, k, count, inDb, outDb);
+  }
+
+  /** The compressor's last gain change in dB, for the strip's display. */
+  chainCompGain(c: ChainHandle, slot: number): number {
+    return this.#x.md_chain_comp_gain(c, slot);
+  }
+
+  /** Run the chain in place over `l`, and `r` when the channel is stereo. */
+  chainProcess(c: ChainHandle, l: EngineBuffer, r: EngineBuffer | null): void {
+    if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    this.#x.md_chain_process(c, l.ptr, r ? r.ptr : 0, l.length);
   }
 
   sine(i: number, freq: number, rate: number): number {

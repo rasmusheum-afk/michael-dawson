@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![no_std]
 
+pub mod chain;
 pub mod test_node;
 
 pub use dsp_core::ENGINE_VERSION;

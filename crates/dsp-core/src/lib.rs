@@ -9,6 +9,7 @@
 pub mod biquad;
 pub mod gain;
 pub mod hash;
+pub mod loudness;
 pub mod mix;
 pub mod signal;
 

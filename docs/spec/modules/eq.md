@@ -1,6 +1,6 @@
 # EQ
 
-**Status:** Not started. Phase P3.
+**Status:** Phase 3, bands built (live path): add, drag, widen, delete, shape; bands match their analytic magnitude and bypass is bit-exact. Placement, dynamics, A/B and Delta not built (gaps).
 **Sources:** draft pp. 42–47; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/graph-eq.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
 

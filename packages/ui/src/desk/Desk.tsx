@@ -1,0 +1,298 @@
+// The Desk (docs/spec/rooms/desk.md; draft pp. 12–13; the Desk demo): one full-height console of
+// channel strips. Inside a strip, top down: the head (number, × on hover), the chain on a thin
+// wire (the fixed Utility tile, the added modules, the dashed + slot, the open wire, the fixed
+// Pan+ tile), the fader block (dB readout, scale, track and knob, two meters), M and S, and the
+// name (double-click renames). The strips end in a dashed ghost strip with +.
+//
+// A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
+// the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
+import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import {
+  addChannel, addModule, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type Module, type Project, type Track,
+} from "@md/project";
+import { Meter } from "./Meter.tsx";
+import { Slider } from "./Slider.tsx";
+import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
+import { ModuleWindow } from "./windows.tsx";
+
+/** An open module window: which strip, which tile ("utility", "pan" or a module id), where. */
+export interface DeskWindow {
+  readonly strip: string;
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface DeskProps {
+  readonly project: Project;
+  readonly selected: string | null;
+  readonly windows: readonly DeskWindow[];
+  /** Post-fader peaks per strip (linear), for the meters. */
+  readonly meters: ReadonlyMap<string, readonly [number, number]>;
+  /** The compressor's present gain change at a module position, in dB. */
+  compGain(trackId: string, index: number): number;
+  onSelect(trackId: string | null): void;
+  onEdit(label: string, edit: (p: Project) => Edit): void;
+  /** A drag in progress: the project as it would be, so playback follows; null ends it. */
+  onPreview(p: Project | null): void;
+  onWindows(next: readonly DeskWindow[]): void;
+  onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
+}
+
+const ICON = {
+  U: <path d="M6 7v6a6 6 0 0 0 12 0V7M3 4h18" />,
+  eq: <><path d="M2.5 13.5c3.2 0 4-7 7.5-7s3.5 11 7 11c2 0 2.8-3.5 4.5-3.5" /><circle cx="10" cy="6.5" r="1.4" fill="currentColor" /><circle cx="17" cy="17.5" r="1.4" fill="currentColor" /></>,
+  comp: <><path d="M3.5 3.5v17h17" opacity=".4" /><path d="M3.5 20.5L20.5 3.5" strokeDasharray="2 2.6" opacity=".5" /><path d="M3.5 20.5L10 14c3-3 6-3.8 10.5-4.2" /></>,
+  pan: <><path d="M12 4v16" opacity=".4" /><path d="M5 12h14M8 8l-4 4 4 4M16 8l4 4-4 4" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+};
+
+/** Each tile's livery: hue and saturation for its plate and accent, and its pattern (the demo). */
+const LIVERY: Record<"U" | Module["kind"] | "pan", { h: number; s: number; p: string; name: string }> = {
+  U: { h: 215, s: 12, p: "ticks", name: "Utility" },
+  eq: { h: 214, s: 68, p: "grid", name: MODULE_NAMES.eq },
+  comp: { h: 24, s: 78, p: "stripes", name: MODULE_NAMES.comp },
+  pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
+};
+
+function Svg({ children }: { children: React.ReactNode }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+}
+
+export function Desk(props: DeskProps) {
+  const { project, windows } = props;
+  const [menu, setMenu] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ strip: string; db: number } | null>(null);
+
+  const isOpen = (strip: string, key: string) => windows.some((w) => w.strip === strip && w.key === key);
+  const toggle = (strip: string, key: string, anchor: HTMLElement) => {
+    if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
+    const r = anchor.getBoundingClientRect();
+    const x = Math.min(window.innerWidth - 460, r.right + 10);
+    props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
+  };
+
+  return (
+    <div className="md-desk" aria-label="The Desk" onPointerDown={(e) => { if (e.target === e.currentTarget) setMenu(null); }}>
+      <div className="md-desk-chans" role="list" aria-label="Channels">
+        {project.tracks.map((t, i) => (
+          <Strip
+            key={t.id}
+            {...props}
+            track={t}
+            number={i + 1}
+            menuOpen={menu === t.id}
+            setMenu={(open) => setMenu(open ? t.id : null)}
+            isOpen={(k) => isOpen(t.id, k)}
+            toggle={(k, el) => toggle(t.id, k, el)}
+            faderPreview={preview?.strip === t.id ? preview.db : null}
+            setFaderPreview={(db) => setPreview(db === null ? null : { strip: t.id, db })}
+          />
+        ))}
+        <div className="md-ghost" role="listitem">
+          <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => props.onEdit("Add channel", (p) => addChannel(p))}><Svg>{ICON.plus}</Svg></button>
+        </div>
+      </div>
+      {windows.map((w) => {
+        const t = project.tracks.find((x) => x.id === w.strip);
+        if (!t) return null;
+        return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={t} number={project.tracks.indexOf(t) + 1} />;
+      })}
+    </div>
+  );
+}
+
+interface StripProps extends DeskProps {
+  readonly track: Track;
+  readonly number: number;
+  readonly menuOpen: boolean;
+  setMenu(open: boolean): void;
+  isOpen(key: string): boolean;
+  toggle(key: string, anchor: HTMLElement): void;
+  readonly faderPreview: number | null;
+  setFaderPreview(db: number | null): void;
+}
+
+function Strip(p: StripProps) {
+  const t = p.track;
+  const [renaming, setRenaming] = useState(false);
+  const chain = useRef<HTMLDivElement>(null);
+  const soloed = p.project.tracks.some((x) => x.solo);
+  const silent = t.mute || (soloed && !t.solo);
+  const db = p.faderPreview ?? gainToDb(t.gain);
+
+  const bypassLabel = (name: string, off: boolean) => `${off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`;
+
+  const tileKey = (key: string, m: Module | null) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && m) {
+      e.preventDefault();
+      e.stopPropagation();
+      p.onEdit(`Remove · ${MODULE_NAMES[m.kind]} · ${t.name}`, (q) => removeModule(q, t.id, m.id));
+      p.onWindows(p.windows.filter((w) => !(w.strip === t.id && w.key === m.id)));
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.altKey) {
+        if (m) p.onEdit(bypassLabel(MODULE_NAMES[m.kind], !m.bypass), (q) => setModuleBypass(q, t.id, m.id, !m.bypass));
+        else if (key === "utility") p.onEdit(bypassLabel("Utility", !t.utility.bypass), (q) => setUtility(q, t.id, { bypass: !t.utility.bypass }));
+      } else p.toggle(key, e.currentTarget);
+    }
+  };
+
+  // A tile click opens its window; ⌥-click bypasses; a vertical drag moves an added module.
+  const drag = useRef<{ id: string; y0: number; moved: boolean } | null>(null);
+  const [dragY, setDragY] = useState<{ id: string; dy: number } | null>(null);
+  const tileDown = (m: Module | null) => (e: RPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || !m || e.altKey) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: m.id, y0: e.clientY, moved: false };
+  };
+  const tileMove = (e: RPointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientY - d.y0) < 5) return;
+    d.moved = true;
+    setDragY({ id: d.id, dy: e.clientY - d.y0 });
+  };
+  const tileUp = (key: string, m: Module | null) => (e: RPointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    setDragY(null);
+    if (d?.moved && m) {
+      const tiles = [...(chain.current?.querySelectorAll<HTMLElement>("[data-module]") ?? [])];
+      const others = tiles.filter((el) => el.dataset.module !== m.id);
+      const to = others.filter((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 < e.clientY; }).length;
+      const from = t.modules.findIndex((x) => x.id === m.id);
+      if (to !== from) p.onEdit(`Move · ${MODULE_NAMES[m.kind]} · ${t.name}`, (q) => moveModule(q, t.id, m.id, to));
+      return;
+    }
+    if (e.altKey) {
+      if (m) p.onEdit(bypassLabel(MODULE_NAMES[m.kind], !m.bypass), (q) => setModuleBypass(q, t.id, m.id, !m.bypass));
+      else if (key === "utility") p.onEdit(bypassLabel("Utility", !t.utility.bypass), (q) => setUtility(q, t.id, { bypass: !t.utility.bypass }));
+      return;
+    }
+    p.toggle(key, e.currentTarget);
+  };
+
+  const tile = (key: string, kind: "U" | Module["kind"] | "pan", m: Module | null, off: boolean, sub?: string) => {
+    const l = LIVERY[kind];
+    const name = `${l.name}${sub ? `, ${sub}` : ""}${off ? ", bypassed" : ""}`;
+    const dy = dragY && m && dragY.id === m.id ? dragY.dy : 0;
+    return (
+      <button
+        key={key}
+        className={`md-mod md-lv md-p-${l.p}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${dy ? " md-dragging" : ""}`}
+        style={{ ["--h" as string]: l.h, ["--s" as string]: l.s, transform: dy ? `translateY(${dy}px)` : undefined }}
+        data-module={m ? m.id : undefined}
+        data-guide={`tile:${kind}`}
+        aria-label={`${name}, ${t.name}`}
+        aria-pressed={p.isOpen(key)}
+        title={`${l.name}: click opens, ⌥-click bypasses${m ? ", Delete removes, drag moves" : ""}`}
+        onPointerDown={tileDown(m)}
+        onPointerMove={tileMove}
+        onPointerUp={tileUp(key, m)}
+        onKeyDown={tileKey(key, m)}
+      >
+        <Svg>{kind === "U" ? ICON.U : kind === "pan" ? ICON.pan : ICON[kind]}</Svg>
+      </button>
+    );
+  };
+
+  const commitName = (v: string) => {
+    setRenaming(false);
+    if (v.trim() !== t.name) p.onEdit(`Rename · ${t.name}`, (q) => renameChannel(q, t.id, v));
+  };
+
+  return (
+    <section
+      className={`md-strip${p.selected === t.id ? " md-sel" : ""}${silent ? " md-silent" : ""}`}
+      role="listitem"
+      aria-label={`Channel ${p.number}, ${t.name}`}
+      data-strip={t.id}
+      style={{ ["--hue" as string]: `var(--md-hue-${t.hue})` }}
+      onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
+    >
+      <div className="md-head">
+        <span>{p.number}</span>
+        <button className="md-x" data-guide="remove-strip" aria-label={`Remove strip ${t.name}`} title="Remove strip" onClick={() => {
+          p.onEdit(`Remove strip · ${t.name}`, (q) => removeChannel(q, t.id));
+          p.onWindows(p.windows.filter((w) => w.strip !== t.id));
+        }}><Svg>{ICON.x}</Svg></button>
+      </div>
+      <div className="md-chain" ref={chain}>
+        {tile("utility", "U", null, t.utility.bypass, t.utility.db !== 0 ? `${fmtDb(t.utility.db)} dB` : undefined)}
+        {t.modules.map((m) => tile(m.id, m.kind, m, m.bypass))}
+        <div className="md-slot-wrap">
+          <button className="md-slot" data-guide="add-module" aria-label={`Add module to ${t.name}`} aria-expanded={p.menuOpen} aria-haspopup="menu" title="Add module" onClick={() => p.setMenu(!p.menuOpen)}><Svg>{ICON.plus}</Svg></button>
+          {p.menuOpen && (
+            <div className="md-menu md-glass" role="menu" aria-label="Add module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); p.setMenu(false); } }}>
+              <div className="md-menu-head">Main</div>
+              {(["eq", "comp"] as const).map((k, i) => (
+                <button key={k} role="menuitem" autoFocus={i === 0} onClick={() => {
+                  p.setMenu(false);
+                  p.onEdit(`Add ${MODULE_NAMES[k]} · ${t.name}`, (q) => addModule(q, t.id, k));
+                }}>{MODULE_NAMES[k]}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="md-grow" />
+        {tile("pan", "pan", null, false, t.pan === 0 ? "centre" : `${Math.round(Math.abs(t.pan) * 100)} ${t.pan < 0 ? "left" : "right"}`)}
+      </div>
+      <div className="md-fbox">
+        <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
+        <div className="md-fx">
+          <div className="md-scale" aria-hidden="true">{SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${posOf(d) * 100}%` }}>{l}</span>)}</div>
+          <Slider
+            className="md-track"
+            label={`Fader, ${t.name}`}
+            value={db}
+            min={FADER_MIN_DB}
+            max={FADER_MAX_DB}
+            toPos={posOf}
+            fromPos={dbAt}
+            step={0.5}
+            fine={0.1}
+            neutral={0}
+            vertical
+            text={(v) => `${fmtDb(v)} dB`}
+            onPreview={(v) => {
+              p.setFaderPreview(v);
+              if (v === null) p.onPreview(null);
+              else {
+                const r = setFaderDb(p.project, t.id, v);
+                if (r.ok) p.onPreview(r.project);
+              }
+            }}
+            onCommit={(v) => p.onEdit(`Fader · ${t.name}`, (q) => setFaderDb(q, t.id, v))}
+          >
+            <div className="md-cap" />
+          </Slider>
+          <Meter peaks={p.meters.get(t.id) ?? [0, 0]} label={t.name} />
+        </div>
+      </div>
+      <div className="md-ms">
+        <button className="md-m" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} title="Mute (M)" onClick={() => p.onTrack(t.id, { mute: !t.mute })}>M</button>
+        <button className="md-s" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} title="Solo (S)" onClick={() => p.onTrack(t.id, { solo: !t.solo })}>S</button>
+      </div>
+      {renaming ? (
+        <input
+          className="md-name"
+          aria-label={`Name of channel ${p.number}`}
+          defaultValue={t.name}
+          autoFocus
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => commitName(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") { e.currentTarget.value = t.name; e.currentTarget.blur(); }
+          }}
+        />
+      ) : (
+        <button className="md-name" data-guide="name" aria-label={`${t.name}: double-click or press Enter to rename`} onDoubleClick={() => setRenaming(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setRenaming(true); } }}>{t.name}</button>
+      )}
+    </section>
+  );
+}

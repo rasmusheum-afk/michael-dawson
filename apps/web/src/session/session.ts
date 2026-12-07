@@ -4,9 +4,9 @@
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
-import { renderMix, type SourceAudio } from "@md/graph";
+import { LiveChains, renderMix, type SourceAudio } from "@md/graph";
 import { addSource, addTrack, createProject, History, placeClip, projectLength, type Edit, type Project, type Track } from "@md/project";
-import { EMPTY_VIEW, fitPps, type DeckView } from "@md/ui";
+import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { decodeAt, Workspace } from "../workspace/workspace.ts";
 
@@ -36,6 +36,16 @@ export class Session {
   /** Library file name per source id, so a source can be found again. */
   readonly files = new Map<string, string>();
   playing = false;
+  /** Which room is showing (view state, never undone). */
+  room: "deck" | "desk" = "deck";
+  deskSelected: string | null = null;
+  windows: readonly DeskWindow[] = [];
+  /** Post-fader peaks per strip at the playhead. */
+  meters: ReadonlyMap<string, readonly [number, number]> = new Map();
+  #meterQueue: { at: number; peaks: Map<string, [number, number]> }[] = [];
+  /** A drag in progress on the Desk: playback follows it until it is committed or let go. */
+  #preview: Project | null = null;
+  #chains: LiveChains | null = null;
   historyOpen = false;
   historyNote = "";
   #player: Player | null = null;
@@ -62,6 +72,33 @@ export class Session {
     return this.history.project;
   }
 
+  /** What playback renders: the project, or the drag in progress. */
+  get heard(): Project {
+    return this.#preview ?? this.history.project;
+  }
+
+  preview(p: Project | null): void {
+    this.#preview = p;
+  }
+
+  setRoom(room: "deck" | "desk"): void {
+    this.room = room;
+    this.#changed();
+  }
+
+  selectStrip(id: string | null): void {
+    this.deskSelected = id;
+    this.#changed();
+  }
+
+  setWindows(next: readonly DeskWindow[]): void {
+    this.windows = next;
+    this.#changed();
+  }
+
+  /** The compressor's gain change at a module position on a strip, from the live chain. */
+  compGain = (trackId: string, index: number): number => this.#chains?.compGain(trackId, index) ?? 0;
+
   subscribe = (fn: () => void): (() => void) => {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
@@ -86,6 +123,7 @@ export class Session {
 
   /** One named step. A refusal changes nothing and says why. */
   edit(label: string, edit: (p: Project) => Edit, select?: readonly string[]): string | null {
+    this.#preview = null;
     const r = this.history.apply(label, edit, now());
     if (!r.ok) {
       this.say(r.reason, true);
@@ -103,6 +141,10 @@ export class Session {
     const sel = this.view.selectedClips.filter((id) => ids.has(id));
     const area = this.view.area && this.view.area.last < this.project.tracks.length ? this.view.area : null;
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
+    const strips = new Set(this.project.tracks.map((t) => t.id));
+    const wins = this.windows.filter((w) => strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || this.project.tracks.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key))));
+    if (wins.length !== this.windows.length) this.windows = wins;
+    if (this.deskSelected && !strips.has(this.deskSelected)) this.deskSelected = null;
   }
 
   undo(): void {
@@ -228,8 +270,13 @@ export class Session {
     this.playing = true;
     this.#playFrom = from;
     this.#playAt = this.#context!.currentTime;
+    this.#chains?.dispose();
+    const chains = (this.#chains = new LiveChains(this.engine, this.project.rate));
+    this.#meterQueue = [];
     const source = (at: number, n: number): Float32Array => {
-      const m = renderMix(this.engine, this.project, this.audio, from + at, n);
+      const peaks = new Map<string, [number, number]>();
+      const m = renderMix(this.engine, this.heard, this.audio, from + at, n, { chains, peaks });
+      this.#meterQueue.push({ at: from + at, peaks });
       const out = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
         out[i * 2] = m.l[i]!;
@@ -247,6 +294,9 @@ export class Session {
         return;
       }
       this.view = { ...this.view, playhead: t };
+      const q = this.#meterQueue;
+      while (q.length > 1 && q[1]!.at <= t) q.shift();
+      if (q[0] && q[0].at <= t) this.meters = q[0].peaks;
       this.#changed();
       this.#raf = requestAnimationFrame(tick);
     };
@@ -259,6 +309,8 @@ export class Session {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
+    this.meters = new Map();
+    this.#meterQueue = [];
     this.#changed();
   }
 }

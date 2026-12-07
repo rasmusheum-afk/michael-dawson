@@ -143,3 +143,129 @@ pub unsafe extern "C" fn md_add_channel(mix_l: *mut f32, mix_r: *mut f32, l: *co
         side,
     );
 }
+
+// ---- Live chains (draft pp. 44–50): one per Desk strip, kept across playback chunks. ----
+
+use modules::chain::Chain;
+
+/// Create an empty chain at `rate`. JavaScript owns the handle until `md_chain_free`.
+#[no_mangle]
+pub extern "C" fn md_chain_new(rate: f64) -> *mut Chain {
+    Box::into_raw(Box::new(Chain::new(rate)))
+}
+
+/// # Safety
+/// `c` must come from `md_chain_new` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_free(c: *mut Chain) {
+    if !c.is_null() {
+        drop(Box::from_raw(c));
+    }
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_truncate(c: *mut Chain, n: usize) {
+    if let Some(c) = c.as_mut() {
+        c.truncate(n);
+    }
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_reset(c: *mut Chain) {
+    if let Some(c) = c.as_mut() {
+        c.reset();
+    }
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_utility(c: *mut Chain, i: usize, gain_db: f64, bypass: u32) {
+    if let Some(c) = c.as_mut() {
+        c.set_utility(i, gain_db, bypass != 0);
+    }
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_eq(c: *mut Chain, i: usize, bypass: u32) {
+    if let Some(c) = c.as_mut() {
+        c.set_eq(i, bypass != 0);
+    }
+}
+
+/// Set one EQ band. Returns `MD_BAD_FILTER_KIND` and changes nothing for an unknown kind.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chain_set_eq_band(c: *mut Chain, i: usize, b: usize, n: usize, filter_kind: u32, freq: f64, q: f64, gain_db: f64, on: u32) -> i32 {
+    let Some(k) = kind(filter_kind) else { return MD_BAD_FILTER_KIND };
+    if let Some(c) = c.as_mut() {
+        c.set_eq_band(i, b, n, k, freq, q, gain_db, on != 0);
+    }
+    MD_OK
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chain_set_comp(c: *mut Chain, i: usize, bypass: u32, attack_ms: f64, release_ms: f64, out_gain_db: f64, window_ms: f64) {
+    if let Some(c) = c.as_mut() {
+        c.set_comp(i, bypass != 0, attack_ms, release_ms, out_gain_db, window_ms);
+    }
+}
+
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_comp_node(c: *mut Chain, i: usize, k: usize, n: usize, in_db: f64, out_db: f64) {
+    if let Some(c) = c.as_mut() {
+        c.set_comp_node(i, k, n, in_db, out_db);
+    }
+}
+
+/// The last gain change of the compressor in slot `i`, in dB (0 when there is none).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_comp_gain(c: *const Chain, i: usize) -> f64 {
+    match c.as_ref().and_then(|c| c.slots.get(i)) {
+        Some(modules::chain::Slot::Comp { comp, .. }) => comp.last_gain,
+        _ => 0.0,
+    }
+}
+
+/// Run the chain in place over `l[..n]`, and `r[..n]` when `r` is not null.
+///
+/// # Safety
+/// `c` must be a live handle; `l` (and `r` if not null) must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_process(c: *mut Chain, l: *mut f32, r: *mut f32, n: usize) {
+    let Some(c) = c.as_mut() else { return };
+    if n == 0 || l.is_null() {
+        return;
+    }
+    let l = std::slice::from_raw_parts_mut(l, n);
+    let r = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(r, n)) };
+    c.process(l, r);
+}
+
+/// Clear one slot's state, because a different module now sits there.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_reset_slot(c: *mut Chain, i: usize) {
+    if let Some(c) = c.as_mut() {
+        c.reset_slot(i);
+    }
+}

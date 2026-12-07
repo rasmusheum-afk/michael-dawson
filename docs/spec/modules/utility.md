@@ -1,6 +1,6 @@
 # Utility (U)
 
-**Status:** Not started. Phase P3.
+**Status:** Phase 3, gain built (live path, `crates/modules/src/chain.rs`); unity is bit-exact and +6 dB is 6 dB (cargo and vitest). Soft-limiter not built (gaps).
 **Sources:** draft pp. 12–13, 40; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none.
 **Context class:** Local (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
 
