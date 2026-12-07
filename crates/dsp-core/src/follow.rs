@@ -84,6 +84,78 @@ fn median(v: &mut [f64]) -> f64 {
     v[v.len() / 2]
 }
 
+/// The slowest and fastest tempo the starting guess considers.
+pub const TEMPO_MIN_BPM: f64 = 60.0;
+pub const TEMPO_MAX_BPM: f64 = 200.0;
+/// The tempo a band most often plays at; it breaks ties between a tempo and its half or double.
+const TEMPO_PRIOR_BPM: f64 = 120.0;
+/// How far from it, in octaves, the preference falls to about 61 %.
+const TEMPO_PRIOR_OCT: f64 = 1.0;
+
+/// The tempo the hits repeat at: the autocorrelation of the hits' strengths, read at each
+/// candidate period and its first four multiples, with a gentle preference for 120 bpm between a
+/// tempo and its half or double. Times are binned at 5 ms, so every rate finds the same tempo.
+/// None when there are too few hits to say.
+pub fn estimate_bpm_from(times: &[f64], strengths: &[f64], rate: f64) -> Option<f64> {
+    if times.len() < 8 {
+        return None;
+    }
+    let bin = 0.005 * rate;
+    let max_lag = libm::ceil(4.0 * 60.0 / TEMPO_MIN_BPM / 0.005) as usize + 2;
+    let mut ac = alloc::vec![0.0f64; max_lag + 1];
+    for i in 0..times.len() {
+        for j in i + 1..times.len() {
+            let d = (times[j] - times[i]) / bin;
+            if d > max_lag as f64 {
+                break;
+            }
+            let k = libm::round(d) as usize;
+            ac[k] += strengths[i] * strengths[j];
+        }
+    }
+    // A three-bin smoothing, so a few ms of human timing still lands in one peak.
+    let mut sm = alloc::vec![0.0f64; max_lag + 1];
+    for k in 1..max_lag {
+        sm[k] = 0.25 * ac[k - 1] + 0.5 * ac[k] + 0.25 * ac[k + 1];
+    }
+    let read = |lag: f64| -> f64 {
+        let i = libm::floor(lag) as usize;
+        if i + 1 >= sm.len() {
+            return 0.0;
+        }
+        let f = lag - i as f64;
+        sm[i] * (1.0 - f) + sm[i + 1] * f
+    };
+    let mut best = 0.0;
+    let mut best_bpm = 0.0;
+    let mut bpm = TEMPO_MIN_BPM;
+    while bpm <= TEMPO_MAX_BPM {
+        let lag = 60.0 / bpm / 0.005;
+        let mut sc = 0.0;
+        for m in 1..=4 {
+            sc += read(lag * m as f64);
+        }
+        let o = libm::log2(bpm / TEMPO_PRIOR_BPM) / TEMPO_PRIOR_OCT;
+        sc *= libm::exp(-0.5 * o * o);
+        if sc > best {
+            best = sc;
+            best_bpm = bpm;
+        }
+        bpm += 0.25;
+    }
+    if best > 0.0 {
+        Some(best_bpm)
+    } else {
+        None
+    }
+}
+
+fn estimate_bpm(st: &[Event], rate: f64) -> Option<f64> {
+    let t: Vec<f64> = st.iter().map(|e| e.t).collect();
+    let s: Vec<f64> = st.iter().map(|e| e.s).collect();
+    estimate_bpm_from(&t, &s, rate)
+}
+
 /// Follow the beats of a channel (pp. 24–25, steps 2 to 9). `bpm0` is the starting tempo;
 /// `hint` is the grid's current beat list in samples when it already has a shape (an earlier
 /// run), so a second run starts from that shape. Returns None when the channel has no strong
@@ -127,8 +199,14 @@ pub fn follow(l: &[f32], r: Option<&[f32]>, rate: f64, bpm0: f64, hint: Option<&
         return None;
     }
 
-    // Step 5: track.
-    let per0 = secs(60.0 / bpm0, rate);
+    // Step 5: track, from the tempo the hits themselves repeat at (the draft starts from the
+    // grid's tempo, which loses a band far from it; docs/spec/gaps.md). A second run with a
+    // hint keeps the starting tempo it was given.
+    let start_bpm = match hint {
+        Some(_) => bpm0,
+        None => estimate_bpm(&st, rate).unwrap_or(bpm0),
+    };
+    let per0 = secs(60.0 / start_bpm, rate);
     let t_end = n as f64;
     let mut t = st[0].t;
     let mut p = per0;
@@ -378,6 +456,73 @@ mod tests {
         assert!(f.beats.windows(2).all(|w| w[1] > w[0]));
         // The hats sit at 58 % of the beat.
         assert!((0.55..=0.61).contains(&f.swing), "swing {}", f.swing);
+    }
+
+    /// A straight rock groove at a steady tempo for `secs` seconds: kick on 1 and 3, snare on 2
+    /// and 4, hats on every eighth, with a few ms of human timing. Returns the audio and the beat
+    /// times in seconds.
+    fn straight(rate: f64, bpm: f64, secs_long: f64) -> (Vec<f32>, Vec<f64>) {
+        let mut rng = Rng(0x0123_4567_89ab_cdef);
+        let n = (secs_long * rate) as usize;
+        let mut x = alloc::vec![0.0f32; n];
+        let tau = 2.0 * core::f64::consts::PI;
+        let kick = |t: f64, _: &mut Rng| libm::sin(tau * (50.0 * t + 60.0 * (1.0 - libm::exp(-t * 30.0)) / 30.0)) * libm::exp(-t * 9.0);
+        let snare = |t: f64, r: &mut Rng| (0.6 * (r.next() * 2.0 - 1.0) + 0.4 * libm::sin(tau * 190.0 * t)) * libm::exp(-t * 22.0);
+        let hat = |t: f64, r: &mut Rng| (r.next() - r.next()) * libm::exp(-t * 70.0);
+        let beat = 60.0 / bpm;
+        let t0 = 0.1;
+        let count = libm::floor((secs_long - 1.0 - t0) / beat) as usize;
+        let mut beats = Vec::new();
+        for b in 0..count {
+            let t = t0 + b as f64 * beat;
+            beats.push(t);
+            if b % 2 == 0 {
+                add(&mut x, t + rng.gauss() * 0.003, rate, &kick, 0.35, 0.75, &mut rng);
+            } else {
+                add(&mut x, t + rng.gauss() * 0.003, rate, &snare, 0.25, 0.62, &mut rng);
+            }
+            for half in [0.0, 0.5] {
+                add(&mut x, t + half * beat + rng.gauss() * 0.003, rate, &hat, 0.06, if half > 0.0 { 0.7 } else { 1.0 }, &mut rng);
+            }
+        }
+        (x, beats)
+    }
+
+    fn check_straight(rate: f64, bpm: f64) {
+        let (x, truth) = straight(rate, bpm, 240.0);
+        // The grid starts at its default 100 bpm, as in the app.
+        let f = follow(&x, None, rate, 100.0, None).expect("the groove has hits");
+        let nb = truth.len();
+        let close = (0..nb).filter(|&i| i < f.beats.len() && libm::fabs(f.beats[i] as f64 - truth[i] * rate) <= 0.015 * rate).count();
+        assert!(close * 100 >= nb * 95, "{close} of {nb} beats within 15 ms at {bpm} bpm, {rate} Hz");
+        assert!(f.swing <= 0.51, "swing {} on a straight groove", f.swing);
+        assert!(f.doubt.len() * 100 <= nb * 2, "{} doubtful beats of {nb}", f.doubt.len());
+    }
+
+    #[test]
+    fn follows_a_straight_four_minute_groove_at_120() {
+        check_straight(48_000.0, 120.0);
+        check_straight(44_100.0, 120.0);
+    }
+
+    #[test]
+    fn follows_straight_grooves_far_from_the_grid() {
+        for bpm in [90.0, 105.0, 140.0, 160.0] {
+            check_straight(48_000.0, bpm);
+        }
+    }
+
+    #[test]
+    fn a_slow_or_fast_groove_is_read_at_its_tempo_its_half_or_its_double() {
+        // At 72 bpm the hats tick at 144, and at 180 the kick repeats at 90: both readings are
+        // fair; never anything else.
+        for played in [72.0, 180.0] {
+            let (x, _) = straight(48_000.0, played, 60.0);
+            let f = follow(&x, None, 48_000.0, 100.0, None).unwrap();
+            let per = (f.beats[20] - f.beats[10]) as f64 / 10.0 / 48_000.0;
+            let bpm = 60.0 / per;
+            assert!(libm::fabs(bpm - played) < 1.0 || libm::fabs(bpm - 2.0 * played) < 2.0 || libm::fabs(bpm - played / 2.0) < 1.0, "{played} read as {bpm}");
+        }
     }
 
     #[test]
