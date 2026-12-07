@@ -37,3 +37,6 @@ Read at the start of every session; update at the end. Keep it short.
 ## Owner's results
 - 2026-12-07, Mac, Chrome: hash 9c7604b34e946e2e (matches), 60 s play 0 underruns 0 dropped,
   no clicks in the play or the tone; installed as a Chrome app with the same results.
+- 2026-12-07, Mac, Chrome, Scarlett Solo 4th Gen at 48 kHz (build aaf6982): mono take from
+  input 2 plays in both ears; USB pulled mid-take keeps the take (0 lost); calibration
+  867 samples (18.1 ms) on input 2 through the Scarlett's output. Still open: 44.1 kHz, Windows.
