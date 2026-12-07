@@ -31,7 +31,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -39,7 +39,7 @@ describe("project files", () => {
     expect(t.clips[0]!.fadeOut).toBe(480);
     expect([t.clips[0]!.fadeInOffset, t.clips[0]!.fadeOutOffset]).toEqual([0, 0]);
     expect([t.family, t.takes, r.value.project.pool[0]!.family, r.value.project.pool[0]!.origin, r.value.project.pool[0]!.synced]).toEqual([null, [], null, 0, false]);
-    expect([r.value.project.grid, t.clips[0]!.joinNext, t.clips[0]!.magic]).toEqual([STRAIGHT_GRID, null, null]);
+    expect([r.value.project.grid, t.clips[0]!.joinNext, t.clips[0]!.magic, t.clips[0]!.effects]).toEqual([STRAIGHT_GRID, null, null, []]);
   });
 
   it("opens a format-4 project on the straight grid, with no ties and no magic crossfades", () => {
@@ -52,10 +52,23 @@ describe("project files", () => {
     for (const t of four.tracks) for (const c of [...t.clips, ...t.takes]) {
       delete c.joinNext;
       delete c.magic;
+      delete c.effects;
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4]);
+    expect(r.migrated).toEqual([4, 5]);
+    expect(r.value).toEqual(r1.value.project);
+  });
+
+  it("opens a format-5 project with no effects on clips, takes or sets", () => {
+    const r1 = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
+    if (!r1.ok) throw new Error(r1.reason);
+    const five = JSON.parse(JSON.stringify(r1.value.project)) as Record<string, unknown> & { tracks: { clips: Record<string, unknown>[] }[] };
+    five.format = 5;
+    for (const t of five.tracks) for (const c of t.clips) delete c.effects;
+    const r = parseProject(five);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([5]);
     expect(r.value).toEqual(r1.value.project);
   });
 

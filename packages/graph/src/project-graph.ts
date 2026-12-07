@@ -5,11 +5,14 @@
 // on each change; a node whose key did not change keeps its state.
 import { isRendered, projectLength, type Project, type Track } from "@md/project";
 import { RenderGraph, type RenderState } from "./graph.ts";
+import { clipFxKey } from "./clipfx.ts";
 
 export const chNode = (id: string) => `ch:${id}`;
 export const auxCfgNode = (id: string) => `auxcfg:${id}`;
 export const sendNode = (ch: string, aux: string) => `send:${ch}>${aux}`;
 export const auxNode = (id: string) => `aux:${id}`;
+/** A processed clip's cache (the clip layer): rendered path, keyed by what its render reads. */
+export const clipNode = (id: string) => `clip:${id}`;
 
 function channelRecipe(p: Project, t: Track): unknown {
   const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
@@ -32,6 +35,12 @@ export class ProjectGraph {
     const old = this.#g;
     const g = new RenderGraph(this.#engineVersion);
     for (const t of p.tracks) g.add({ id: chNode(t.id), recipe: channelRecipe(p, t), upstream: [] });
+    for (const t of p.tracks) {
+      for (const c of [...t.clips, ...t.takes]) {
+        const key = clipFxKey(p, t, c, this.#engineVersion);
+        if (key !== null) g.add({ id: clipNode(c.id), recipe: key, upstream: [] });
+      }
+    }
     for (const a of p.auxes) g.add({ id: auxCfgNode(a.id), recipe: { modules: a.modules.filter(isRendered) }, upstream: [] });
     for (const a of p.auxes) {
       const sends: string[] = [];
@@ -48,7 +57,7 @@ export class ProjectGraph {
     for (const id of g.ids()) {
       const kept = old.has(id) && old.key(id) === g.key(id) ? old.state(id) : "hatched";
       g.setState(id, kept);
-      if (kept === "hatched" && (!old.has(id) || old.state(id) !== "hatched") && (id.startsWith("send:") || id.startsWith("aux:"))) marked.push(id);
+      if (kept === "hatched" && (!old.has(id) || old.state(id) !== "hatched") && (id.startsWith("send:") || id.startsWith("aux:") || id.startsWith("clip:"))) marked.push(id);
     }
     // Live-path channel and settings nodes have no render of their own.
     for (const id of g.ids()) if (id.startsWith("ch:") || id.startsWith("auxcfg:")) g.setState(id, "solid");
@@ -67,6 +76,19 @@ export class ProjectGraph {
 
   has(id: string): boolean {
     return this.#g.has(id);
+  }
+
+  /** Processed clips whose cache is out of date. */
+  staleClips(): string[] {
+    return this.#g.ids().filter((id) => id.startsWith("clip:") && this.#g.state(id) === "hatched").map((id) => id.slice(5));
+  }
+
+  /** A processed clip's cache for this key is in place. Ignored if the clip changed since. */
+  clipRendered(clipId: string, key: string): boolean {
+    const id = clipNode(clipId);
+    if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
+    this.#g.setState(id, "solid");
+    return true;
   }
 
   /** Auxes whose render is out of date. */

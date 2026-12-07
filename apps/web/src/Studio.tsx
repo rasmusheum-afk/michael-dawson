@@ -3,8 +3,8 @@
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { anyClip, findTake, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { cardAtTop, Deck, Desk, ExportPanel, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
+import { anyClip, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
+import { cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -422,9 +422,17 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "original" && sel[0]) s.originalBack(sel[0]);
             else if (id === "punch") void s.punch();
             else if (id === "magic") s.magicCrossfade();
+            else if (id === "effects") {
+              const set = selectionSet(s.project, sel, s.view.tier);
+              s.openFx(set && set.tier === s.view.tier ? set.id : (sel[0] ?? null));
+            }
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
           }}
           shake={s.shake}
+          fxStale={s.fxStale}
+          overlay={s.fxHost ? (
+            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onClose={() => s.openFx(null)} />
+          ) : null}
           sparkle={s.sparkle}
           magicNote={s.magicNote}
           magicCard={s.magicCard ? (s.project.tracks.flatMap((t) => t.clips).find((c) => c.id === s.magicCard) ?? null) : null}
@@ -441,6 +449,18 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else s.toggleClick();
           }}
         />
+        )}
+        {s.room === "deck" && (
+          <FxWindows
+            project={p}
+            windows={s.windows}
+            renderState={s.renderState}
+            playing={s.playing}
+            playhead={s.view.playhead}
+            onEdit={(label, edit) => s.edit(label, edit)}
+            onPreview={(q) => s.preview(q)}
+            onWindows={(w) => s.setWindows(w)}
+          />
         )}
         {s.historyOpen && (
           <HistoryWindow

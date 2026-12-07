@@ -1,0 +1,74 @@
+// Effects on clips and sets (build prompt §13; docs/spec/systems/recording-clips-notes.md). A
+// clip's effects belong to its recipe and render into the clip's own cache, before the channel
+// chain. An effect on a set applies to each member with one linked setting: it is stored once,
+// on the set, and every member runs it. The cache is keyed by what the render reads, so moving
+// a clip keeps its cache and trimming it or changing an effect makes a new one.
+import { findClip, type Clip, type ClipSet, type Module, type Project, type Track } from "./model.ts";
+import { findTake } from "./comping.ts";
+
+/** Modules a clip or set can hold in this phase (Phase 5: EQ and Reverb). */
+export const CLIP_EFFECTS: readonly Module["kind"][] = ["eq", "reverb"];
+
+/** The fixed order of a clip chain: the channel's order (EQ, Compressor, Reverb). */
+const ORDER: readonly Module["kind"][] = ["eq", "comp", "reverb"];
+
+/** The source id of a processed clip's audio: a cache, never in the pool. */
+export function fxSourceId(clipId: string): string {
+  return `fx:${clipId}`;
+}
+
+/** A clip or a set that holds effects. */
+export interface FxHost {
+  readonly kind: "clip" | "set";
+  readonly id: string;
+  readonly name: string;
+  readonly modules: readonly Module[];
+}
+
+export function hostOf(p: Project, id: string): FxHost | null {
+  const c = findClip(p, id)?.clip ?? findTake(p, id)?.take;
+  if (c) return { kind: "clip", id, name: c.name, modules: c.effects };
+  const s = p.sets.find((x) => x.id === id);
+  return s ? { kind: "set", id, name: s.name, modules: s.effects } : null;
+}
+
+/** Replace a host's effects. The caller bumps the project. */
+export function withHostModules(p: Project, id: string, modules: readonly Module[]): Project {
+  const set = (c: Clip): Clip => (c.id === id ? { ...c, effects: modules } : c);
+  if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? { ...s, effects: modules } : s)) };
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map(set), takes: t.takes.map((k) => (k.id === id ? { ...k, effects: modules } : k)) } : t));
+  return { ...p, tracks };
+}
+
+/** Where a new module of this kind goes among a host's modules: after those before it in order. */
+export function effectSlot(modules: readonly Module[], kind: Module["kind"]): number {
+  const rank = ORDER.indexOf(kind);
+  let at = 0;
+  modules.forEach((m, i) => {
+    if (ORDER.indexOf(m.kind) <= rank) at = i + 1;
+  });
+  return at;
+}
+
+/** Every effect a clip runs, in chain order: its own, then its sets' (lowest tier first), the
+ *  whole list ordered by the fixed module order so a set's EQ runs before a clip's Reverb.
+ *  Bypassed modules are left out: they do not change the sound. */
+export function effectsOf(p: Project, clip: Clip): Module[] {
+  const sets = p.sets.filter((s) => s.ids.includes(clip.id)).sort((a, b) => a.tier - b.tier);
+  const all = [...clip.effects, ...sets.flatMap((s) => s.effects)].filter((m) => !m.bypass);
+  return all.map((m, i) => ({ m, i })).sort((a, b) => ORDER.indexOf(a.m.kind) - ORDER.indexOf(b.m.kind) || a.i - b.i).map((x) => x.m);
+}
+
+/** What a processed clip's render reads: its source, the span of it, the rate and its effects.
+ *  Not its place on the timeline, gain or fades: those are applied after, in the mix. */
+export function fxRecipe(p: Project, clip: Clip): unknown | null {
+  const fx = effectsOf(p, clip);
+  if (fx.length === 0) return null;
+  const fingerprint = p.pool.find((s) => s.id === clip.source)?.fingerprint ?? clip.source;
+  return { rate: p.rate, source: fingerprint, sourceStart: clip.sourceStart, length: clip.length, fx: fx.map(({ id: _id, ...rest }) => rest) };
+}
+
+/** Every clip and take that runs effects, with its channel. */
+export function processedClips(p: Project): { clip: Clip; track: Track }[] {
+  return p.tracks.flatMap((t) => [...t.clips, ...t.takes].filter((c) => effectsOf(p, c).length > 0).map((clip) => ({ clip, track: t })));
+}

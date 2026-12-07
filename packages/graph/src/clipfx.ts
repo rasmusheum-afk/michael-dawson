@@ -1,0 +1,109 @@
+// The clip layer (build prompt §13; docs/spec/systems/recording-clips-notes.md): a clip with
+// effects, its own or a set's, runs them before the channel chain. Its input is the clip as the
+// channel resolves it (gain and fades, crossfades with its neighbours included), rendered alone;
+// the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
+// the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
+// reads, relative to where the clip starts, so moving a clip keeps it.
+import type { Engine, EngineBuffer } from "@md/engine-wasm";
+import { effectsOf, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+import type { SourceAudio } from "./mix.ts";
+
+/** The pieces a clip resolves into on its channel. */
+export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
+  return resolveTrack(track, p.rate).filter((x) => x.clip === clipId);
+}
+
+/** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
+export function fxTail(engine: Engine, fx: readonly Module[], rate: number): number {
+  let n = 0;
+  for (const m of fx) if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
+  return n;
+}
+
+/** The key of a processed clip's cache, or null when the clip runs no effects (or is not heard). */
+export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: number): string | null {
+  const fx = effectsOf(p, clip);
+  if (fx.length === 0) return null;
+  const pieces = clipPieces(p, track, clip.id);
+  if (pieces.length === 0) return null;
+  const at = Math.min(...pieces.map((x) => x.start));
+  const fp = (id: string) => p.pool.find((s) => s.id === id)?.fingerprint ?? id;
+  return JSON.stringify({
+    v: engineVersion,
+    rate: p.rate,
+    pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
+    fx: fx.map(({ id: _id, ...rest }) => rest),
+  });
+}
+
+/** Where a processed clip's cache sounds on the timeline: from its first piece, for its audio and
+ *  its effects' tail. Null when the clip is not heard. */
+export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip): { from: number; length: number } | null {
+  const pieces = clipPieces(p, track, clip.id);
+  if (pieces.length === 0) return null;
+  const from = Math.min(...pieces.map((x) => x.start));
+  const end = Math.max(...pieces.map((x) => x.start + x.length));
+  return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate) };
+}
+
+/** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
+ *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard. */
+export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): Float32Array<ArrayBuffer>[] | null {
+  const pieces = clipPieces(p, track, clip.id);
+  const fx = effectsOf(p, clip);
+  if (pieces.length === 0 || fx.length === 0) return null;
+  const from = Math.min(...pieces.map((x) => x.start));
+  const n = Math.max(...pieces.map((x) => x.start + x.length)) - from;
+  const stereoIn = pieces.some((x) => (sources.get(x.source)?.channels.length ?? 1) > 1);
+  let l: EngineBuffer = engine.alloc(n);
+  let r: EngineBuffer | null = stereoIn ? engine.alloc(n) : null;
+  const chain = engine.chainNew(p.rate);
+  try {
+    for (const x of pieces) {
+      const src = sources.get(x.source);
+      if (!src || src.channels.length === 0) continue;
+      const args = { sourceStart: x.sourceStart, start: x.start, length: x.length, gain: x.gain, fadeIn: x.fadeIn, fadeOut: x.fadeOut, rootFadeIn: x.fadeInShape === "root" };
+      engine.addPiece(l, from, src.channels[0]!, args);
+      if (r) engine.addPiece(r, from, src.channels[1] ?? src.channels[0]!, args);
+    }
+    // Runs of live modules go through a chain; a reverb renders the whole clip plus its tail.
+    let slot = 0;
+    const flush = () => {
+      if (slot === 0) return;
+      engine.chainProcess(chain, l, r);
+      engine.chainReset(chain);
+      engine.chainTruncate(chain, 0);
+      slot = 0;
+    };
+    for (const m of fx) {
+      if (m.kind === "reverb") {
+        flush();
+        const v = m as ReverbModule;
+        const len = l.length + engine.reverbTail(v.decayS, v.predelayMs, p.rate);
+        const ol = engine.alloc(len);
+        const or = engine.alloc(len);
+        engine.reverbRender(l, r ?? l, ol, or, p.rate, { decayS: v.decayS, density: v.density, predelayMs: v.predelayMs, mix: v.mix, seed: v.seed });
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "eq") {
+        engine.chainEq(chain, slot, false);
+        if (m.bands.length === 0) engine.chainEqBand(chain, slot, 0, 0, "peaking", 1_000, 1, 0, false);
+        m.bands.forEach((b, k) => engine.chainEqBand(chain, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on));
+      } else {
+        engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, m.measure === "momentary" ? 400 : 3_000);
+        m.nodes.forEach((nd, k) => engine.chainCompNode(chain, slot, k, m.nodes.length, nd.in, nd.out));
+      }
+      slot++;
+    }
+    flush();
+    return r ? [engine.read(l), engine.read(r)] : [engine.read(l)];
+  } finally {
+    engine.chainFree(chain);
+    engine.free(l);
+    if (r) engine.free(r);
+  }
+}

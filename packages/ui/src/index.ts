@@ -5,6 +5,7 @@ export { App, type AppProps } from "./App.tsx";
 export { Deck, type DeckProps, type GridAction } from "./deck/Deck.tsx";
 export * from "./deck/geometry.ts";
 export { zoneAt, type Zone } from "./deck/zones.ts";
+export { FxCard, FxWindows, type FxCardProps } from "./deck/ClipFx.tsx";
 export { HistoryWindow, type HistoryWindowProps } from "./history/HistoryWindow.tsx";
 export { Desk, type DeskProps, type DeskWindow } from "./desk/Desk.tsx";
 export { zoneOf } from "./desk/windows.tsx";

@@ -5,8 +5,8 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer } from "@md/engine-wasm";
-import { auxNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, type MagicRecipe, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderClipFx, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, type MagicRecipe, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -357,7 +357,69 @@ export class Session {
   }
 
   /** A rendered-path node's state, for hatched, progress and solid tiles. */
-  renderState = (node: string): RenderState => this.graph.state(node);
+  renderState = (node: string): RenderState => {
+    // A clip's or set's reverb window asks for its host's cache (the clip layer).
+    if (node.startsWith("aux:") && this.fxState(node.slice(4))) return this.fxState(node.slice(4))!;
+    return this.graph.state(node);
+  };
+
+  /** Processed clips whose cache is out of date, for the Deck's hatching. */
+  get fxStale(): ReadonlySet<string> {
+    const ids = this.graph.staleClips();
+    if (ids.join() !== this.#fxStaleKey) {
+      this.#fxStaleKey = ids.join();
+      this.#fxStale = new Set(ids);
+    }
+    return this.#fxStale;
+  }
+  #fxStaleKey = "";
+  #fxStale: ReadonlySet<string> = new Set();
+
+  /** The Effects card's host: a clip, a take or a set (build prompt §13). View state. */
+  fxHost: string | null = null;
+
+  openFx(hostId: string | null): void {
+    this.fxHost = hostId && hostOf(this.project, hostId) ? hostId : null;
+    this.#changed();
+  }
+
+  /** A processed clip's cache state; for a set, the worst of its members'. Null for neither. */
+  fxState(hostId: string): RenderState | null {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    const ids = set ? set.ids : hostOf(this.project, hostId) ? [hostId] : [];
+    if (ids.length === 0) return null;
+    const states = ids.map((id) => (this.graph.has(clipNode(id)) ? this.graph.state(clipNode(id)) : null)).filter((x): x is RenderState => x !== null);
+    if (states.length === 0) return "solid";
+    for (const w of ["hatched", "progress", "outlined"] as const) if (states.includes(w)) return w;
+    return "solid";
+  }
+
+  /** + EQ or + Reverb on the Effects card: one step, and its window opens. */
+  addFx(kind: "eq" | "reverb" | "comp"): void {
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    if (!h) return this.say("Select a clip or a set first.", true);
+    const name = kind === "eq" ? "EQ" : kind === "reverb" ? "Reverb" : "Compressor";
+    let id = "";
+    const r = this.history.apply(`Add ${name} · ${h.name}`, (q) => {
+      const e = addEffect(q, h.id, kind);
+      if (e.ok) id = e.id!;
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#changed();
+    this.openFxWindow(id);
+    this.say(`Added ${name} to ${h.kind} ${h.name}.`);
+  }
+
+  /** Open an effect's window beside the Effects card. */
+  openFxWindow(moduleId: string): void {
+    const host = this.fxHost;
+    if (!host) return;
+    if (this.windows.some((w) => w.strip === host && w.key === moduleId)) return;
+    const n = this.windows.length;
+    this.windows = [...this.windows, { strip: host, key: moduleId, x: 460 + 24 * n, y: 330 + 24 * n }];
+    this.#changed();
+  }
 
   /** Render out-of-date auxes 250 ms after the last change (p. 67), in the worker. */
   #scheduleRenders(): void {
@@ -434,7 +496,9 @@ export class Session {
 
   #changed(): void {
     this.#ensureMagic();
-    if (this.graph.sync(this.project).length) this.#scheduleRenders();
+    const marked = this.graph.sync(this.project);
+    this.#ensureFx();
+    if (marked.length) this.#scheduleRenders();
     if (this.project !== this.#watched) {
       this.#watched = this.project;
       this.#scheduleAutosave();
@@ -475,8 +539,10 @@ export class Session {
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
     const all = [...this.project.tracks, ...this.project.auxes];
     const strips = new Set(all.map((t) => t.id));
-    const wins = this.windows.filter((w) => strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || w.key === "send" || all.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key))));
+    const fxLive = (w: DeskWindow) => hostOf(this.project, w.strip)?.modules.some((m) => m.id === w.key) ?? false;
+    const wins = this.windows.filter((w) => fxLive(w) || (strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || w.key === "send" || all.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key)))));
     if (wins.length !== this.windows.length) this.windows = wins;
+    if (this.fxHost && !hostOf(this.project, this.fxHost)) this.fxHost = null;
     if (this.deskSelected && !strips.has(this.deskSelected)) this.deskSelected = null;
   }
 
@@ -1368,6 +1434,27 @@ export class Session {
     this.peaks.set(sid, computePeaks(channels));
     this.#magicKeys.set(sid, magicKey(r));
     this.peaksVersion++;
+  }
+
+  /** The clip layer (build prompt §13): every processed clip whose cache is out of date is
+   *  rendered again from its recipe, here, so playback and export hear it at once. Only the
+   *  clips whose recipe changed are rendered. */
+  #ensureFx(): void {
+    for (const id of this.graph.staleClips()) {
+      const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
+      const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
+      if (!t || !c) continue;
+      if (!this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
+      const key = this.graph.key(clipNode(id));
+      const channels = renderClipFx(this.engine, this.project, t, c, this.audio);
+      if (!channels) continue;
+      const sid = fxSourceId(id);
+      const old = this.audio.get(sid);
+      if (old) for (const b of old.channels) this.engine.free(b);
+      this.audio.set(sid, { channels: channels.map((b) => this.engine.load(b)) });
+      this.#worker.postMessage({ type: "source", id: sid, channels } satisfies MixRequest);
+      this.graph.clipRendered(id, key);
+    }
   }
 
   /** Every magic crossfade's audio matches its recipe (p. 30, ensureMagic): after an undo, a redo

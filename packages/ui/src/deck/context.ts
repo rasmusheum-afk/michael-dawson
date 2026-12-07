@@ -51,6 +51,8 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
       chips.push(["how", "✦ How it worked", "", "Opens the steps the magic crossfade took, each with a switch to hear what it adds."]);
       return chips;
     }
+    const host = t.set && t.set.tier === v.tier ? t.set : t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip : null;
+    if (host) chips.push(["effects", host.effects.length ? `Effects · ${host.effects.length}` : "Effects", "", t.set && t.set.tier === v.tier ? "Effects on the set: each clip runs them with one setting." : "Effects on this clip: they run before the channel's own modules."]);
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
@@ -64,6 +66,8 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
       chips.push(["set", "Make set", "⌘G", "Makes these clips a set, so they are picked up as one in its tier."]);
     }
   } else if (t.kind === "take") {
+    const k = findTake(p, t.id)?.take;
+    chips.push(["effects", k?.effects.length ? `Effects · ${k.effects.length}` : "Effects", "", "Effects on this take: they run before the channel's own modules."]);
     chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
     if (hasTakes(p, t.row)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);

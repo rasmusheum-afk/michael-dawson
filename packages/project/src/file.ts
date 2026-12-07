@@ -86,6 +86,7 @@ function clip(v: unknown): Clip {
     anchor: o.anchor === null ? null : pos(o.anchor, "A clip's anchor"),
     joinNext: o.joinNext === null ? null : str(o.joinNext, "A clip's tie"),
     magic: o.magic === null ? null : magic(o.magic),
+    effects: arr(o.effects, "A clip's effects").map(module),
   };
 }
 
@@ -119,7 +120,7 @@ function clipSet(v: unknown): ClipSet {
   const o = obj(v, "A set");
   const tier = int(o.tier, "A set tier");
   if (tier < 2 || tier > 9) throw new Bad(`A set tier must be 2 to 9, got ${tier}.`);
-  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")) };
+  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module) };
 }
 
 function take(v: unknown): Take {
@@ -246,7 +247,18 @@ function from4(o: Obj): Obj {
   return { grid: STRAIGHT_GRID, ...o, format: 5, tracks: arr(o.tracks, "Channels").map(withTies), auxes: arr(o.auxes, "Auxes").map(withTies) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4 };
+/** Format 5 → 6: effects on clips, takes and sets (build prompt §13). There are none yet, so
+ *  everything sounds as before. */
+function from5(o: Obj): Obj {
+  const withFx = (t: unknown) => {
+    const x = obj(t, "A channel");
+    const fx = (c: unknown) => ({ effects: [], ...obj(c, "A clip") });
+    return { ...x, clips: arr(x.clips, "Clips").map(fx), takes: arr(x.takes, "Takes").map(fx) };
+  };
+  return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

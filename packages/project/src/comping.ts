@@ -113,6 +113,7 @@ export function putTake(p: Project, ti: number, from: number, to: number, source
     anchor: null,
     joinNext: null,
     magic: null,
+    effects: [],
     fence: { from: samples(fence?.from ?? from), to: samples(fence?.to ?? to) },
     win: 0,
   };

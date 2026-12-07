@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 5;
+export const PROJECT_FORMAT = 6;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -56,6 +56,9 @@ export interface Clip {
   readonly joinNext: string | null;
   /** A magic crossfade's recipe (pp. 28–30); its audio is a cache made from it. */
   readonly magic: MagicRecipe | null;
+  /** The clip's own effects (build prompt §13): they render into the clip's cache, before the
+   *  channel chain. A set's effects apply too (see `effectsOf`). */
+  readonly effects: readonly Module[];
 }
 
 /** One of the two clips a magic crossfade joined, as it was (p. 30). */
@@ -243,6 +246,8 @@ export interface ClipSet {
   readonly tier: number;
   readonly name: string;
   readonly ids: readonly string[];
+  /** Effects on the set: each member runs them with one linked setting (build prompt §13). */
+  readonly effects: readonly Module[];
 }
 
 export function createProject(rate: number, engine = 1): Project {

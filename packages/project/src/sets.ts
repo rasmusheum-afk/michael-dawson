@@ -96,7 +96,7 @@ export function makeSet(p: Project, ids: readonly string[], tier: number, name?:
     .map((s) => (s.tier === at ? { ...s, ids: s.ids.filter((x) => !unique.includes(x)) } : s))
     .filter((s) => s.ids.length >= 2);
   const [id, q] = takeId(p, "g");
-  const set: ClipSet = { id, tier: at, name: name?.slice(0, SET_NAME_MAX) ?? nextName(p), ids: unique };
+  const set: ClipSet = { id, tier: at, name: name?.slice(0, SET_NAME_MAX) ?? nextName(p), ids: unique, effects: [] };
   return { ...done(bump({ ...q, sets: [...others, set] }), id), tier: at };
 }
 

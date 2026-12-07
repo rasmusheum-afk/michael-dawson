@@ -2,7 +2,7 @@
 // one canvas. One smart tool: the zone under the pointer decides the drag. A drag previews on a
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { anyClip, clipEnd, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
@@ -51,6 +51,10 @@ export interface DeckProps {
   readonly magicCard?: Clip | null;
   readonly magicNote?: string | null;
   /** A switch or the cap changed on the steps card; null closes it (p. 30). */
+  /** Processed clips whose cache is out of date (drawn hatched). */
+  readonly fxStale?: ReadonlySet<string>;
+  /** A floating card over the canvas (the Effects card). */
+  readonly overlay?: ReactNode;
   onMagicStep?(id: string, change: { readonly steps?: { readonly pitch: boolean; readonly phase: boolean; readonly blend: boolean }; readonly capMs?: number } | null): void;
 }
 
@@ -245,8 +249,8 @@ export function Deck(props: DeckProps) {
     c.height = Math.round(size.h * dpr);
     const g = c.getContext("2d");
     if (!g) return;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: props.shake ?? null, sparkle: props.sparkle ?? null, ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: props.shake ?? null, sparkle: props.sparkle ?? null, ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();
@@ -484,6 +488,7 @@ export function Deck(props: DeckProps) {
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
           {props.tapping && <TapStrip {...props} />}
+          {props.overlay}
           {props.magicCard?.magic && props.onMagicStep && <MagicCard clip={props.magicCard} rate={project.rate} note={props.magicNote ?? null} onStep={props.onMagicStep} />}
         </div>
       </div>

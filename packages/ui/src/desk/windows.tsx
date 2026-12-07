@@ -19,6 +19,8 @@ interface WinProps extends DeskProps {
   readonly track: Track;
   readonly label: string;
   readonly aux: boolean;
+  /** The window belongs to a clip or a set (the Effects chip), not a strip. */
+  readonly host?: "clip" | "set";
 }
 
 export function ModuleWindow(p: WinProps) {
@@ -54,7 +56,7 @@ export function ModuleWindow(p: WinProps) {
       className={`md-win md-lv md-glass${off ? " md-off" : ""}`}
       style={{ left: pos.x, top: pos.y, ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
       role="dialog"
-      aria-label={`${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
+      aria-label={p.host ? `${name}, ${p.host} ${t.name}` : `${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
       tabIndex={-1}
       onKeyDown={key}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}

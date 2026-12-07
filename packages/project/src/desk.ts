@@ -2,6 +2,7 @@
 // function from a project to an Edit, so every change is one named undo step and a refusal says
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
+import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type Project, type ReverbModule, type Track } from "./model.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -66,7 +67,29 @@ function withTrack(p: Project, trackId: string, change: (t: Track, aux: boolean)
   return done(bump(replaceStrip(p, next)));
 }
 
+/** Change the effects of a clip or set (build prompt §13): the same module edits as a strip. */
+function withHost(p: Project, hostId: string, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
+  const h = hostOf(p, hostId);
+  if (!h) return refuse("That strip, clip or set is no longer in the project.");
+  const next = change(h.modules);
+  if (typeof next === "string") return refuse(next);
+  if (next === h.modules) return refuse("Nothing changed.");
+  return done(bump(withHostModules(p, hostId, next)));
+}
+
 function withModule(p: Project, trackId: string, moduleId: string, change: (m: Module, t: Track) => Module | string): Edit {
+  if (!findStrip(p, trackId)) {
+    return withHost(p, trackId, (ms) => {
+      const i = ms.findIndex((m) => m.id === moduleId);
+      if (i < 0) return "That module is no longer there.";
+      const next = change(ms[i]!, null as never);
+      if (typeof next === "string") return next;
+      if (next === ms[i]) return ms;
+      const out = ms.slice();
+      out[i] = next;
+      return out;
+    });
+  }
   return withTrack(p, trackId, (t) => {
     const i = t.modules.findIndex((m) => m.id === moduleId);
     if (i < 0) return "That module is no longer on this strip.";
@@ -162,6 +185,30 @@ function freshModule(id: string, kind: Module["kind"], seed: number): Module {
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
 
+/** A clip's or set's new reverb mix: 30 % wet. */
+export const CLIP_REVERB_MIX = 0.3;
+
+/** Add an effect to a clip, a take or a set (the Effects chip; build prompt §13), at its place in
+ *  the fixed order. A set's effect is stored once and every member runs it. */
+export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edit {
+  if (!CLIP_EFFECTS.includes(kind)) return refuse(`In this version a clip or set takes ${CLIP_EFFECTS.map((k) => MODULE_NAMES[k]).join(" or ")}.`);
+  const h = hostOf(p, hostId);
+  if (!h) return refuse("That clip or set is no longer in the project.");
+  if (h.kind === "clip") {
+    const all = [...p.tracks.flatMap((t) => [...t.clips, ...t.takes])];
+    if (all.find((c) => c.id === hostId)?.magic) return refuse("A magic crossfade takes no effects. Put them on the clips either side, or on a set.");
+  }
+  const seed = p.nextId;
+  const [id, q] = takeId(p, "m");
+  const at = effectSlot(h.modules, kind);
+  // On a clip the dry sound is not heard beside the reverb, as it is past an aux, so a clip's
+  // reverb starts part wet (docs/spec/gaps.md).
+  const fresh = freshModule(id, kind, seed);
+  const m = fresh.kind === "reverb" ? { ...fresh, mix: CLIP_REVERB_MIX } : fresh;
+  const modules = [...h.modules.slice(0, at), m, ...h.modules.slice(at)];
+  return done(bump(withHostModules(q, hostId, modules)), id);
+}
+
 /** Add a module at its drawn default position: after the modules that come before it in the default order. */
 export function addModule(p: Project, trackId: string, kind: Module["kind"]): Edit {
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
@@ -181,6 +228,7 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
 }
 
 export function removeModule(p: Project, trackId: string, moduleId: string): Edit {
+  if (!findStrip(p, trackId)) return withHost(p, trackId, (ms) => (ms.some((m) => m.id === moduleId) ? ms.filter((m) => m.id !== moduleId) : "That module is no longer there."));
   return withTrack(p, trackId, (t) => (t.modules.some((m) => m.id === moduleId) ? { ...t, modules: t.modules.filter((m) => m.id !== moduleId) } : "That module is no longer on this strip."));
 }
 

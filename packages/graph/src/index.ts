@@ -6,5 +6,6 @@ export * from "./graph.ts";
 export * from "./mix.ts";
 export * from "./chains.ts";
 export * from "./aux.ts";
+export * from "./clipfx.ts";
 export * from "./project-graph.ts";
 export * from "./export.ts";

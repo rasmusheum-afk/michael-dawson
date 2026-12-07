@@ -1,6 +1,6 @@
 // The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
-import { clipEnd, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Project } from "@md/project";
+import { clipEnd, effectsOf, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
@@ -58,6 +58,8 @@ export interface PaintInput {
   readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
   /** A refused magic crossfade: the area outlined in red for half a second (p. 39). */
   readonly shake?: { readonly row: number; readonly from: number; readonly to: number; readonly dx?: number } | null;
+  /** Processed clips whose cache is out of date: drawn hatched (the four render states). */
+  readonly fxStale?: ReadonlySet<string>;
   /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
   readonly sparkle?: { readonly row: number; readonly from: number; readonly to: number } | null;
 }
@@ -311,6 +313,39 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.textBaseline = "top";
         g.fillStyle = c.purple;
         g.fillText("✦", (x0 + x1) / 2 - 4, cy + 4);
+      }
+      // A processed clip carries small module badges, and hatching while its cache is out of date.
+      const fx = effectsOf(p, clip);
+      if (fx.length && x1 - x0 > 24) {
+        g.font = "bold 9px system-ui, sans-serif";
+        g.textBaseline = "middle";
+        let bx = x1 - 6;
+        for (const m of [...fx].reverse()) {
+          const t = m.kind === "eq" ? "EQ" : m.kind === "reverb" ? "RV" : "CO";
+          const w = g.measureText(t).width + 8;
+          if (bx - w < x0 + 4) break;
+          bx -= w;
+          roundRect(g, bx, cy + ch - 16, w, 12, 6);
+          g.fillStyle = alpha(c.bg, 0.85);
+          g.fill();
+          g.fillStyle = c.text2;
+          g.fillText(t, bx + 4, cy + ch - 10);
+          bx -= 3;
+        }
+        if (d.fxStale?.has(clip.id)) {
+          g.save();
+          roundRect(g, x0, cy, x1 - x0, ch, 5);
+          g.clip();
+          g.strokeStyle = alpha(c.text, 0.18);
+          g.lineWidth = 1;
+          for (let hx = x0 - ch; hx < x1; hx += 8) {
+            g.beginPath();
+            g.moveTo(hx, cy + ch);
+            g.lineTo(hx + ch, cy);
+            g.stroke();
+          }
+          g.restore();
+        }
       }
       const hovered = (d.hover.kind === "grab" || d.hover.kind === "select" || d.hover.kind === "gain") && "clip" in d.hover && d.hover.clip === clip.id;
       if (!clip.magic && x1 - x0 >= 100 && (selected || hovered || clip.gain !== 1)) {

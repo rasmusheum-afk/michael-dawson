@@ -88,7 +88,7 @@ export function placeClip(p: Project, trackId: string, sourceId: string, start: 
   if (sourceStart < 0 || len <= 0 || sourceStart + len > src.length) return refuse(`That part is outside ${src.name}.`);
   if (len < minClip(p)) return refuse(`A clip must be at least ${MIN_CLIP_MS} ms long.`);
   const [id, q] = takeId(p, "c");
-  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null, joinNext: null, magic: null };
+  const clip: Clip = { id, name: src.name, source: src.id, sourceStart: samples(sourceStart), start: samples(start), length: samples(len), gain: 1, fadeIn: null, fadeOut: null, fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null, joinNext: null, magic: null, effects: [] };
   const track = q.tracks[ti]!;
   return done(bump(replaceTrack(q, ti, { ...track, clips: [...track.clips, clip] })), id);
 }

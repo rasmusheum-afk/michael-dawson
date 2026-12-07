@@ -160,6 +160,7 @@ export function applyMagic(p: Project, row: number, r: MagicRecipe): Edit {
     anchor: null,
     joinNext: B.id,
     magic: r,
+    effects: [],
   };
   const a: Clip = { ...A, length: samples(r.from - A.start), fadeOut: null, fadeOutOffset: samples(0), joinNext: id };
   // Moved later by the phase shift, the second take ends where its audio does (docs/spec/gaps.md).
