@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 2, Recording spike (passed on the owner's Mac; Windows open). **Updated:** 2026-12-07.
+**Phase:** 3, Vertical slice (built; at the gate, waiting on the owner's checks). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -26,10 +26,23 @@ Read at the start of every session; update at the end. Keep it short.
   an unplugged input keeps the take; diagnostics file. Proved headless with a fake microphone
   in both modes, sample-continuous (`tests/browser/recording.spec.ts`). Reviewed by dsp-reviewer.
 
+- Phase 3 (vertical slice): the Desk (strips, faders, meters, Utility, EQ, Compressor on the
+  live path), Reverb on auxes with sends and hatched/rendering/solid states (rendered path), the
+  ProjectGraph marking, fader rides kept as lane takes, Export with gated loudness and true peak,
+  the notes card (⌥⌘N), punch-in on the Deck (arm, Audio input panel, ⇧R, one "Record take"
+  step), the Guide (H, ?, tour steps 13–14), project files (versions, autosave and restore,
+  .history.json, format 1 → 2 migration). Gate tests pass: healed cut, long fade without a dip,
+  undo round trips, edit marking, shared aux marking, export hash. Unit 131, e2e 33.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in.
+
 ## Next
-- Phase 3 after the owner's recording checks.
+- Phase 4 (the Deck's editing features) after the owner's Phase 3 checks and approvals.
 
 ## Waiting on the owner
+- Phase 3 checks in docs/to-try.md: mix a short session, latency feel, punch-in, export,
+  save and restore; first usability notes via ⌥⌘N.
+- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain and the reverb; SHA-256 as
+  the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
 - Phase 1 checks still open: Edge, and Windows.

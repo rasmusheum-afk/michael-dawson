@@ -2,6 +2,31 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 3 gate, the vertical slice (Mac, Chrome, with the Scarlett):**
+  **What to open:** unzip `michael-dawson-phase3.zip`, double-click "Start Michael Dawson.command",
+  keep its window open. Press **Choose workspace folder** and pick (or make) an empty folder, e.g.
+  "DAW Workspace" in Documents. Press **H** any time to see what something does.
+  1. **Mix a short session.** Import three or four of your own WAVs (Import audio, or drop them on
+     the timeline). In the **Desk**, set faders, add an EQ and a Compressor to one channel (the +
+     under its tiles), open them, try the extremes of every control. ⌥-click a tile bypasses it:
+     **listen** that bypass changes nothing but the module's own effect, with no click.
+  2. **Reverb.** Press the green + on the right for a new aux, add Reverb to it, then open a
+     channel's Send tile and raise it. The tile hatches, then fills in; **listen** for the tail ending
+     without a click and for no jump when the new render takes over.
+  3. **Ride a fader.** Hold **A** and click a fader (red ring), play, move the fader, stop, press
+     Return. Play again: the fader should follow your ride. ⌘Z removes it.
+  4. **Latency feel.** While playing, move a fader and toggle M/S: say whether it feels immediate.
+  5. **Punch in.** Press **R** on a channel (allow the microphone), open **Audio input**, press
+     Calibrate with a cable from output to input (or type 867). Drag an area over a clip, press **⇧R**,
+     play or sing, let it stop. **Listen** at both ends of the take for clicks or a dip; note if it sits in time.
+  6. **Export.** Export, Whole project, 24-bit, Render, Save. Open the file in another app and compare
+     with what you heard. Note the LUFS and true peak it showed.
+  7. **Save.** ⌘S names the project; make a change, wait ~5 s ("Autosaved"), quit Chrome without
+     saving, start again: it should offer to restore. ⇧⌘S saves a new version with a note.
+  **How to report:** press **⌥⌘N** anywhere, type one line, Return: it lands in
+  `Notes/usability.md` in your workspace folder with where you were. Send that file in the project
+  thread, plus anything you heard. Windows and Edge can wait.
+
 - **Phase 2 gate, recording (with the Scarlett):** start the app as before, scroll to
   "Recording spike (Phase 2)".
   1. Choose the Scarlett under **Input** (press **Arm** once first if the list is empty, and

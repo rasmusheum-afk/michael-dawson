@@ -2,7 +2,7 @@
 // time readout, Undo and Redo and the status pill, then the room. One keydown handler decides
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { removeArea, deleteClip, type Edit, type Project } from "@md/project";
 import { cardAtTop, Deck, Desk, ExportPanel, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
@@ -242,7 +242,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
       <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
-        <button className="md-btn md-project" data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
+        <button className="md-btn md-project" title={`${s.projectName ?? "Untitled"}${s.versionFile ? ` (${s.versionFile})` : ""}`} data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
           <b>{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
         </button>
         <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
@@ -340,7 +340,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.saveDialog && <SaveDialog s={s} />}
         {s.projectsOpen && <ProjectsPanel s={s} />}
         {s.restoreOffer && (
-          <div className="md-win md-glass md-restore" role="alertdialog" aria-label="Restore autosave" data-guide="restore" style={{ left: "50%", top: 90, transform: "translateX(-50%)" }}>
+          <div className="md-win md-glass md-restore" role="alertdialog" ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLButtonElement>("button")?.focus(); }} aria-label="Restore autosave" data-guide="restore" style={{ left: "50%", top: 90, transform: "translateX(-50%)" }}>
             <div className="md-wbody">
               <p>An autosave of <b>{s.restoreOffer.name ?? "an untitled project"}</b> from {new Date(s.restoreOffer.modified).toLocaleString()} was not saved as a version. Restore it?</p>
               <div style={{ display: "flex", gap: 8 }}>
@@ -385,13 +385,29 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   );
 }
 
+/** A panel takes focus when it opens and gives it back where it was when it closes. */
+function usePanelFocus<T extends HTMLElement>(): RefObject<T | null> {
+  const ref = useRef<T>(null);
+  const [back] = useState<Element | null>(() => document.activeElement);
+  useEffect(() => {
+    if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus();
+    return () => {
+      const el = back as HTMLElement | null;
+      if (el && el.isConnected && typeof el.focus === "function") el.focus();
+    };
+  }, [back]);
+  return ref;
+}
+
 const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) : -60);
 
 /** Audio input: what opened, which inputs a take records, the round trip and the input meters. */
 function InputPanel({ s }: { s: Session }) {
   const r = s.recorder;
+  const ref = usePanelFocus<HTMLDivElement>();
+  const onOff = (v: boolean | null) => (v === null ? "unknown" : v ? "on" : "off");
   return (
-    <div className="md-win md-glass md-export" role="dialog" aria-label="Audio input" data-guide="input-panel" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
+    <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Audio input" data-guide="input-panel" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Audio input</b>
         <span style={{ flex: 1 }} />
@@ -404,18 +420,18 @@ function InputPanel({ s }: { s: Session }) {
           <>
             <dl className="md-input-facts">
               <dt>Device</dt><dd data-testid="input-device">{r.input.label || "Unnamed input"}</dd>
-              <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 2 ? "inputs 1 and 2" : "input 1"} at {r.context.sampleRate / 1000} kHz</dd>
-              <dt>Processing</dt><dd>echo {String(r.input.echoCancellation)}, noise {String(r.input.noiseSuppression)}, gain {String(r.input.autoGainControl)}</dd>
+              <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 2 ? "inputs 1 and 2" : "input 1"} at {(r.input.sampleRate ?? r.context.sampleRate) / 1000} kHz</dd>
+              <dt>Processing</dt><dd>echo cancellation {onOff(r.input.echoCancellation)}, noise suppression {onOff(r.input.noiseSuppression)}, automatic gain {onOff(r.input.autoGainControl)}</dd>
               <dt>Output</dt><dd>{r.output}</dd>
             </dl>
             {r.rateWarning && <p className="md-export-note" role="status">{r.rateWarning}</p>}
-            <fieldset disabled={s.punching}>
+            <fieldset disabled={s.punching} data-guide="input-choice">
               <legend>Record from</legend>
               {(["1", "2", "1+2"] as const).map((c) => (
                 <label key={c}><input type="radio" name="md-input" checked={s.inputChoice === c} disabled={c !== "1" && r.inputCount < 2} onChange={() => s.setInputChoice(c)} /> {c === "1+2" ? "Inputs 1 + 2 (stereo)" : `Input ${c} (mono)`}</label>
               ))}
             </fieldset>
-            <fieldset>
+            <fieldset data-guide="input-meter">
               <legend>Input level</legend>
               {[0, 1].slice(0, r.inputCount).map((i) => (
                 <label key={i} style={{ display: "flex", alignItems: "center", gap: 6, width: "100%" }}>
@@ -425,7 +441,7 @@ function InputPanel({ s }: { s: Session }) {
                 </label>
               ))}
             </fieldset>
-            <fieldset disabled={s.punching || s.playing}>
+            <fieldset disabled={s.punching || s.playing} data-guide="round-trip">
               <legend>Round trip</legend>
               <button className="md-btn" onClick={() => void s.calibrate()}>Calibrate</button>
               <label>
@@ -489,8 +505,9 @@ function SaveDialog({ s }: { s: Session }) {
 
 /** ⌘O: the projects in the workspace, each with its versions (p. 2, Project Browser). */
 function ProjectsPanel({ s }: { s: Session }) {
+  const ref = usePanelFocus<HTMLDivElement>();
   return (
-    <div className="md-win md-glass md-export" role="dialog" aria-label="Projects" data-guide="projects-panel" style={{ left: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); void s.toggleProjects(false); } }}>
+    <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Projects" data-guide="projects-panel" style={{ left: 16, top: 100 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); void s.toggleProjects(false); } }}>
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Projects</b>
         <span className="md-chip">{s.workspace?.name ?? "Private storage in this browser"}</span>

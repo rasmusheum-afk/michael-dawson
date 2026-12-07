@@ -59,6 +59,9 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "eq-graph": { name: "EQ graph", does: "The EQ's response. Drag a band's point to change its frequency and gain." },
   "comp-curve": { name: "Compressor curve", does: "Input level against output level. Drag a node to bend the curve; the ends stay fixed." },
   // Panels
+  "input-choice": { name: "Record from", does: "Which input a take records: input 1 or 2 as a mono take, or inputs 1 and 2 as a stereo take." },
+  "input-meter": { name: "Input level", does: "The level coming in on each input, before anything is recorded. Keep the loudest moments below the top." },
+  "round-trip": { name: "Round trip", does: "How late the recorded sound comes back after it was played, in samples. Takes are placed earlier by this much.", tip: "Calibrate with a cable from an output to the input; the result is kept for this interface and rate." },
   "save-dialog": { name: "Save", does: "Saves a new version with an optional note. Older versions are never overwritten." },
   "projects-panel": { name: "Projects", does: "Every project in the workspace with its versions. Opening one saves the current project first, so nothing is lost." },
   "restore": { name: "Restore autosave", does: "An autosave newer than the saved version was found. Restore puts it back as one step, so ⌘Z returns to the saved version." },

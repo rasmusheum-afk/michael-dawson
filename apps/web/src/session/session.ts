@@ -1124,7 +1124,7 @@ export class Session {
     }
     const p = this.project;
     const ti = p.tracks.findIndex((t) => t.id === this.recArmed);
-    if (ti < 0 || !this.recorder) return this.say("Arm a channel first: press R on it.", true);
+    if (ti < 0 || !this.recorder) return this.say("Arm a channel first: press its R button.", true);
     const a = this.view.area;
     if (!a || a.first > ti || a.last < ti) return this.say(`Select an area on ${p.tracks[ti]!.name} first: the punch records over it.`, true);
     if (this.playing) this.stop();

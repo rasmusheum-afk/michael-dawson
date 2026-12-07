@@ -33,13 +33,13 @@ test("punches a take in over the area on the armed channel as one step", async (
 
   // ⇧R before arming says why and changes nothing.
   await page.keyboard.press("Shift+R");
-  await expect(page.getByTestId("status")).toHaveText("Arm a channel first: press R on it.");
+  await expect(page.getByTestId("status")).toHaveText("Arm a channel first: press its R button.");
 
   await page.getByRole("button", { name: "Arm Guide for recording" }).click();
   await expect(page.getByRole("button", { name: "Arm Guide for recording" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Audio input" }).click();
   const panel = page.getByRole("dialog", { name: "Audio input" });
-  await expect(panel.getByTestId("input-opened")).toHaveText(/at 48 kHz/);
+  await expect(panel.getByTestId("input-opened")).toHaveText(/^inputs? .* at [\d.]+ kHz$/);
   await panel.getByLabel("Round trip in samples").fill(String(ROUND_TRIP));
   await expect(panel.getByTestId("calibration")).toHaveText(`${ROUND_TRIP} samples, typed in`);
   await panel.getByRole("button", { name: "Close Audio input" }).click();

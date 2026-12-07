@@ -139,3 +139,5 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Project Browser.** The Projects panel (⌘O, or the project button) stands in for the start screen: projects with versions and last edit, New project, Reopen last session. Duplicate Project is not built.
 - **Punch-in ends.** The take's 5 ms fades meet the 10 ms shortest fade, so each end of a punched take is a 10 ms crossfade: what was there stays under the take for 10 ms at each end. A plain butt join would dip to silence at the seam.
 - **Crossfade law and uncorrelated takes.** The draft's crossfade (cosine out, its square root in) adds to at least full level for the same material in time, which the "no level dip" test proves. For unrelated material (a new take over a different one) the summed power dips by up to 1.25 dB in the middle of the crossfade. Left as the draft gives it.
+- **Projects panel and the Audio Library.** "Show Audio Library" waits for the Audio Library panel.
+- **Diagnostics file on the Deck.** The Phase 2 spike page (`?spike`) still writes the diagnostics file; the Audio input panel on the Deck does not have the button yet.
