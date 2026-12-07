@@ -14,7 +14,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: /recording\.spec\.ts/,
+      testIgnore: /(recording|punch)\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         // Where Playwright cannot download its own Chromium, point CHROMIUM_PATH at an installed one.
@@ -24,7 +24,7 @@ export default defineConfig({
     {
       // Phase 2: a fake microphone that plays a generated WAV, and no permission prompt.
       name: "recording",
-      testMatch: /recording\.spec\.ts/,
+      testMatch: /(recording|punch)\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {

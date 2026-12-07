@@ -5,9 +5,10 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine } from "@md/engine-wasm";
 import { auxNode, LiveChains, ProjectGraph, renderMix, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { addFaderLane, addSource, addTrack, createProject, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
-import { EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
+import { addFaderLane, addSource, addTrack, createProject, removeArea, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
 import { EngineClient } from "../spike/engine-client.ts";
+import { RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry } from "../notes/notes.ts";
@@ -532,7 +533,8 @@ export class Session {
 
   async #ensurePlayer(): Promise<Player> {
     if (!this.#player) {
-      this.#context = new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
+      // With an input armed, play on the recorder's context, so both count the same frames.
+      this.#context = this.recorder?.context ?? new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
       this.#player = await Player.create({ context: this.#context, workletUrl: EngineClient.workletUrl(), module: this.module, shared: self.crossOriginIsolated, channels: 2 });
     }
     await this.#context!.resume();
@@ -548,7 +550,13 @@ export class Session {
       this.say(end === 0 ? "There is nothing to play yet. Import audio first." : "The playhead is past the end. Click the ruler to move it.", true);
       return;
     }
+    await this.#play(from, end);
+  }
+
+  /** Play from `from` to `end` (samples); playback stops by itself at the end. */
+  async #play(from: number, end: number, before?: () => void): Promise<void> {
     const player = await this.#ensurePlayer();
+    before?.();
     this.playing = true;
     this.#playFrom = from;
     this.#playAt = this.#context!.currentTime;
@@ -603,6 +611,203 @@ export class Session {
     this.#pendingAux.clear();
     this.meters = new Map();
     this.#meterQueue = [];
+    if (this.#punch) void this.#finishPunch();
     this.#changed();
+  }
+
+  // ---- Recording: arm a channel and punch in over the Deck area (draft pp. 31–32) ----
+
+  /** The channel armed for recording. View state, never undone. */
+  recArmed: string | null = null;
+  recorder: RecorderClient | null = null;
+  inputChoice: InputChoice = "1";
+  /** The measured round trip in samples, stored per interface and rate. */
+  roundTrip = 0;
+  calibration = "not calibrated";
+  inputOpen = false;
+  inputLevels: readonly [number, number] = [0, 0];
+  /** True while a punch is running or being placed. */
+  punching = false;
+  #punch: { readonly name: string; readonly from: number; readonly areaFrom: number; readonly areaTo: number; readonly track: string; readonly bar: number; readonly beat: number } | null = null;
+
+  static readonly #rtKey = (label: string, rate: number) => `md-round-trip:${label}:${rate}`;
+
+  toggleInput(open = !this.inputOpen): void {
+    this.inputOpen = open;
+    this.#changed();
+  }
+
+  setInputChoice(c: InputChoice): void {
+    this.inputChoice = c;
+    this.#changed();
+  }
+
+  setRoundTrip(n: number): void {
+    this.roundTrip = Math.max(0, Math.round(n) || 0);
+    if (this.recorder) localStorage.setItem(Session.#rtKey(this.recorder.input.label, this.project.rate), String(this.roundTrip));
+    this.calibration = `${this.roundTrip} samples, typed in`;
+    this.#changed();
+  }
+
+  /** Arm a channel (or disarm it). The first arm opens the input with speech processing off. */
+  async armRecord(trackId: string): Promise<void> {
+    if (this.punching) return this.say("A take is being recorded. Press ⇧R to stop it first.", true);
+    if (this.recArmed === trackId) {
+      this.recArmed = null;
+      this.say("Recording disarmed.");
+      return;
+    }
+    const t = this.project.tracks.find((x) => x.id === trackId);
+    if (!t) return;
+    if (!this.recorder) {
+      if (this.playing) this.stop();
+      try {
+        this.recorder = await RecorderClient.arm(null, {
+          meter: (peaks) => {
+            this.inputLevels = peaks;
+            if (this.inputOpen) this.#changed();
+          },
+          lost: () => {
+            this.say("The input disappeared. What was recorded is kept in the Library.", true);
+            this.recorder = null;
+            this.recArmed = null;
+          },
+        }, this.project.rate);
+      } catch (err) {
+        return this.say(`The input could not be opened (${err instanceof Error ? err.message : String(err)}). Nothing was armed.`, true);
+      }
+      // Playback moves to the recorder's context.
+      const old = this.#context;
+      this.#player = null;
+      this.#context = null;
+      if (old && old !== this.recorder.context) void old.close();
+      const stored = Number(localStorage.getItem(Session.#rtKey(this.recorder.input.label, this.project.rate)) ?? NaN);
+      this.roundTrip = Number.isFinite(stored) ? stored : 0;
+      this.calibration = Number.isFinite(stored) ? `${stored} samples, stored from an earlier calibration` : "not calibrated";
+      if (this.recorder.inputCount < 2 && this.inputChoice !== "1") this.inputChoice = "1";
+    }
+    this.recArmed = trackId;
+    this.say(`${t.name} is armed. Select an area on it and press ⇧R to punch in.${this.calibration === "not calibrated" ? " Calibrate the round trip in Audio input first." : ""}`);
+  }
+
+  /** Send a click through the interface and measure how late it comes back. */
+  async calibrate(): Promise<void> {
+    const r = this.recorder;
+    if (!r) return this.say("Arm a channel first: the input opens when a channel is armed.", true);
+    if (this.playing) return this.say("Stop playback first: the click needs silence.", true);
+    this.say("Calibrating: connect the interface's output to input 1 with a cable.");
+    const c = await r.calibrate(this.inputChoice);
+    if (!c.ok) return this.say(c.reason, true);
+    this.roundTrip = c.roundTrip;
+    localStorage.setItem(Session.#rtKey(r.input.label, this.project.rate), String(c.roundTrip));
+    this.calibration = `${c.roundTrip} samples, measured on input ${this.inputChoice === "2" ? 2 : 1}`;
+    this.say(`Round trip measured: ${c.roundTrip} samples (${((c.roundTrip / this.project.rate) * 1000).toFixed(1)} ms). Stored for this interface and rate.`);
+  }
+
+  /** ⇧R: start a punch over the area on the armed channel, or stop the one running. */
+  async punch(): Promise<void> {
+    if (this.#punch) {
+      if (this.playing) this.stop();
+      return;
+    }
+    const p = this.project;
+    const ti = p.tracks.findIndex((t) => t.id === this.recArmed);
+    if (ti < 0 || !this.recorder) return this.say("Arm a channel first: press R on it.", true);
+    const a = this.view.area;
+    if (!a || a.first > ti || a.last < ti) return this.say(`Select an area on ${p.tracks[ti]!.name} first: the punch records over it.`, true);
+    if (this.playing) this.stop();
+    const rate = p.rate;
+    const from = Math.max(0, a.from - 2 * rate); // 2 s pre-roll
+    const end = a.to + rate; // 1 s post-roll
+    const beat = beatSamples(rate);
+    const beats = Math.floor(a.from / beat);
+    const bar = Math.floor(beats / BEATS_PER_BAR) + 1;
+    const beatInBar = (beats % BEATS_PER_BAR) + 1;
+    const n = p.pool.filter((s) => /^Take \d+ \(punch /.test(s.name)).length + 1;
+    const name = `${takeName(n, bar, beatInBar)}.wav`;
+    let started: string;
+    try {
+      started = this.recorder.record(this.inputChoice, name);
+    } catch (err) {
+      return this.say(err instanceof Error ? err.message : String(err), true);
+    }
+    this.#punch = { name: started, from, areaFrom: a.from, areaTo: a.to, track: p.tracks[ti]!.id, bar, beat: beatInBar };
+    this.punching = true;
+    this.say(`Recording ${takeName(n, bar, beatInBar)}. ⇧R or Esc stops early.`);
+    await this.#play(from, end);
+  }
+
+  async #finishPunch(): Promise<void> {
+    const job = this.#punch!;
+    this.#punch = null;
+    const r = this.recorder!;
+    const rate = this.project.rate;
+    try {
+      const playStart = await this.#player!.startFrame();
+      const take = await r.stop(this.roundTrip);
+      const bytes = await r.read(take.name);
+      const dec = await decodeAt(bytes.slice().buffer, take.name, rate);
+      if (!dec.ok) return this.say(dec.reason, true);
+      const ch = dec.audio.channels;
+      if (take.startFrame < 0 || playStart < 0) return this.say("The take could not be lined up with playback: no audio was heard or recorded. Nothing was placed; the recording is kept in the Library.", true);
+      if (take.lost > 0) return this.say(`${take.lost} frames were lost while recording, so the take would be out of time. Nothing was placed; the recording is kept in the Library.`, true);
+      // Recorded sample k was played at project time base − round trip + k.
+      const base = job.from + (take.startFrame - playStart);
+      const zero = base - this.roundTrip;
+      const preEnd = Math.max(0, job.areaFrom - zero);
+      // The trigger reads the take's mono sum, in the engine.
+      const bl = this.engine.load(ch[0]!);
+      const br = ch[1] ? this.engine.load(ch[1]) : null;
+      const w = this.engine.punchWindow(bl, br, rate, preEnd);
+      this.engine.free(bl);
+      if (br) this.engine.free(br);
+      if (!w) return this.say("Nothing came in louder than the pre-roll, so no take was placed. The recording is kept in the Library.", true);
+      let s = w.start;
+      if (zero + s < 0) s = -zero;
+      const start = zero + s;
+      const length = w.end - s;
+      if (length <= 0) return this.say("The take was too short to place. The recording is kept in the Library.", true);
+      const ws = this.workspace ?? (this.workspace = await Workspace.private());
+      const imp = await ws.import(new File([bytes], take.name, { type: "audio/wav" }));
+      if (!imp.ok) return this.say(imp.reason, true);
+      const t = this.project.tracks.find((x) => x.id === job.track);
+      if (!t) return this.say("The armed channel is no longer in the project. The recording is kept in the Library.", true);
+      const stem = take.name.replace(/\.wav$/, "");
+      let sourceId = "";
+      let clipId = "";
+      const fade = Math.min(Math.round((TAKE_FADE_MS / 1000) * rate), Math.floor(length / 2));
+      const res = this.history.apply("Record take", (p) => {
+        const src = addSource(p, { name: stem, fingerprint: imp.file.fingerprint, length: dec.audio.frames as never, channels: ch.length });
+        if (!src.ok) return src;
+        sourceId = src.id!;
+        const ti = src.project.tracks.findIndex((x) => x.id === job.track);
+        // The take covers what was under it for exactly the captured stretch.
+        const cut = removeArea(src.project, ti, ti, start, start + length);
+        const q = cut.ok ? cut.project : src.project;
+        const placed = placeClip(q, job.track, sourceId, start, s, length);
+        if (!placed.ok) return placed;
+        clipId = placed.id!;
+        const fi = setFade(placed.project, clipId, "in", fade);
+        if (!fi.ok) return fi;
+        const fo = setFade(fi.project, clipId, "out", fade);
+        return fo.ok ? { ...fo, id: clipId } : fo;
+      }, now());
+      if (!res.ok) return this.say(`${res.reason} The recording is kept in the Library.`, true);
+      if (!this.audio.has(sourceId)) {
+        this.audio.set(sourceId, { channels: ch.map((c) => this.engine.load(c)) });
+        this.#worker.postMessage({ type: "source", id: sourceId, channels: ch } satisfies MixRequest);
+        this.peaks.set(sourceId, computePeaks(ch));
+        this.files.set(sourceId, imp.file.name);
+        this.peaksVersion++;
+      }
+      this.view = { ...this.view, selectedClips: [clipId], area: null };
+      this.say(`${stem} placed on ${t.name} at ${(start / rate).toFixed(3)} s, ${(length / rate).toFixed(2)} s long, ${this.roundTrip} samples earlier for the round trip. ⌘Z undoes.`);
+    } catch (err) {
+      this.say(`The take could not be placed (${err instanceof Error ? err.message : String(err)}).`, true);
+    } finally {
+      this.punching = false;
+      this.#prune();
+      this.#changed();
+    }
   }
 }

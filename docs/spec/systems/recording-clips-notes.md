@@ -1,6 +1,6 @@
 # Recording, clip processing and the notes card
 
-**Status:** Recording spike built and proved headless (Phase 2: takes, placement, fades, chunked WAV, lost device; `tests/browser/recording.spec.ts`); owner checks on real interfaces open. Clip layer Phase 5; clip layer Phase 5; notes card Phase 3; tape, polarity, dither Phase 9.
+**Status:** Recording spike built and proved headless (Phase 2: takes, placement, fades, chunked WAV, lost device; `tests/browser/recording.spec.ts`); owner checks on real interfaces open. Punch-in on the Deck built (Phase 3: arm, Audio input panel, ⇧R over an area, one "Record take" step; `tests/browser/punch.spec.ts`). Notes card built (Phase 3; `tests/browser/notes.spec.ts`). Clip layer Phase 5; tape, polarity, dither Phase 9.
 **Sources:** draft pp. 10, 31–32, 61; build prompt §13; revision plan, recording section; game plan, P2 and "What Claude cannot check".
 
 ## Purpose

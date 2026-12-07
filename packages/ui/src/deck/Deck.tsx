@@ -19,6 +19,9 @@ export interface DeckProps {
   onEdit(label: string, edit: (p: Project) => Edit, select?: readonly string[]): string | null;
   onSay(text: string, refusal?: boolean): void;
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
+  /** The channel armed for recording, and how to arm one (pp. 31–32). */
+  readonly recArmed?: string | null;
+  onArmRecord?(trackId: string): void;
 }
 
 const DRAG_PX = 3;
@@ -212,6 +215,9 @@ export function Deck(props: DeckProps) {
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
                 <button className="md-mini" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { mute: !t.mute }); }}>M</button>
                 <button className="md-mini" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { solo: !t.solo }); }}>S</button>
+                {props.onArmRecord && (
+                  <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
+                )}
               </div>
             </div>
           ))}

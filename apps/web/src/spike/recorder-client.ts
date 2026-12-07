@@ -24,6 +24,8 @@ export interface Take {
   readonly lost: number;
   /** 1 for a mono take from one input, 2 for a stereo take from inputs 1 and 2. */
   readonly channels: number;
+  /** The context frame of the take's first sample, for placing a punch-in. */
+  readonly startFrame: number;
 }
 
 /** Which inputs a take records: one input as a mono take, or inputs 1 and 2 as a stereo pair. */
@@ -183,10 +185,10 @@ export class RecorderClient {
   }
 
   /** Step 7: write the input to a Library file in small pieces. */
-  record(choice: InputChoice = "1"): string {
+  record(choice: InputChoice = "1", name = `${takeName(this.#takeCount + 1, 2, 1)}.wav`): string {
     const source = SOURCES[choice];
     if (source.some((i) => i >= this.inputCount)) throw new Error(`Input 2 is not open: the browser opened ${this.inputCount} input from this interface.`);
-    const name = `${takeName(++this.#takeCount, 2, 1)}.wav`;
+    this.#takeCount++;
     this.#takeChannels = source.length;
     const msg: DiskRequest = { type: "start", name, rate: this.context.sampleRate, channels: source.length };
     if (this.#ringBuffer) {
@@ -205,15 +207,16 @@ export class RecorderClient {
     const name = this.#recording;
     if (!name) throw new Error("Nothing is recording.");
     const done = this.#await<DiskReply>(this.#disk, "stopped");
-    const stopped = this.#await<{ type: string; lost?: number }>(this.#node.port, "stopped");
+    const stopped = this.#await<{ type: string; lost?: number; startFrame?: number }>(this.#node.port, "stopped");
     this.#node.port.postMessage({ type: "stop" });
-    const lost = (await stopped).lost ?? 0;
+    const st = await stopped;
+    const lost = st.lost ?? 0;
     if (this.#ringBuffer) this.#disk.postMessage({ type: "stop" } satisfies DiskRequest);
     const r = await done;
     this.#recording = null;
     if (r.type !== "stopped") throw new Error(r.type === "failed" ? r.message : "The disk worker gave an unexpected reply.");
     const punch = SPIKE_PUNCH_SECONDS * this.context.sampleRate;
-    return { name, frames: r.frames, bytes: r.bytes, placement: placeTake(punch, r.frames, roundTrip, this.context.sampleRate), interrupted, lost, channels: this.#takeChannels };
+    return { name, frames: r.frames, bytes: r.bytes, placement: placeTake(punch, r.frames, roundTrip, this.context.sampleRate), interrupted, lost, channels: this.#takeChannels, startFrame: st.startFrame ?? -1 };
   }
 
   /** Read a take back from the Library, as written. */

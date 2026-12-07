@@ -60,13 +60,14 @@ class PlayerProcessor extends Base {
         this.gain = 0;
         this.target = 1;
         this.framesPlayed = 0;
+        this.startFrame = -1; // the context frame of the first sample played, for punch-in
         this.port.postMessage({ type: "ready", gen: m.gen });
       } else if (m.type === "stop") this.target = 0;
       else if (m.type === "tone") {
         this.toneTotal = m.frames;
         this.toneIndex = 0;
       } else if (m.type === "stats") {
-        this.port.postMessage({ type: "stats", underruns: this.ring.underruns, dropped: this.ring.dropped, ended: this.ring.ended, left: this.ring.available(), played: this.framesPlayed });
+        this.port.postMessage({ type: "stats", underruns: this.ring.underruns, dropped: this.ring.dropped, ended: this.ring.ended, left: this.ring.available(), played: this.framesPlayed, startFrame: this.startFrame });
       }
     };
   }
@@ -138,6 +139,8 @@ class PlayerProcessor extends Base {
         if (k === 2) fadeTail(ch1, have, this.rampN);
         this.gain = 0;
       }
+      // eslint-disable-next-line no-undef
+      if (this.startFrame < 0 && have > 0) this.startFrame = currentFrame;
       this.framesPlayed += have;
       if (k === 2) {
         for (let c = 2; c < out.length; c++) out[c].fill(0);

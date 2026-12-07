@@ -47,11 +47,12 @@ class RecorderProcessor extends Base {
         this.channels = m.source.length;
         this.recording = true;
         this.lost = 0;
+        this.startFrame = -1; // the context frame of the first recorded sample, for punch-in
       } else if (m.type === "stop") {
         this.recording = false;
         this.flushBatch();
         if (this.disk) this.disk.postMessage({ type: "end" });
-        this.port.postMessage({ type: "stopped", lost: this.lost });
+        this.port.postMessage({ type: "stopped", lost: this.lost, startFrame: this.startFrame });
       } else if (m.type === "calibrate") {
         // The page sends the capture buffer, so nothing is made on the audio thread.
         this.cal = { buf: m.buffer, sentAt: m.sentAt, i: 0, input: m.input ?? 0 };
@@ -110,6 +111,8 @@ class RecorderProcessor extends Base {
     }
 
     if (this.recording && frames) {
+      // eslint-disable-next-line no-undef
+      if (this.startFrame < 0) this.startFrame = currentFrame;
       const chans = this.lists[this.channels];
       for (let c = 0; c < this.channels; c++) chans[c] = input[this.source[c]] ?? input[0];
       if (this.ring) {

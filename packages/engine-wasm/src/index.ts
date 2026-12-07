@@ -48,6 +48,7 @@ interface Exports {
   md_pcm(l: number, r: number, n: number, bits: number, seed: bigint, out: number, outLen: number): number;
   md_integrated_loudness(l: number, r: number, n: number, rate: number): number;
   md_true_peak(ch: number, n: number): number;
+  md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
@@ -278,6 +279,20 @@ export class Engine {
   /** True peak of one channel in dBTP (−200 when silent). */
   truePeak(ch: EngineBuffer): number {
     return this.#x.md_true_peak(ch.ptr, ch.length);
+  }
+
+  /** The punch-in trigger (pp. 31–32) over a mono sum: the captured stretch, or null. */
+  punchWindow(l: EngineBuffer, r: EngineBuffer | null, rate: number, preEnd: number): { start: number; end: number } | null {
+    if (r && r.length !== l.length) throw new RangeError("The two channels of a take must be the same length.");
+    const x = this.#x;
+    const out = x.md_alloc_f64(2);
+    try {
+      if (!x.md_punch_window(l.ptr, r ? r.ptr : 0, l.length, rate, preEnd, out)) return null;
+      const v = new Float64Array(x.memory.buffer, out, 2);
+      return { start: v[0]!, end: v[1]! };
+    } finally {
+      x.md_free_f64(out, 2);
+    }
   }
 
   /** Samples the Hall's tail adds after its input. */

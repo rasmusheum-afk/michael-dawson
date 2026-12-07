@@ -142,6 +142,12 @@ export class Player {
     return d.played;
   }
 
+  /** The context frame at which the first sample of this playback was heard (−1 before). */
+  async startFrame(): Promise<number> {
+    const d = await this.#request<{ type: string; startFrame: number }>({ type: "stats" }, (x) => x.type === "stats");
+    return d.startFrame;
+  }
+
   #stopFeeding(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;

@@ -86,6 +86,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
+      if (e.code === "KeyR" && e.shiftKey && !cmd && !e.altKey && s.room === "deck") {
+        // ⇧R: punch in over the area on the armed channel, or stop the punch running (pp. 31–32).
+        e.preventDefault();
+        if (!e.repeat) void s.punch();
+        return;
+      }
       if (e.code === "Space" && !cmd && !e.altKey) {
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
@@ -178,6 +184,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <span data-testid="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p.rate, s.view.playhead)}</span>
         <button className="md-btn" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" onClick={() => file.current?.click()}>Import audio</button>
+        <button className="md-btn" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
         <button className="md-btn" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
         <button className="md-btn" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>
@@ -224,6 +231,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onEdit={(label, edit, select) => s.edit(label, edit, select)}
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}
+          recArmed={s.recArmed}
+          onArmRecord={(id) => void s.armRecord(id)}
         />
         )}
         {s.historyOpen && (
@@ -253,6 +262,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             <input name="note" autoFocus aria-label="Note" placeholder="A one-line note. Return saves it, Esc closes." onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleNotes(false); } }} />
           </form>
         )}
+        {s.inputOpen && <InputPanel s={s} />}
         {s.exportOpen && (
           <ExportPanel
             state={s.exportState}
@@ -281,6 +291,62 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
         )}
       </main>
+    </div>
+  );
+}
+
+const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) : -60);
+
+/** Audio input: what opened, which inputs a take records, the round trip and the input meters. */
+function InputPanel({ s }: { s: Session }) {
+  const r = s.recorder;
+  return (
+    <div className="md-win md-glass md-export" role="dialog" aria-label="Audio input" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
+      <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
+        <b>Audio input</b>
+        <span style={{ flex: 1 }} />
+        <button className="md-wb" aria-label="Close Audio input" onClick={() => s.toggleInput(false)}>×</button>
+      </header>
+      <div className="md-wbody md-export-body">
+        {!r ? (
+          <p className="md-export-note">The input opens when you arm a channel: press R on its header on the Deck.</p>
+        ) : (
+          <>
+            <dl className="md-input-facts">
+              <dt>Device</dt><dd data-testid="input-device">{r.input.label || "Unnamed input"}</dd>
+              <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 2 ? "inputs 1 and 2" : "input 1"} at {r.context.sampleRate / 1000} kHz</dd>
+              <dt>Processing</dt><dd>echo {String(r.input.echoCancellation)}, noise {String(r.input.noiseSuppression)}, gain {String(r.input.autoGainControl)}</dd>
+              <dt>Output</dt><dd>{r.output}</dd>
+            </dl>
+            {r.rateWarning && <p className="md-export-note" role="status">{r.rateWarning}</p>}
+            <fieldset disabled={s.punching}>
+              <legend>Record from</legend>
+              {(["1", "2", "1+2"] as const).map((c) => (
+                <label key={c}><input type="radio" name="md-input" checked={s.inputChoice === c} disabled={c !== "1" && r.inputCount < 2} onChange={() => s.setInputChoice(c)} /> {c === "1+2" ? "Inputs 1 + 2 (stereo)" : `Input ${c} (mono)`}</label>
+              ))}
+            </fieldset>
+            <fieldset>
+              <legend>Input level</legend>
+              {[0, 1].slice(0, r.inputCount).map((i) => (
+                <label key={i} style={{ display: "flex", alignItems: "center", gap: 6, width: "100%" }}>
+                  {`In ${i + 1}`}
+                  <meter aria-label={`Input ${i + 1} level`} min={-60} max={0} high={-6} value={dbOf(s.inputLevels[i] ?? 0)} style={{ flex: 1 }} />
+                  <span className="md-state">{dbOf(s.inputLevels[i] ?? 0).toFixed(0)} dB</span>
+                </label>
+              ))}
+            </fieldset>
+            <fieldset disabled={s.punching || s.playing}>
+              <legend>Round trip</legend>
+              <button className="md-btn" onClick={() => void s.calibrate()}>Calibrate</button>
+              <label>
+                <input aria-label="Round trip in samples" type="number" min={0} step={1} value={s.roundTrip} onChange={(e) => s.setRoundTrip(Number(e.target.value))} style={{ width: 80 }} /> samples
+              </label>
+              <span data-testid="calibration" className="md-state">{s.calibration}</span>
+            </fieldset>
+            <p className="md-export-note">Listen through the interface's own monitoring: the app does not play the input back.</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

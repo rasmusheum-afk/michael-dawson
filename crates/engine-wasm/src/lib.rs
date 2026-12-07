@@ -435,3 +435,24 @@ pub unsafe extern "C" fn md_true_peak(ch: *const f32, n: usize) -> f64 {
     }
     dsp_core::loudness::true_peak(std::slice::from_raw_parts(ch, n))
 }
+
+/// The punch-in trigger over a mono sum: writes start and end into `out[0..2]` and returns 1,
+/// or returns 0 when nothing came in louder than the threshold.
+///
+/// # Safety
+/// `mono` must point to `n` f32 samples, `out` to two f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_punch_window(l: *const f32, r: *const f32, n: usize, rate: f64, pre_end: f64, out: *mut f64) -> u32 {
+    if l.is_null() || out.is_null() || n == 0 {
+        return 0;
+    }
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    match dsp_core::punch::punch_window(std::slice::from_raw_parts(l, n), right, rate, pre_end as usize) {
+        Some((s, e)) => {
+            *out = s as f64;
+            *out.add(1) = e as f64;
+            1
+        }
+        None => 0,
+    }
+}

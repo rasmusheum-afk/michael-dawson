@@ -1,0 +1,82 @@
+import { expect, test, type Page } from "@playwright/test";
+import { sineWav } from "./support/wav.ts";
+
+// Phase 3, punch-in on the Deck (docs/spec/systems/recording-clips-notes.md; draft pp. 31–32):
+// arm a channel, highlight an area, ⇧R records over it with pre- and post-roll from the fake
+// microphone, and the take lands on the channel as one "Record take" step: 50 ms before the
+// first sound, placed earlier by the round trip, with a 5 ms fade at each end.
+
+type C = { id: string; name: string; source: string; start: number; length: number; sourceStart: number; fadeIn: number | null; fadeOut: number | null };
+type S = { project: { rate: number; pool: { id: string; name: string }[]; tracks: { clips: C[] }[] }; history: { undoLabel: string | null }; view: { selectedClips: string[] }; setView(v: unknown): void };
+
+const RATE = 48_000;
+const ROUND_TRIP = 480;
+
+async function state(page: Page) {
+  return page.evaluate(() => {
+    const s = (window as unknown as { mdSession: S }).mdSession;
+    return { clips: s.project.tracks[0]!.clips, pool: s.project.pool, undo: s.history.undoLabel, selected: s.view.selectedClips };
+  });
+}
+
+test("punches a take in over the area on the armed channel as one step", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+  });
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Guide.wav", mimeType: "audio/wav", buffer: sineWav(6, 110) }]);
+  await expect(page.getByTestId("status")).toHaveText(/Copied into the Audio Library: Guide.wav/);
+
+  // ⇧R before arming says why and changes nothing.
+  await page.keyboard.press("Shift+R");
+  await expect(page.getByTestId("status")).toHaveText("Arm a channel first: press R on it.");
+
+  await page.getByRole("button", { name: "Arm Guide for recording" }).click();
+  await expect(page.getByRole("button", { name: "Arm Guide for recording" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Audio input" }).click();
+  const panel = page.getByRole("dialog", { name: "Audio input" });
+  await expect(panel.getByTestId("input-opened")).toHaveText(/at 48 kHz/);
+  await panel.getByLabel("Round trip in samples").fill(String(ROUND_TRIP));
+  await expect(panel.getByTestId("calibration")).toHaveText(`${ROUND_TRIP} samples, typed in`);
+  await panel.getByRole("button", { name: "Close Audio input" }).click();
+
+  // No area on the armed channel: refused.
+  await page.keyboard.press("Shift+R");
+  await expect(page.getByTestId("status")).toHaveText("Select an area on Guide first: the punch records over it.");
+
+  // Highlight 3 s to 4 s (bar 2, beat 2 at 100 bpm) and punch.
+  await page.evaluate(() => {
+    const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
+    s.setView({ ...s.view, area: { from: 144_000, to: 192_000, first: 0, last: 0 }, selectedClips: [] });
+  });
+  await page.keyboard.press("Shift+R");
+  await expect(page.getByTestId("status")).toHaveText(/^Recording Take 1 \(punch 2\.2\)/);
+  await expect(page.getByTestId("status")).toHaveText(/^Take 1 \(punch 2\.2\) placed on Guide/, { timeout: 20_000 });
+
+  const after = await state(page);
+  expect(after.undo).toBe("Record take");
+  const src = after.pool.find((p) => p.name === "Take 1 (punch 2.2)")!;
+  expect(src).toBeTruthy();
+  const take = after.clips.find((c) => c.source === src.id)!;
+  // The fake microphone sounds through the punch area, so the take starts 50 ms before it.
+  expect(take.start).toBe(144_000 - 0.05 * RATE);
+  expect([take.fadeIn, take.fadeOut]).toEqual([0.005 * RATE, 0.005 * RATE]);
+  expect(after.selected).toEqual([take.id]);
+  // The take covers the guide for exactly the captured stretch: the guide is cut around it.
+  const guide = after.clips.filter((c) => c.source !== src.id).sort((a, b) => a.start - b.start);
+  expect(guide[0]!.start + guide[0]!.length).toBe(take.start);
+  if (guide[1]) expect(guide[1].start).toBe(take.start + take.length);
+  // About 2 s of the recording follows the take's start (area plus post-roll), less the pre-roll kept.
+  expect(take.length).toBeGreaterThan(1.5 * RATE);
+
+  // One step: undo brings back the guide alone.
+  await page.keyboard.press("ControlOrMeta+z");
+  const undone = await state(page);
+  expect(undone.clips.map((c) => [c.start, c.length])).toEqual([[0, 6 * RATE]]);
+  await page.screenshot({ path: "test-results/punch.png" });
+  expect(errors).toEqual([]);
+});
