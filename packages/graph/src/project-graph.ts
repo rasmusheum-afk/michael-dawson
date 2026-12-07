@@ -85,6 +85,14 @@ export class ProjectGraph {
     return this.#g.ids().filter((id) => id.startsWith("clip:") && this.#g.state(id) === "hatched").map((id) => id.slice(5));
   }
 
+  /** A processed clip's render with this key started (in the worker). */
+  clipRendering(clipId: string, key: string): boolean {
+    const id = clipNode(clipId);
+    if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
+    this.#g.setState(id, "progress");
+    return true;
+  }
+
   /** A processed clip's cache for this key is in place. Ignored if the clip changed since. */
   clipRendered(clipId: string, key: string): boolean {
     const id = clipNode(clipId);

@@ -5,7 +5,7 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats } from "@md/engine-wasm";
-import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderClipFx, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
 import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, type MagicRecipe, MODULE_NAMES, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseView } from "@md/ui";
 
@@ -463,6 +463,16 @@ export class Session {
   #scheduleRenders(): void {
     window.clearTimeout(this.#renderTimer);
     this.#renderTimer = window.setTimeout(() => {
+      // Processed clips first: the worker renders in order, so an aux that hears a clip's cache
+      // renders after it.
+      for (const id of this.graph.staleClips()) {
+        const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+        if (!c || !this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
+        const key = this.graph.key(clipNode(id));
+        if (this.#fxFailed.get(id) === key) continue;
+        this.graph.clipRendering(id, key);
+        this.#worker.postMessage({ type: "clipfx", id: ++this.#job, clip: id, key, project: this.project } satisfies MixRequest);
+      }
       for (const aux of this.graph.staleAuxes()) {
         const key = this.graph.key(auxNode(aux));
         this.graph.rendering(aux, key);
@@ -474,6 +484,7 @@ export class Session {
 
   #onRendered(m: MixReply): void {
     if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
+    if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
       return;
@@ -1493,31 +1504,32 @@ export class Session {
       this.#fxKeys.delete(sid);
       this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
     }
-    for (const id of this.graph.staleClips()) {
-      const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
-      const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
-      if (!t || !c) continue;
-      if (!this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
-      const key = this.graph.key(clipNode(id));
-      const stats = new Map<string, NoiseStats>();
-      let channels: Float32Array<ArrayBuffer>[] | null;
-      try {
-        channels = renderClipFx(this.engine, this.project, t, c, this.audio, stats);
-      } catch (e) {
-        // One clip that cannot render plays dry and says why; the others still render.
-        this.say(`${c.name} plays without its effects: ${e instanceof Error ? e.message : String(e)}`, true);
-        continue;
-      }
-      for (const [mid, st] of stats) this.#noiseStats.set(`${id}:${mid}`, st);
-      if (!channels) continue;
-      const sid = fxSourceId(id);
-      const old = this.audio.get(sid);
-      if (old) for (const b of old.channels) this.engine.free(b);
-      this.audio.set(sid, { channels: channels.map((b) => this.engine.load(b)) });
-      this.#fxKeys.set(sid, key);
-      this.#worker.postMessage({ type: "source", id: sid, channels } satisfies MixRequest);
-      this.graph.clipRendered(id, key);
+    // Out-of-date clips render in the worker, 250 ms after the last change, so the page never
+    // waits on a long clip.
+    if (this.graph.staleClips().some((id) => this.#fxFailed.get(id) !== this.graph.key(clipNode(id)))) this.#scheduleRenders();
+  }
+  #fxFailed = new Map<string, string>();
+
+  /** A processed clip's render came back from the worker. */
+  #onClipFx(m: Extract<MixReply, { type: "clipfx" }>): void {
+    if (!this.graph.has(clipNode(m.clip)) || this.graph.key(clipNode(m.clip)) !== m.key) return; // changed since; a newer render follows
+    const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === m.clip);
+    if (m.message) {
+      this.#fxFailed.set(m.clip, m.key);
+      this.say(`${c?.name ?? "A clip"} plays without its effects: ${m.message}`, true);
+      return;
     }
+    for (const [mid, st] of m.stats) this.#noiseStats.set(`${m.clip}:${mid}`, st);
+    const sid = fxSourceId(m.clip);
+    const old = this.audio.get(sid);
+    if (old) for (const b of old.channels) this.engine.free(b);
+    this.audio.delete(sid);
+    if (m.channels) {
+      this.audio.set(sid, { channels: m.channels.map((b) => this.engine.load(b)) });
+      this.#fxKeys.set(sid, m.key);
+    }
+    this.graph.clipRendered(m.clip, m.key);
+    this.#changed();
   }
 
   /** Every magic crossfade's audio matches its recipe (p. 30, ensureMagic): after an undo, a redo

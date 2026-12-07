@@ -93,3 +93,36 @@ test("a noise sample drawn on the spectrogram takes the noise out and keeps the 
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await state(page)).areas.length).toBe(1);
 });
+
+test("a long clip renders in the background: the page keeps answering while it renders", async ({ page }) => {
+  test.setTimeout(120_000);
+  const n = 60 * RATE;
+  const x = new Float32Array(n);
+  let s = 99;
+  for (let i = 0; i < n; i++) {
+    s = (s * 1103515245 + 12345) >>> 0;
+    x[i] = ((s >>> 8) / 2 ** 24 - 0.5) * 0.04 + (i >= RATE ? 0.3 * Math.sin((2 * Math.PI * 440 * i) / RATE) : 0);
+  }
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Long.wav", mimeType: "audio/wav", buffer: monoWav(x, RATE) }]);
+  await expect.poll(async () => (await state(page)).id, { timeout: 20_000 }).not.toBe("");
+  const { id } = await state(page);
+  await page.evaluate((c) => {
+    const w = (window as unknown as W).mdSession;
+    w.setView({ ...w.view, selectedClips: [c], tier: 1, area: null });
+  }, id);
+  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("fx-add-noise").click();
+  const win = page.getByRole("dialog", { name: "Noise editor, clip Long" });
+  const box = (await win.getByTestId("noise-spectrogram").boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.015, box.y + box.height - 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId("fx-state")).toHaveText("rendering", { timeout: 5_000 });
+  // While it renders, a frame still comes within a quarter second.
+  const gap = await page.evaluate(() => new Promise<number>((r) => { const t = performance.now(); requestAnimationFrame(() => r(performance.now() - t)); }));
+  expect(gap).toBeLessThan(250);
+  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 90_000 });
+  await expect(win.getByTestId("noise-reduction")).not.toHaveText("—");
+});

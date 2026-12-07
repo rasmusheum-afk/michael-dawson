@@ -76,6 +76,8 @@ struct Fft {
     n: usize,
     c: Vec<f64>,
     s: Vec<f64>,
+    /// The bit-reversal swaps, worked out once.
+    swaps: Vec<(u32, u32)>,
 }
 
 impl Fft {
@@ -88,12 +90,7 @@ impl Fft {
             c[i] = libm::cos(a);
             s[i] = libm::sin(a);
         }
-        Fft { n, c, s }
-    }
-
-    /// In place; `inv` runs the inverse and divides by n.
-    fn run(&self, re: &mut [f64], im: &mut [f64], inv: bool) {
-        let n = self.n;
+        let mut swaps = Vec::new();
         let mut j = 0;
         for i in 1..n {
             let mut bit = n >> 1;
@@ -103,9 +100,18 @@ impl Fft {
             }
             j ^= bit;
             if i < j {
-                re.swap(i, j);
-                im.swap(i, j);
+                swaps.push((i as u32, j as u32));
             }
+        }
+        Fft { n, c, s, swaps }
+    }
+
+    /// In place; `inv` runs the inverse and divides by n.
+    fn run(&self, re: &mut [f64], im: &mut [f64], inv: bool) {
+        let n = self.n;
+        for &(i, j) in &self.swaps {
+            re.swap(i as usize, j as usize);
+            im.swap(i as usize, j as usize);
         }
         let mut len = 2;
         while len <= n {
@@ -163,20 +169,29 @@ fn frames(n: usize, win: usize, hop: usize) -> usize {
     (win + n - 1) / hop + 1
 }
 
-/// The input with `win` mirrored samples before it and enough after it for every frame.
-fn mirror_pad(x: &[f32], win: usize, nfr: usize, hop: usize) -> Vec<f64> {
-    let n = x.len() as i64;
-    let len = (nfr - 1) * hop + win;
-    let per = if n > 1 { 2 * (n - 1) } else { 1 };
-    (0..len)
-        .map(|i| {
-            let mut j = (i as i64 - win as i64).rem_euclid(per);
-            if j >= n {
-                j = per - j;
-            }
-            x[j.clamp(0, n - 1) as usize] as f64
-        })
-        .collect()
+/// The input read as if `win` mirrored samples came before it and mirrored samples after it,
+/// without copying it (a long clip needs no second whole-length buffer).
+struct Padded<'a> {
+    x: &'a [f32],
+    win: i64,
+    per: i64,
+}
+
+impl<'a> Padded<'a> {
+    fn new(x: &'a [f32], win: usize) -> Padded<'a> {
+        let n = x.len() as i64;
+        Padded { x, win: win as i64, per: if n > 1 { 2 * (n - 1) } else { 1 } }
+    }
+
+    #[inline]
+    fn at(&self, i: usize) -> f64 {
+        let n = self.x.len() as i64;
+        let mut j = (i as i64 - self.win).rem_euclid(self.per);
+        if j >= n {
+            j = self.per - j;
+        }
+        self.x[j.clamp(0, n - 1) as usize] as f64
+    }
 }
 
 /// Both channels' spectra of one frame, from one complex FFT (left real, right imaginary).
@@ -214,7 +229,7 @@ struct Collected {
 }
 
 /// The frames inside the noise areas, with the bins each may contribute to.
-fn collect(xl: &[f64], xr: &[f64], n_in: usize, areas: &[&Area], win: usize, hop: usize, rate: f64, fft: &Fft, w: &[f64]) -> Collected {
+fn collect(xl: &Padded, xr: &Padded, n_in: usize, areas: &[&Area], win: usize, hop: usize, rate: f64, fft: &Fft, w: &[f64]) -> Collected {
     let nfr = frames(n_in, win, hop);
     let nb = win / 2 + 1;
     let mut flag = vec![usize::MAX; nfr];
@@ -255,8 +270,8 @@ fn collect(xl: &[f64], xr: &[f64], n_in: usize, areas: &[&Area], win: usize, hop
     for (u, (m, rs)) in used.iter().enumerate() {
         let s = m * hop;
         for i in 0..win {
-            re[i] = xl[s + i] * w[i];
-            im[i] = xr[s + i] * w[i];
+            re[i] = xl.at(s + i) * w[i];
+            im[i] = xr.at(s + i) * w[i];
         }
         fft.run(&mut re, &mut im, false);
         let o = u * nb;
@@ -451,8 +466,8 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, areas: &[Area], p: &Param
     let fft = Fft::new(win);
     let w = hann(win);
     let norm = 0.375 * win as f64 / hop as f64;
-    let xl = mirror_pad(l, win, nfr, hop);
-    let xr = mirror_pad(rr, win, nfr, hop);
+    let xl = Padded::new(l, win);
+    let xr = Padded::new(rr, win);
     let col = collect(&xl, &xr, n, &noise, win, hop, rate, &fft, &w);
     let model = estimate(&col, hop, win, p.extend);
     let sens = libm::pow(10.0, p.sensitivity_db / 10.0);
@@ -475,8 +490,12 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, areas: &[Area], p: &Param
         }).collect())
         .collect();
     let edge = p.edge_ms / 1000.0 * rate;
-    let mut ol = vec![0.0; xl.len()];
-    let mut orr = vec![0.0; xl.len()];
+    // The change is added up in a ring one window long: after each frame its first hop is final
+    // and is written out, so no whole-length buffer is kept. The order of the sums is unchanged.
+    let mut ol = vec![0.0; win];
+    let mut orr = vec![0.0; win];
+    let g = 1.0 / norm;
+    let (mut e_in, mut e_out) = (0.0, 0.0);
     let mut re = vec![0.0; win];
     let mut im = vec![0.0; win];
     let (mut a1, mut a2) = (vec![0.0; nb], vec![0.0; nb]);
@@ -495,8 +514,8 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, areas: &[Area], p: &Param
     for m in 0..nfr {
         let s = m * hop;
         for i in 0..win {
-            re[i] = xl[s + i] * w[i];
-            im[i] = xr[s + i] * w[i];
+            re[i] = xl.at(s + i) * w[i];
+            im[i] = xr.at(s + i) * w[i];
         }
         fft.run(&mut re, &mut im, false);
         for k in 0..nb {
@@ -570,53 +589,55 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, areas: &[Area], p: &Param
                 }
             }
         }
-        if !any {
-            continue;
-        }
-        // Only the change, (G^M − 1) times the spectrum, packed back into one complex frame.
-        for k in 0..nb {
-            let mm = mv[k];
-            let (mut dl, mut dr) = (0.0, 0.0);
-            if mm > 0.0 {
-                dl = (if mm >= 0.9999 { gl[k] } else { libm::exp(mm * libm::log(gl[k])) }) - 1.0;
-                dr = if p.linked { dl } else { (if mm >= 0.9999 { gr[k] } else { libm::exp(mm * libm::log(gr[k])) }) - 1.0 };
+        if any {
+            // Only the change, (G^M − 1) times the spectrum, packed back into one complex frame.
+            for k in 0..nb {
+                let mm = mv[k];
+                let (mut dl, mut dr) = (0.0, 0.0);
+                if mm > 0.0 {
+                    dl = (if mm >= 0.9999 { gl[k] } else { libm::exp(mm * libm::log(gl[k])) }) - 1.0;
+                    dr = if p.linked { dl } else { (if mm >= 0.9999 { gr[k] } else { libm::exp(mm * libm::log(gr[k])) }) - 1.0 };
+                }
+                let (ylr, yli, yrr, yri) = (dl * xlr[k], dl * xli[k], dr * xrr[k], dr * xri[k]);
+                re[k] = ylr - yri;
+                im[k] = yli + yrr;
+                if k > 0 && k < nb - 1 {
+                    let k2 = win - k;
+                    re[k2] = ylr + yri;
+                    im[k2] = -yli + yrr;
+                }
             }
-            let (ylr, yli, yrr, yri) = (dl * xlr[k], dl * xli[k], dr * xrr[k], dr * xri[k]);
-            re[k] = ylr - yri;
-            im[k] = yli + yrr;
-            if k > 0 && k < nb - 1 {
-                let k2 = win - k;
-                re[k2] = ylr + yri;
-                im[k2] = -yli + yrr;
+            fft.run(&mut re, &mut im, true);
+            for i in 0..win {
+                let at = (s + i) % win;
+                ol[at] += re[i] * w[i];
+                orr[at] += im[i] * w[i];
             }
         }
-        fft.run(&mut re, &mut im, true);
-        for i in 0..win {
-            ol[s + i] += re[i] * w[i];
-            orr[s + i] += im[i] * w[i];
+        // Padded samples s .. s + hop are now complete: write out the ones inside the clip.
+        for q in s..s + hop {
+            let at = q % win;
+            if q >= win && q - win < n {
+                let i = q - win;
+                let yl = l[i] as f64 + ol[at] * g;
+                let yr = rr[i] as f64 + orr[at] * g;
+                out_l[i] = yl as f32;
+                if let Some(o) = out_r.as_deref_mut() {
+                    o[i] = yr as f32;
+                }
+                e_in += l[i] as f64 * l[i] as f64 + rr[i] as f64 * rr[i] as f64;
+                e_out += yl * yl + yr * yr;
+            }
+            ol[at] = 0.0;
+            orr[at] = 0.0;
         }
-    }
-    let g = 1.0 / norm;
-    let (mut e_in, mut e_out) = (0.0, 0.0);
-    for i in 0..n {
-        let yl = l[i] as f64 + ol[i + win] * g;
-        let yr = rr[i] as f64 + orr[i + win] * g;
-        out_l[i] = yl as f32;
-        if let Some(o) = out_r.as_deref_mut() {
-            o[i] = yr as f32;
-        }
-        e_in += l[i] as f64 * l[i] as f64 + rr[i] as f64 * rr[i] as f64;
-        e_out += yl * yl + yr * yr;
     }
     // Measured inside the sample: the same frames and bins the model was learnt from.
-    let yl: Vec<f32> = out_l[..n].to_vec();
-    let yr: Vec<f32> = match out_r.as_deref() {
-        Some(o) => o[..n].to_vec(),
-        None => yl.clone(),
+    let yl = Padded::new(&out_l[..n], win);
+    let after = match out_r.as_deref() {
+        Some(o) => collect(&yl, &Padded::new(&o[..n], win), n, &noise, win, hop, rate, &fft, &w),
+        None => collect(&yl, &yl, n, &noise, win, hop, rate, &fft, &w),
     };
-    let pyl = mirror_pad(&yl, win, nfr, hop);
-    let pyr = mirror_pad(&yr, win, nfr, hop);
-    let after = collect(&pyl, &pyr, n, &noise, win, hop, rate, &fft, &w);
     let (eb, ea) = (area_energy(&col), area_energy(&after));
     Stats {
         reduction_db: 10.0 * libm::log10((eb + 1e-30) / (ea + 1e-30)),
