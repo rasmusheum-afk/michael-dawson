@@ -2,6 +2,15 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 4 gate, the Deck in depth.** Open: unzip `michael-dawson-phase4.zip`, double-click
+  `michael-dawson.html` (or run `pnpm serve`), press Import and bring in a real multitrack
+  session (drums, bass, a held part in two takes). **Try** the entries below in order: Follow
+  the music (⌥K), Sync (T), Snap and Quantize (G, Q), takes (⇧R, ↑ ↓), sets (⌘G, 1–9), Magic
+  crossfade (⌥X). Then open `reference/demos` Deck demo beside it and do the same edits there.
+  **Listen for:** joins and edits without clicks, nothing changing in sound that you did not
+  ask for, every ⌘Z putting things back exactly. **How to report:** the notes card (⌥⌘N) or a
+  message in the project thread: what felt slower or clumsier than the demo.
+
 - **Phase 4, Magic crossfade:** record or import two takes of the same held chord or note (a
   sustained guitar chord, a held vocal note) and put them end to end on one channel. Highlight
   about half a second around the join and press ⌥X. A purple ✦ clip appears and the join plays.

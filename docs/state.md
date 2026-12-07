@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 3, Vertical slice (built; at the gate, waiting on the owner's checks). **Updated:** 2026-12-07.
+**Phase:** 4, the Deck in depth (built; at the gate, waiting on the owner's checks). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -35,13 +35,26 @@ Read at the start of every session; update at the end. Keep it short.
   undo round trips, edit marking, shared aux marking, export hash. Unit 131, e2e 33.
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in.
 
+- Phase 4 (the Deck in depth): the magnet on clip edges, fades pulled either way, takes and
+  comping, sets with tiers and the context strip, Snap and Quantize, Follow the music with the
+  click, Sync (T, ⇧T, ⌥T tapping), Magic crossfade (⌥X, the steps card); project format 5.
+  Gate tests pass: MXF (pitch within 0.1 cent, weights sum to one, edges match, three clips meet
+  sample-exactly), Follow (90 % of beats within 15 ms, dropout doubtful), Sync (30, 46 and 180 ms
+  recovered within 5 ms at 48 and 44.1 kHz; a loose part rated low confidence), undo and redo
+  round trips and a History switch off and on (`tests/browser/gate4.spec.ts`). Unit 213, e2e 49.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Open items in
+  `docs/spec/gaps.md` (dragging beat ticks, pulling an MXF region, badges, workers with cancel).
+
 ## Next
-- Phase 4 (the Deck's editing features) after the owner's Phase 3 checks and approvals.
+- Phase 5 (the clip layer) after the owner's Phase 4 checks.
 
 ## Waiting on the owner
+- Phase 4 checks in docs/to-try.md: edit a real multitrack session by ear and compare it with
+  the Deck demo.
 - Phase 3 checks in docs/to-try.md: mix a short session, latency feel, punch-in, export,
   save and restore; first usability notes via ⌥⌘N.
-- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain and the reverb; SHA-256 as
+- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb and now the magic
+  crossfade render; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
