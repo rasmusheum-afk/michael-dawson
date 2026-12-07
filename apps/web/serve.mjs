@@ -66,7 +66,7 @@ const MANIFEST = JSON.stringify({
   display: "standalone",
   background_color: "#271126",
   theme_color: "#271126",
-  icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+  icons: [{ src: "/icon.svg?v=segno", sizes: "any", type: "image/svg+xml", purpose: "any" }],
 });
 
 function send(res, status, type, body, extra = {}) {
