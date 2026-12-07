@@ -885,6 +885,8 @@ export class Session {
     for (const a of this.audio.values()) for (const b of a.channels) this.engine.free(b);
     this.audio.clear();
     this.#magicKeys.clear();
+    for (const sid of this.#fxKeys.keys()) this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
+    this.#fxKeys.clear();
     this.peaks.clear();
     this.files.clear();
     this.auxAudio.clear();
@@ -1439,7 +1441,20 @@ export class Session {
   /** The clip layer (build prompt §13): every processed clip whose cache is out of date is
    *  rendered again from its recipe, here, so playback and export hear it at once. Only the
    *  clips whose recipe changed are rendered. */
+  #fxKeys = new Map<string, string>();
+
   #ensureFx(): void {
+    // A cache that no longer matches its clip's recipe is forgotten first, so it is never heard:
+    // until the new one is made the clip plays dry.
+    for (const [sid, key] of this.#fxKeys) {
+      const id = sid.slice(3);
+      if (this.graph.has(clipNode(id)) && this.graph.key(clipNode(id)) === key) continue;
+      const old = this.audio.get(sid);
+      if (old) for (const b of old.channels) this.engine.free(b);
+      this.audio.delete(sid);
+      this.#fxKeys.delete(sid);
+      this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
+    }
     for (const id of this.graph.staleClips()) {
       const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
       const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
@@ -1452,6 +1467,7 @@ export class Session {
       const old = this.audio.get(sid);
       if (old) for (const b of old.channels) this.engine.free(b);
       this.audio.set(sid, { channels: channels.map((b) => this.engine.load(b)) });
+      this.#fxKeys.set(sid, key);
       this.#worker.postMessage({ type: "source", id: sid, channels } satisfies MixRequest);
       this.graph.clipRendered(id, key);
     }

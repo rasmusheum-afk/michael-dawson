@@ -5,8 +5,36 @@
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { effectsOf, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+import { effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
+
+/** The earliest start and latest end of a run of pieces, in a fixed order. */
+function bounds(pieces: readonly Piece[]): { from: number; end: number } {
+  let from = pieces[0]!.start;
+  let end = pieces[0]!.start + pieces[0]!.length;
+  for (const x of pieces) {
+    if (x.start < from) from = x.start;
+    if (x.start + x.length > end) end = x.start + x.length;
+  }
+  return { from, end };
+}
+
+/** Where the project's sound ends: its last clip, or a processed clip's tail after it. */
+export function fxEnd(p: Project, sources: ReadonlyMap<string, SourceAudio>): number {
+  let end = projectLength(p);
+  for (const t of p.tracks) {
+    const pieces = resolveTrack(t, p.rate);
+    for (const c of [...t.clips, ...t.takes]) {
+      const fx = sources.get(fxSourceId(c.id));
+      if (!fx || fx.channels.length === 0 || effectsOf(p, c).length === 0) continue;
+      const mine = pieces.filter((x) => x.clip === c.id);
+      if (mine.length === 0) continue;
+      const e = bounds(mine).from + fx.channels[0]!.length;
+      if (e > end) end = e;
+    }
+  }
+  return end;
+}
 
 /** The pieces a clip resolves into on its channel. */
 export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
@@ -26,7 +54,7 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
   if (fx.length === 0) return null;
   const pieces = clipPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
-  const at = Math.min(...pieces.map((x) => x.start));
+  const at = bounds(pieces).from;
   const fp = (id: string) => p.pool.find((s) => s.id === id)?.fingerprint ?? id;
   return JSON.stringify({
     v: engineVersion,
@@ -41,8 +69,7 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
 export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip): { from: number; length: number } | null {
   const pieces = clipPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
-  const from = Math.min(...pieces.map((x) => x.start));
-  const end = Math.max(...pieces.map((x) => x.start + x.length));
+  const { from, end } = bounds(pieces);
   return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate) };
 }
 
@@ -52,8 +79,8 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
-  const from = Math.min(...pieces.map((x) => x.start));
-  const n = Math.max(...pieces.map((x) => x.start + x.length)) - from;
+  const { from, end } = bounds(pieces);
+  const n = end - from;
   const stereoIn = pieces.some((x) => (sources.get(x.source)?.channels.length ?? 1) > 1);
   let l: EngineBuffer = engine.alloc(n);
   let r: EngineBuffer | null = stereoIn ? engine.alloc(n) : null;

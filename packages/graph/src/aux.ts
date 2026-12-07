@@ -7,6 +7,7 @@ import type { Engine, EngineBuffer } from "@md/engine-wasm";
 import { isRendered, projectLength, type Project, type ReverbModule, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
+import { fxEnd } from "./clipfx.ts";
 
 export interface AuxAudio {
   readonly l: Float32Array<ArrayBuffer>;
@@ -21,7 +22,7 @@ export function feedersOf(project: Project, auxId: string): Track[] {
 export function renderAux(engine: Engine, project: Project, auxId: string, sources: ReadonlyMap<string, SourceAudio>): AuxAudio {
   const aux = project.auxes.find((a) => a.id === auxId);
   if (!aux) throw new RangeError("That aux is no longer in the project.");
-  const total = projectLength(project);
+  const total = fxEnd(project, sources);
   const feeders = feedersOf(project, auxId);
   if (total === 0 || feeders.length === 0) return { l: new Float32Array(0), r: new Float32Array(0) };
   const chains = new LiveChains(engine, project.rate);

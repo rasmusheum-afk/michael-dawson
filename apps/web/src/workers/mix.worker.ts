@@ -10,6 +10,8 @@ import type { Project } from "@md/project";
 export type MixRequest =
   | { readonly type: "init"; readonly module: WebAssembly.Module }
   | { readonly type: "source"; readonly id: string; readonly channels: readonly Float32Array[] }
+  /** A cache (a processed clip's) that no longer matches its recipe: forget it. */
+  | { readonly type: "drop"; readonly id: string }
   | { readonly type: "render"; readonly id: number; readonly aux: string; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
   | { readonly type: "cancel"; readonly id: number };
@@ -39,7 +41,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
   const post = (r: MixReply, t: Transferable[] = []) => self.postMessage(r, t);
   try {
     const auxes = renderAllAuxes(e, m.project, sources);
-    const to = m.to ?? exportEnd(m.project, auxes);
+    const to = m.to ?? exportEnd(m.project, auxes, sources);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
@@ -82,7 +84,16 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
   if (!engine) return;
   if (m.type === "source") {
-    if (!sources.has(m.id)) sources.set(m.id, { channels: m.channels.map((c) => engine!.load(c)) });
+    // A cache made again (a magic crossfade or a processed clip) replaces the old one.
+    const old = sources.get(m.id);
+    if (old) for (const c of old.channels) engine!.free(c);
+    sources.set(m.id, { channels: m.channels.map((c) => engine!.load(c)) });
+    return;
+  }
+  if (m.type === "drop") {
+    const old = sources.get(m.id);
+    if (old) for (const c of old.channels) engine!.free(c);
+    sources.delete(m.id);
     return;
   }
   if (m.type === "export") {

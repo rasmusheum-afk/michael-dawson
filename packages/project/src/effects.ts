@@ -54,6 +54,8 @@ export function effectSlot(modules: readonly Module[], kind: Module["kind"]): nu
  *  whole list ordered by the fixed module order so a set's EQ runs before a clip's Reverb.
  *  Bypassed modules are left out: they do not change the sound. */
 export function effectsOf(p: Project, clip: Clip): Module[] {
+  // A magic crossfade takes no effects, not even a set's: its audio is a cache of its own.
+  if (clip.magic) return [];
   const sets = p.sets.filter((s) => s.ids.includes(clip.id)).sort((a, b) => a.tier - b.tier);
   const all = [...clip.effects, ...sets.flatMap((s) => s.effects)].filter((m) => !m.bypass);
   return all.map((m, i) => ({ m, i })).sort((a, b) => ORDER.indexOf(a.m.kind) - ORDER.indexOf(b.m.kind) || a.i - b.i).map((x) => x.m);

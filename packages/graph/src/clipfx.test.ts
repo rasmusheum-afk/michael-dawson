@@ -134,3 +134,22 @@ describe("effects on a clip (the clip layer)", () => {
     expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes EQ or Reverb.");
   });
 });
+
+describe("the clip layer's edges", () => {
+  it("a leftover cache of a clip with no effects is never heard, nor makes the channel stereo", () => {
+    const { p, a, sources } = setup();
+    const q = ok(addEffect(p, a, "reverb"));
+    const stale = withCaches(q, sources);
+    expect(stale.get(fxSourceId(a))!.channels.length).toBe(2);
+    // Back to no effects, with the old cache still in the map.
+    expect(engine.hash(renderMix(engine, p, stale, 0, RATE * 2).l)).toBe(engine.hash(renderMix(engine, p, sources, 0, RATE * 2).l));
+  });
+
+  it("the export runs to the end of a processed clip's tail", async () => {
+    const { p, b, sources } = setup();
+    const q = ok(addEffect(p, b, "reverb"));
+    const { exportEnd } = await import("./export.ts");
+    const end = exportEnd(q, new Map(), withCaches(q, sources));
+    expect(end).toBeGreaterThan(72_000 + RATE);
+  });
+});

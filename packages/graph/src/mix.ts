@@ -16,13 +16,15 @@ export interface RenderedTrack {
   readonly stereo: boolean;
 }
 
-function isStereo(track: Track, sources: ReadonlyMap<string, SourceAudio>): boolean {
-  return [...track.clips, ...track.takes].some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1 || (sources.get(fxSourceId(c.id))?.channels.length ?? 1) > 1);
+function isStereo(project: Project, track: Track, sources: ReadonlyMap<string, SourceAudio>): boolean {
+  if (track.clips.some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1)) return true;
+  // A processed clip's cache, when it is heard, may be stereo (a reverb makes it so).
+  return [...track.clips, ...track.takes].some((c) => (sources.get(fxSourceId(c.id))?.channels.length ?? 1) > 1 && effectsOf(project, c).length > 0);
 }
 
 /** Render one channel's clips over [from, from + length). Free the result with `freeTrack`. */
 export function renderTrack(engine: Engine, project: Project, track: Track, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number): RenderedTrack {
-  const stereo = isStereo(track, sources);
+  const stereo = isStereo(project, track, sources);
   const l = engine.alloc(length);
   const r = stereo ? engine.alloc(length) : l;
   const pieces = resolveTrack(track, project.rate);
@@ -34,7 +36,8 @@ export function renderTrack(engine: Engine, project: Project, track: Track, sour
     const fx = c && effectsOf(project, c).length > 0 ? sources.get(fxSourceId(id)) : undefined;
     if (!fx || fx.channels.length === 0) continue;
     processed.add(id);
-    const at = Math.min(...pieces.filter((x) => x.clip === id).map((x) => x.start));
+    let at = -1;
+    for (const x of pieces) if (x.clip === id && (at < 0 || x.start < at)) at = x.start;
     const args = { sourceStart: 0, start: at, length: fx.channels[0]!.length, gain: 1, fadeIn: 0, fadeOut: 0, rootFadeIn: false };
     engine.addPiece(l, from, fx.channels[0]!, args);
     if (stereo) engine.addPiece(r, from, fx.channels[1] ?? fx.channels[0]!, args);

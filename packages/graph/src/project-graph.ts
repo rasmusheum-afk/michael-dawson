@@ -3,7 +3,7 @@
 // and its aux's settings, because the send is measured against the aux (p. 69), so changing a
 // shared aux marks every channel that feeds it out of date. The graph is rebuilt from the project
 // on each change; a node whose key did not change keeps its state.
-import { isRendered, projectLength, type Project, type Track } from "@md/project";
+import { effectsOf, isRendered, projectLength, type Project, type Track } from "@md/project";
 import { RenderGraph, type RenderState } from "./graph.ts";
 import { clipFxKey } from "./clipfx.ts";
 
@@ -16,7 +16,9 @@ export const clipNode = (id: string) => `clip:${id}`;
 
 function channelRecipe(p: Project, t: Track): unknown {
   const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
-  return { rate: p.rate, clips: t.clips, sources, utility: t.utility, modules: t.modules, pan: t.pan, mute: t.mute };
+  // Each clip's and take's effects, a set's included, so a set edit marks what the channel feeds.
+  const fx = [...t.clips, ...t.takes].map((c) => effectsOf(p, c));
+  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, mute: t.mute };
 }
 
 export class ProjectGraph {

@@ -215,5 +215,7 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - **Bypassed effects** are left out of the render; a clip whose effects are all bypassed plays its own pieces, bit-identical to no effects.
   - **The cache is rendered on the page** right after each change (a worker with a cancel and the draft-then-final rule come later). While a window drag is in progress, playback hears the change on release.
   - **History.** Every clip or set edit is one global step, named after the clip or set; "one linked, named step on each channel" for a set across channels waits for per-channel history.
-  - **The project's length** does not yet reach past a clip reverb's tail at the very end of the song; Export stops at the last clip's end.
+  - **The project's length** for Export and the aux renders reaches the end of a processed clip's tail; the timeline's fit and the play range still stop at the last clip.
+  - **A stale cache is never heard:** it is forgotten as soon as its recipe changes, and the clip plays dry until the new one is made. A magic crossfade in a set runs none of the set's effects.
+  - **No golden hash** covers a processed clip yet; it joins the goldens waiting on the owner's answer on ENGINE_VERSION 2.
   - **Not built yet:** the small tools (tape stop and start, polarity, dither), the clip-gain lane for the Smart-rider on a clip, and a magic crossfade with effects (refused in words).

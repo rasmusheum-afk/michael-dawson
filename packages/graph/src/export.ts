@@ -6,12 +6,13 @@ import { projectLength, type Project } from "@md/project";
 import { renderAux, type AuxAudio } from "./aux.ts";
 import { LiveChains } from "./chains.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
+import { fxEnd } from "./clipfx.ts";
 
 export const EXPORT_CHUNK_MS = 500;
 
-/** The whole project: every clip, and every aux's tail. */
-export function exportEnd(project: Project, auxes: ReadonlyMap<string, AuxAudio>): number {
-  let end = projectLength(project);
+/** The whole project: every clip, every processed clip's tail and every aux's tail. */
+export function exportEnd(project: Project, auxes: ReadonlyMap<string, AuxAudio>, sources: ReadonlyMap<string, SourceAudio> = new Map()): number {
+  let end = fxEnd(project, sources);
   for (const a of auxes.values()) end = a.l.length > end ? a.l.length : end;
   return end;
 }
