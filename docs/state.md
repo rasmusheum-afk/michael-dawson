@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 2, Recording spike (built; waiting on the owner's interface checks). **Updated:** 2026-12-07.
+**Phase:** 2, Recording spike (passed on the owner's Mac; Windows open). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -40,4 +40,5 @@ Read at the start of every session; update at the end. Keep it short.
 - 2026-12-07, Mac, Chrome, Scarlett Solo 4th Gen at 48 kHz (build aaf6982): mono take from
   input 2 plays in both ears; USB pulled mid-take keeps the take (0 lost); calibration
   867 samples (18.1 ms) on input 2 through the Scarlett's output. At 44.1 kHz (converted to the
-  48 kHz project) calibration measured 1448 samples (30.2 ms). Still open: a take at 44.1 kHz, Windows.
+  48 kHz project) calibration measured 1448 samples (30.2 ms). A 24 s mono take at 44.1 kHz was written
+  at 48 kHz with 0 lost and placed at 94552 (96000 − 1448). Still open: Windows.
