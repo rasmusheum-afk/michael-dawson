@@ -32,6 +32,9 @@ importers:
       '@md/graph':
         specifier: workspace:*
         version: link:../../packages/graph
+      '@md/project':
+        specifier: workspace:*
+        version: link:../../packages/project
       '@md/ui':
         specifier: workspace:*
         version: link:../../packages/ui

@@ -26,6 +26,9 @@
     },
     {
       "path": "../../packages/engine-wasm"
+    },
+    {
+      "path": "../../packages/project"
     }
   ]
 }

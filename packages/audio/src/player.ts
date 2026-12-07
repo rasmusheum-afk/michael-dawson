@@ -2,7 +2,7 @@
 // It feeds precomputed audio into the worklet's ring: directly through shared memory when the
 // page is cross-origin isolated, or as transferred chunks when it is not. The worklet never
 // waits on this side; if feeding falls behind, the worklet counts an underrun.
-import { Ring } from "./player.worklet.js";
+import { Ring } from "./ring.js";
 
 export interface PlayerStats {
   readonly underruns: number;

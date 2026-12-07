@@ -1,6 +1,6 @@
 # Audio input panel
 
-**Status:** Not started. Phase 2 (recording spike).
+**Status:** Spike only (Phase 2): input choice, processing off, raw meter, calibration and the round-trip field live on a temporary panel. The real panel is Phase 3.
 **Sources:** build prompt §13 ("Recording from an audio interface"); revision plan, recording; game plan, P2. The draft has no audio-input page; punch-in is pp. 31–32.
 
 ## Purpose

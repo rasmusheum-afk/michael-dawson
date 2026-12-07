@@ -4,7 +4,9 @@ import { compileEngine, Engine } from "@md/engine-wasm";
 import type { TestNodeRecipe } from "@md/engine-wasm";
 import RenderWorker from "../workers/render.worker.ts?worker&inline";
 import type { RenderReply, RenderRequest } from "../workers/render.worker.ts";
-import workletSource from "@md/audio/player.worklet.js?raw";
+import ringSource from "@md/audio/ring.js?raw";
+import playerSource from "@md/audio/player.worklet.js?raw";
+import recorderSource from "@md/audio/recorder.worklet.js?raw";
 
 export interface Rendered {
   readonly key: string;
@@ -60,8 +62,10 @@ export class EngineClient {
     if (r.type === "failed") throw new Error(r.message);
   }
 
-  /** The worklet module as a blob URL, so the one file needs no second file. */
-  static workletUrl(): string {
-    return URL.createObjectURL(new Blob([workletSource], { type: "text/javascript" }));
+  /** A worklet module as a blob URL, so the one file needs no second file. The shared ring
+   *  is put in front of the worklet's own text, whose import line is removed. */
+  static workletUrl(which: "player" | "recorder" = "player"): string {
+    const own = (which === "player" ? playerSource : recorderSource).replace(/^import .*$/m, "");
+    return URL.createObjectURL(new Blob([ringSource, "\n", own], { type: "text/javascript" }));
   }
 }

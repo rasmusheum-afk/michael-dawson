@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fadeTail, Ring } from "./player.worklet.js";
+import { Ring } from "./ring.js";
+import { fadeTail } from "./player.worklet.js";
 
 describe("the worklet's ring buffer", () => {
   for (const mode of ["shared", "transfer"] as const) {
@@ -7,6 +8,23 @@ describe("the worklet's ring buffer", () => {
       const bytes = Ring.bytes(cap);
       return new Ring(mode === "shared" ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes), cap);
     };
+
+    it(`interleaves stereo frames, keeps whole frames when full, and reads them back across the wrap (${mode})`, () => {
+      const r = make(10); // five stereo frames
+      const left = Float32Array.from([1, 2, 3, 4]);
+      const right = Float32Array.from([-1, -2, -3, -4]);
+      expect(r.writeFrames([left, right], 4)).toBe(4);
+      const out = new Float32Array(6);
+      expect(r.readUpTo(out)).toBe(6);
+      expect([...out]).toEqual([1, -1, 2, -2, 3, -3]);
+      expect(r.underruns).toBe(0);
+      // One slot always stays empty, so 7 of 10 are free: three whole frames fit, never half a frame.
+      expect(r.writeFrames([Float32Array.from([5, 6, 7, 8, 9]), Float32Array.from([-5, -6, -7, -8, -9])], 5)).toBe(3);
+      const rest = new Float32Array(20);
+      expect(r.readUpTo(rest)).toBe(8);
+      expect([...rest.subarray(0, 8)]).toEqual([4, -4, 5, -5, 6, -6, 7, -7]);
+      expect(r.readUpTo(rest)).toBe(0);
+    });
 
     it(`passes samples through in order across the wrap (${mode})`, () => {
       const r = make(300);

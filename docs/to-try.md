@@ -2,6 +2,23 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 2 gate, recording (with the Scarlett):** start the app as before, scroll to
+  "Recording spike (Phase 2)".
+  1. Choose the Scarlett under **Input** (press **Arm** once first if the list is empty, and
+     allow the microphone), then press **Arm**. "Processing" must read `echo false, noise false, gain false`.
+  2. Speak or play into input 1: **Level** should move. Note the Opened rate.
+  3. **Calibrate:** connect a cable from output 1 to input 1, turn the input gain up a little,
+     press **Calibrate**. Note the round trip it reports. Remove the cable.
+  4. Press **Record**, play or sing for about ten seconds, press **Stop**. It should say
+     "Saved Take 1 (punch 2.1).wav to the Library", with no gap warning. Press **Play take**
+     and listen for clicks, gaps or a wrong pitch. **Download take** saves it so you can open
+     it in another app.
+  5. Press **Record** again and, mid-take, unplug the Scarlett's USB cable. It should say the
+     take so far is kept.
+  6. Press **Save diagnostics** and send the file in the project thread.
+  7. Repeat 1–6 with the Scarlett set to **44.1 kHz** in Focusrite Control (or Audio MIDI
+     Setup on the Mac). Later, the same on Windows.
+
 - **Phase 1 gate:**
   1. `pnpm install && pnpm build && pnpm serve`, open http://127.0.0.1:4173/ in Chrome.
   2. Press **Play tone**: one second of 440 Hz made by the engine in the audio thread. Listen

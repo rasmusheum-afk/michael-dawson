@@ -4,7 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./player.worklet.js": "./src/player.worklet.js"
+    "./ring.js": "./src/ring.js",
+    "./player.worklet.js": "./src/player.worklet.js",
+    "./recorder.worklet.js": "./src/recorder.worklet.js"
   },
   "dependencies": {
     "@md/project": "workspace:*",

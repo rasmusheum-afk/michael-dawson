@@ -1,4 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import { writeFakeMic } from "./tests/browser/support/fake-mic.ts";
+
+const executable = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
 
 export default defineConfig({
   testDir: "tests/browser",
@@ -11,12 +14,27 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: /recording\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         // Where Playwright cannot download its own Chromium, point CHROMIUM_PATH at an installed one.
+        launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"], ...executable },
+      },
+    },
+    {
+      // Phase 2: a fake microphone that plays a generated WAV, and no permission prompt.
+      name: "recording",
+      testMatch: /recording\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
         launchOptions: {
-          args: ["--autoplay-policy=no-user-gesture-required"],
-          ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+          args: [
+            "--autoplay-policy=no-user-gesture-required",
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream",
+            `--use-file-for-fake-audio-capture=${writeFakeMic()}`,
+          ],
+          ...executable,
         },
       },
     },

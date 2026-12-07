@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@md/ui";
 import { unsupportedReason } from "./browser.ts";
 import { Spike } from "./spike/Spike.tsx";
+import { Recording } from "./spike/Recording.tsx";
 import { registerOffline } from "./offline.ts";
 import "./tokens.css";
 
@@ -12,6 +13,7 @@ createRoot(root).render(
   <StrictMode>
     <App unsupported={unsupportedReason(window as { showDirectoryPicker?: unknown })} isolated={self.crossOriginIsolated}>
       <Spike />
+      <Recording />
     </App>
   </StrictMode>,
 );

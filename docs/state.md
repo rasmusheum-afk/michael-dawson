@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 2, Recording spike (starting). Phase 1 gate passed on the owner's Mac. **Updated:** 2026-12-06.
+**Phase:** 2, Recording spike (built; waiting on the owner's interface checks). **Updated:** 2026-12-07.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -19,10 +19,19 @@ Read at the start of every session; update at the end. Keep it short.
   marking, a render worker caching in OPFS, the player worklet (shared memory and
   message transfer), the CSP hashed after inlining. Browser gate tests pass.
 
+- Phase 2 (spike): arm with echo, noise and gain processing off and read back what opened;
+  raw input meter; loopback calibration and a stored round trip per interface and rate;
+  takes written to a WAV in pieces by a disk worker (shared ring, or pooled batches without
+  isolation), placed earlier by the round trip with 5 ms fades and named "Take N (punch 2.1)";
+  an unplugged input keeps the take; diagnostics file. Proved headless with a fake microphone
+  in both modes, sample-continuous (`tests/browser/recording.spec.ts`). Reviewed by dsp-reviewer.
+
 ## Next
-- Phase 2, the recording spike (docs/spec/systems/recording-clips-notes.md, panels/audio-input.md).
+- Phase 3 after the owner's recording checks.
 
 ## Waiting on the owner
+- Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
+  unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
 - Phase 1 checks still open: Edge, and Windows.
 
 ## Owner's results
