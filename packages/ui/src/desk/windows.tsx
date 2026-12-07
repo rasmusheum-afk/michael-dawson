@@ -12,9 +12,10 @@ import {
 } from "@md/project";
 import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
+import { NoiseBody } from "./NoiseBody.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
-interface WinProps extends DeskProps {
+export interface WinProps extends DeskProps {
   readonly win: DeskWindow;
   readonly track: Track;
   readonly label: string;
@@ -47,9 +48,14 @@ export function ModuleWindow(p: WinProps) {
     if (e.key === "Escape") {
       e.stopPropagation();
       close();
+      return;
     }
+    // Keys pressed inside a window belong to it: Delete, Space, Return and the arrows never reach
+    // the Deck or the Desk behind it (a bare Delete would remove the selected clip). Shortcuts
+    // with ⌘ or Ctrl, such as ⌘Z, still go through.
+    if (!e.metaKey && !e.ctrlKey && ["Delete", "Backspace", " ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : [24, 78];
   return (
     <div
       ref={box}
@@ -86,6 +92,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "eq" && <EqBody {...p} m={m} />}
         {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
+        {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>
@@ -148,7 +155,7 @@ function PanBody(p: WinProps) {
 }
 
 /** Read colours from CSS variables on every redraw (CLAUDE.md, interface rules). */
-function paintSetup(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number; v: (n: string) => string } | null {
+export function paintSetup(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number; v: (n: string) => string } | null {
   const dpr = window.devicePixelRatio || 1;
   const w = c.clientWidth;
   const h = c.clientHeight;
@@ -377,7 +384,7 @@ function EqBody(p: WinProps & { m: EqModule }) {
   );
 }
 
-function NumberField({ label, unit, value, min, max, onCommit }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void }) {
+export function NumberField({ label, unit, value, min, max, onCommit, name }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void; /** The screen-reader name when the visible label is elsewhere, such as a column head. */ name?: string }) {
   return (
     <label>
       {label}{" "}
@@ -388,7 +395,7 @@ function NumberField({ label, unit, value, min, max, onCommit }: { label: string
         min={min}
         max={max}
         step="any"
-        aria-label={`${label}${unit ? ` in ${unit}` : ""}`}
+        aria-label={`${name ?? label}${unit ? ` in ${unit}` : ""}`}
         onBlur={(e) => {
           const v = Number(e.currentTarget.value);
           if (Number.isFinite(v) && v !== value) onCommit(Math.min(max, Math.max(min, v)));
@@ -641,7 +648,7 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
 }
 
 
-const STATE_TEXT = { hatched: "Out of date: renders 250 ms after the last change.", progress: "Rendering…", outlined: "Draft render.", solid: "Rendered and up to date." } as const;
+export const STATE_TEXT = { hatched: "Out of date: renders 250 ms after the last change.", progress: "Rendering…", outlined: "Draft render.", solid: "Rendered and up to date." } as const;
 
 /** The Send tile's window: one level per aux, tapped after the inserts and before the fader (p. 69). */
 function SendBody(p: WinProps) {

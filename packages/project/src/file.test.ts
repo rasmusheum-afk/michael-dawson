@@ -28,6 +28,18 @@ describe("project files", () => {
     expect(r.ok && r.migrated).toEqual([]);
   });
 
+  it("refuses a Noise editor the window would refuse, and says why", () => {
+    const p = sample();
+    const noise = { id: "mx", kind: "noise", bypass: false, areas: [], reductionDb: -6, sensitivityDb: 0, smoothingMs: 150, linked: true, extend: 1, edgeMs: 40, edgeSt: 0.5 };
+    const bad = { ...p, tracks: p.tracks.map((t, i) => (i === 0 ? { ...t, modules: [noise] } : t)) };
+    const r = parseProjectFile(JSON.stringify(projectFile("Song", 2, "intro", 1, bad as never)));
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toMatch(/Reduction goes from 6 to 60 dB/);
+    const area = { ...noise, reductionDb: 24, areas: [{ kind: "noise", from: 10, to: 5, low: 20, high: 200 }] };
+    const bad2 = { ...p, tracks: p.tracks.map((t, i) => (i === 0 ? { ...t, modules: [area] } : t)) };
+    expect(parseProjectFile(JSON.stringify(projectFile("Song", 2, "intro", 1, bad2 as never))).ok).toBe(false);
+  });
+
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);

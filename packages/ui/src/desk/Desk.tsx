@@ -19,6 +19,28 @@ import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
 
 /** An open module window: which strip, which tile ("utility", "pan" or a module id), where. */
+/** A spectrogram of a clip's audio (the Noise editor): bytes row by row, row 0 the lowest, over
+ *  source samples [from, to), on a log axis from `fmin` to `fmax`. */
+export interface NoiseView {
+  readonly bytes: Uint8Array;
+  readonly cols: number;
+  readonly rows: number;
+  readonly from: number;
+  readonly to: number;
+  readonly fmin: number;
+  readonly fmax: number;
+  readonly rate: number;
+}
+
+/** What the Noise editor measured on its last render (the engine's report). */
+export interface NoiseStats {
+  readonly reductionDb: number;
+  readonly cover: number;
+  readonly frames: number;
+  readonly levelDb: number;
+  readonly modelled: boolean;
+}
+
 export interface DeskWindow {
   readonly strip: string;
   readonly key: string;
@@ -49,6 +71,10 @@ export interface DeskProps {
   onPreview(p: Project | null): void;
   onWindows(next: readonly DeskWindow[]): void;
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
+  /** The Noise editor's spectrogram of a clip or set (its first clip), and what its last render
+   *  measured. Only for effect windows. */
+  noiseView?(hostId: string): NoiseView | null;
+  noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
   /** ⌘C on a tile: keep its settings to paste onto the selected strip with ⌘V. */
   onCopyTile?(strip: string, key: TileKey, name: string): void;
 }
@@ -62,6 +88,7 @@ const ICON = {
   send: <><path d="M3 12h6" /><path d="M9 12l5-6h6" /><path d="M9 12l5 6h6" /><path d="M17.8 3.8L20.5 6l-2.7 2.2M17.8 15.8L20.5 18l-2.7 2.2" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
 };
 
 /** Each tile's livery: hue and saturation for its plate and accent, and its pattern (the demo). */
@@ -72,6 +99,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   eq: { h: 214, s: 68, p: "grid", name: MODULE_NAMES.eq },
   comp: { h: 24, s: 78, p: "stripes", name: MODULE_NAMES.comp },
   pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
+  noise: { h: 188, s: 40, p: "grid", name: MODULE_NAMES.noise },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

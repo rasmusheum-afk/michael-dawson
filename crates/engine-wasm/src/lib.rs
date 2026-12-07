@@ -648,3 +648,51 @@ pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: us
     *res.add(1) = got.coherence;
     1
 }
+
+/// Noise editor render (pp. 40–42): `n` samples of `in_l` (and `in_r` when not null) into the
+/// outputs. `areas` holds `count` areas of five values: kind (1 noise sample, 0 treat area),
+/// from and to (samples of the input), low and high (Hz). Writes five values to `stats`:
+/// measured reduction (dB), cover, frames, level change (dB), modelled (1 or 0). Returns 1, or 0
+/// when the arguments are not usable.
+///
+/// # Safety
+/// The inputs and outputs must point to `n` f32 samples each (the right ones may be null, both
+/// or neither), `areas` to `5 × count` f64 values and `stats` to five.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_noise_render(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, areas: *const f64, count: usize, reduction: f64, sensitivity: f64, smoothing: f64, linked: u32, extend: f64, edge_ms: f64, edge_st: f64, out_l: *mut f32, out_r: *mut f32, stats: *mut f64) -> u32 {
+    if in_l.is_null() || out_l.is_null() || stats.is_null() || n == 0 || !(rate > 0.0) || (count > 0 && areas.is_null()) || in_r.is_null() != out_r.is_null() {
+        return 0;
+    }
+    let ok = |v: f64| v.is_finite();
+    if ![reduction, sensitivity, smoothing, extend, edge_ms, edge_st].iter().all(|&v| ok(v)) || smoothing <= 0.0 {
+        return 0;
+    }
+    let raw = if count > 0 { std::slice::from_raw_parts(areas, count * 5) } else { &[] };
+    let list: Vec<modules::noise::Area> = raw.chunks(5).filter(|a| a.iter().all(|v| v.is_finite()) && a[3] > 0.0 && a[4] > a[3]).map(|a| modules::noise::Area { noise: a[0] != 0.0, from: a[1], to: a[2], low: a[3], high: a[4] }).collect();
+    let p = modules::noise::Params { reduction_db: reduction, sensitivity_db: sensitivity, smoothing_ms: smoothing, linked: linked != 0, extend, edge_ms, edge_st };
+    let l = std::slice::from_raw_parts(in_l, n);
+    let r = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n)) };
+    let ol = std::slice::from_raw_parts_mut(out_l, n);
+    let or = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
+    let st = modules::noise::render(l, r, rate, &list, &p, ol, or);
+    let s = std::slice::from_raw_parts_mut(stats, 5);
+    s.copy_from_slice(&[st.reduction_db, st.cover, st.frames, st.level_db, if st.modelled { 1.0 } else { 0.0 }]);
+    1
+}
+
+/// The Noise editor's display spectrogram: `cols × rows` bytes into `out`, row 0 the lowest.
+///
+/// # Safety
+/// `in_l` (and `in_r` when not null) must point to `n` f32 samples, `out` to `cols × rows` bytes.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_noise_spectrogram(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, out: *mut u8) -> u32 {
+    if in_l.is_null() || out.is_null() || n < 2 || cols == 0 || rows == 0 || !(rate > 0.0) || !(fmin > 0.0) || !(fmax > fmin) {
+        return 0;
+    }
+    let l = std::slice::from_raw_parts(in_l, n);
+    let r = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n)) };
+    modules::noise::spectrogram(l, r, rate, cols, rows, fmin, fmax, std::slice::from_raw_parts_mut(out, cols * rows));
+    1
+}

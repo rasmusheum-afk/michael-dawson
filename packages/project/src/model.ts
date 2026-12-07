@@ -159,8 +159,35 @@ export interface ReverbModule {
   readonly seed: number;
 }
 
-/** An added module on a strip. Utility, Send and Pan+ are fixed tiles, not entries here. */
-export type Module = EqModule | CompModule | ReverbModule;
+/** One area drawn in the Noise editor (p. 40): a Noise sample the model is learnt from, or a
+ *  Treat area that limits where it works. Times are source samples, so the model moves with
+ *  the clip; pitches are hertz. */
+export interface NoiseArea {
+  readonly kind: "noise" | "treat";
+  readonly from: Samples;
+  readonly to: Samples;
+  readonly low: number;
+  readonly high: number;
+}
+
+/** The Noise editor (pp. 40–42): a clip and set tool, first in the clip chain, rendered path. */
+export interface NoiseModule {
+  readonly id: string;
+  readonly kind: "noise";
+  readonly bypass: boolean;
+  readonly areas: readonly NoiseArea[];
+  readonly reductionDb: number;
+  readonly sensitivityDb: number;
+  readonly smoothingMs: number;
+  readonly linked: boolean;
+  /** Octaves beyond the sampled pitches the model reaches: 0 (leave alone) or 1 (p. 41). */
+  readonly extend: number;
+  readonly edgeMs: number;
+  readonly edgeSt: number;
+}
+
+/** An added module on a strip, a clip or a set. Utility, Send and Pan+ are fixed tiles. */
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

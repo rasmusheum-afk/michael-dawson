@@ -4,10 +4,13 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type EngineBuffer } from "@md/engine-wasm";
+import { Engine, compileEngine, type EngineBuffer, type NoiseStats } from "@md/engine-wasm";
 import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderClipFx, renderMix, renderTrack, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, type MagicRecipe, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow } from "@md/ui";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, type MagicRecipe, MODULE_NAMES, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseView } from "@md/ui";
+
+/** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
+const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
@@ -394,11 +397,44 @@ export class Session {
     return "solid";
   }
 
+  /** The Noise editor's spectrogram of a clip (a set shows its first member): the clip's span
+   *  of its source, made once per clip span and kept until the span, the audio or the rate changes (the buffer's address marks a reload). */
+  noiseView = (hostId: string): NoiseView | null => {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    const id = set ? set.ids[0] : hostId;
+    const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+    const a = c ? this.audio.get(c.source) : undefined;
+    if (!c || !a || c.length <= 0) return null;
+    const from = c.sourceStart;
+    const n = Math.min(c.length, a.channels[0]!.length - from);
+    if (n <= 0) return null;
+    const key = `${c.source}:${a.channels[0]!.ptr}:${from}:${n}:${this.project.rate}`;
+    const hit = this.#noiseViews.get(key);
+    if (hit) return hit;
+    const input = a.channels.slice(0, 2).map((b) => ({ ptr: b.ptr + from * 4, length: n }));
+    const rate = this.project.rate;
+    const fmax = rate / 2 < NOISE_VIEW.fmax ? rate / 2 : NOISE_VIEW.fmax;
+    const bytes = this.engine.noiseSpectrogram(input, rate, NOISE_VIEW.cols, NOISE_VIEW.rows, NOISE_VIEW.fmin, fmax);
+    const view: NoiseView = { bytes, cols: NOISE_VIEW.cols, rows: NOISE_VIEW.rows, from, to: from + n, fmin: NOISE_VIEW.fmin, fmax, rate };
+    if (this.#noiseViews.size > 16) this.#noiseViews.clear();
+    this.#noiseViews.set(key, view);
+    return view;
+  };
+  #noiseViews = new Map<string, NoiseView>();
+
+  /** What the Noise editor measured on the host's last render (a set reports its first member). */
+  noiseStats = (hostId: string, moduleId: string): NoiseStats | null => {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    const id = set ? set.ids[0] : hostId;
+    return this.#noiseStats.get(`${id}:${moduleId}`) ?? null;
+  };
+  #noiseStats = new Map<string, NoiseStats>();
+
   /** + EQ or + Reverb on the Effects card: one step, and its window opens. */
-  addFx(kind: "eq" | "reverb" | "comp"): void {
+  addFx(kind: Module["kind"]): void {
     const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
     if (!h) return this.say("Select a clip or a set first.", true);
-    const name = kind === "eq" ? "EQ" : kind === "reverb" ? "Reverb" : "Compressor";
+    const name = MODULE_NAMES[kind];
     let id = "";
     const r = this.history.apply(`Add ${name} · ${h.name}`, (q) => {
       const e = addEffect(q, h.id, kind);
@@ -417,7 +453,9 @@ export class Session {
     if (!host) return;
     if (this.windows.some((w) => w.strip === host && w.key === moduleId)) return;
     const n = this.windows.length;
-    this.windows = [...this.windows, { strip: host, key: moduleId, x: 460 + 24 * n, y: 330 + 24 * n }];
+    // The Noise editor is tall: it opens near the top so its tiles stay on screen.
+    const tall = hostOf(this.project, host)?.modules.find((m) => m.id === moduleId)?.kind === "noise";
+    this.windows = [...this.windows, { strip: host, key: moduleId, x: 460 + 24 * n, y: (tall ? 60 : 330) + 24 * n }];
     this.#changed();
   }
 
@@ -1461,7 +1499,16 @@ export class Session {
       if (!t || !c) continue;
       if (!this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
       const key = this.graph.key(clipNode(id));
-      const channels = renderClipFx(this.engine, this.project, t, c, this.audio);
+      const stats = new Map<string, NoiseStats>();
+      let channels: Float32Array<ArrayBuffer>[] | null;
+      try {
+        channels = renderClipFx(this.engine, this.project, t, c, this.audio, stats);
+      } catch (e) {
+        // One clip that cannot render plays dry and says why; the others still render.
+        this.say(`${c.name} plays without its effects: ${e instanceof Error ? e.message : String(e)}`, true);
+        continue;
+      }
+      for (const [mid, st] of stats) this.#noiseStats.set(`${id}:${mid}`, st);
       if (!channels) continue;
       const sid = fxSourceId(id);
       const old = this.audio.get(sid);

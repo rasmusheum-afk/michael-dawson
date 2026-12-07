@@ -7,10 +7,11 @@ import { findClip, type Clip, type ClipSet, type Module, type Project, type Trac
 import { findTake } from "./comping.ts";
 
 /** Modules a clip or set can hold in this phase (Phase 5: EQ and Reverb). */
-export const CLIP_EFFECTS: readonly Module["kind"][] = ["eq", "reverb"];
+export const CLIP_EFFECTS: readonly Module["kind"][] = ["noise", "eq", "reverb"];
 
-/** The fixed order of a clip chain: the channel's order (EQ, Compressor, Reverb). */
-const ORDER: readonly Module["kind"][] = ["eq", "comp", "reverb"];
+/** The fixed order of a clip chain: the Noise editor first, then the channel's order (EQ,
+ *  Compressor, Reverb). */
+const ORDER: readonly Module["kind"][] = ["noise", "eq", "comp", "reverb"];
 
 /** The source id of a processed clip's audio: a cache, never in the pool. */
 export function fxSourceId(clipId: string): string {

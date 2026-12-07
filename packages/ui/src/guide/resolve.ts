@@ -70,7 +70,7 @@ export function helpFor(el: Element | null, zoneKey?: (canvas: Element) => strin
     if (!labelled && (e.hasAttribute("aria-label") || roleOf(e) !== "") && nameOf(e)) labelled = e;
     const key = e.getAttribute("data-guide");
     if (key) {
-      if (e.tagName.toLowerCase() === "canvas" && zoneKey) {
+      if (e.tagName.toLowerCase() === "canvas" && zoneKey && !e.closest("[role=dialog]")) {
         const z = zoneKey(e);
         const ze = z ? GUIDE[z] : undefined;
         if (z && ze) return { key: z, entry: ze, label: null };

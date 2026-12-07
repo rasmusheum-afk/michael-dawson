@@ -95,6 +95,14 @@ describe("effects on a clip (the clip layer)", () => {
     expect(peak(renderMix(engine, p, sources, 0, RATE * 2).l, 36_000, 46_000)).toBe(0);
   });
 
+  it("refuses the Noise editor on a set whose members sit at different places in their recording, and changes nothing", () => {
+    const { p, a, b } = setup();
+    const q = ok(makeSet(p, [a, b], 2, "Bass notes"));
+    const e = addEffect(q, q.sets[0]!.id, "noise");
+    expect(e.ok).toBe(false);
+    expect(!e.ok && e.reason).toMatch(/one recording/);
+  });
+
   it("a set effect applies to each member with one linked setting", () => {
     const { p, a, b } = setup();
     const s = makeSet(p, [a, b], 2, "Bass notes");
@@ -131,7 +139,7 @@ describe("effects on a clip (the clip layer)", () => {
   it("refuses effects a clip cannot take yet, in words", () => {
     const { p, a } = setup();
     const r = addEffect(p, a, "comp");
-    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes EQ or Reverb.");
+    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, EQ or Reverb.");
   });
 });
 
@@ -151,5 +159,44 @@ describe("the clip layer's edges", () => {
     const { exportEnd } = await import("./export.ts");
     const end = exportEnd(q, new Map(), withCaches(q, sources));
     expect(end).toBeGreaterThan(72_000 + RATE);
+  });
+});
+
+describe("the Noise editor on a clip", () => {
+  it("learns from a sample in source time: moving the clip keeps the cache, and the hum goes", async () => {
+    const { setNoiseAreas } = await import("@md/project");
+    let p = createProject(RATE);
+    const n = RATE * 3;
+    const s = addSource(p, { name: "Voice", fingerprint: "v", length: n as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Voice");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 24_000);
+    p = ok(c);
+    const id = c.ok ? c.id! : "";
+    // A 1 kHz hum all through, a 300 Hz note from 1.5 s to 2.5 s.
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = 0.05 * engine.sine(i, 1000, RATE) + (i >= 72_000 && i < 120_000 ? 0.3 * engine.sine(i, 300, RATE) : 0);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    const e = addEffect(p, id, "noise");
+    p = ok(e);
+    p = ok(setNoiseAreas(p, id, e.ok ? e.id! : "", [{ kind: "noise", from: 0 as never, to: 57_600 as never, low: 20, high: 22_000 }]));
+    const out = renderMix(engine, p, withCaches(p, sources), 0, RATE * 4).l;
+    // The hum between the note's start and end, before and after (timeline = source + 24 000).
+    const hum = (y: Float32Array) => {
+      let re = 0;
+      let im = 0;
+      for (let i = 100_000; i < 140_000; i++) {
+        const a = (2 * Math.PI * 1000 * (i - 24_000)) / RATE;
+        re += y[i]! * Math.cos(a);
+        im += y[i]! * Math.sin(a);
+      }
+      return Math.hypot(re, im);
+    };
+    const dry = renderMix(engine, ok(setModuleBypass(p, id, e.ok ? e.id! : "", true)), sources, 0, RATE * 4).l;
+    expect(20 * Math.log10(hum(dry) / hum(out))).toBeGreaterThanOrEqual(18);
+    const moved = ok(moveClip(p, id, 48_000));
+    const tr = moved.tracks[0]!;
+    expect(clipFxKey(moved, tr, tr.clips[0]!, 1)).toBe(clipFxKey(p, p.tracks[0]!, p.tracks[0]!.clips[0]!, 1));
   });
 });

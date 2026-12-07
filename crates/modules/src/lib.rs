@@ -4,6 +4,7 @@
 #![no_std]
 
 pub mod chain;
+pub mod noise;
 pub mod reverb;
 pub mod test_node;
 

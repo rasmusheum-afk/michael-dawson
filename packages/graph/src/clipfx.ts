@@ -4,7 +4,7 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import type { Engine, EngineBuffer } from "@md/engine-wasm";
+import type { Engine, EngineBuffer, NoiseStats } from "@md/engine-wasm";
 import { effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
@@ -75,7 +75,7 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip)
 
 /** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
  *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard. */
-export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): Float32Array<ArrayBuffer>[] | null {
+export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, NoiseStats>): Float32Array<ArrayBuffer>[] | null {
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
@@ -110,6 +110,34 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         const ol = engine.alloc(len);
         const or = engine.alloc(len);
         engine.reverbRender(l, r ?? l, ol, or, p.rate, { decayS: v.decayS, density: v.density, predelayMs: v.predelayMs, mix: v.mix, seed: v.seed });
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "noise") {
+        // Areas are in source time; the buffer starts at the clip's first piece (`from`).
+        flush();
+        const at = clip.start - clip.sourceStart - from;
+        // Clamped to the buffer: an area left outside the clip by a trim learns and treats nothing there.
+        const len = l.length;
+        const areas = m.areas
+          .map((a) => ({ noise: a.kind === "noise", from: a.from + at < 0 ? 0 : a.from + at, to: a.to + at > len ? len : a.to + at, low: a.low, high: a.high }))
+          .filter((a) => a.to > a.from);
+        const ol = engine.alloc(l.length);
+        const or = r ? engine.alloc(r.length) : null;
+        let st: NoiseStats;
+        try {
+          st = engine.noiseRender(r ? [l, r] : [l], p.rate, areas, m, or ? [ol, or] : [ol]);
+        } catch (e) {
+          engine.free(ol);
+          if (or) engine.free(or);
+          engine.free(l);
+          if (r) engine.free(r);
+          throw e;
+        }
+        stats?.set(m.id, st);
         engine.free(l);
         if (r) engine.free(r);
         l = ol;

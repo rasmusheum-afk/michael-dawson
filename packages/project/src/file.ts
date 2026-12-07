@@ -4,8 +4,9 @@
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
+import { NOISE_RANGES } from "./desk.ts";
 
 export const FILE_KIND = "michael-dawson-project";
 
@@ -143,7 +144,25 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise"] as const, "A module kind");
+  if (kind === "noise") {
+    const area = (v: unknown): NoiseArea => {
+      const a = obj(v, "A Noise editor area");
+      return { kind: oneOf(a.kind, ["noise", "treat"] as const, "An area kind"), from: pos(a.from, "An area's start"), to: pos(a.to, "An area's end"), low: num(a.low, "An area's low edge"), high: num(a.high, "An area's high edge") };
+    };
+    const m = { id, kind, bypass, areas: arr(o.areas, "Noise editor areas").map(area), reductionDb: num(o.reductionDb, "Reduction"), sensitivityDb: num(o.sensitivityDb, "Sensitivity"), smoothingMs: num(o.smoothingMs, "Smoothing"), linked: bool(o.linked, "Stereo linked"), extend: num(o.extend, "Beyond the sample"), edgeMs: num(o.edgeMs, "Edge, time"), edgeSt: num(o.edgeSt, "Edge, pitch") } as const;
+    // The same checks as the window's: a file cannot hold what the window would refuse.
+    for (const [k, [lo, hi, name, unit]] of Object.entries(NOISE_RANGES)) {
+      const v = m[k as keyof typeof NOISE_RANGES];
+      if (!(v >= lo && v <= hi)) throw new Bad(`${name} goes from ${lo} to ${hi} ${unit}.`);
+    }
+    if (m.extend !== 0 && m.extend !== 1) throw new Bad("Beyond the sample is either Leave alone or Extend 1 octave.");
+    for (const a of m.areas) {
+      if (a.to <= a.from) throw new Bad("A Noise editor area ends before it starts.");
+      if (!(a.low >= 10 && a.high <= 24_000 && a.high > a.low)) throw new Bad("A Noise editor area's pitch range runs from a low edge up to a higher one, between 10 Hz and 24 kHz.");
+    }
+    return m;
+  }
   if (kind === "eq") return { id, kind, bypass, bands: arr(o.bands, "EQ bands").map(band) };
   if (kind === "comp") {
     return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, ["momentary", "short-term"] as const, "The measure") };

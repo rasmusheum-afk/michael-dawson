@@ -55,6 +55,8 @@ interface Exports {
   md_audible_end(l: number, r: number, n: number, rate: number): number;
   md_sync_refine(bandL: number, bandR: number, partL: number, partR: number, n: number, rate: number, around: number, range: number, out: number): number;
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
+  md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
+  md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
@@ -490,6 +492,42 @@ export class Engine {
     }
   }
 
+  /** The Noise editor (pp. 40–42) over one or two channels; the outputs are the inputs' length.
+   *  Areas are in samples of the input and hertz. */
+  noiseRender(input: readonly EngineBuffer[], rate: number, areas: readonly NoiseArea[], p: NoiseParams, out: readonly EngineBuffer[]): NoiseStats {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if ((r === null) !== (out[1] === undefined)) throw new RangeError("The Noise editor's output has as many channels as its input.");
+    const count = areas.length;
+    const ap = x.md_alloc_f64(Math.max(1, count * 5));
+    const st = x.md_alloc_f64(5);
+    try {
+      const v = new Float64Array(x.memory.buffer, ap, Math.max(1, count * 5));
+      areas.forEach((a, i) => v.set([a.noise ? 1 : 0, a.from, a.to, a.low, a.high], i * 5));
+      const ok = x.md_noise_render(l.ptr, r ? r.ptr : 0, l.length, rate, ap, count, p.reductionDb, p.sensitivityDb, p.smoothingMs, p.linked ? 1 : 0, p.extend, p.edgeMs, p.edgeSt, out[0]!.ptr, out[1]?.ptr ?? 0, st);
+      if (!ok) throw new RangeError("The Noise editor could not render with those settings.");
+      const s = new Float64Array(x.memory.buffer, st, 5);
+      return { reductionDb: s[0]!, cover: s[1]!, frames: s[2]!, levelDb: s[3]!, modelled: s[4] === 1 };
+    } finally {
+      x.md_free_f64(ap, Math.max(1, count * 5));
+      x.md_free_f64(st, 5);
+    }
+  }
+
+  /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
+  noiseSpectrogram(input: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): Uint8Array<ArrayBuffer> {
+    const x = this.#x;
+    const len = cols * rows;
+    const ptr = x.md_alloc_bytes(len);
+    try {
+      if (!x.md_noise_spectrogram(input[0]!.ptr, input[1]?.ptr ?? 0, input[0]!.length, rate, cols, rows, fmin, fmax, ptr)) throw new RangeError("The spectrogram needs audio and a size.");
+      return new Uint8Array(x.memory.buffer, ptr, len).slice();
+    } finally {
+      x.md_free_bytes(ptr, len);
+    }
+  }
+
   /** Samples the Hall's tail adds after its input. */
   reverbTail(decayS: number, predelayMs: number, rate: number): number {
     return this.#x.md_reverb_tail(decayS, predelayMs, rate);
@@ -505,6 +543,33 @@ export class Engine {
   sine(i: number, freq: number, rate: number): number {
     return this.#x.md_sine(i, freq, rate);
   }
+}
+
+/** A Noise editor area, in samples of its input and hertz. */
+export interface NoiseArea {
+  readonly noise: boolean;
+  readonly from: number;
+  readonly to: number;
+  readonly low: number;
+  readonly high: number;
+}
+
+export interface NoiseParams {
+  readonly reductionDb: number;
+  readonly sensitivityDb: number;
+  readonly smoothingMs: number;
+  readonly linked: boolean;
+  readonly extend: number;
+  readonly edgeMs: number;
+  readonly edgeSt: number;
+}
+
+export interface NoiseStats {
+  readonly reductionDb: number;
+  readonly cover: number;
+  readonly frames: number;
+  readonly levelDb: number;
+  readonly modelled: boolean;
 }
 
 /** The recipe of the first golden (crates/modules Recipe::GOLDEN). */

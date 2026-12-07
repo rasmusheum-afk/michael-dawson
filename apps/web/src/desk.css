@@ -176,3 +176,17 @@
 .md-project { max-width: 300px; min-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 /* The strip an ⌥-dragged tile would copy onto: outlined and labelled by the status line. */
 .md-copy-target { outline: 2px dashed var(--md-blue); outline-offset: 2px; }
+
+/* The Noise editor (pp. 40–42): areas table, settings and result tiles. */
+.md-noise { width: 560px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.md-areas { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
+.md-areas th { text-align: left; font-weight: 500; color: var(--md-text-3); padding: 2px 4px; }
+.md-areas td { padding: 2px 4px; }
+.md-areas tr[aria-selected="true"] td:first-child { color: var(--md-text); font-weight: 600; text-decoration: underline; }
+.md-areas input { font: 12px var(--md-mono); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 5px; padding: 2px 4px; width: 72px; }
+.md-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.md-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--md-line); border-radius: 8px; font-size: 11.5px; }
+.md-tiles .md-val { font: 600 15px var(--md-mono); color: var(--md-text); }
+.md-tiles .md-warn { border-color: var(--md-amber); }
+.md-tiles .md-warn .md-hint::before { content: "⚠ "; color: var(--md-amber); }
+.md-wb:disabled { opacity: 0.45; cursor: default; }

@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type Project, type ReverbModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type Track } from "./model.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -24,7 +24,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor" };
 
 /** What the + slot offers in Phase 3: EQ and Compressor on channels, Reverb on auxes. */
 export function modulesFor(aux: boolean): readonly Module["kind"][] {
@@ -33,7 +33,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb";
+  return m.kind === "reverb" || m.kind === "noise";
 }
 
 export function dbToGain(db: number): number {
@@ -182,7 +182,41 @@ export function setUtility(p: Project, trackId: string, patch: { db?: number; by
 function freshModule(id: string, kind: Module["kind"], seed: number): Module {
   if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
+  if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
+}
+
+/** The Noise editor's defaults, the draft's tuned values (p. 41). */
+export const NOISE_DEFAULTS = { reductionDb: 24, sensitivityDb: 0, smoothingMs: 150, linked: true, extend: 1, edgeMs: 40, edgeSt: 0.5 } as const;
+
+/** The settings' ranges (the demo's sliders). */
+export const NOISE_RANGES = {
+  reductionDb: [6, 60, "Reduction", "dB"],
+  sensitivityDb: [-6, 6, "Sensitivity", "dB"],
+  smoothingMs: [20, 400, "Smoothing", "ms"],
+  edgeMs: [5, 300, "Edge, time", "ms"],
+  edgeSt: [0, 6, "Edge, pitch", "st"],
+} as const;
+
+type NoiseSettings = Pick<NoiseModule, "reductionDb" | "sensitivityDb" | "smoothingMs" | "linked" | "extend" | "edgeMs" | "edgeSt">;
+
+/** Change the Noise editor's settings (p. 41). */
+export function setNoise(p: Project, hostId: string, moduleId: string, patch: Partial<NoiseSettings>): Edit {
+  for (const [k, [lo, hi, name, unit]] of Object.entries(NOISE_RANGES)) {
+    const v = (patch as Record<string, number | undefined>)[k];
+    if (v !== undefined && !(v >= lo && v <= hi)) return refuse(`${name} goes from ${lo} to ${hi} ${unit}.`);
+  }
+  if (patch.extend !== undefined && patch.extend !== 0 && patch.extend !== 1) return refuse("Beyond the sample is either Leave alone or Extend 1 octave.");
+  return withModule(p, hostId, moduleId, (m) => (m.kind === "noise" ? { ...m, ...patch } : "That module is not the Noise editor."));
+}
+
+/** Replace the Noise editor's areas (drawn, moved, resized, typed or deleted; p. 40). */
+export function setNoiseAreas(p: Project, hostId: string, moduleId: string, areas: readonly NoiseArea[]): Edit {
+  for (const a of areas) {
+    if (!Number.isSafeInteger(a.from) || !Number.isSafeInteger(a.to) || a.from < 0 || a.to <= a.from) return refuse("An area needs a start before its end, in whole samples.");
+    if (!(a.low >= 10 && a.high <= 24_000 && a.high > a.low)) return refuse("An area's pitch range runs from a low edge up to a higher one, between 10 Hz and 24 kHz.");
+  }
+  return withModule(p, hostId, moduleId, (m) => (m.kind === "noise" ? { ...m, areas } : "That module is not the Noise editor."));
 }
 
 /** A clip's or set's new reverb mix: 30 % wet. */
@@ -191,12 +225,20 @@ export const CLIP_REVERB_MIX = 0.3;
 /** Add an effect to a clip, a take or a set (the Effects chip; build prompt §13), at its place in
  *  the fixed order. A set's effect is stored once and every member runs it. */
 export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edit {
-  if (!CLIP_EFFECTS.includes(kind)) return refuse(`In this version a clip or set takes ${CLIP_EFFECTS.map((k) => MODULE_NAMES[k]).join(" or ")}.`);
+  if (!CLIP_EFFECTS.includes(kind)) return refuse(`In this version a clip or set takes the ${CLIP_EFFECTS.map((k) => MODULE_NAMES[k]).slice(0, -1).join(", ")} or ${MODULE_NAMES[CLIP_EFFECTS[CLIP_EFFECTS.length - 1]!]}.`);
   const h = hostOf(p, hostId);
   if (!h) return refuse("That clip or set is no longer in the project.");
   if (h.kind === "clip") {
     const all = [...p.tracks.flatMap((t) => [...t.clips, ...t.takes])];
     if (all.find((c) => c.id === hostId)?.magic) return refuse("A magic crossfade takes no effects. Put them on the clips either side, or on a set.");
+  } else if (kind === "noise") {
+    // The Noise editor's areas are drawn in source time, so a set's members must be cut from one
+    // recording at one place on the timeline for one drawing to mean the same stretch in each.
+    const set = p.sets.find((x) => x.id === hostId)!;
+    const all = p.tracks.flatMap((t) => [...t.clips, ...t.takes]);
+    const ms = set.ids.map((id) => all.find((c) => c.id === id)).filter((c) => c !== undefined);
+    const one = ms[0];
+    if (one && ms.some((c) => c.source !== one.source || c.start - c.sourceStart !== one.start - one.sourceStart)) return refuse("The Noise editor on a set needs clips cut from one recording without moving them. Put it on each clip instead.");
   }
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");

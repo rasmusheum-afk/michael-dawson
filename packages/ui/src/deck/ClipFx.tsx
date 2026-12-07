@@ -1,5 +1,5 @@
 // The Effects chip's card and windows (build prompt §13, "Effects on clips and sets"): a selected
-// clip or set lists its effects and adds EQ or Reverb. Each effect opens the same module window
+// clip or set lists its effects and adds the Noise editor, EQ or Reverb. Each effect opens the same module window
 // as the Desk, titled with the clip or set. The card is a floating layer over the Deck.
 import { CLIP_EFFECTS, hostOf, MODULE_NAMES, type Module, type Project, type Track } from "@md/project";
 import type { RenderState } from "@md/graph";
@@ -54,7 +54,7 @@ export function FxCard(props: FxCardProps) {
           ))}
         </ol>
       )}
-      <div style={{ display: "flex", gap: 6, alignItems: "center" }} role="group" aria-label="Add an effect">
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} role="group" aria-label="Add an effect">
         {CLIP_EFFECTS.map((k) => (
           <button key={k} className="md-btn" data-testid={`fx-add-${k}`} style={{ padding: "2px 10px" }} onClick={() => props.onAdd(k)}>+ {MODULE_NAMES[k]}</button>
         ))}
