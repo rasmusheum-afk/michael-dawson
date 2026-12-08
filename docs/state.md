@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 5, the clip layer (built; waiting on the owner's check of the Noise editor on real recordings). **Updated:** 2026-12-07.
+**Phase:** 6, lanes (built: Smart-rider, PAN+, pan and send lanes; the aux send solve and lane sets still open). **Updated:** 2026-12-08.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -55,8 +55,19 @@ Read at the start of every session; update at the end. Keep it short.
   Unit 226, e2e 52. Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Open items
   in `docs/spec/gaps.md` (Noise editor zoom, audition and resizing; streaming render for long clips).
 
+- Phase 6 (lanes): the owner's Phase 5 fixes; Smart-rider (pops, clicks, sibilants, breaths, the
+  Leveler reading the live Compressor; pinned regions; Hold B and D); PAN+ (format tabs, the
+  KEMAR binaural bounce in the background with a named stand-in, angle, height and distance,
+  Motion thinned to breakpoints); pan and send lanes, rides on any mix control with A, ring and
+  ghost on the Desk, lanes beneath Deck channels; project format 9. Proofs: a live Compressor
+  upstream of Smart-rider; pinned regions survive re-analysis; ridden and analysed data share one
+  lane; all three bounces render the same bits twice; the stand-in gap measured (gaps.md). Unit
+  252, e2e 58. Build: `builds/michael-dawson-phase6.zip`.
+
 ## Next
-- Phase 6, after the owner's Phase 5 check.
+- Phase 6 leftovers: the aux send compensation solve with Lock (pp. 69–71), lane sets with
+  numbers and their overlay, lanes for module parameters.
+- Phase 7, the master chain.
 - Owed from Phase 4 feedback, before the owner can test editing: zoom on clips and the missing
   timeline-editing options, importing files as takes of a channel, and Follow the music on real
   music (needs the file or a description of what went wrong).
@@ -67,6 +78,8 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 3 checks in docs/to-try.md: mix a short session, latency feel, punch-in, export,
   save and restore; first usability notes via ⌥⌘N.
 - Phase 5 check in docs/to-try.md: judge the Noise editor on real recordings.
+- Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
+  PAN+ stand-in gap (measured in docs/spec/gaps.md).
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
   crossfade, processed clips and the Noise editor; SHA-256 as
   the source fingerprint (docs/decisions.md).
