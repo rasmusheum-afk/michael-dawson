@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 7, master chain built (Master EQ, Master Compressor, Maximizer, Master Metrics, three bounces, format switch, Link). **Updated:** 2026-12-08.
+**Phase:** 8, musical context built (Pitch, the chord lane with typed chords and MIDI import, Bloom). **Updated:** 2026-12-08.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -78,10 +78,25 @@ Read at the start of every session; update at the end. Keep it short.
   Link off keeps the other bounces. Unit 294, e2e 86. Reviewed by dsp-reviewer and
   browser-verifier; their fixes are in. Build: `builds/michael-dawson-phase7.zip`.
 
+- Lane sets (Phase 6 leftover): choose lanes, 1 to 9 makes a set, its overlay moves points
+  together; project format 14. Lanes for module parameters are deferred (gaps.md).
+
+- Phase 8 (musical context): Pitch as a clip and set tool (traces, notes, targets by hand, from
+  the chord lane and 12TET, Strength, Natural feel, a window with keys, drag and typed targets);
+  the shared chord lane under the Deck (typed symbols one bar each, retype, remove, MIDI file
+  import with its own tempo); Bloom on clips and sets (the demo's resonator engine, pedal
+  following the chords, the zone strip, four dials). Project format 15. Proofs: a 14-cent drift
+  corrected within 3 cents at 44.1 and 48 kHz with unvoiced bits unchanged; Strength 0 is a
+  bit-exact null; a moved clip keeps its pitch cache; a note goes to the nearest chord tone;
+  Dm13 stacks D E F G A B C; MIDI chords land where the file puts them; a just third over C
+  rings C2's fifth partial at 327.03 Hz; the pedal clears the strings within 10 ms; Bloom's
+  pending region draws hatched, then solid. Unit 307, e2e 113. Reviewed by dsp-reviewer and
+  browser-verifier; their fixes are in. Build: `builds/michael-dawson-phase8.zip`.
+
 ## Next
-- Phase 6 leftovers: lane sets with numbers and their overlay, lanes for module parameters.
-  Send compensation with Lock is built (pp. 69–71, project format 10).
-- Phase 8, musical context: Pitch as a clip tool, Bloom, MIDI import and typed chords.
+- Phase 9, the rest; then Phase 10, hardening.
+- Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
+  melody source, glides, pen, slice and glue; dragging chord blocks.
 - Phase 7 leftovers (gaps.md): Original | Processed compare and "What changed", reference tracks,
   Metrics' scopes, profiles and frequency panels, the consistency strip.
 - Owed from Phase 4 feedback: Deck navigation (wheel zoom, scrolling, − Fit +, double-click to
@@ -89,6 +104,7 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- Phase 8 check in docs/to-try.md: judge Pitch and Bloom by ear; try the chord lane and a MIDI file.
 - Phase 7 check in docs/to-try.md: match loudness against reference tracks; judge the
   Maximizer, Master EQ and Master Compressor by ear.
 - Phase 4 checks in docs/to-try.md: edit a real multitrack session by ear and compare it with
@@ -99,7 +115,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
   PAN+ stand-in gap (measured in docs/spec/gaps.md).
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer and the Master EQ; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch and Bloom; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
