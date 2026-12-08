@@ -33,6 +33,8 @@ export interface DeckView {
   readonly tier: number;
   /** Channels whose lanes show beneath them (hold A and click the channel; p. 79). View state. */
   readonly lanesShown?: readonly string[];
+  /** The chord lane under the timeline: shown or hidden; absent shows it when it holds chords. */
+  readonly chords?: boolean;
 }
 
 export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0, tier: 1, lanesShown: [] };

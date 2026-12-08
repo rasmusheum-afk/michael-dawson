@@ -3,13 +3,14 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { anyClip, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { anyClip, chordsOf, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
 import { MagicCard } from "./MagicCard.tsx";
+import { ChordLane } from "./ChordLane.tsx";
 
 export interface DeckProps {
   /** A is held: a click on a channel shows or hides its lanes beneath it (p. 79). */
@@ -468,8 +469,9 @@ export function Deck(props: DeckProps) {
 
   const hint = readout ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
   const rowsBottom = rowY(project, shown, project.tracks.length);
+  const chordLane = view.chords ?? chordsOf(project).length > 0;
   return (
-    <div style={{ display: "grid", gridTemplateRows: "1fr auto", height: "100%", minHeight: 0 }}>
+    <div style={{ display: "grid", gridTemplateRows: chordLane ? "1fr auto auto" : "1fr auto", height: "100%", minHeight: 0 }}>
       <div style={{ display: "grid", gridTemplateColumns: `${COLUMN_W}px 1fr`, minHeight: 0, border: "1px solid var(--md-line)", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ position: "relative", background: "var(--md-bg)", borderRight: "1px solid var(--md-line)" }} aria-label="Channels">
           <div style={{ height: TOP_H, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "5px 6px 6px 8px", color: "var(--md-text-3)", fontSize: 11.5, boxSizing: "border-box" }}>
@@ -555,6 +557,11 @@ export function Deck(props: DeckProps) {
           {props.magicCard?.magic && props.onMagicStep && <MagicCard clip={props.magicCard} rate={project.rate} note={props.magicNote ?? null} onStep={props.onMagicStep} />}
         </div>
       </div>
+      {chordLane && (
+        <div style={{ border: "1px solid var(--md-line)", borderTop: "none", borderRadius: "0 0 12px 12px", overflow: "hidden", marginTop: -1 }}>
+          <ChordLane project={committed} view={view} width={size.w} onEdit={props.onEdit} onView={props.onView} />
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 2px", minHeight: 18 }}>
         {(() => {
           // The footer (p. 16): scroll slider, − Fit +, then the hint line.
@@ -569,6 +576,7 @@ export function Deck(props: DeckProps) {
           <button className="md-mini" aria-label="Fit the session" aria-keyshortcuts="0" onClick={() => props.onView({ ...view, t0: 0, pps: -1 })}>Fit</button>
           <button className="md-mini" aria-label="Zoom in" aria-keyshortcuts="+" onClick={() => props.onView(zoomStep(committed, view, ZOOM_BUTTON, size.w))}>+</button>
         </div>
+        <button className="md-mini" data-testid="chords-toggle" data-guide="chords-toggle" aria-pressed={chordLane} onClick={() => props.onView({ ...view, chords: !chordLane })} style={{ flex: "none", width: "auto", padding: "0 8px" }}>Chords</button>
         <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
       </div>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>

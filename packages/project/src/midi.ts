@@ -1,0 +1,206 @@
+// MIDI file import into the chord lane (build prompt §13, "Chord and MIDI input"). A Standard
+// MIDI File (format 0 or 1) is read with its own tempo changes; every channel's notes are pooled,
+// cut where any note starts or stops, and each stretch where two or more pitch classes sound is
+// named as the chord it fits best. Stretches with the same chord join; a stretch shorter than
+// MIN_CHORD_S joins the one before it. The file's time 0 lands on the song's start.
+import { parseChord } from "./chords.ts";
+import type { ChordBlock } from "./model.ts";
+
+/** A sounding note: seconds from the file's start, and its MIDI key. */
+export interface MidiNote {
+  readonly on: number;
+  readonly off: number;
+  readonly key: number;
+}
+
+export type MidiRead = { readonly ok: true; readonly notes: readonly MidiNote[]; /** Drum notes (channel 10), left out. */ readonly drums: number } | { readonly ok: false; readonly reason: string };
+
+/** The shortest stretch that stands as a chord of its own. */
+export const MIN_CHORD_S = 0.1;
+
+/** Read a Standard MIDI File. Refuses in words when it is not one or is damaged. */
+export function readMidi(bytes: Uint8Array): MidiRead {
+  const bad = (why: string): MidiRead => ({ ok: false, reason: `This is not a MIDI file this app reads: ${why}` });
+  const u32 = (i: number) => ((bytes[i]! << 24) >>> 0) + (bytes[i + 1]! << 16) + (bytes[i + 2]! << 8) + bytes[i + 3]!;
+  const u16 = (i: number) => (bytes[i]! << 8) + bytes[i + 1]!;
+  const tag = (i: number) => String.fromCharCode(bytes[i]!, bytes[i + 1]!, bytes[i + 2]!, bytes[i + 3]!);
+  if (bytes.length < 14 || tag(0) !== "MThd") return bad("it has no MIDI header.");
+  const hlen = u32(4);
+  const format = u16(8);
+  const ntracks = u16(10);
+  const division = u16(12);
+  if (format > 1) return bad("pattern files (format 2) are not read.");
+  if (division & 0x8000) return bad("frame-based (SMPTE) timing is not read.");
+  if (division === 0) return bad("its timing is zero.");
+  // Every event in ticks, from every track.
+  type Ev = { tick: number; kind: "on" | "off" | "tempo"; key: number; ch: number; tempo: number; order: number };
+  const evs: Ev[] = [];
+  let pos = 8 + hlen;
+  let order = 0;
+  let drums = 0;
+  for (let tr = 0; tr < ntracks; tr++) {
+    if (pos + 8 > bytes.length || tag(pos) !== "MTrk") return bad(`track ${tr + 1} is missing.`);
+    const len = u32(pos + 4);
+    let i = pos + 8;
+    const end = i + len;
+    if (end > bytes.length) return bad(`track ${tr + 1} runs past the end of the file.`);
+    let tick = 0;
+    let status = 0;
+    const vlq = () => {
+      let v = 0;
+      for (let k = 0; k < 4; k++) {
+        if (i >= end) throw new RangeError("cut short");
+        const b = bytes[i++]!;
+        v = (v << 7) | (b & 0x7f);
+        if (!(b & 0x80)) return v;
+      }
+      throw new RangeError("a length is too long");
+    };
+    try {
+      while (i < end) {
+        tick += vlq();
+        let s = bytes[i]!;
+        if (s & 0x80) i++;
+        else if (status) s = status;
+        else return bad(`track ${tr + 1} has data without a status.`);
+        if (s === 0xff) {
+          const type = bytes[i++]!;
+          const n = vlq();
+          if (type === 0x51 && n === 3) evs.push({ tick, kind: "tempo", key: 0, ch: 0, tempo: (bytes[i]! << 16) + (bytes[i + 1]! << 8) + bytes[i + 2]!, order: order++ });
+          i += n;
+          if (type === 0x2f) break;
+        } else if (s === 0xf0 || s === 0xf7) {
+          i += vlq();
+        } else {
+          status = s;
+          const hi = s & 0xf0;
+          const ch = s & 0x0f;
+          const a = bytes[i++]!;
+          const b = hi === 0xc0 || hi === 0xd0 ? 0 : bytes[i++]!;
+          // Channel 10 holds drums, which are not chords.
+          if (ch === 9 && hi === 0x90 && b > 0) drums++;
+          if (ch !== 9 && (hi === 0x90 || hi === 0x80)) evs.push({ tick, kind: hi === 0x90 && b > 0 ? "on" : "off", key: a, ch, tempo: 0, order: order++ });
+        }
+      }
+    } catch (e) {
+      return bad(`track ${tr + 1} is ${e instanceof Error ? e.message : "damaged"}.`);
+    }
+    pos = end;
+  }
+  // Ticks to seconds through the tempo changes (120 bpm until the first).
+  evs.sort((a, b) => a.tick - b.tick || (a.kind === "tempo" ? -1 : 0) - (b.kind === "tempo" ? -1 : 0) || a.order - b.order);
+  let usPerBeat = 500_000;
+  let lastTick = 0;
+  let lastSec = 0;
+  const open = new Map<string, number[]>();
+  const notes: MidiNote[] = [];
+  for (const e of evs) {
+    const sec = lastSec + ((e.tick - lastTick) * usPerBeat) / division / 1e6;
+    lastTick = e.tick;
+    lastSec = sec;
+    if (e.kind === "tempo") {
+      if (e.tempo > 0) usPerBeat = e.tempo;
+      continue;
+    }
+    const k = `${e.ch}:${e.key}`;
+    if (e.kind === "on") open.set(k, [...(open.get(k) ?? []), sec]);
+    else {
+      const st = open.get(k);
+      const on = st?.shift();
+      if (on !== undefined && sec > on) notes.push({ on, off: sec, key: e.key });
+    }
+  }
+  notes.sort((a, b) => a.on - b.on || a.key - b.key);
+  return { ok: true, notes, drums };
+}
+
+/** The chords tried when naming a stretch, as intervals from the root (most common first, which
+ *  breaks ties). */
+const SHAPES: readonly (readonly [string, readonly number[]])[] = [
+  ["", [0, 4, 7]],
+  ["m", [0, 3, 7]],
+  ["7", [0, 4, 7, 10]],
+  ["m7", [0, 3, 7, 10]],
+  ["maj7", [0, 4, 7, 11]],
+  ["sus4", [0, 5, 7]],
+  ["sus2", [0, 2, 7]],
+  ["dim", [0, 3, 6]],
+  ["m7b5", [0, 3, 6, 10]],
+  ["dim7", [0, 3, 6, 9]],
+  ["aug", [0, 4, 8]],
+  ["6", [0, 4, 7, 9]],
+  ["m6", [0, 3, 7, 9]],
+  ["9", [0, 4, 7, 10, 2]],
+  ["maj9", [0, 4, 7, 11, 2]],
+  ["m9", [0, 3, 7, 10, 2]],
+];
+const ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
+
+/** Name the chord that fits these pitch classes best: tones present score, tones missing and
+ *  notes left over cost; the bass as root wins a tie, then the earlier shape. A bass that is not
+ *  the root is written after a slash. Null for fewer than two pitch classes. */
+export function nameChord(mask: number, bass: number): string | null {
+  let count = 0;
+  for (let k = 0; k < 12; k++) if (mask & (1 << k)) count++;
+  if (count < 2) return null;
+  let best: { score: number; name: string } | null = null;
+  for (let r = 0; r < 12; r++) {
+    if (!(mask & (1 << r))) continue;
+    for (const [q, iv] of SHAPES) {
+      let shape = 0;
+      for (const i of iv) shape |= 1 << ((r + i) % 12);
+      let hit = 0;
+      let miss = 0;
+      let extra = 0;
+      for (let k = 0; k < 12; k++) {
+        const inShape = (shape >> k) & 1;
+        const inMask = (mask >> k) & 1;
+        if (inShape && inMask) hit++;
+        else if (inShape) miss++;
+        else if (inMask) extra++;
+      }
+      // A missing fifth costs little; anything else missing or extra costs a whole tone.
+      const fifthMissing = !(mask & (1 << ((r + 7) % 12))) && iv.includes(7) ? 1 : 0;
+      const score = hit * 2 - (miss - fifthMissing) * 2 - fifthMissing * 0.5 - extra * 2 + (r === bass ? 0.75 : 0);
+      if (!best || score > best.score) best = { score, name: `${ROOTS[r]}${q}${r === bass ? "" : `/${ROOTS[bass]}`}` };
+    }
+  }
+  return best && parseChord(best.name) ? best.name : null;
+}
+
+/** The chord blocks a MIDI file's notes make, in samples at `rate` from the song's start. */
+export function chordsFromNotes(notes: readonly MidiNote[], rate: number): Omit<ChordBlock, "id">[] {
+  const cuts = [...new Set(notes.flatMap((n) => [n.on, n.off]))].sort((a, b) => a - b);
+  const raw: { a: number; b: number; name: string | null }[] = [];
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const a = cuts[k]!;
+    const b = cuts[k + 1]!;
+    let mask = 0;
+    let bass = 128;
+    for (const n of notes) {
+      if (n.on <= a && n.off >= b) {
+        mask |= 1 << (n.key % 12);
+        if (n.key < bass) bass = n.key;
+      }
+    }
+    raw.push({ a, b, name: mask === 0 ? null : nameChord(mask, bass % 12) });
+  }
+  // Short stretches (a passing note) join the one before; equal neighbours join.
+  const merged: { a: number; b: number; name: string | null }[] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && (r.name === last.name || (r.b - r.a < MIN_CHORD_S && last.name !== null && r.name !== null)) && last.b === r.a) last.b = r.b;
+    else merged.push({ ...r });
+  }
+  const out: Omit<ChordBlock, "id">[] = [];
+  for (const m of merged) {
+    if (m.name === null) continue;
+    const start = Math.round(m.a * rate);
+    const length = Math.round(m.b * rate) - start;
+    if (length <= 0) continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.symbol === m.name && prev.start + prev.length === start) out[out.length - 1] = { ...prev, length: prev.length + length };
+    else out.push({ start, length, symbol: m.name });
+  }
+  return out;
+}

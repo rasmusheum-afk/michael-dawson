@@ -8,7 +8,7 @@ import type { Engine, EngineBuffer, NoiseStats, PitchStats } from "@md/engine-wa
 
 /** What a clip's rendered modules report to their windows. */
 export type ClipStats = NoiseStats | PitchStats;
-import { effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+import { chordSpans, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -64,6 +64,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     rate: p.rate,
     pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
     fx: fx.map(({ id: _id, ...rest }) => rest),
+    // Pitch on Chords reads the chord lane under the clip, relative to where the clip starts.
+    ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
   });
 }
 
@@ -152,8 +154,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         flush();
         const at = clip.start - clip.sourceStart - from;
         const manual = m.manual.map((x) => ({ at: x.at + at, cents: x.cents })).filter((x) => x.at >= 0 && x.at < l.length);
-        // The chord lane is not built yet, so Chords falls back to 12TET (docs/spec/gaps.md).
-        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, chords: m.source === "chords" }, [], manual);
+        // The chord lane is in project time; the buffer starts at the clip's first piece.
+        const chords = m.source === "chords" ? chordSpans(p, from, from + l.length).map((c) => ({ from: Math.max(0, c.from - from), to: Math.min(l.length, c.to - from), mask: c.mask })) : [];
+        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, chords: m.source === "chords" }, chords, manual);
         stats?.set(m.id, { ...st, origin: -at, notes: st.notes.map((x) => ({ ...x, start: x.start - at, end: x.end - at })) });
         continue;
       }

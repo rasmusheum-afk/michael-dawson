@@ -258,6 +258,25 @@ describe("Pitch on a clip", () => {
     expect(Math.abs(measure(same) - 5730)).toBeLessThanOrEqual(5);
   });
 
+  it("on Chords, a note goes to the nearest tone of the chord lane under it", async () => {
+    const { setPitch, typeChords } = await import("@md/project");
+    const { p, id, mid, sources } = await voice();
+    // The note sounds from 0.5 s in the source, 0.75 s on the timeline: inside the first bar.
+    const q = ok(typeChords(ok(setPitch(p, id, mid, { source: "chords" })), 0, "C"));
+    const stats = new Map();
+    const out = renderClipFx(engine, q, q.tracks[0]!, q.tracks[0]!.clips[0]!, sources, stats)![0]!;
+    // A3 + 30¢ is nearer G3 (230¢ down) than C4 (270¢ up).
+    expect(stats.get(mid).notes[0].target).toBe(5500);
+    expect(stats.get(mid).notes[0].source).toBe("chord");
+    expect(Math.abs(measure(out) - 5500)).toBeLessThanOrEqual(5);
+    // A different chord under the clip renders it again.
+    const k = (x: typeof q) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    expect(k(ok(typeChords(q, 0, "Am")))).not.toBe(k(q));
+    // On Chromatic the lane is not read, so it does not change the key.
+    const chroma = ok(setPitch(q, id, mid, { source: "chromatic" }));
+    expect(k(ok(typeChords(chroma, 0, "Am")))).toBe(k(chroma));
+  });
+
   it("refuses values out of range in words and changes nothing", async () => {
     const { setPitch } = await import("@md/project");
     const { p, id, mid } = await voice();

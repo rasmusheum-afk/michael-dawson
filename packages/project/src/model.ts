@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 14;
+export const PROJECT_FORMAT = 15;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -445,12 +445,22 @@ export interface Project {
   readonly master?: Master;
   /** The global format; absent is stereo. */
   readonly outFormat?: OutFormat;
+  /** The shared chord lane (build prompt §13), in time order; absent is no chords. */
+  readonly chords?: readonly ChordBlock[];
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
   readonly version: number;
   /** The next id number. Ids are deterministic so the same edits give the same project. */
   readonly nextId: number;
+}
+
+/** A block on the chord lane: a chord symbol over a stretch of project time. */
+export interface ChordBlock {
+  readonly id: string;
+  readonly start: number;
+  readonly length: number;
+  readonly symbol: string;
 }
 
 /** A set: clips on any channels picked up as one thing in its tier (pp. 33–34). A set of fewer

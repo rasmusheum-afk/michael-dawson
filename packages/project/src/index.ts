@@ -23,3 +23,5 @@ export * from "./clipboard.ts";
 export * from "./normalize.ts";
 export * from "./ripple.ts";
 export * from "./master.ts";
+export * from "./chords.ts";
+export * from "./midi.ts";

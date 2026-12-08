@@ -8,9 +8,10 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkPitch, NOISE_RANGES } from "./desk.ts";
+import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
 
@@ -397,6 +398,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 15 adds the chord lane; nothing older changes. */
+function from14(o: Obj): Obj {
+  return { ...o, format: 15 };
+}
+
 /** Format 14 adds lane sets; nothing older changes. */
 function from13(o: Obj): Obj {
   return { ...o, format: 14 };
@@ -437,7 +443,15 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14 };
+
+function chordBlock(v: unknown): ChordBlock {
+  const o = obj(v, "A chord");
+  const b = { id: str(o.id, "A chord's id"), start: int(o.start, "A chord's start"), length: int(o.length, "A chord's length"), symbol: str(o.symbol, "A chord's symbol") };
+  if (b.start < 0 || b.length <= 0) throw new Bad("A chord has no length or starts before the song.");
+  if (parseChord(b.symbol) === null) throw new Bad(`The chord “${b.symbol}” does not read.`);
+  return b;
+}
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {
@@ -466,6 +480,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       grid: grid(o.grid),
       ...(o.master === undefined ? {} : { master: master(o.master, rate) }),
       ...(o.outFormat === undefined ? {} : { outFormat: oneOf(o.outFormat, ["mono", "stereo", "binaural"] as const, "The format") }),
+      ...(o.chords === undefined ? {} : { chords: arr(o.chords, "The chord lane").map(chordBlock) }),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

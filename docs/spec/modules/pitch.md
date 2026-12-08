@@ -1,6 +1,6 @@
 # Pitch (P)
 
-**Status:** Built for version one (Phase 8): traces, notes, targets from 12TET and by hand, Strength, Natural feel. Chord targets wait for the chord lane. Proof: `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `tests/browser/pitch.spec.ts`, `tests/browser/pitch-edges.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch".
+**Status:** Built for version one (Phase 8): traces, notes, targets by hand, from the shared chord lane and from 12TET, Strength, Natural feel. Proof: `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `tests/browser/pitch.spec.ts`, `tests/browser/pitch-edges.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch".
 **Sources:** draft pp. 52–56; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/ipa-pitch-studio.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { chordNotes, chordSpans, chordsOf, editChord, parseChord, removeChord, setChords, typeChords } from "./chords.ts";
+import { chordsFromNotes, nameChord, readMidi } from "./midi.ts";
+import { createProject, type Edit, type Project } from "./model.ts";
+import { parseProject } from "./file.ts";
+
+// The shared chord lane (build prompt §13, "Chord and MIDI input"; draft p. 55).
+
+const ok = (e: Edit): Project => {
+  if (!e.ok) throw new Error(e.reason);
+  return e.project;
+};
+const notes = (s: string) => chordNotes(parseChord(s)!);
+
+describe("chord symbols", () => {
+  it("stack thirds up to the 13th, as the draft's Dm13 example", () => {
+    expect(notes("Dm13")).toBe("D E F G A B C");
+    expect(notes("C")).toBe("C E G");
+    expect(notes("Am")).toBe("A C E");
+    expect(notes("G7")).toBe("G B D F");
+    expect(notes("Fmaj7")).toBe("F A C E");
+    expect(notes("Bm7b5")).toBe("B D F A");
+    expect(notes("Bø")).toBe("B D F A");
+    expect(notes("Cdim7")).toBe("C E♭ F♯ A");
+    expect(notes("Caug")).toBe("C E A♭");
+    expect(notes("Dsus4")).toBe("D G A");
+    expect(notes("Csus2")).toBe("C D G");
+    expect(notes("C6")).toBe("C E G A");
+    expect(notes("Cadd9")).toBe("C D E G");
+    expect(notes("C7#9")).toBe("C E♭ E G B♭");
+    expect(notes("F♯maj9")).toBe("F♯ A♭ B♭ C♯ F");
+    expect(notes("G7/B")).toBe("G B D F");
+    expect(parseChord("G7/B")!.bass).toBe(11);
+    // The chord tones and the extensions are apart.
+    const d = parseChord("Dm13")!;
+    expect(d.tones).toBe((1 << 2) | (1 << 5) | (1 << 9) | (1 << 0));
+  });
+
+  it("refuses what does not read", () => {
+    for (const s of ["", "H7", "Cxyz", "Cmaj7q", "7"]) expect(parseChord(s), s).toBeNull();
+  });
+});
+
+describe("the chord lane", () => {
+  it("typed chords take a bar each from the bar that holds the playhead; one step", () => {
+    let p = createProject(48_000);
+    // 100 bpm straight grid: a bar is 4 × 0.6 s = 115 200 samples.
+    const r = typeChords(p, 120_000, "C Am | F G7");
+    p = ok(r);
+    expect(chordsOf(p).map((b) => [b.start, b.length, b.symbol])).toEqual([
+      [115_200, 115_200, "C"],
+      [230_400, 115_200, "Am"],
+      [345_600, 115_200, "F"],
+      [460_800, 115_200, "G7"],
+    ]);
+    const bad = typeChords(p, 0, "C Hm");
+    expect(bad.ok ? "" : bad.reason).toBe("“Hm” is not a chord this lane reads. Type a root and a quality, such as Dm7, F♯maj9 or G7/B.");
+    // Typing over a chord replaces it; the neighbours stay.
+    const q = ok(typeChords(p, 240_000, "Em"));
+    expect(chordsOf(q).map((b) => b.symbol)).toEqual(["C", "Em", "F", "G7"]);
+    // A shortened block leaves room; an edit that overlaps cuts the neighbour back.
+    const id = chordsOf(q)[1]!.id;
+    const longer = ok(editChord(q, id, { length: 115_200 + 57_600 }));
+    expect(chordsOf(longer).map((b) => [b.symbol, b.start, b.length])).toEqual([["C", 115_200, 115_200], ["Em", 230_400, 172_800], ["F", 403_200, 57_600], ["G7", 460_800, 115_200]]);
+    expect(chordsOf(ok(removeChord(q, id))).map((b) => b.symbol)).toEqual(["C", "F", "G7"]);
+    // Spans for Pitch and Bloom: tones and extensions as one mask.
+    expect(chordSpans(q, 0, 240_000)).toEqual([
+      { from: 115_200, to: 230_400, mask: (1 << 0) | (1 << 4) | (1 << 7) },
+      { from: 230_400, to: 345_600, mask: (1 << 4) | (1 << 7) | (1 << 11) },
+    ]);
+  });
+
+  it("is saved in format 15 and an older file opens with no chords", () => {
+    const p = ok(typeChords(createProject(48_000), 0, "Dm7 G7 Cmaj7"));
+    const back = parseProject(JSON.parse(JSON.stringify(p)));
+    expect(back.ok && back.value.chords).toEqual(p.chords);
+    const old = parseProject({ ...JSON.parse(JSON.stringify(createProject(48_000))), format: 14 });
+    expect(old.ok && old.value.format).toBe(15);
+    expect(old.ok && old.value.chords).toBeUndefined();
+    const broken = parseProject({ ...JSON.parse(JSON.stringify(p)), chords: [{ id: "x", start: 0, length: 10, symbol: "Q" }] });
+    expect(broken.ok ? "" : broken.reason).toBe("The project file is damaged: The chord “Q” does not read. Nothing was opened.");
+  });
+});
+
+/** A format-1 MIDI file at 480 ticks a beat: a tempo track and one track of chords. */
+function smf(tempoUs: number, chords: readonly (readonly number[])[], beats = 4, drums = false): Uint8Array {
+  const vlq = (n: number) => {
+    const out = [n & 0x7f];
+    while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80);
+    return out;
+  };
+  const chunk = (tag: string, body: number[]) => [...tag].map((c) => c.charCodeAt(0)).concat([(body.length >>> 24) & 255, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255], body);
+  const t0 = [0, 0xff, 0x51, 3, (tempoUs >> 16) & 255, (tempoUs >> 8) & 255, tempoUs & 255, 0, 0xff, 0x2f, 0];
+  const t1: number[] = [];
+  for (const c of chords) {
+    c.forEach((k) => t1.push(0, 0x90, k, 90));
+    c.forEach((k, i) => t1.push(...vlq(i === 0 ? 480 * beats : 0), 0x80, k, 0));
+  }
+  if (drums) t1.push(0, 0x99, 36, 100, 10, 0x89, 36, 0);
+  t1.push(0, 0xff, 0x2f, 0);
+  return new Uint8Array([...chunk("MThd", [0, 1, 0, 2, 0x01, 0xe0]), ...chunk("MTrk", t0), ...chunk("MTrk", t1)]);
+}
+
+describe("MIDI import", () => {
+  it("names each stretch's chord and places it with the file's own tempo", () => {
+    // 120 bpm: a bar of 4 beats is 2 s. C, Am7, F/A, G7.
+    const r = readMidi(smf(500_000, [[48, 64, 67, 72], [57, 60, 64, 67], [57, 60, 65], [43, 59, 62, 65]], 4, true));
+    expect(r.ok && r.drums).toBe(1);
+    const blocks = chordsFromNotes(r.ok ? r.notes : [], 48_000);
+    expect(blocks).toEqual([
+      { start: 0, length: 96_000, symbol: "C" },
+      { start: 96_000, length: 96_000, symbol: "Am7" },
+      { start: 192_000, length: 96_000, symbol: "F/A" },
+      { start: 288_000, length: 96_000, symbol: "G7" },
+    ]);
+    const p = ok(setChords(createProject(48_000), blocks));
+    expect(chordsOf(p).map((b) => b.symbol)).toEqual(["C", "Am7", "F/A", "G7"]);
+  });
+
+  it("follows a tempo change and refuses what is not a MIDI file", () => {
+    const r = readMidi(smf(1_000_000, [[60, 64, 67]], 2));
+    // 60 bpm: 2 beats are 2 s.
+    expect(chordsFromNotes(r.ok ? r.notes : [], 44_100)).toEqual([{ start: 0, length: 88_200, symbol: "C" }]);
+    const bad = readMidi(new TextEncoder().encode("RIFF....WAVE"));
+    expect(bad.ok ? "" : bad.reason).toBe("This is not a MIDI file this app reads: it has no MIDI header.");
+    const cut = readMidi(smf(500_000, [[60, 64, 67]]).slice(0, 40));
+    expect(cut.ok).toBe(false);
+  });
+
+  it("names the common chords from their notes", () => {
+    const m = (...k: number[]) => k.reduce((a, x) => a | (1 << (x % 12)), 0);
+    expect(nameChord(m(60, 64, 67), 0)).toBe("C");
+    expect(nameChord(m(57, 60, 64), 9)).toBe("Am");
+    expect(nameChord(m(62, 65, 69, 72), 2)).toBe("Dm7");
+    expect(nameChord(m(67, 71, 74, 77), 7)).toBe("G7");
+    expect(nameChord(m(65, 69, 72, 76), 5)).toBe("Fmaj7");
+    expect(nameChord(m(60, 64), 0)).toBe("C");
+    expect(nameChord(m(60), 0)).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 # Shared systems: lanes, format switch and Export
 
-**Status:** Not started. Lanes in Phases 3 and 6, format switch in Phase 7, Export in Phases 3 (WAV) and 10 (others).
+**Status:** Lanes (Phases 3 and 6), the format switch (Phase 7) and the chord lane with typed chords and MIDI import (Phase 8; proof `packages/project/src/chords.test.ts`, `tests/browser/chords.spec.ts`, `tests/browser/chords-edges.spec.ts`) are built; Export beyond WAV waits for Phase 10. Open items: `docs/spec/gaps.md`.
 **Sources:** draft pp. 3, 13, 68, 72–73, 78–79; build prompt §11 ("One lane system", "One format and one Export"); revision plan, "One lane system", "One format, one export", "One musical context".
 
 ## Purpose
