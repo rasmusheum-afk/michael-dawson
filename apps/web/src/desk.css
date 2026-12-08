@@ -282,3 +282,9 @@
 .md-fmt { flex: 1; font: 600 10px var(--md-mono); color: var(--md-text-2); background: transparent; border: 0; border-radius: 5px; padding: 3px 0; cursor: pointer; display: inline-flex; gap: 2px; align-items: center; justify-content: center; }
 .md-fmt.md-on { background: var(--md-amber); color: #1b0d1a; }
 .md-dot { font-size: 11px; line-height: 1; }
+.md-lane-head[role="button"] { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.md-lane-head.md-chosen { background: rgba(245, 238, 244, 0.12); outline: 2px dashed var(--md-text); outline-offset: -3px; }
+.md-set-badge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font: 700 10px var(--md-mono); background: var(--md-surface-3); color: var(--md-text); }
+.md-set-legend { list-style: none; margin: 2px 0 0; padding: 0; font: 500 10px var(--md-mono); display: grid; gap: 2px; }
+.md-set-legend .md-set-val { display: block; padding-left: 20px; color: var(--md-text); }
+.md-lane-set .md-lane-head { background: var(--md-surface-2); }

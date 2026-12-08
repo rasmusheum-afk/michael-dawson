@@ -218,3 +218,58 @@ export function setLanePoints(p: Project, stripId: string, laneId: string, point
   const next: Lane = { ...lane, passes, active };
   return done(bump(replaceStripTrack(p, { ...f.strip, lanes: f.strip.lanes.map((l) => (l.id === laneId ? next : l)) })));
 }
+
+/** Every lane on every strip, with its strip. */
+function allLanes(p: Project): { strip: Track; lane: Lane }[] {
+  return [...p.tracks, ...p.auxes].flatMap((strip) => strip.lanes.map((lane) => ({ strip, lane })));
+}
+
+/** The lanes of set `n` (p. 79), in strip order. */
+export function laneSet(p: Project, n: number): { strip: Track; lane: Lane }[] {
+  return allLanes(p).filter((x) => x.lane.set === n);
+}
+
+/** Put lanes in set `n` (1 to 9), or take them out when they all are in it already (p. 79:
+ *  select lanes and press a number). A lane belongs to one set at most. */
+export function setLaneSet(p: Project, laneIds: readonly string[], n: number): Edit {
+  if (!Number.isInteger(n) || n < 1 || n > 9) return refuse("Lane sets are numbered 1 to 9.");
+  const ids = new Set(laneIds);
+  if (ids.size === 0) return refuse("Select one or more lanes, then press a number.");
+  const found = allLanes(p).filter((x) => ids.has(x.lane.id));
+  if (found.length !== ids.size) return refuse("A selected lane is no longer in the project.");
+  const out = found.every((x) => x.lane.set === n);
+  const map = (t: Track): Track => (t.lanes.some((l) => ids.has(l.id)) ? { ...t, lanes: t.lanes.map((l) => {
+    if (!ids.has(l.id)) return l;
+    if (out) {
+      const { set: _s, ...rest } = l;
+      void _s;
+      return rest;
+    }
+    return { ...l, set: n };
+  }) } : t);
+  return done(bump({ ...p, tracks: p.tracks.map(map), auxes: p.auxes.map(map) }));
+}
+
+/** Move every point of set `n`'s lanes between `from` and `to` (samples, inclusive) by `dt`
+ *  samples, together (p. 79: a marquee moves points across all of them in time). A point landing
+ *  on another one's time replaces it. One step. */
+export function moveLaneSetPoints(p: Project, n: number, from: number, to: number, dt: number): Edit {
+  if (!Number.isSafeInteger(dt) || dt === 0) return refuse("The points did not move.");
+  const lanes = laneSet(p, n);
+  if (lanes.length === 0) return refuse(`There is no lane set ${n}.`);
+  const inRange = (q: LanePoint) => q.at >= from && q.at <= to;
+  if (!lanes.some((x) => (x.lane.passes[x.lane.active] ?? []).some(inRange))) return refuse("No points of the set lie in that stretch.");
+  if (lanes.some((x) => (x.lane.passes[x.lane.active] ?? []).some((q) => inRange(q) && q.at + dt < 0))) return refuse("Points cannot move before the start.");
+  let q = p;
+  for (const { strip, lane } of lanes) {
+    const pts = lane.passes[lane.active] ?? [];
+    if (!pts.some(inRange)) continue;
+    const moved = pts.filter(inRange).map((x) => ({ at: samples(x.at + dt), db: x.db }));
+    const kept = pts.filter((x) => !inRange(x) && !moved.some((m) => m.at === x.at));
+    const sorted = [...kept, ...moved].sort((a, b) => a.at - b.at);
+    const f = findStrip(q, strip.id)!;
+    const next: Lane = { ...lane, passes: lane.passes.map((x, i) => (i === lane.active ? sorted : x)) };
+    q = replaceStripTrack(q, { ...f.strip, lanes: f.strip.lanes.map((l) => (l.id === lane.id ? next : l)) });
+  }
+  return done(bump(q));
+}

@@ -218,7 +218,9 @@ function lane(v: unknown): Lane {
   const o = obj(v, "A lane");
   const target = oneOf(o.target, ["fader", "pan", "send"] as const, "A lane target");
   const aux = target === "send" ? { aux: str(o.aux, "A send lane's aux") } : {};
-  return { id: str(o.id, "A lane id"), target, ...aux, passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass") };
+  const set = o.set === undefined ? {} : { set: int(o.set, "A lane set") };
+  if (set.set !== undefined && (set.set < 1 || set.set > 9)) throw new Bad("A lane set is numbered 1 to 9.");
+  return { id: str(o.id, "A lane id"), target, ...aux, passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass"), ...set };
 }
 
 function sendComp(v: unknown): SendComp {
@@ -385,6 +387,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 14 adds lane sets; nothing older changes. */
+function from13(o: Obj): Obj {
+  return { ...o, format: 14 };
+}
+
 /** Format 13 adds Master Metrics and Link per master module; nothing older changes. */
 function from12(o: Obj): Obj {
   return { ...o, format: 13 };
@@ -420,7 +427,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

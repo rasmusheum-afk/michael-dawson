@@ -6,7 +6,7 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addLane, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addLane, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 import type { RiderView } from "../desk/Desk.tsx";
@@ -99,6 +99,8 @@ export function Automation(props: AutomationProps) {
   const rows = useMemo(() => rowsOf(p, filter), [p, filter]);
   const [pick, setPick] = useState<Pick | null>(null);
   const [adding, setAdding] = useState("");
+  /** Lanes picked by their heads, for a number to make a set of (view state, never undone). */
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   // A pick names points by their place in the lane, so any change to the project (an edit, an
   // undo) ends it rather than let it point at other points.
   // A keyboard move keeps its points picked: it names them again for after the change.
@@ -152,8 +154,38 @@ export function Automation(props: AutomationProps) {
     return refs.filter((r) => !laneOf(s, r)).map((r) => ({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` }));
   });
 
+  const choose = (id: string, add: boolean) => {
+    setChosen((cur) => {
+      const next = new Set(add ? cur : []);
+      if (add && cur.has(id)) next.delete(id);
+      else if (!add && cur.size === 1 && cur.has(id)) next.clear();
+      else next.add(id);
+      return next;
+    });
+  };
+  // A number makes a set of the chosen lanes; the same number on lanes already in it takes them out.
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (digit && chosen.size && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const n = Number(digit[1]);
+      // Only lanes the filter shows join: a hidden lane is never changed unseen.
+      const ids = [...chosen].filter((id) => rows.some((r) => r.lane.id === id));
+      const lanes = strips.flatMap((x) => x.lanes).filter((l) => ids.includes(l.id));
+      const out = lanes.length > 0 && lanes.every((l) => l.set === n);
+      if (ids.length === 0) return props.onSay("The chosen lanes are hidden by the filter.", true);
+      const why = props.onEdit(out ? `Lane set ${n} off · ${ids.length} lane${ids.length === 1 ? "" : "s"}` : `Lane set ${n} · ${ids.length} lane${ids.length === 1 ? "" : "s"}`, (q) => setLaneSet(q, ids, n));
+      if (why) props.onSay(why, true);
+      else setChosen(new Set());
+    } else if (e.key === "Escape" && chosen.size) {
+      e.stopPropagation();
+      setChosen(new Set());
+    }
+  };
+
   return (
-    <div ref={box} className="md-auto" data-testid="automation" style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
+    <div ref={box} className="md-auto" data-testid="automation" style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }} onKeyDown={keys}>
       <div className="md-row md-auto-bar">
         <input
           type="search"
@@ -183,7 +215,7 @@ export function Automation(props: AutomationProps) {
             {addable.map((a) => <option key={a.key} value={a.key}>{a.text}</option>)}
           </select>
         </label>
-        <span className="md-hint">Click adds a point, drag moves it, drag on empty space picks points. ⌘ magnet off, ⇧ keeps time, ⌥ copies, Delete removes.</span>
+        <span className="md-hint">Click adds a point, drag moves it, drag on empty space picks points. ⌘ magnet off, ⇧ keeps time, ⌥ copies, Delete removes. Click lane names (⇧ adds) and press 1–9 for a lane set.</span>
       </div>
       <Ruler project={p} view={view} width={width} onView={props.onView} />
       <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
@@ -192,10 +224,21 @@ export function Automation(props: AutomationProps) {
             {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader or a pan in the Desk, or add a lane above."}
           </p>
         ) : (
-          strips.flatMap((st) => [
-            ...rows.filter((r) => r.strip.id === st.id).map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} />),
-            ...(rides.includes(st.id) ? [<RideRow key={`ride-${st.id}`} {...props} strip={st} width={width} />] : []),
-          ])
+          [
+            // Lane sets first, 1 to 9: their lanes sit together under an overlay, wherever they came from (p. 79).
+            ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => {
+              const mine = rows.filter((r) => r.lane.set === n);
+              if (mine.length === 0) return [];
+              return [
+                <SetOverlay key={`set-${n}`} {...props} n={n} rows={mine} width={width} />,
+                ...mine.map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} chosen={chosen.has(r.lane.id)} onChoose={choose} />),
+              ];
+            }),
+            ...strips.flatMap((st) => [
+              ...rows.filter((r) => r.strip.id === st.id && r.lane.set === undefined).map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} chosen={chosen.has(r.lane.id)} onChoose={choose} />),
+              ...(rides.includes(st.id) ? [<RideRow key={`ride-${st.id}`} {...props} strip={st} width={width} />] : []),
+            ]),
+          ]
         )}
       </div>
     </div>
@@ -269,7 +312,7 @@ function setup(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingConte
   return g;
 }
 
-function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick | null; onPick(p: Pick | null): void; onHold(p: Pick | null): void }) {
+function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick | null; onPick(p: Pick | null): void; onHold(p: Pick | null): void; chosen: boolean; onChoose(id: string, add: boolean): void }) {
   const { project: p, view, row, width } = props;
   const c = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<readonly LanePoint[] | null>(null);
@@ -471,8 +514,25 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
 
   return (
     <div className="md-row md-lane" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid="lane">
-      <div className="md-lane-head" style={{ width: COLUMN_W, borderLeft: `4px solid ${hue}` }}>
-        <b>{laneName(p, row.lane)}</b>
+      <div
+        className={`md-lane-head${props.chosen ? " md-chosen" : ""}`}
+        style={{ width: COLUMN_W, borderLeft: `4px solid ${hue}` }}
+        role="button"
+        tabIndex={0}
+        aria-pressed={props.chosen}
+        aria-label={`${row.name}${row.lane.set ? `, lane set ${row.lane.set}` : ""}${props.chosen ? ", chosen" : ""}. Click chooses it, ⇧ adds; a number 1 to 9 makes a lane set.`}
+        data-testid="lane-head"
+        data-guide="lane-head"
+        onClick={(e) => props.onChoose(row.lane.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onChoose(row.lane.id, e.shiftKey);
+          }
+        }}
+      >
+        <b>{laneName(p, row.lane)}{row.lane.set ? <span className="md-set-badge" aria-hidden="true">{row.lane.set}</span> : null}</b>
         <span>{row.strip.name}</span>
         <span className="md-mono" data-testid="lane-value">{value === null ? "no points" : sc.text(value)}</span>
       </div>
@@ -591,6 +651,146 @@ function RideRow(props: AutomationProps & { strip: Track; width: number }) {
             return;
           }
           props.onView({ ...view, playhead: at });
+        }}
+      />
+    </div>
+  );
+}
+
+const SET_DASHES: readonly number[][] = [[], [6, 3], [2, 3], [8, 3, 2, 3], [1, 2]];
+
+/** A lane set's overlay strip (p. 79): its lanes on one 0–100% scale in their liveries (each
+ *  with its own dash, so colour is not the only cue), the real values at the playhead beside it.
+ *  Drag picks a stretch of time; dragging inside the stretch moves every point in it, across all
+ *  the set's lanes, together (the magnet holds the move to eighths; ⌘ turns it off). ⌥ ← →
+ *  moves the stretch's points by an eighth. One step each. */
+function SetOverlay(props: AutomationProps & { n: number; rows: readonly Row[]; width: number }) {
+  const { project: p, view, n, rows, width } = props;
+  const c = useRef<HTMLCanvasElement>(null);
+  const [span, setSpan] = useState<{ from: number; to: number } | null>(null);
+  const [shift, setShift] = useState(0);
+  const drag = useRef<{ x: number; inside: boolean; moved: boolean } | null>(null);
+  const H = LANE_H;
+  useEffect(() => {
+    const cv = c.current;
+    const g = cv && setup(cv, width, H);
+    if (!g) return;
+    const css = getComputedStyle(cv!);
+    const v = (k: string) => css.getPropertyValue(k).trim();
+    g.strokeStyle = v("--md-line");
+    for (const f of [0, 0.5, 1]) {
+      g.beginPath();
+      g.moveTo(0, 6 + (1 - f) * (H - 12) + 0.5);
+      g.lineTo(width, 6 + (1 - f) * (H - 12) + 0.5);
+      g.stroke();
+    }
+    if (span) {
+      const a = xOf(p, view, span.from + shift);
+      const b = xOf(p, view, span.to + shift);
+      g.fillStyle = v("--md-blue");
+      g.globalAlpha = 0.16;
+      g.fillRect(a, 0, Math.max(2, b - a), H);
+      g.globalAlpha = 1;
+    }
+    rows.forEach((r, i) => {
+      const sc = scaleOf(r.lane);
+      const pts = pointsOf(r.lane).map((q) => (span && q.at >= span.from && q.at <= span.to ? { ...q, at: q.at + shift } : q)).sort((a, b) => a.at - b.at);
+      const y = (val: number) => 6 + (1 - sc.pos(val)) * (H - 12);
+      g.strokeStyle = v(`--md-hue-${r.strip.hue % 8}`) || v("--md-blue");
+      g.lineWidth = 2;
+      g.setLineDash(SET_DASHES[i % SET_DASHES.length]!);
+      if (pts.length) {
+        g.beginPath();
+        g.moveTo(0, y(pts[0]!.db));
+        for (const q of pts) g.lineTo(xOf(p, view, q.at), y(q.db));
+        g.lineTo(width, y(pts[pts.length - 1]!.db));
+        g.stroke();
+      }
+      g.setLineDash([]);
+    });
+    g.fillStyle = v("--md-text");
+    g.fillRect(Math.round(xOf(p, view, view.playhead)), 0, 1, H);
+  });
+  const xAt = (e: { clientX: number }) => e.clientX - c.current!.getBoundingClientRect().left;
+  // The magnet holds the earliest point in the stretch to the eighths, as a dragged point is held.
+  const inSpan = span ? rows.flatMap((r) => pointsOf(r.lane).filter((q) => q.at >= span.from && q.at <= span.to).map((q) => q.at as number)) : [];
+  const lead = span ? (inSpan.length ? Math.min(...inSpan) : span.from) : 0;
+  const snapDt = (dt: number, meta: boolean) => (meta || !span ? dt : snapToEighth(p, lead + dt) - lead);
+  const move = (dt: number, label: string) => {
+    if (!span || dt === 0) return;
+    const why = props.onEdit(`${label} · Lane set ${n}`, (q) => moveLaneSetPoints(q, n, span.from, span.to, dt));
+    if (why) props.onSay(why, true);
+    else setSpan({ from: span.from + dt, to: span.to + dt });
+  };
+  const values = rows.map((r) => {
+    const val = laneDbAt(pointsOf(r.lane), view.playhead);
+    return `${laneName(p, r.lane)} · ${r.strip.name} ${val === null ? "no points" : scaleOf(r.lane).text(val)}`;
+  });
+  return (
+    <div className="md-row md-lane md-lane-set" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid={`lane-set-${n}`}>
+      <div className="md-lane-head" style={{ width: COLUMN_W }}>
+        <b>Lane set {n}</b>
+        <ul className="md-set-legend" aria-label={`Lane set ${n} at the playhead`}>
+          {rows.map((r, i) => (
+            <li key={r.lane.id} style={{ color: `var(--md-hue-${r.strip.hue % 8})` }}>
+              <svg width="16" height="6" aria-hidden="true"><line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" strokeWidth="2" strokeDasharray={(SET_DASHES[i % SET_DASHES.length] ?? []).join(" ")} /></svg>
+              <span>{laneName(p, r.lane)} · {r.strip.name}</span>
+              <span className="md-set-val">{values[i]!.slice(`${laneName(p, r.lane)} · ${r.strip.name} `.length)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <canvas
+        ref={c}
+        className="md-lane-canvas"
+        style={{ width, height: H }}
+        tabIndex={0}
+        role="img"
+        data-testid={`lane-set-canvas-${n}`}
+        data-guide="lane-set"
+        data-span={span ? `${span.from}-${span.to}` : ""}
+        aria-label={`Lane set ${n} overlay, ${rows.length} lanes on one 0 to 100% scale: ${values.join("; ")}. Drag picks a stretch of time; drag inside it moves every point in it across the set; ⌥ left and right move it by an eighth.`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          const x = xAt(e);
+          const t = tAt(p, view, x);
+          e.currentTarget.setPointerCapture(e.pointerId);
+          e.currentTarget.focus();
+          drag.current = { x, inside: !!span && t >= span.from && t <= span.to, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const x = xAt(e);
+          if (!d.moved && Math.abs(x - d.x) < DRAG_PX) return;
+          d.moved = true;
+          if (d.inside) setShift(Math.max(-(span?.from ?? 0), Math.round(snapDt(tAt(p, view, x) - tAt(p, view, d.x), e.metaKey || e.ctrlKey))));
+          else {
+            const a = Math.max(0, Math.round(tAt(p, view, Math.min(d.x, x))));
+            const b = Math.max(0, Math.round(tAt(p, view, Math.max(d.x, x))));
+            setSpan({ from: a, to: b });
+          }
+        }}
+        onPointerUp={() => {
+          const d = drag.current;
+          drag.current = null;
+          if (!d) return;
+          if (!d.moved) {
+            if (!d.inside) setSpan(null);
+            return;
+          }
+          if (d.inside) {
+            const dt = shift;
+            setShift(0);
+            move(dt, "Move points");
+          }
+        }}
+        onKeyDown={(e) => {
+          if (!span || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const target = e.key === "ArrowLeft" ? eighthLine(p, lead - 1, "earlier") : eighthLine(p, lead + 1, "later");
+          move(target - lead, "Move points");
         }}
       />
     </div>

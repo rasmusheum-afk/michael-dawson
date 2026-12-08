@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 13;
+export const PROJECT_FORMAT = 14;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -251,6 +251,8 @@ export interface Lane {
   readonly passes: readonly (readonly LanePoint[])[];
   /** Index of the pass that plays; −1 before the first pass. */
   readonly active: number;
+  /** The lane set it belongs to, 1 to 9 (p. 79: select lanes and press a number); absent if none. */
+  readonly set?: number;
 }
 
 export interface Track {
