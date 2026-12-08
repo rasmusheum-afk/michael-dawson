@@ -2,6 +2,16 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 5 fixes (v2).** Open: unzip `michael-dawson-phase5-v2.zip` and start it as before.
+  **Follow the music:** import your straight 120 bpm drum groove and press ⌥K; it should read
+  about 120 bpm, swing near 50 % and few doubtful beats. Drag a tick in the tempo lane to bend
+  one beat (⇧ moves every later beat, ⌥ only that one). **Noise editor:** open it on a long clip;
+  the app should keep playing while it renders. ⌘ + wheel zooms time, ⌥ + wheel zooms pitch,
+  drag an area's edge to resize, and the Processed / Original / Removed buttons let you hear
+  what is taken away. **Automation:** tap A, add a lane for a channel, click to add points, drag
+  to move, ⌥ drag to copy, Delete removes; play and watch the fader follow. **How to report:**
+  the Notes window (⌥⌘N) or a message here.
+
 - **Phase 5 gate, the clip layer.** Open: unzip `michael-dawson-phase5.zip` and start it as
   before. Import a real recording with steady background noise (hiss, hum, fan or room tone) and
   some quiet before the playing starts. Click the clip, then the **Effects** chip under it, then
