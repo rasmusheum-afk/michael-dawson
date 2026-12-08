@@ -5,11 +5,11 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
-import type { NoiseStats, SendSolve } from "@md/engine-wasm";
+import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import type { MaximizerReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
-import type { Project, RideEvent } from "@md/project";
+import type { LanePoint, Project, RideEvent } from "@md/project";
 
 export type MixRequest =
   | { readonly type: "init"; readonly module: WebAssembly.Module }
@@ -26,6 +26,8 @@ export type MixRequest =
   /** Solve a channel's send compensation (pp. 69–71). */
   | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
+  /** Render the master chain over the whole song (rendered path). */
+  | { readonly type: "master"; readonly id: number; readonly key: string; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   | { readonly type: "cancel"; readonly id: number };
 
 export interface ExportResult {
@@ -44,6 +46,7 @@ export type MixReply =
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
+  | { readonly type: "master"; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -163,6 +166,44 @@ function ensureSolves(e: Engine, p: Project): Map<string, SendSolve> {
   return out;
 }
 
+/** The master chain's last render, with the key it was made from. */
+let masterCache: { key: string; audio: MasterAudio } | null = null;
+
+/** The master render for a project, made once per key; null when the master changes nothing. */
+async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, AuxAudio>, rides: ReadonlyMap<string, readonly LanePoint[]>, binaural: ReadonlyMap<string, BinauralAudio>, compensation: ReadonlyMap<string, SendSolve>): Promise<MasterAudio | null> {
+  const key = masterKey(p, e.version, compensation);
+  if (key === null) return null;
+  if (masterCache?.key === key) return masterCache.audio;
+  const end = exportEnd(p, auxes, sources);
+  if (end <= 0) return null;
+  const pre = await renderRange(e, p, sources, auxes, 0, end, undefined, rides, binaural, compensation, { premaster: true });
+  const audio = applyMasterChain(e, p, pre!.l, pre!.r);
+  masterCache = { key, audio };
+  return audio;
+}
+
+async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>): Promise<void> {
+  exporting++;
+  try {
+    ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const binaural = ensureBins(e, m.project);
+    const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
+    const auxes = renderAllAuxes(e, m.project, sources);
+    const got = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
+    if (!got) throw new Error("The master has nothing to render.");
+    const l = got.l.slice();
+    const r = got.r.slice();
+    self.postMessage({ type: "master", key: m.key, l, r, report: got.report } satisfies MixReply, [l.buffer, r.buffer]);
+  } catch (err) {
+    self.postMessage({ type: "master", key: m.key, l: null, r: null, report: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  } finally {
+    exporting--;
+    if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+  }
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -180,11 +221,12 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
+    const master = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
       return !cancelled.has(m.id);
-    }, rides, binaural, compensation);
+    }, rides, binaural, compensation, master ? { master } : undefined);
     if (!out) return post({ type: "exported", id: m.id, result: null });
     const l = e.load(out.l);
     const r = e.load(out.r);
@@ -250,7 +292,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? "master" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -261,7 +303,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
 };
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" | "master" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -280,7 +322,11 @@ function drain(): void {
   else if (m.type === "ride") runRide(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
   else if (m.type === "sendcomp") runSendComp(engine, m);
-  else runAux(engine, m);
+  else if (m.type === "master") {
+    // The master renders the whole song: the queue goes on when it is done.
+    void runMaster(engine, m).then(() => setTimeout(drain, 0));
+    return;
+  } else runAux(engine, m);
   setTimeout(drain, 0);
 }
 

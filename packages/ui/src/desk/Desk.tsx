@@ -17,6 +17,7 @@ import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
+import { MasterStrip, type MasterState, type MaximizerReadout } from "./MasterStrip.tsx";
 
 /** An open module window: which strip, which tile ("utility", "pan" or a module id), where. */
 /** A spectrogram of a clip's audio (the Noise editor): bytes row by row, row 0 the lowest, over
@@ -113,6 +114,9 @@ export interface DeskWindow {
 
 export interface DeskProps {
   readonly project: Project;
+  /** The master render's state and the Maximizer's readouts (Phase 7). Absent: no master strip. */
+  readonly masterState?: MasterState;
+  readonly masterReport?: MaximizerReadout | null;
   readonly selected: string | null;
   readonly windows: readonly DeskWindow[];
   /** Post-fader peaks per strip (linear), for the meters. */
@@ -229,6 +233,11 @@ export function Desk(props: DeskProps) {
           <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => props.onEdit("Add channel", (p) => addChannel(p))}><Svg>{ICON.plus}</Svg></button>
         </div>
       </div>
+      {props.masterState !== undefined && (
+        <div className="md-desk-master" role="list" aria-label="Master">
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} />
+        </div>
+      )}
       <div className="md-desk-side" role="list" aria-label="Auxes">
         {project.auxes.map((a, i) => strip(a, `A${i + 1}`, true))}
         <div className="md-ghost" role="listitem">

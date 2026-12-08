@@ -1,6 +1,6 @@
 # Maximizer (MAX)
 
-**Status:** Not started. Phase P7.
+**Status:** Phase 7, first part built: Lift, Squeeze and the true-peak limiter on the master, rendered over the whole song (cargo `maximizer`: true peak ≤ ceiling at 44.1 and 48 kHz for four settings, linked sides, same bits twice; vitest `packages/graph/src/master.test.ts`, stereo and mono; Playwright `master.spec.ts`). Open parts in `../gaps.md`.
 **Sources:** draft pp. 75–76; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/maximizer.html`.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

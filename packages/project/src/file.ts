@@ -5,9 +5,10 @@
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
+import { checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { NOISE_RANGES } from "./desk.ts";
 
@@ -234,6 +235,30 @@ function sendComp(v: unknown): SendComp {
   return c;
 }
 
+function master(v: unknown): Master {
+  const o = obj(v, "The master");
+  const modules = arr(o.modules, "The master's modules").map((x): MasterModule => {
+    const m = obj(x, "A master module");
+    const kind = oneOf(m.kind, ["maximizer"] as const, "A master module's kind");
+    void kind;
+    const b = (k: string) => {
+      if (typeof m[k] !== "boolean") throw new Bad(`The Maximizer's ${k} is not on or off.`);
+      return m[k] as boolean;
+    };
+    const mx: MaximizerModule = {
+      id: str(m.id, "A module id"), kind: "maximizer", bypass: b("bypass"),
+      liftOn: b("liftOn"), liftDb: num(m.liftDb, "Lift"), liftAtDb: num(m.liftAtDb, "Lift's point"), floorDb: num(m.floorDb, "The floor"),
+      squeezeOn: b("squeezeOn"), squeezeDb: num(m.squeezeDb, "Squeeze"), squeezeAtDb: num(m.squeezeAtDb, "Squeeze's point"), ratio: num(m.ratio, "The ratio"),
+      limitOn: b("limitOn"), pushDb: num(m.pushDb, "Push"), ceilingDb: num(m.ceilingDb, "The ceiling"), softness: num(m.softness, "Softness"), lookaheadMs: num(m.lookaheadMs, "Lookahead"),
+      timing: oneOf(m.timing, ["tight", "natural", "slow"] as const, "Timing"),
+    };
+    const why = checkMaximizer(mx);
+    if (why) throw new Bad(why);
+    return mx;
+  });
+  return { gain: num(o.gain, "The master fader"), modules };
+}
+
 function track(v: unknown): Track {
   const o = obj(v, "A channel");
   const u = obj(o.utility, "Utility");
@@ -328,6 +353,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 11 adds the master strip; nothing older changes. */
+function from10(o: Obj): Obj {
+  return { ...o, format: 11 };
+}
+
 /** Format 10 adds send compensation; nothing older changes. */
 function from9(o: Obj): Obj {
   return { ...o, format: 10 };
@@ -348,7 +378,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {
@@ -375,6 +405,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       auxes: arr(o.auxes, "Auxes").map(track),
       sets: arr(o.sets, "Sets").map(clipSet),
       grid: grid(o.grid),
+      ...(o.master === undefined ? {} : { master: master(o.master) }),
       ...(o.outFormat === undefined ? {} : { outFormat: oneOf(o.outFormat, ["mono", "stereo", "binaural"] as const, "The format") }),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),

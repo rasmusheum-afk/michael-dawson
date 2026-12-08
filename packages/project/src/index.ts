@@ -22,3 +22,4 @@ export * from "./sendcomp.ts";
 export * from "./clipboard.ts";
 export * from "./normalize.ts";
 export * from "./ripple.ts";
+export * from "./master.ts";

@@ -247,3 +247,21 @@
 /* On a tile the open window already has the blue ring, so automation is a dashed outline. */
 .md-mod.md-automated { outline: 2px dashed var(--md-blue); outline-offset: 2px; }
 .md-mod.md-armed { outline: 2px solid var(--md-red); outline-offset: 2px; }
+
+/* The master strip (build prompt, The Desk): graphite plate, amber knob, larger meters. */
+.md-desk-master { display: flex; flex: none; padding: 0 6px; border-left: 1px solid var(--md-line); border-right: 1px solid var(--md-line); }
+.md-master { width: 118px; border-top-color: var(--md-amber); background: linear-gradient(var(--md-surface-2), var(--md-surface-1)); }
+.md-master .md-plate { background: color-mix(in srgb, var(--md-amber) 6%, transparent); border-radius: 8px; }
+.md-master .md-cap { background: linear-gradient(#ffe6a0, var(--md-amber) 42%, #b98a18); border-color: #8a6610; }
+.md-master .md-name { text-align: center; font-weight: 700; color: var(--md-text-1); }
+.md-max-logo { font: 800 9px var(--md-mono); letter-spacing: 0.05em; color: var(--md-text-1); }
+.md-master-state { font: 500 10px/1.3 var(--md-mono); color: var(--md-amber); text-align: center; padding: 2px; }
+.md-maxwin .md-wbody { display: grid; gap: 10px; }
+.md-max-stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.md-max-stages fieldset { border: 1px solid var(--md-line); border-radius: 8px; display: grid; gap: 6px; padding: 6px 8px; }
+.md-max-stages legend { font-weight: 700; display: flex; gap: 6px; align-items: center; }
+.md-max-stages input[type="number"] { width: 64px; }
+.md-max-curve { background: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.md-readout { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font: 500 11.5px var(--md-mono); }
+.md-readout dt { color: var(--md-text-3); }
+.md-readout dd { margin: 0; }

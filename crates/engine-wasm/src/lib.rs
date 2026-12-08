@@ -894,3 +894,59 @@ pub extern "C" fn md_send_comp_layer_db(g0: f64, g1: f64, g2: f64, f: f64, rate:
     }
     modules::sendcomp::layer_db(&[g0, g1, g2], f, rate)
 }
+
+/// The Maximizer over a whole stereo mix, in place (pp. 75–76). `params` holds 15 values: lift
+/// on, lift dB, lift point, floor, squeeze on, squeeze dB, squeeze point, ratio, limit on, push,
+/// ceiling, softness, lookahead ms, timing (0 tight, 1 natural, 2 slow), unused. `out` receives
+/// 7: loudness in and out, true peak in and out, limiter reduction max and mean, passes.
+/// Returns 0 when the rate or a value is out of range and 2 when the mix is longer than the
+/// Maximizer takes (nothing is changed then).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `params` to 15 f64 and `out` to 7 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_maximizer_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, params: *const f64, out: *mut f64) -> u32 {
+    if l.is_null() || r.is_null() || params.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(params, 15);
+    if v.iter().any(|x| !x.is_finite()) {
+        return 0;
+    }
+    let p = modules::maximizer::Params {
+        lift_on: v[0] != 0.0,
+        lift_db: v[1],
+        lift_at_db: v[2],
+        floor_db: v[3],
+        squeeze_on: v[4] != 0.0,
+        squeeze_db: v[5],
+        squeeze_at_db: v[6],
+        ratio: v[7],
+        limit_on: v[8] != 0.0,
+        push_db: v[9],
+        ceiling_db: v[10],
+        softness: v[11],
+        lookahead_ms: v[12],
+        timing: match v[13] as i32 {
+            0 => modules::maximizer::Timing::Tight,
+            2 => modules::maximizer::Timing::Slow,
+            _ => modules::maximizer::Timing::Natural,
+        },
+    };
+    if !(0.0..=12.0).contains(&p.lift_db) || !(0.0..=12.0).contains(&p.squeeze_db) || !(1.0..=10.0).contains(&p.ratio) || !(0.0..=24.0).contains(&p.push_db) || !(-12.0..=0.0).contains(&p.ceiling_db) || !(0.0..=1.0).contains(&p.softness) || !(0.5..=10.0).contains(&p.lookahead_ms) {
+        return 0;
+    }
+    if n as f64 > modules::maximizer::MAX_SECONDS * rate {
+        return 2;
+    }
+    let rep = modules::maximizer::render(std::slice::from_raw_parts_mut(l, n), std::slice::from_raw_parts_mut(r, n), rate, &p);
+    let o = std::slice::from_raw_parts_mut(out, 7);
+    o[0] = rep.in_lufs;
+    o[1] = rep.out_lufs;
+    o[2] = rep.in_tp;
+    o[3] = rep.out_tp;
+    o[4] = rep.limit_max_db;
+    o[5] = rep.limit_avg_db;
+    o[6] = rep.passes as f64;
+    1
+}

@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
@@ -88,6 +88,11 @@ export interface MixOptions {
   /** Send compensation per channel (pp. 69–71): its EQ layer runs after the inserts and its
    *  offset joins the fader. The sends tap before it. */
   readonly compensation?: ReadonlyMap<string, SendSolution>;
+  /** The master chain's render of the whole song (rendered path), read in place of the sum. Absent
+   *  while it is out of date: the sum is heard without the master's modules (the stand-in). */
+  readonly master?: { readonly l: Float32Array; readonly r: Float32Array };
+  /** Stop before the master: no master render and no master fader (what the master chain reads). */
+  readonly premaster?: boolean;
 }
 
 /** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
@@ -241,9 +246,27 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         engine.free(r);
       }
     }
-    if (options.click && options.rideRemoved === undefined) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
-    // The Mono format: both sides become their mean.
+    // The Mono format: both sides become their mean, before the master, so each bounce is
+    // mastered on its own (p. 76).
     if (format === "mono") engine.monoFold(mixL, mixR);
+    if (!options.premaster && options.rideRemoved === undefined) {
+      const m = options.master;
+      if (m) {
+        const zero = new Float32Array(length);
+        const end = from + length < m.l.length ? from + length : m.l.length;
+        engine.write(mixL, zero);
+        engine.write(mixR, zero);
+        if (from < m.l.length) {
+          engine.write(mixL, m.l.subarray(from, end));
+          engine.write(mixR, m.r.subarray(from, end));
+        }
+      }
+      // The master fader, after the master's chain.
+      const g = masterOf(project).gain;
+      if (g !== 1) engine.gainLane(mixL, mixR, from, [{ at: 0 as Samples, db: gainToDb(g) }]);
+      if (options.peaks) options.peaks.set(MASTER_ID, [peakOf(engine, mixL, 1), peakOf(engine, mixR, 1)]);
+    }
+    if (options.click && options.rideRemoved === undefined) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
     return { l: engine.read(mixL), r: engine.read(mixR) };
   } finally {
     engine.free(mixL);

@@ -53,6 +53,7 @@ interface Exports {
   md_send_comp_layer_db(g0: number, g1: number, g2: number, f: number, rate: number): number;
   md_true_peak(ch: number, n: number): number;
   md_mono_peak(l: number, r: number, n: number): number;
+  md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
@@ -98,6 +99,35 @@ export type ChainHandle = number & { readonly __chain: true };
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** A buffer living in the engine's memory. Free it once with `Engine.free`. */
+/** The Maximizer's settings, as the engine reads them. */
+export interface MaximizerArgs {
+  readonly liftOn: boolean;
+  readonly liftDb: number;
+  readonly liftAtDb: number;
+  readonly floorDb: number;
+  readonly squeezeOn: boolean;
+  readonly squeezeDb: number;
+  readonly squeezeAtDb: number;
+  readonly ratio: number;
+  readonly limitOn: boolean;
+  readonly pushDb: number;
+  readonly ceilingDb: number;
+  readonly softness: number;
+  readonly lookaheadMs: number;
+  readonly timing: "tight" | "natural" | "slow";
+}
+
+/** What a Maximizer render reports (p. 76, Readouts). */
+export interface MaximizerReport {
+  readonly inLufs: number;
+  readonly outLufs: number;
+  readonly inTp: number;
+  readonly outTp: number;
+  readonly limitMaxDb: number;
+  readonly limitAvgDb: number;
+  readonly passes: number;
+}
+
 export interface EngineBuffer {
   readonly ptr: number;
   readonly length: number;
@@ -357,6 +387,26 @@ export class Engine {
   integratedLoudness(l: EngineBuffer, r: EngineBuffer | null, rate: number): number {
     if (!r || r === l) return this.#x.md_integrated_loudness(l.ptr, 0, l.length, rate);
     return this.#x.md_integrated_loudness(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
+  }
+
+  /** The Maximizer over a whole stereo mix, in place (pp. 75–76). */
+  maximizerRender(l: EngineBuffer, r: EngineBuffer, rate: number, p: MaximizerArgs): MaximizerReport {
+    const x = this.#x;
+    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
+    const params = x.md_alloc_f64(15);
+    const out = x.md_alloc_f64(7);
+    try {
+      const v = new Float64Array(x.memory.buffer, params, 15);
+      v.set([p.liftOn ? 1 : 0, p.liftDb, p.liftAtDb, p.floorDb, p.squeezeOn ? 1 : 0, p.squeezeDb, p.squeezeAtDb, p.ratio, p.limitOn ? 1 : 0, p.pushDb, p.ceilingDb, p.softness, p.lookaheadMs, p.timing === "tight" ? 0 : p.timing === "slow" ? 2 : 1, 0]);
+      const ok = x.md_maximizer_render(l.ptr, r.ptr, l.length, rate, params, out);
+      if (ok === 2) throw new RangeError("The song is longer than the Maximizer takes (30 minutes), so the master plays without it.");
+      if (ok !== 1) throw new RangeError("The Maximizer's settings are out of range.");
+      const o = new Float64Array(x.memory.buffer, out, 7);
+      return { inLufs: o[0]!, outLufs: o[1]!, inTp: o[2]!, outTp: o[3]!, limitMaxDb: o[4]!, limitAvgDb: o[5]!, passes: o[6]! };
+    } finally {
+      x.md_free_f64(params, 15);
+      x.md_free_f64(out, 7);
+    }
   }
 
   /** Sample peak of the mono sum in dBFS (−200 when silent); `r` null for one channel. */

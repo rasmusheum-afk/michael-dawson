@@ -4,9 +4,9 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
-import { measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { Engine, compileEngine, type MaximizerReport, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
+import { masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -521,6 +521,77 @@ export class Session {
     this.#changed();
   }
 
+  /** The master chain's render of the whole song (rendered path), with its key; a newer one
+   *  waits for the next Play, as an aux's does. A stale one is never heard: the sum plays without
+   *  the master's modules until the new one arrives (the stand-in). */
+  #master: { readonly key: string; readonly audio: MasterAudio } | null = null;
+  #pendingMaster: { readonly key: string; readonly audio: MasterAudio } | null = null;
+  #masterFailed: string | null = null;
+  #masterAsked: string | null = null;
+  #masterCheck: [Project, number] | null = null;
+  #masterTimer = 0;
+  /** What the master strip shows: none (no module that changes the sound), hatched, progress or solid. */
+  masterState: "none" | "hatched" | "progress" | "solid" = "none";
+  masterReport: MaximizerReport | null = null;
+  #masterSaid = false;
+  /** The master render chosen at Play (null: none fitted then); undefined until the first block. */
+  #masterHeard: MasterAudio | null | undefined = undefined;
+
+  #checkMaster(): void {
+    if (this.#masterCheck && this.#masterCheck[0] === this.project && this.#masterCheck[1] === this.#solveVersion) return;
+    this.#masterCheck = [this.project, this.#solveVersion];
+    const key = masterKey(this.project, this.engine.version, this.compFor(this.project));
+    if (key === null) {
+      this.masterState = "none";
+      return;
+    }
+    if (this.#master?.key === key || this.#pendingMaster?.key === key) {
+      this.masterState = "solid";
+      return;
+    }
+    this.masterState = this.#masterAsked === key ? "progress" : "hatched";
+    if (this.#masterFailed === key || this.#masterAsked === key) return;
+    window.clearTimeout(this.#masterTimer);
+    // A pause after the last change, so a drag does not start a whole-song render per step.
+    this.#masterTimer = window.setTimeout(() => {
+      const p = this.project;
+      if (p.tracks.some((t) => t.clips.some((c) => !this.audio.has(c.source)))) return; // its audio is still loading
+      const k = masterKey(p, this.engine.version, this.compFor(p));
+      if (k === null || this.#master?.key === k) return;
+      this.#masterAsked = k;
+      this.masterState = "progress";
+      this.#worker.postMessage({ type: "master", id: ++this.#job, key: k, project: p, compensation: [...this.compFor(p)] } satisfies MixRequest);
+      this.#changed();
+    }, 400);
+  }
+
+  #onMaster(m: Extract<MixReply, { type: "master" }>): void {
+    if (this.#masterAsked === m.key) this.#masterAsked = null;
+    if (!m.l || !m.r) {
+      this.#masterFailed = m.key;
+      this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
+    } else {
+      const got = { key: m.key, audio: { l: m.l, r: m.r, report: m.report } };
+      if (this.playing) this.#pendingMaster = got;
+      else this.#master = got;
+      this.masterReport = m.report;
+      this.say(this.playing ? "Master render ready: it is heard from the next Play." : "Master render ready.");
+    }
+    this.#masterCheck = null;
+    this.#changed();
+  }
+
+  /** The master render that matches a project, if there is one. */
+  masterFor(p: Project): MasterAudio | undefined {
+    const m = this.#master;
+    if (!m) return undefined;
+    if (this.#masterForMemo?.[0] !== p || this.#masterForMemo[1] !== this.#solveVersion || this.#masterForMemo[2] !== m) {
+      this.#masterForMemo = [p, this.#solveVersion, m, masterKey(p, this.engine.version, this.compFor(p)) === m.key ? m.audio : undefined];
+    }
+    return this.#masterForMemo[3];
+  }
+  #masterForMemo: [Project, number, unknown, MasterAudio | undefined] | null = null;
+
   /** The binaural bounces that match a project's channels (the one heard). */
   binsFor(p: Project): Map<string, BinauralAudio> {
     if (this.#binsFor && this.#binsFor[0] === p && this.#binsFor[1] === this.#binVersion) return this.#binsFor[2];
@@ -814,6 +885,7 @@ export class Session {
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "sendcomp") return this.#onSendComp(m);
+    if (m.type === "master") return this.#onMaster(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
       return;
@@ -884,6 +956,7 @@ export class Session {
     const marked = this.graph.sync(this.project);
     this.#ensureFx();
     if (marked.length) this.#scheduleRenders();
+    this.#checkMaster();
     if (this.project !== this.#watched) {
       this.#watched = this.project;
       this.#scheduleAutosave();
@@ -1454,7 +1527,14 @@ export class Session {
         }
       }
       const binaural = this.binsFor(heard);
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed" });
+      // The master render heard at Play stays until Stop, so an edit while playing never jumps
+      // from the mastered sound to the bare sum; the new render is heard from the next Play.
+      const master = activeMaster(heard).length ? (this.#masterHeard ??= this.masterFor(heard) ?? null) ?? undefined : undefined;
+      if (!master && activeMaster(heard).length && !this.#masterSaid) {
+        this.#masterSaid = true;
+        queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
+      }
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}) });
       let m = proc;
       if (a) {
         dryChains ??= new LiveChains(this.engine, this.project.rate);
@@ -1525,6 +1605,12 @@ export class Session {
       this.say("Ride recorded. Return keeps it as a take on the lane, Esc discards it.");
     }
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
+    this.#masterSaid = false;
+    this.#masterHeard = undefined;
+    if (this.#pendingMaster) {
+      this.#master = this.#pendingMaster;
+      this.#pendingMaster = null;
+    }
     if (this.#pendingBins.size) {
       for (const [k, v] of this.#pendingBins) this.#bins.set(k, v);
       this.#pendingBins.clear();

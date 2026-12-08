@@ -415,6 +415,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         ) : s.room === "desk" ? (
           <Desk
             project={p}
+            masterState={s.masterState}
+            masterReport={s.masterReport}
             selected={s.deskSelected}
             windows={s.windows}
             meters={s.meters}

@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 10;
+export const PROJECT_FORMAT = 11;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -333,6 +333,40 @@ export interface Take extends Clip {
   readonly win: number;
 }
 
+/** How the Maximizer's detector and release move (p. 76: one choice, no millisecond knobs). */
+export type MaxTiming = "tight" | "natural" | "slow";
+
+/** The Maximizer (pp. 75–76): Lift, Squeeze, then a soft true-peak limiter under a ceiling. */
+export interface MaximizerModule {
+  readonly id: string;
+  readonly kind: "maximizer";
+  readonly bypass: boolean;
+  readonly liftOn: boolean;
+  readonly liftDb: number;
+  readonly liftAtDb: number;
+  readonly floorDb: number;
+  readonly squeezeOn: boolean;
+  readonly squeezeDb: number;
+  readonly squeezeAtDb: number;
+  readonly ratio: number;
+  readonly limitOn: boolean;
+  readonly pushDb: number;
+  readonly ceilingDb: number;
+  readonly softness: number;
+  readonly lookaheadMs: number;
+  readonly timing: MaxTiming;
+}
+
+/** A module on the master's own list (build prompt §13: Master only). */
+export type MasterModule = MaximizerModule;
+
+/** The master strip: the final sum (build prompt, The Desk). Its chain renders (rendered path);
+ *  the fader comes after it. */
+export interface Master {
+  readonly gain: number;
+  readonly modules: readonly MasterModule[];
+}
+
 export interface Project {
   readonly format: number;
   readonly engine: number;
@@ -345,6 +379,8 @@ export interface Project {
   readonly sets: readonly ClipSet[];
   /** The grid: straight, or the beats Follow the music found (pp. 24–25). */
   readonly grid: Grid;
+  /** The master strip; absent is a fader at 0 dB and no modules. */
+  readonly master?: Master;
   /** The global format; absent is stereo. */
   readonly outFormat?: OutFormat;
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */

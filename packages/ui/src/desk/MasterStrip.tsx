@@ -1,0 +1,250 @@
+// The master strip (build prompt, The Desk; draft pp. 12–13): the final sum, between the channels
+// and the auxes. Its own module list on a graphite-and-amber plate, in the master order (Master
+// EQ, Master Compressor, Maximizer, Metering; provisional), then the fader with an amber knob and
+// larger meters. No Send tile and no Pan+. Its modules render over the whole song (rendered
+// path): the strip says whether the render is out of date, rendering or ready.
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import {
+  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer,
+  FADER_MIN_DB, type Edit, type MaximizerModule, type MaxTiming, type Project,
+} from "@md/project";
+import { Meter } from "./Meter.tsx";
+import { Slider } from "./Slider.tsx";
+import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
+import { NumberField } from "./windows.tsx";
+
+export type MasterState = "none" | "hatched" | "progress" | "solid";
+
+/** What the Maximizer reports after a master render (p. 76, Readouts). */
+export interface MaximizerReadout {
+  readonly inLufs: number;
+  readonly outLufs: number;
+  readonly inTp: number;
+  readonly outTp: number;
+  readonly limitMaxDb: number;
+  readonly limitAvgDb: number;
+}
+
+export interface MasterProps {
+  readonly project: Project;
+  readonly meters: ReadonlyMap<string, readonly [number, number]>;
+  readonly masterState: MasterState;
+  readonly masterReport: MaximizerReadout | null;
+  onEdit(label: string, edit: (p: Project) => Edit): unknown;
+  onPreview(p: Project | null): void;
+}
+
+const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
+const MASTER_FADER_MAX_DB = 12;
+
+export function MasterStrip(p: MasterProps) {
+  const m = masterOf(p.project);
+  const [menu, setMenu] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const db = preview ?? gainToDb(m.gain);
+  const max = m.modules.find((x) => x.kind === "maximizer") ?? null;
+  const tileKey = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      e.stopPropagation();
+      p.onEdit("Remove · Maximizer · Master", (q) => removeMasterModule(q, id));
+      setOpen(null);
+    }
+  };
+  const tileUp = (mod: MaximizerModule) => (e: RPointerEvent<HTMLButtonElement>) => {
+    if (e.altKey) return void p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Maximizer · Master`, (q) => setMaximizer(q, mod.id, { bypass: !mod.bypass }));
+    setOpen(open === mod.id ? null : mod.id);
+  };
+  const busy = p.masterState === "hatched" || p.masterState === "progress";
+  return (
+    <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
+      <div className="md-head"><span>M</span></div>
+      <div className="md-chain md-plate">
+        {m.modules.map((mod) => (
+          <button
+            key={mod.id}
+            className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${open === mod.id ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
+            style={{ ["--h" as string]: 40, ["--s" as string]: 70 }}
+            data-guide="tile:maximizer"
+            aria-label={`${MASTER_NAMES[mod.kind]}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
+            aria-pressed={open === mod.id}
+            title="Maximizer: click opens, ⌥-click bypasses, Delete removes"
+            onPointerUp={tileUp(mod)}
+            onKeyDown={(e) => {
+              tileKey(mod.id)(e);
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.altKey) p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Maximizer · Master`, (q) => setMaximizer(q, mod.id, { bypass: !mod.bypass }));
+                else setOpen(open === mod.id ? null : mod.id);
+              }
+            }}
+          >
+            <span className="md-max-logo" aria-hidden="true">MAX</span>
+          </button>
+        ))}
+        <div className="md-slot-wrap">
+          <button className="md-slot" data-guide="add-master-module" aria-label="Add module to the master" aria-expanded={menu} aria-haspopup="menu" title="Add module" onClick={() => setMenu(!menu)}>+</button>
+          {menu && (
+            <div className="md-menu md-glass" role="menu" aria-label="Add master module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMenu(false); } }}>
+              <div className="md-menu-head">Master</div>
+              <button role="menuitem" autoFocus disabled={!!max} onClick={() => {
+                setMenu(false);
+                p.onEdit("Add Maximizer · Master", (q) => addMasterModule(q, "maximizer"));
+              }}>Maximizer</button>
+            </div>
+          )}
+        </div>
+        <div className="md-grow" />
+        {p.masterState !== "none" && <div className="md-master-state" role="status" data-testid="master-state">{STATE_WORDS[p.masterState]}</div>}
+      </div>
+      <div className="md-fbox">
+        <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
+        <div className="md-fx">
+          <div className="md-scale" aria-hidden="true">{SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${posOf(d) * 100}%` }}>{l}</span>)}</div>
+          <Slider
+            className="md-track"
+            guide="fader"
+            label="Fader, Master"
+            value={db}
+            min={FADER_MIN_DB}
+            max={MASTER_FADER_MAX_DB}
+            toPos={posOf}
+            fromPos={dbAt}
+            step={0.5}
+            fine={0.1}
+            neutral={0}
+            vertical
+            text={(v) => `${fmtDb(v)} dB`}
+            onPreview={(v) => {
+              setPreview(v);
+              if (v === null) p.onPreview(null);
+              else {
+                const r = setMasterGainDb(p.project, v);
+                if (r.ok) p.onPreview(r.project);
+              }
+            }}
+            onCommit={(v) => p.onEdit("Fader · Master", (q) => setMasterGainDb(q, v))}
+          >
+            <div className="md-cap" />
+          </Slider>
+          <Meter peaks={p.meters.get(MASTER_ID) ?? [0, 0]} label="Master" />
+        </div>
+      </div>
+      <div className="md-name" aria-hidden="true">Master</div>
+      {open && max && open === max.id && <MaximizerWindow {...p} mod={max} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
+
+const fmt = (v: number, d = 1) => (v <= -199 ? "—" : `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(d)}`);
+
+/** The Maximizer's window (pp. 75–76): the curve, the three stage panels and the readouts. */
+function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): void }) {
+  const mod = p.mod;
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [pos, setPos] = useState({ x: Math.max(8, window.innerWidth / 2 - 330), y: 56 });
+  useEffect(() => box.current?.focus(), []);
+  const set = (label: string, patch: Partial<MaximizerModule>) => p.onEdit(`Maximizer · ${label}`, (q) => setMaximizer(q, mod.id, patch));
+  const num = (k: keyof typeof MAXIMIZER_RANGES, unit: string) => {
+    const [lo, hi, name] = MAXIMIZER_RANGES[k];
+    return <NumberField label={name} unit={unit} value={mod[k]} min={lo} max={hi} refuse onCommit={(v) => set(name, { [k]: v })} />;
+  };
+  const sw = (k: "liftOn" | "squeezeOn" | "limitOn", name: string) => (
+    <button className="md-wb" aria-pressed={mod[k]} aria-label={`${name} ${mod[k] ? "on" : "off"}`} onClick={() => set(`${name} ${mod[k] ? "off" : "on"}`, { [k]: !mod[k] })}>{mod[k] ? "On" : "Off"}</button>
+  );
+  const r = p.masterReport;
+  return (
+    <div
+      ref={box}
+      className={`md-win md-lv md-glass md-maxwin${mod.bypass ? " md-off" : ""}`}
+      style={{ left: pos.x, top: pos.y, ["--h" as string]: 40, ["--s" as string]: 70, width: 660 }}
+      role="dialog"
+      aria-label="Maximizer, Master"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          p.onClose();
+        }
+        const field = (e.target as HTMLElement).closest("button, input, select, textarea") !== null;
+        if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
+      }}
+    >
+      <header
+        onPointerDown={(e: RPointerEvent<HTMLElement>) => {
+          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
+        }}
+        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
+        onPointerUp={() => (drag.current = null)}
+      >
+        <b>Maximizer</b>
+        <span className="md-chip">Master</span>
+        <span style={{ flex: 1 }} />
+        <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Switch Maximizer back on" : "Bypass Maximizer"} onClick={() => set(mod.bypass ? "on" : "bypass", { bypass: !mod.bypass })}>{mod.bypass ? "Bypassed" : "On"}</button>
+        <button className="md-wb" aria-label="Remove Maximizer" onClick={() => { p.onEdit("Remove · Maximizer · Master", (q) => removeMasterModule(q, mod.id)); p.onClose(); }}>Remove</button>
+        <button className="md-wb" aria-label="Close Maximizer" onClick={p.onClose}>×</button>
+      </header>
+      <div className="md-wbody">
+        <MaxCurve mod={mod} />
+        <div className="md-max-stages">
+          <fieldset><legend>Lift {sw("liftOn", "Lift")}</legend>{num("liftDb", "dB")}{num("liftAtDb", "dB")}{num("floorDb", "dB")}</fieldset>
+          <fieldset><legend>Squeeze {sw("squeezeOn", "Squeeze")}</legend>{num("squeezeDb", "dB")}{num("squeezeAtDb", "dB")}{num("ratio", ": 1")}</fieldset>
+          <fieldset><legend>Limit {sw("limitOn", "Limit")}</legend>{num("pushDb", "dB")}{num("ceilingDb", "dBTP")}{num("softness", "")}{num("lookaheadMs", "ms")}</fieldset>
+        </div>
+        <div role="radiogroup" aria-label="Timing" className="md-tabs">
+          {(["tight", "natural", "slow"] as MaxTiming[]).map((t) => (
+            <label key={t}><input type="radio" name={`max-timing-${mod.id}`} checked={mod.timing === t} onChange={() => set(`Timing ${t}`, { timing: t })} /> {t[0]!.toUpperCase() + t.slice(1)}</label>
+          ))}
+        </div>
+        <dl className="md-readout" data-testid="max-readout" aria-label="Maximizer readouts">
+          {r ? (
+            <>
+              <dt>Loudness</dt><dd>{fmt(r.inLufs)} → {fmt(r.outLufs)} LUFS ({r.outLufs - r.inLufs >= 0 ? "+" : "−"}{Math.abs(r.outLufs - r.inLufs).toFixed(1)} LU)</dd>
+              <dt>True peak</dt><dd>{fmt(r.inTp)} → {fmt(r.outTp)} dBTP, ceiling {fmt(mod.ceilingDb)}</dd>
+              <dt>Peak to loudness</dt><dd>{fmt(r.inTp - r.inLufs)} → {fmt(r.outTp - r.outLufs)} dB</dd>
+              <dt>Limiter</dt><dd>most {r.limitMaxDb.toFixed(1)} dB, mean {r.limitAvgDb.toFixed(1)} dB</dd>
+            </>
+          ) : (
+            <dd>{p.masterState === "progress" ? "Rendering the master…" : "The readouts appear when the master has rendered."}</dd>
+          )}
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+/** The one curve (p. 75): input level along the bottom, output up the side, the unity diagonal;
+ *  Lift bends quiet material up, Squeeze flattens loud material, the ceiling caps it. Each zone is
+ *  named in text as well as colour. */
+function MaxCurve({ mod }: { mod: MaximizerModule }) {
+  const W = 300;
+  const H = 180;
+  const lo = -70;
+  const hi = 6;
+  const x = (d: number) => ((d - lo) / (hi - lo)) * W;
+  const y = (d: number) => H - ((d - lo) / (hi - lo)) * H;
+  const curve = (d: number) => {
+    let g = 0;
+    if (mod.liftOn && mod.liftDb > 0 && d < mod.liftAtDb) g += Math.min(mod.liftDb, (mod.liftAtDb - d) * 0.5) * Math.min(1, Math.max(0, (d - mod.floorDb) / 6));
+    if (mod.squeezeOn && mod.squeezeDb > 0 && d > mod.squeezeAtDb) g -= Math.min(mod.squeezeDb, (d - mod.squeezeAtDb) * (1 - 1 / mod.ratio));
+    return Math.min(mod.ceilingDb, d + g + (mod.limitOn ? mod.pushDb : 0));
+  };
+  const pts: string[] = [];
+  for (let d = lo; d <= hi; d += 1) pts.push(`${x(d).toFixed(1)},${y(curve(d)).toFixed(1)}`);
+  return (
+    <svg className="md-max-curve" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`Curve: Lift ${mod.liftDb} dB below ${mod.liftAtDb} dB, Squeeze ${mod.squeezeDb} dB above ${mod.squeezeAtDb} dB, Push ${mod.pushDb} dB, ceiling ${mod.ceilingDb} dBTP`}>
+      <line x1={0} y1={H} x2={W} y2={0} stroke="var(--md-line)" strokeDasharray="3 3" />
+      <line x1={0} y1={y(mod.ceilingDb)} x2={W} y2={y(mod.ceilingDb)} stroke="var(--md-amber)" strokeDasharray="2 4" />
+      <polyline points={pts.join(" ")} fill="none" stroke="var(--md-amber)" strokeWidth={2} />
+      <text x={4} y={H - 6} fill="var(--md-text-3)" fontSize={10}>Lift</text>
+      <text x={x((mod.liftAtDb + mod.squeezeAtDb) / 2) - 18} y={H - 6} fill="var(--md-text-3)" fontSize={10}>Untouched</text>
+      <text x={W - 52} y={H - 6} fill="var(--md-text-3)" fontSize={10}>Squeeze</text>
+      <text x={4} y={y(mod.ceilingDb) - 4} fill="var(--md-text-3)" fontSize={10}>Ceiling {mod.ceilingDb} dBTP</text>
+    </svg>
+  );
+}

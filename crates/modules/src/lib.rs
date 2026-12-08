@@ -5,6 +5,7 @@
 
 pub mod binaural;
 pub mod chain;
+pub mod maximizer;
 pub mod noise;
 pub mod reverb;
 pub mod rider;

@@ -1,0 +1,76 @@
+// The master strip (build prompt, The Desk; draft pp. 12–13, 72–78): the final sum, its own module
+// list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
+// prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
+import { dbToGain } from "./desk.ts";
+import { bump, done, refuse, takeId, type Edit, type Master, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
+
+export const MASTER_ID = "master";
+export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
+export const masterOf = (p: Project): Master => p.master ?? MASTER_DEFAULT;
+
+/** The order modules take on the master, whatever order they were added in. */
+export const MASTER_ORDER: readonly MasterModule["kind"][] = ["maximizer"];
+export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { maximizer: "Maximizer" };
+
+/** The Maximizer's defaults (p. 76): every stage neutral, so only the −1.0 dBTP ceiling is on. */
+export const MAXIMIZER_DEFAULTS: Omit<MaximizerModule, "id"> = {
+  kind: "maximizer", bypass: false,
+  liftOn: true, liftDb: 0, liftAtDb: -40, floorDb: -60,
+  squeezeOn: true, squeezeDb: 0, squeezeAtDb: -18, ratio: 2,
+  limitOn: true, pushDb: 0, ceilingDb: -1, softness: 0.5, lookaheadMs: 1.5, timing: "natural",
+};
+
+/** Ranges for each number the Maximizer keeps, with its plain name (refusals name them). */
+export const MAXIMIZER_RANGES = {
+  liftDb: [0, 12, "Lift"], liftAtDb: [-60, -10, "Lift's point"], floorDb: [-90, -30, "The floor"],
+  squeezeDb: [0, 12, "Squeeze"], squeezeAtDb: [-40, 0, "Squeeze's point"], ratio: [1, 10, "The ratio"],
+  pushDb: [0, 24, "Push"], ceilingDb: [-12, 0, "The ceiling"], softness: [0, 1, "Softness"], lookaheadMs: [0.5, 10, "Lookahead"],
+} as const satisfies Record<string, readonly [number, number, string]>;
+
+export function checkMaximizer(m: MaximizerModule): string | null {
+  for (const [k, [lo, hi, name]] of Object.entries(MAXIMIZER_RANGES)) {
+    const v = m[k as keyof typeof MAXIMIZER_RANGES];
+    if (!Number.isFinite(v) || v < lo || v > hi) return `${name} must be from ${lo} to ${hi}.`;
+  }
+  if (m.floorDb >= m.liftAtDb) return "The floor must be below Lift's point.";
+  return null;
+}
+
+const withMaster = (p: Project, m: Master): Project => bump({ ...p, master: m });
+
+export function setMasterGainDb(p: Project, db: number): Edit {
+  if (!Number.isFinite(db) || db > 12) return refuse("The master fader goes up to +12 dB.");
+  if (db > 0 && activeMaster(p).some((m) => m.kind === "maximizer")) return refuse("With the Maximizer on, the master fader stops at 0 dB, so the ceiling holds. Use Push to make it louder.");
+  return done(withMaster(p, { ...masterOf(p), gain: dbToGain(db) }));
+}
+
+/** Add a master module in its place in the master order; one of each. */
+export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
+  const m = masterOf(p);
+  if (m.modules.some((x) => x.kind === kind)) return refuse(`The master already has a ${MASTER_NAMES[kind]}.`);
+  const [id, q] = takeId(p, "m");
+  const mod: MasterModule = { ...MAXIMIZER_DEFAULTS, id };
+  const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
+  return done(withMaster(q, { ...m, modules }), id);
+}
+
+export function removeMasterModule(p: Project, id: string): Edit {
+  const m = masterOf(p);
+  if (!m.modules.some((x) => x.id === id)) return refuse("That module is no longer on the master.");
+  return done(withMaster(p, { ...m, modules: m.modules.filter((x) => x.id !== id) }));
+}
+
+export function setMaximizer(p: Project, id: string, patch: Partial<Omit<MaximizerModule, "id" | "kind">>): Edit {
+  const m = masterOf(p);
+  const cur = m.modules.find((x) => x.id === id);
+  if (!cur) return refuse("That Maximizer is no longer on the master.");
+  const next: MaximizerModule = { ...cur, ...patch };
+  const why = checkMaximizer(next);
+  if (why) return refuse(why);
+  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id ? next : x)) }));
+}
+
+/** The master modules that change the sound: present and not bypassed. */
+export function activeMaster(p: Project): MasterModule[] {
+  return masterOf(p).modules.filter((m) => !m.bypass);
+}

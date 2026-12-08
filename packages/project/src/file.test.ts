@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -137,5 +137,30 @@ describe("the history file", () => {
     const other = addTrack(h.project, "Two");
     if (!other.ok) throw new Error(other.reason);
     expect(parseHistory(text, other.project)).toEqual({ ok: false, reason: "The saved history belongs to another state of the project, so the project opened without it." });
+  });
+});
+
+describe("format 11, the master strip", () => {
+  it("keeps the master and its Maximizer through a save, and refuses one out of range", async () => {
+    const { addMasterModule, setMaximizer, setMasterGainDb, createProject, parseProject } = await import("./index.ts");
+    let p = createProject(48_000);
+    const a = addMasterModule(p, "maximizer");
+    if (!a.ok) throw new Error(a.reason);
+    p = a.project;
+    const s = setMaximizer(p, a.id!, { pushDb: 6, timing: "slow" });
+    if (!s.ok) throw new Error(s.reason);
+    const g = setMasterGainDb(s.project, -3);
+    if (!g.ok) throw new Error(g.reason);
+    const back = parseProject(JSON.parse(JSON.stringify(g.project)));
+    expect(back.ok && back.value).toEqual(g.project);
+    expect(setMaximizer(g.project, a.id!, { ceilingDb: 2 })).toEqual({ ok: false, reason: "The ceiling must be from -12 to 0." });
+    const bad = JSON.parse(JSON.stringify(g.project));
+    bad.master.modules[0].pushDb = 99;
+    expect(parseProject(bad).ok).toBe(false);
+    // A format-10 file opens with no master.
+    const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
+    const o = parseProject(old);
+    expect(o.ok && o.value.master).toBeUndefined();
+    expect(o.ok && o.migrated).toEqual([10]);
   });
 });
