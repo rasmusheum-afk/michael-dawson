@@ -54,6 +54,31 @@ export function renderTrack(engine: Engine, project: Project, track: Track, sour
   return { l, r, stereo };
 }
 
+/** Render one channel over [from, from + length) through its live chain, on time. A chain late by
+ *  L samples (Saturation's oversampling) reads its input L samples ahead; after a reset it is
+ *  first fed [from, from + L), whose output is dropped, so its first samples are the song's and
+ *  not silence. Free the result with `freeTrack`. */
+export function renderChannel(engine: Engine, project: Project, track: Track, sources: ReadonlyMap<string, SourceAudio>, chains: LiveChains, from: number, length: number): RenderedTrack {
+  const lat = chains.latency(track.id);
+  if (lat > 0 && !chains.primed(track.id)) {
+    const pre = renderTrack(engine, project, track, sources, from, lat);
+    try {
+      chains.process(track.id, pre.l, pre.stereo ? pre.r : null);
+    } finally {
+      freeTrack(engine, pre);
+    }
+  }
+  chains.markPrimed(track.id);
+  const t = renderTrack(engine, project, track, sources, from + lat, length);
+  try {
+    chains.process(track.id, t.l, t.stereo ? t.r : null);
+  } catch (e) {
+    freeTrack(engine, t);
+    throw e;
+  }
+  return t;
+}
+
 export function freeTrack(engine: Engine, t: RenderedTrack): void {
   engine.free(t.l);
   if (t.stereo) engine.free(t.r);
@@ -151,9 +176,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
     for (const track of project.tracks) {
       // Every strip's chain runs, heard or not, so unmuting never brings back stale state.
       if (!heard.has(track.id) && track.modules.length === 0) continue;
-      const t = renderTrack(engine, project, track, sources, from, length);
+      const t = renderChannel(engine, project, track, sources, chains, from, length);
       try {
-        chains.process(track.id, t.l, t.stereo ? t.r : null);
         if (!heard.has(track.id)) continue;
         // A fader lane, when one plays, takes the fader's place (pp. 78–79).
         const lane = activePoints(track);

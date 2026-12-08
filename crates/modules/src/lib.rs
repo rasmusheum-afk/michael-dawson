@@ -13,6 +13,7 @@ pub mod noise;
 pub mod pitch;
 pub mod reverb;
 pub mod rider;
+pub mod saturation;
 pub mod sendcomp;
 pub mod test_node;
 

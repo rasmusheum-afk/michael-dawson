@@ -10,7 +10,7 @@ import { activePoints, isRendered, lanePoints, PAN, resolveTrack, sendCompOf, ty
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderAux } from "./aux.ts";
-import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
+import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 
 /** What the solve reads: null when compensation is off, locked, or the channel sends nowhere. */
 export function sendCompKey(p: Project, t: Track, engineVersion: number): string | null {
@@ -50,9 +50,8 @@ export function solveSendComp(engine: Engine, p: Project, t: Track, sources: Rea
     // The dry contribution: clips, inserts, fader and pan (their lanes too), as the mix adds it.
     const dl = alloc(n);
     const dr = alloc(n);
-    const tr = renderTrack(engine, solo, t, sources, 0, n);
+    const tr = renderChannel(engine, solo, t, sources, chains, 0, n);
     try {
-      chains.process(t.id, tr.l, tr.stereo ? tr.r : null);
       // The fader, or its lane when one plays, as the mix applies it.
       const fader = activePoints(t);
       if (fader.length) engine.gainLane(tr.l, tr.stereo ? tr.r : null, 0, fader);

@@ -107,7 +107,25 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
     let slot = 0;
     const flush = () => {
       if (slot === 0) return;
-      engine.chainProcess(chain, l, r);
+      const lat = engine.chainLatency(chain);
+      if (lat === 0) engine.chainProcess(chain, l, r);
+      else {
+        // Saturation's oversampling makes the chain late by `lat`: run L zeros past the end and
+        // keep the output from `lat` on, so the clip stays on time and nothing is cut.
+        const n = l.length;
+        const xl = engine.alloc(n + lat);
+        const xr = r ? engine.alloc(n + lat) : null;
+        try {
+          engine.write(xl, engine.read(l));
+          if (xr && r) engine.write(xr, engine.read(r));
+          engine.chainProcess(chain, xl, xr);
+          engine.write(l, engine.read(xl).subarray(lat));
+          if (xr && r) engine.write(r, engine.read(xr).subarray(lat));
+        } finally {
+          engine.free(xl);
+          if (xr) engine.free(xr);
+        }
+      }
       engine.chainReset(chain);
       engine.chainTruncate(chain, 0);
       slot = 0;
@@ -195,6 +213,8 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
       } else if (m.kind === "comp") {
         engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, m.measure === "momentary" ? 400 : 3_000);
         m.nodes.forEach((nd, k) => engine.chainCompNode(chain, slot, k, m.nodes.length, nd.in, nd.out));
+      } else if (m.kind === "sat") {
+        engine.chainSat(chain, slot, false, m);
       }
       slot++;
     }

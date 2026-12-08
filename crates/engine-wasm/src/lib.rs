@@ -292,6 +292,81 @@ pub unsafe extern "C" fn md_chain_reset_slot(c: *mut Chain, i: usize) {
     }
 }
 
+// ---- Saturation (live path, draft pp. 50–52). ----
+
+/// Saturation's 9 settings (amount 0–100, color −100–100, balance −1–1, mix 0–1, output dB
+/// −12–12, hardness 0–1, quality 0–3, auto-gain 0/1, calibration dBFS −24–0), or None.
+unsafe fn sat_params(v: *const f64) -> Option<modules::saturation::Params> {
+    if v.is_null() {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(v, 9);
+    let ok = (0.0..=100.0).contains(&v[0]) && (-100.0..=100.0).contains(&v[1]) && (-1.0..=1.0).contains(&v[2]) && (0.0..=1.0).contains(&v[3]) && (-12.0..=12.0).contains(&v[4]) && (0.0..=1.0).contains(&v[5]) && (v[6] == 0.0 || v[6] == 1.0 || v[6] == 2.0 || v[6] == 3.0) && (v[7] == 0.0 || v[7] == 1.0) && (-24.0..=0.0).contains(&v[8]);
+    ok.then(|| modules::saturation::Params { amount: v[0], color: v[1], balance: v[2], mix: v[3], out_db: v[4], hardness: v[5], quality: v[6] as u32, auto_gain: v[7] != 0.0, calibration_db: v[8] })
+}
+
+/// Set the Saturation in slot `i` from `params` (see `sat_params`). Returns 1, or 0 when a value
+/// is out of range (nothing changes then).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`; `params` must point to 9 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_sat(c: *mut Chain, i: usize, bypass: u32, params: *const f64) -> i32 {
+    let Some(p) = sat_params(params) else { return 0 };
+    if let Some(c) = c.as_mut() {
+        c.set_sat(i, p, bypass != 0);
+    }
+    1
+}
+
+/// Samples the chain's output is late by (Saturation's oversampling filters).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_latency(c: *const Chain) -> usize {
+    c.as_ref().map_or(0, |c| c.latency())
+}
+
+/// Samples Saturation is late by at quality 0–3.
+#[no_mangle]
+pub extern "C" fn md_sat_latency(quality: u32) -> usize {
+    if quality > 3 { 0 } else { modules::saturation::latency(quality) }
+}
+
+/// What Saturation's settings resolve to, for its window: `out` gets 6 values (drive, offset,
+/// gain at rest, auto-gain, distortion as a ratio, even share), then harmonics 1 to 16 of the
+/// −12 dBFS reference sine at the output (amplitudes), then `points` values of the static curve,
+/// input −1 to 1 to output. Returns 1, or 0 when a value is out of range.
+///
+/// # Safety
+/// `params` must point to 9 f64 and `out` to `22 + points` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_sat_view(params: *const f64, rate: f64, points: usize, out: *mut f64) -> i32 {
+    use modules::saturation::{analyse, resolve, shape};
+    let Some(p) = sat_params(params) else { return 0 };
+    if out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !(2..=4096).contains(&points) {
+        return 0;
+    }
+    let r = resolve(&p, rate);
+    let o = std::slice::from_raw_parts_mut(out, 22 + points);
+    let comp = if p.auto_gain { r.comp } else { 1.0 };
+    let trim = libm::pow(10.0, p.out_db / 20.0);
+    o[..6].copy_from_slice(&[r.d, r.b, r.g0, comp, r.thd, r.even]);
+    let (hs, _, _) = analyse(r.d, r.b, p.hardness);
+    for j in 1..=16 {
+        o[5 + j] = hs[j] * comp * trim * p.mix;
+    }
+    let cal = modules::saturation::A0 / libm::pow(10.0, p.calibration_db / 20.0);
+    let off = shape(r.d * r.b, p.hardness);
+    for k in 0..points {
+        let x = -1.0 + 2.0 * k as f64 / (points - 1) as f64;
+        let wet = (shape(r.d * (x * cal + r.b), p.hardness) - off) / cal * comp;
+        o[22 + k] = trim * ((1.0 - p.mix) * x + p.mix * wet);
+    }
+    1
+}
+
 // ---- Reverb, the Hall engine (rendered path, draft pp. 63–67). ----
 
 fn hall(decay_s: f64, density: f64, predelay_ms: f64, mix: f64, seed: u64) -> modules::reverb::Hall {

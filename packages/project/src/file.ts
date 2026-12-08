@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
 import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBloom, checkPitch, NOISE_RANGES } from "./desk.ts";
+import { checkBloom, checkPitch, checkSat, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -149,7 +149,17 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat"] as const, "A module kind");
+  if (kind === "sat") {
+    const m = {
+      id, kind, bypass,
+      amount: num(o.amount, "Amount"), color: num(o.color, "Color"), balance: num(o.balance, "Balance"), mix: num(o.mix, "Saturation's mix"), outDb: num(o.outDb, "Output"),
+      hardness: num(o.hardness, "Hardness"), quality: oneOf(o.quality, ["eco", "standard", "high", "max"] as const, "Quality"), autoGain: bool(o.autoGain, "Auto-gain"), calibrationDb: num(o.calibrationDb, "The calibration level"),
+    };
+    const why = checkSat(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
   if (kind === "pitch") {
     const manual = arr(o.manual, "Pitch's manual targets").map((v) => {
       const x = obj(v, "A manual target");

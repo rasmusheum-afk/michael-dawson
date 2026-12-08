@@ -16,6 +16,10 @@ export class LiveChains {
   readonly #comp = new Map<string, string>();
   /** Where each chain's compensation layer starts. */
   readonly #layerAt = new Map<string, number>();
+  /** Chains whose latency has been filled since the last reset (see `renderChannel`). */
+  readonly #primed = new Set<string>();
+  /** Each chain's latency when it was last set, so a change starts it over. */
+  readonly #latency = new Map<string, number>();
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
@@ -36,6 +40,8 @@ export class LiveChains {
         this.#from.delete(id);
         this.#comp.delete(id);
         this.#layerAt.delete(id);
+        this.#primed.delete(id);
+        this.#latency.delete(id);
       }
     }
     for (const t of strips) {
@@ -79,12 +85,35 @@ export class LiveChains {
       // A module now in a slot the layer held starts from silence.
       if (was >= 1 && was !== (layer ? slot : -1)) for (let k = was; k < Math.min(was + 2, 1 + live.length); k++) e.chainResetSlot(c, k);
       e.chainTruncate(c, 1 + live.length + (layer ? 2 : 0));
+      // A new latency (Saturation added, removed or at another quality) moves the chain's timing:
+      // it starts over and fills again, rather than playing early or late.
+      const lat = e.chainLatency(c);
+      if (lat !== (this.#latency.get(t.id) ?? 0)) {
+        e.chainReset(c);
+        this.#primed.delete(t.id);
+      }
+      this.#latency.set(t.id, lat);
     }
   }
 
   /** Clear every chain's state, as at the start of a render or after a jump. */
   reset(): void {
     for (const c of this.#chains.values()) this.#engine.chainReset(c);
+    this.#primed.clear();
+  }
+
+  /** Samples a strip's chain output is late by (Saturation's oversampling). */
+  latency(trackId: string): number {
+    return this.#latency.get(trackId) ?? 0;
+  }
+
+  /** Whether the chain has been fed its latency's worth since it started. */
+  primed(trackId: string): boolean {
+    return this.#primed.has(trackId);
+  }
+
+  markPrimed(trackId: string): void {
+    this.#primed.add(trackId);
   }
 
   process(trackId: string, l: EngineBuffer, r: EngineBuffer | null): void {
@@ -104,6 +133,8 @@ export class LiveChains {
     this.#from.clear();
     this.#comp.clear();
     this.#layerAt.clear();
+    this.#primed.clear();
+    this.#latency.clear();
   }
 }
 
@@ -114,6 +145,10 @@ function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.
     if (m.bands.length === 0) e.chainEqBand(c, slot, 0, 0, "peaking", 1_000, 1, 0, false);
     m.bands.forEach((b, k) => e.chainEqBand(c, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on));
+    return;
+  }
+  if (m.kind === "sat") {
+    e.chainSat(c, slot, m.bypass, m);
     return;
   }
   e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m));

@@ -17,6 +17,7 @@ import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { PitchBody } from "./PitchBody.tsx";
 import { BloomBody } from "./BloomBody.tsx";
+import { SatBody } from "./SatBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -39,12 +40,19 @@ export function ModuleWindow(p: WinProps) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pos, setPos] = useState({ x: p.win.x, y: p.win.y });
   useEffect(() => box.current?.focus(), []);
-  // A tall window opens high enough to fit the page; it can still be dragged anywhere.
+  // A tall window opens high enough to fit the page, and moves up again when Detail opens; it can still be dragged anywhere.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const over = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
-    if (over > 0) setPos((q) => ({ ...q, y: Math.max(48, q.y - over) }));
+    const fit = () => {
+      const over = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
+      if (over > 0) setPos((q) => ({ ...q, y: Math.max(48, q.y - over) }));
+    };
+    fit();
+    // A <details> does not bubble its toggle: listen in the capture phase.
+    const grew = () => requestAnimationFrame(fit);
+    el.addEventListener("toggle", grew, true);
+    return () => el.removeEventListener("toggle", grew, true);
   }, []);
   if (!name) return null;
   const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
@@ -80,7 +88,7 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : [24, 78];
   return (
     <div
       ref={box}
@@ -122,6 +130,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && <BloomBody {...p} m={m} />}
+        {m?.kind === "sat" && <SatBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>
@@ -401,7 +410,11 @@ export function NumberField({ label, unit, value, min, max, onCommit, name, refu
         aria-label={`${name ?? label}${unit ? ` in ${unit}` : ""}`}
         onBlur={(e) => {
           const v = Number(e.currentTarget.value);
-          if (Number.isFinite(v) && v !== value) onCommit(refuse ? v : Math.min(max, Math.max(min, v)));
+          if (Number.isFinite(v) && v !== value) {
+            onCommit(refuse ? v : Math.min(max, Math.max(min, v)));
+            // A refused value does not stay in the field: it shows what the project holds.
+            if (refuse && (v < min || v > max)) e.currentTarget.value = String(Number(value.toFixed(2)));
+          }
           else if (refuse && !Number.isFinite(v)) e.currentTarget.value = String(Number(value.toFixed(2)));
         }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}

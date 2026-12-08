@@ -6,7 +6,7 @@
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
 import { isRendered, lanePoints, PAN, projectLength, type Project, type ReverbModule, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
-import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
+import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 import { fxEnd } from "./clipfx.ts";
 
 export interface AuxAudio {
@@ -32,9 +32,8 @@ export function renderAux(engine: Engine, project: Project, auxId: string, sourc
   try {
     for (const t of feeders) {
       const send = t.sends.find((s) => s.aux === auxId)!;
-      const tr = renderTrack(engine, project, t, sources, 0, total);
+      const tr = renderChannel(engine, project, t, sources, chains, 0, total);
       try {
-        chains.process(t.id, tr.l, tr.stereo ? tr.r : null);
         // A send lane, when one plays, takes the send level's place; the send follows the pan,
         // and its lane, as it is tapped after the pan.
         const sendLane = lanePoints(t, { target: "send", aux: auxId });

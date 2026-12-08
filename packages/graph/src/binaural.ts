@@ -8,7 +8,7 @@ import type { Engine } from "@md/engine-wasm";
 import { formatOf, pathOf, placeAt, projectLength, resolveTrack, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
-import { renderTrack, freeTrack, type SourceAudio } from "./mix.ts";
+import { renderChannel, freeTrack, type SourceAudio } from "./mix.ts";
 
 export interface BinauralAudio {
   readonly l: Float32Array<ArrayBuffer>;
@@ -34,11 +34,10 @@ export function renderBinaural(engine: Engine, p: Project, t: Track, sources: Re
   if (total === 0) return { l: new Float32Array(0), r: new Float32Array(0) };
   const chains = new LiveChains(engine, p.rate);
   chains.sync(p);
-  const tr = renderTrack(engine, p, t, sources, 0, total);
+  const tr = renderChannel(engine, p, t, sources, chains, 0, total);
   const ol = engine.alloc(total);
   const or = engine.alloc(total);
   try {
-    chains.process(t.id, tr.l, tr.stereo ? tr.r : null);
     if (tr.stereo) engine.monoFold(tr.l, tr.r);
     engine.binauralRender(tr.l, p.rate, pathOf(t), ol, or);
     return { l: engine.read(ol), r: engine.read(or) };

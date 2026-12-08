@@ -12,6 +12,8 @@ use dsp_core::biquad::{Coeffs, Kind, Params, State};
 use dsp_core::gain::db_to_lin;
 use dsp_core::loudness::{k_filters, lufs, KState};
 
+use crate::saturation::{Params as SatParams, Saturation};
+
 pub const MAX_BANDS: usize = 8;
 pub const MAX_NODES: usize = 8;
 /// How long a gain change takes to arrive, so it never clicks (rescaled by rate).
@@ -56,6 +58,9 @@ pub enum Slot {
     Utility { gain: f64, now: f64, step: f64, left: usize, bypass: bool },
     Eq { eq: Eq, bypass: bool },
     Comp { comp: Comp, bypass: bool },
+    /// Saturation (draft pp. 50–52). It keeps running when bypassed and passes its input on late
+    /// by its latency, so bypass neither moves the timing nor clicks back in.
+    Sat { sat: alloc::boxed::Box<Saturation>, bypass: bool, old: Option<alloc::boxed::Box<Saturation>>, fade: usize },
 }
 
 pub struct Chain {
@@ -271,6 +276,36 @@ impl Chain {
         }
     }
 
+    /// Set the Saturation in slot `i`. A new quality builds a new one (its filters and latency
+    /// change), which takes over the old one's histories and crossfades from it over 10 ms; any
+    /// other change glides over 10 ms. This works out the curve and may allocate: call it from
+    /// the page when the project changes, never from the AudioWorklet.
+    pub fn set_sat(&mut self, i: usize, p: SatParams, bypass: bool) {
+        let rate = self.rate;
+        let ramp = (libm::round(RAMP_MS / 1000.0 * rate) as usize).max(1);
+        if let Some(Slot::Sat { sat, bypass: b, old, fade }) = self.slots.get_mut(i) {
+            if sat.same_quality(&p) {
+                sat.set(p);
+                *b = bypass;
+                return;
+            }
+            let mut next = alloc::boxed::Box::new(Saturation::new(rate, p));
+            next.take_history(sat);
+            *old = Some(core::mem::replace(sat, next));
+            *fade = ramp;
+            *b = bypass;
+            return;
+        }
+        let mut sat = alloc::boxed::Box::new(Saturation::new(rate, p));
+        sat.start_bypassed(bypass);
+        self.place(i, Slot::Sat { sat, bypass, old: None, fade: 0 });
+    }
+
+    /// How many samples late the chain's output is (Saturation's oversampling, bypassed or not).
+    pub fn latency(&self) -> usize {
+        self.slots.iter().map(|s| if let Slot::Sat { sat, .. } = s { sat.latency() } else { 0 }).sum()
+    }
+
     fn place(&mut self, i: usize, s: Slot) {
         if i < self.slots.len() {
             self.slots[i] = s;
@@ -303,6 +338,11 @@ impl Chain {
                     comp.at = 0;
                     comp.sum = 0.0;
                     comp.gain_db = 0.0;
+                }
+                Slot::Sat { sat, old, fade, .. } => {
+                    sat.reset();
+                    *old = None;
+                    *fade = 0;
                 }
             }
         }
@@ -337,6 +377,26 @@ impl Chain {
                         comp.process(l, r.as_deref_mut());
                     }
                 }
+                Slot::Sat { sat, bypass, old, fade } => match old {
+                    // The old one is dropped by the next setting or reset, never here.
+                    Some(o) if *fade > 0 => {
+                        // A new quality fades in over the old one, sample by sample.
+                        sat.set_bypass(*bypass);
+                        o.set_bypass(*bypass);
+                        let n = (libm::round(RAMP_MS / 1000.0 * self.rate) as usize).max(1);
+                        for i in 0..l.len() {
+                            let xr = r.as_deref().map(|rr| rr[i]);
+                            let (al, ar) = o.tick(l[i], xr);
+                            let (bl, br) = sat.tick(l[i], xr);
+                            let t = if *fade > 0 { *fade -= 1; 1.0 - *fade as f64 / n as f64 } else { 1.0 };
+                            l[i] = (al as f64 + t * (bl as f64 - al as f64)) as f32;
+                            if let Some(rr) = r.as_deref_mut() {
+                                rr[i] = (ar as f64 + t * (br as f64 - ar as f64)) as f32;
+                            }
+                        }
+                    }
+                    _ => sat.process_as(l, r.as_deref_mut(), *bypass),
+                },
             }
         }
     }
@@ -428,5 +488,55 @@ mod tests {
         c.process(&mut b, None);
         let out = loudness(&b[48_000..]);
         assert!((out + 17.0).abs() < 0.2, "settled at {out}");
+    }
+
+    #[test]
+    fn a_bypassed_saturation_passes_its_input_on_late_by_its_latency_bit_exact() {
+        let mut c = Chain::new(RATE);
+        let p = crate::saturation::Params { amount: 80.0, quality: 2, ..crate::saturation::DEFAULTS };
+        c.set_sat(0, p, true);
+        let lat = c.latency();
+        assert_eq!(lat, crate::saturation::latency(2));
+        let src = sine(330.0, 0.4, 4_800);
+        let mut a = src.clone();
+        c.process(&mut a, None);
+        assert!(a[..lat].iter().all(|x| *x == 0.0));
+        assert_eq!(&a[lat..], &src[..src.len() - lat]);
+        // Another quality is a new module, with its own latency; Eco has none.
+        c.set_sat(0, crate::saturation::Params { quality: 0, ..p }, false);
+        assert_eq!(c.latency(), 0);
+    }
+
+    #[test]
+    fn a_new_quality_while_playing_fades_in_without_a_gap() {
+        let p = crate::saturation::Params { amount: 50.0, quality: 1, ..crate::saturation::DEFAULTS };
+        let mut c = Chain::new(RATE);
+        c.set_sat(0, p, false);
+        let mut a = sine(220.0, 0.25, 4_800);
+        c.process(&mut a, None);
+        c.set_sat(0, crate::saturation::Params { quality: 3, ..p }, false);
+        let mut b = sine(220.0, 0.25, 9_600)[4_800..].to_vec();
+        c.process(&mut b, None);
+        let joined: V<f32> = a.iter().chain(b.iter()).copied().collect();
+        let worst = joined[1_000..].windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        // A 220 Hz sine at 0.25 moves about 0.0072 a sample; a dropout or a restart would be ~0.25.
+        assert!(worst < 0.02, "step of {worst}");
+        let quiet = b[..64].iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(quiet > 0.1, "a gap after the change: {quiet}");
+    }
+
+    #[test]
+    fn switching_bypass_glides() {
+        let p = crate::saturation::Params { amount: 95.0, hardness: 1.0, quality: 1, ..crate::saturation::DEFAULTS };
+        let mut c = Chain::new(RATE);
+        c.set_sat(0, p, false);
+        let mut a = sine(110.0, 0.5, 4_800);
+        c.process(&mut a, None);
+        c.set_sat(0, p, true);
+        let mut b = sine(110.0, 0.5, 9_600)[4_800..].to_vec();
+        c.process(&mut b, None);
+        let joined: V<f32> = a.iter().chain(b.iter()).copied().collect();
+        let worst = joined[1_000..].windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!(worst < 0.05, "step of {worst}");
     }
 }

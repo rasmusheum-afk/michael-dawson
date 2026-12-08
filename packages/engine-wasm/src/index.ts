@@ -44,6 +44,10 @@ interface Exports {
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
+  md_chain_set_sat(c: number, i: number, bypass: number, params: number): number;
+  md_chain_latency(c: number): number;
+  md_sat_latency(quality: number): number;
+  md_sat_view(params: number, rate: number, points: number, out: number): number;
   md_db_to_gain(db: number): number;
   md_alloc_bytes(len: number): number;
   md_free_bytes(ptr: number, len: number): void;
@@ -350,6 +354,46 @@ export class Engine {
     const k = FILTER_KINDS.indexOf(kind);
     if (k < 0) throw new RangeError(`"${kind}" is not a filter kind.`);
     this.#x.md_chain_set_eq_band(c, slot, band, count, k, freq, q, gainDb, on ? 1 : 0);
+  }
+
+  /** Saturation in `slot`: a new quality builds a new one, any other change glides over 10 ms. */
+  chainSat(c: ChainHandle, slot: number, bypass: boolean, p: SatParams): void {
+    const x = this.#x;
+    const pp = x.md_alloc_f64(9);
+    try {
+      new Float64Array(x.memory.buffer, pp, 9).set(satValues(p));
+      if (x.md_chain_set_sat(c, slot, bypass ? 1 : 0, pp) !== 1) throw new RangeError("Saturation's settings are out of range.");
+    } finally {
+      x.md_free_f64(pp, 9);
+    }
+  }
+
+  /** Samples the chain's output is late by. */
+  chainLatency(c: ChainHandle): number {
+    return this.#x.md_chain_latency(c);
+  }
+
+  /** Samples Saturation is late by at a quality. */
+  satLatency(quality: SatParams["quality"]): number {
+    return this.#x.md_sat_latency(SAT_QUALITY.indexOf(quality));
+  }
+
+  /** What Saturation's settings resolve to, for its window: distortion, auto-gain, the even
+   *  share, harmonics 1 to 16 of the −12 dBFS reference sine, and `points` of the static curve
+   *  over inputs from −1 to 1. */
+  satView(p: SatParams, rate: number, points: number): SatView {
+    const x = this.#x;
+    const pp = x.md_alloc_f64(9);
+    const op = x.md_alloc_f64(22 + points);
+    try {
+      new Float64Array(x.memory.buffer, pp, 9).set(satValues(p));
+      if (x.md_sat_view(pp, rate, points, op) !== 1) throw new RangeError("Saturation's settings are out of range.");
+      const v = new Float64Array(x.memory.buffer, op, 22 + points);
+      return { drive: v[0]!, offset: v[1]!, comp: v[3]!, thd: v[4]!, even: v[5]!, harmonics: Array.from(v.subarray(6, 22)), curve: Array.from(v.subarray(22)) };
+    } finally {
+      x.md_free_f64(pp, 9);
+      x.md_free_f64(op, 22 + points);
+    }
   }
 
   chainComp(c: ChainHandle, slot: number, bypass: boolean, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void {
@@ -946,6 +990,41 @@ export interface RiderEvent {
 
 /** Bloom's settings as the engine takes them (Lead 20 ms, Lift 80 ms, re-pedal on a change and
  *  the reach to 8 partials on dominant chords are fixed for now). */
+const SAT_QUALITY = ["eco", "standard", "high", "max"] as const;
+
+/** Saturation's settings (pp. 50–52), as the project holds them. */
+export interface SatParams {
+  readonly amount: number;
+  readonly color: number;
+  readonly balance: number;
+  readonly mix: number;
+  readonly outDb: number;
+  readonly hardness: number;
+  readonly quality: (typeof SAT_QUALITY)[number];
+  readonly autoGain: boolean;
+  readonly calibrationDb: number;
+}
+
+function satValues(p: SatParams): number[] {
+  return [p.amount, p.color, p.balance, p.mix, p.outDb, p.hardness, SAT_QUALITY.indexOf(p.quality), p.autoGain ? 1 : 0, p.calibrationDb];
+}
+
+/** Saturation's settings resolved, for its window. */
+export interface SatView {
+  readonly drive: number;
+  readonly offset: number;
+  /** Auto-gain's compensation as a gain (1 when off). */
+  readonly comp: number;
+  /** Distortion of the reference sine, as a ratio. */
+  readonly thd: number;
+  /** The even harmonics' share of what is added, 0 to 1. */
+  readonly even: number;
+  /** Harmonics 1 to 16 of the reference sine at the output, as amplitudes. */
+  readonly harmonics: readonly number[];
+  /** The static curve: outputs for inputs evenly from −1 to 1. */
+  readonly curve: readonly number[];
+}
+
 export interface BloomParams {
   readonly mix: number;
   readonly partials: number;

@@ -270,7 +270,32 @@ export interface BloomModule {
   readonly a4: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule;
+/** Saturation (pp. 50–52): a waveshaper run live on a clip, a set or a channel. Amount, Color
+ *  and Balance do almost everything; quality sets the oversampling, and with it the latency. */
+export interface SatModule {
+  readonly id: string;
+  readonly kind: "sat";
+  readonly bypass: boolean;
+  /** 0 to 100: how hard the signal hits the shaper (35 is about +9 dB of drive). */
+  readonly amount: number;
+  /** −100 (dark) to 100 (bright): tilts only the harmonics the shaper adds. */
+  readonly color: number;
+  /** −1 (odd) to 1 (even); 0 is balanced. */
+  readonly balance: number;
+  /** 0 to 1: parallel saturation. */
+  readonly mix: number;
+  /** −12 to +12 dB: a trim after auto-gain. */
+  readonly outDb: number;
+  /** 0 (soft, tanh) to 1 (a hard clip). */
+  readonly hardness: number;
+  /** Oversampling: Eco 1×, Standard 2×, High 4×, Max 8×. */
+  readonly quality: "eco" | "standard" | "high" | "max";
+  readonly autoGain: boolean;
+  /** The input level, in dBFS, at which Amount is calibrated (the draft's "Input reference"). */
+  readonly calibrationDb: number;
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

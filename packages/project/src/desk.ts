@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -23,13 +23,14 @@ export const EQ_MAX_BANDS = 8;
 export const CURVE_MAX_NODES = 8;
 
 /** The drawn default order of added modules (the Desk demo's ORDER). */
-const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "reverb"];
+const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation" };
 
-/** What the + slot offers: EQ, Compressor and Smart-rider on channels, Reverb on auxes. */
+/** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
+ *  auxes. */
 export function modulesFor(aux: boolean): readonly Module["kind"][] {
-  return aux ? ["reverb"] : ["eq", "comp", "rider"];
+  return aux ? ["reverb"] : ["eq", "comp", "rider", "sat"];
 }
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
@@ -215,6 +216,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
+  if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
 
@@ -245,6 +247,43 @@ export function setBloom(p: Project, hostId: string, moduleId: string, patch: Pa
     if (m.kind !== "bloom") return "That module is not Bloom.";
     const next = { ...m, ...patch };
     return checkBloom(next) ?? next;
+  });
+}
+
+/** Saturation's defaults (the saturator demo: Amount 35, auto-gain on, Mix 100%; Standard
+ *  quality and a −12 dBFS calibration, docs/spec/gaps.md). */
+export const SAT_DEFAULTS = { amount: 35, color: 0, balance: 0, mix: 1, outDb: 0, hardness: 0, quality: "standard", autoGain: true, calibrationDb: -12 } as const;
+
+/** Saturation's qualities, with their oversampling factor. */
+export const SAT_QUALITIES = [
+  { id: "eco", name: "Eco", factor: 1 },
+  { id: "standard", name: "Standard", factor: 2 },
+  { id: "high", name: "High", factor: 4 },
+  { id: "max", name: "Max", factor: 8 },
+] as const;
+
+type SatSettings = Omit<SatModule, "id" | "kind" | "bypass">;
+
+/** Why Saturation's settings cannot be kept, or null (the demo's ranges). */
+export function checkSat(m: SatSettings): string | null {
+  if (!(m.amount >= 0 && m.amount <= 100)) return "Amount goes from 0 to 100%.";
+  if (!(m.color >= -100 && m.color <= 100)) return "Color goes from Dark 100 to Bright 100.";
+  if (!(m.balance >= -1 && m.balance <= 1)) return "Balance goes from all odd to all even.";
+  if (!(m.mix >= 0 && m.mix <= 1)) return "Mix goes from 0 to 100%.";
+  if (!(m.outDb >= -12 && m.outDb <= 12)) return "Output goes from −12 to +12 dB.";
+  if (!(m.hardness >= 0 && m.hardness <= 1)) return "Hardness goes from 0 (soft) to 100% (a hard clip).";
+  if (!SAT_QUALITIES.some((q) => q.id === m.quality)) return "Quality is Eco, Standard, High or Max.";
+  if (typeof m.autoGain !== "boolean") return "Auto-gain is on or off.";
+  if (!(m.calibrationDb >= -24 && m.calibrationDb <= 0)) return "The calibration level goes from −24 to 0 dBFS.";
+  return null;
+}
+
+/** Change Saturation's settings: one step. */
+export function setSat(p: Project, hostId: string, moduleId: string, patch: Partial<SatSettings>): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "sat") return "That module is not Saturation.";
+    const next = { ...m, ...patch };
+    return checkSat(next) ?? next;
   });
 }
 

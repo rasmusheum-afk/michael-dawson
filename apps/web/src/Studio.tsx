@@ -415,6 +415,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         ) : s.room === "desk" ? (
           <Desk
             project={p}
+            satView={s.satView}
             masterState={s.masterState}
             masterReport={s.masterReport}
             masterEqReport={s.masterEqReport}
@@ -515,6 +516,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             noiseStats={s.noiseStats}
             pitchView={s.pitchView}
             bloomView={s.bloomView}
+            satView={s.satView}
             onNoiseSeek={s.onNoiseSeek}
             {...(s.noiseAudition ? { noiseAudition: s.noiseAudition } : {})}
             onNoiseAudition={s.onNoiseAudition}

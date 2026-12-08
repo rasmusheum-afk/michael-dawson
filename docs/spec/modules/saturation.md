@@ -1,6 +1,6 @@
 # Saturation (S)
 
-**Status:** Not started. Phase P9.
+**Status:** Built, Phase 9 (live on channel, clip and set; latency compensated). Proofs: `crates/modules/src/saturation.rs` and `chain.rs` tests, `packages/graph/src/sat.test.ts`, `tests/browser/sat.spec.ts`. Open items in `docs/spec/gaps.md`, Saturation.
 **Sources:** draft pp. 50–52; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/saturator-demo.html`.
 **Context class:** Local (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
 
@@ -26,7 +26,7 @@ Hardness and oversampling from Eco to Max, with latency shown (game plan).
 - Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
 
 ## Gaps
-None logged.
+See `docs/spec/gaps.md`, Saturation (Phase 9).
 
 ## Module card (build prompt §12)
 Filled in when the module is built; a card that runs long means the module is not yet fitted into the chain.
@@ -37,12 +37,12 @@ Filled in when the module is built; a card that runs long means the module is no
 | Context class | Local |
 | Runs on | Clip, set and channel |
 | Controls and Detail | see Controls |
-| Context strip | to fill |
+| Context strip | none: settings live in the window |
 | Lanes | every control |
 | Render behaviour | Live path |
-| Format behaviour | to fill |
+| Format behaviour | runs before the pan, so every format hears it alike |
 | Library roles | Presets/ |
 | States | live |
 | Keys and exceptions | 1/2/3 views from the demo must be checked against the key map |
-| Guide and tour | to fill |
+| Guide and tour | tile:sat, sat-dials, sat-display, sat-meter, sat-status, sat-detail |
 | Demo versus build | see below |

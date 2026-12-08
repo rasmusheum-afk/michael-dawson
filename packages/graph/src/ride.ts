@@ -8,7 +8,7 @@ import type { Engine } from "@md/engine-wasm";
 import { resolveTrack, rideCurve, type LanePoint, type Project, type RideEvent, type RiderModule, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
-import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
+import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 
 /** The strip's Smart-rider (the first, bypassed or not) and its place among the modules. */
 export function riderSlot(t: Track): { readonly m: RiderModule; readonly at: number } | null {
@@ -42,9 +42,8 @@ export function analyseRide(engine: Engine, p: Project, t: Track, sources: Reado
   const q: Project = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? upTo : x)) };
   const chains = new LiveChains(engine, p.rate);
   chains.sync(q);
-  const tr = renderTrack(engine, q, upTo, sources, 0, total);
+  const tr = renderChannel(engine, q, upTo, sources, chains, 0, total);
   try {
-    chains.process(t.id, tr.l, tr.stereo ? tr.r : null);
     const on = (d: RiderModule["transients"]) => ({ on: true, sensitivity: d.sensitivity });
     return engine.riderAnalyse(tr.stereo ? [tr.l, tr.r] : [tr.l], p.rate, { transients: on(s.m.transients), nontonal: on(s.m.nontonal), tonal: on(s.m.tonal) });
   } finally {
