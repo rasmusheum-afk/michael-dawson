@@ -1,7 +1,7 @@
 // Deck geometry (draft pp. 16–19; docs/spec/rooms/deck.md). Every y comes from rowH and rowY;
 // no code counts rows by multiplication. Time maps to x with X(t) = (t − t0) × pps, here with t
 // in samples: x = (t − t0) / rate × pps.
-import { barAndBeat, beatAt, beatTime, eighthLine, subdivisions, type Project, type Timed } from "@md/project";
+import { barAndBeat, beatAt, beatTime, eighthLine, projectLength, subdivisions, type Project, type Timed } from "@md/project";
 
 export const RULER_H = 24;
 export const TEMPO_H = 34;
@@ -138,4 +138,66 @@ export function barLabelEvery(barPx: number, labelPx: number): number {
   let every = 1;
   while (every * barPx < labelPx && every < 1 << 20) every *= 2;
   return every;
+}
+
+// Navigation (p. 17): zoom factor 1.5 on the − Fit + buttons, 1.4 on + and −, ⌘ + wheel around
+// the pointer, ⇧ + wheel or a sideways wheel scrolls, double-click a clip to fill the view with
+// it (length × 1.1), and while playing the view pages when the playhead passes 94 % of the width.
+export const ZOOM_BUTTON = 1.5;
+export const ZOOM_KEY = 1.4;
+export const PAGE_AT = 0.94;
+
+/** The lowest pps: the whole session fits (p. 18). Never above the current pps, so a view
+ *  already wider than the fit is not jumped. */
+function minPps(p: Project, v: DeckView, width: number): number {
+  return Math.min(v.pps, fitPps(p.rate, projectLength(p), width));
+}
+
+/** Keeps t0 between the session's start and the point where its end meets the right edge. */
+export function clampT0(p: Project, v: DeckView, t0: number, width: number): number {
+  const span = (width / v.pps) * p.rate;
+  const last = Math.max(0, projectLength(p) - span);
+  return Math.round(Math.min(Math.max(0, t0), Math.max(last, v.t0)));
+}
+
+/** Zooms by `factor`, keeping the time under `x` where it is. */
+export function zoomAt(p: Project, v: DeckView, factor: number, x: number, width: number): DeckView {
+  const pps = Math.min(MAX_PPS, Math.max(minPps(p, v, width), v.pps * factor));
+  if (pps === v.pps) return v;
+  const at = v.t0 + (x / v.pps) * p.rate;
+  const next = { ...v, pps };
+  return { ...next, t0: clampT0(p, next, at - (x / pps) * p.rate, width) };
+}
+
+/** + and − (and the buttons) zoom around the playhead when it is in view, else the middle. */
+export function zoomStep(p: Project, v: DeckView, factor: number, width: number): DeckView {
+  const x = xOf(p, v, v.playhead);
+  return zoomAt(p, v, factor, x >= 0 && x <= width ? x : width / 2, width);
+}
+
+/** Moves the view by `dx` pixels. */
+export function scrollPx(p: Project, v: DeckView, dx: number, width: number): DeckView {
+  const t0 = clampT0(p, v, v.t0 + (dx / v.pps) * p.rate, width);
+  return t0 === v.t0 ? v : { ...v, t0 };
+}
+
+/** Double-click a clip: zoom until it fills the view, its length × 1.1 (p. 17). */
+export function fillWith(p: Project, v: DeckView, start: number, length: number, width: number): DeckView {
+  const seconds = (length * 1.1) / p.rate;
+  const pps = Math.min(MAX_PPS, Math.max(1, width / Math.max(seconds, 1e-6)));
+  const span = (width / pps) * p.rate;
+  return { ...v, pps, t0: Math.max(0, Math.round(start + length / 2 - span / 2)) };
+}
+
+/** While playing, the view pages when the playhead passes 94 % of the width or is out of view. */
+export function followPlayhead(p: Project, v: DeckView, width: number): DeckView {
+  const x = xOf(p, v, v.playhead);
+  if (x >= 0 && x <= width * PAGE_AT) return v;
+  return { ...v, t0: Math.max(0, Math.round(v.playhead)) };
+}
+
+/** The scroll slider: the part of the session in view, as fractions of the scrollable range. */
+export function scrollRange(p: Project, v: DeckView, width: number): { readonly max: number; readonly span: number } {
+  const span = Math.round((width / v.pps) * p.rate);
+  return { max: Math.max(0, projectLength(p) - span, v.t0), span };
 }

@@ -4,7 +4,7 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { anyClip, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { bandH, BEATS_PER_BAR, COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
@@ -218,6 +218,9 @@ const union = (a: readonly string[], b: readonly string[]): string[] => [...a, .
 
 const free = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
 
+/** One wheel notch (100 px of delta) zooms by the + key's factor. */
+const ZOOM_KEY_WHEEL = 1.4;
+
 export function Deck(props: DeckProps) {
   const { project: committed, view, peaks } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -241,6 +244,32 @@ export function Deck(props: DeckProps) {
     ro.observe(el);
     setSize({ w: el.clientWidth, h: el.clientHeight });
     return () => ro.disconnect();
+  }, []);
+
+  // ⌘ + wheel zooms around the pointer; ⇧ + wheel or a sideways wheel scrolls (p. 17). The
+  // listener is not passive, so ⌘ + wheel never zooms the page instead.
+  const live = useRef({ props, size });
+  live.current = { props, size };
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const onWheel = (e: WheelEvent) => {
+      const { props: q, size: z } = live.current;
+      if (drag.current) return;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? z.w : 1;
+      if (e.metaKey || e.ctrlKey) {
+        e.preventDefault();
+        const next = zoomAt(q.project, q.view, Math.pow(ZOOM_KEY_WHEEL, -(e.deltaY * unit) / 100), e.offsetX, z.w);
+        if (next !== q.view) q.onView(next);
+      } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        e.preventDefault();
+        const d = (e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX) * unit;
+        const next = scrollPx(q.project, q.view, d, z.w);
+        if (next !== q.view) q.onView(next);
+      }
+    };
+    c.addEventListener("wheel", onWheel, { passive: false });
+    return () => c.removeEventListener("wheel", onWheel);
   }, []);
 
   // Redraw only when something it shows changed (p. 16).
@@ -502,6 +531,11 @@ export function Deck(props: DeckProps) {
               const { x, y } = { x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY };
               const z = zoneAt(committed, view, x, y);
               if (z.kind === "ruler" || (z.kind === "select" && z.clip === null)) props.onView({ ...view, t0: 0, pps: -1 }); // -1 asks the room to fit
+              else if ("clip" in z && z.clip) {
+                // Double-click a clip: zoom until it fills the view (p. 17).
+                const c = anyClip(committed, z.clip);
+                if (c) props.onView(fillWith(committed, view, c.start, c.length, size.w));
+              }
             }}
           />
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
@@ -511,7 +545,22 @@ export function Deck(props: DeckProps) {
           {props.magicCard?.magic && props.onMagicStep && <MagicCard clip={props.magicCard} rate={project.rate} note={props.magicNote ?? null} onStep={props.onMagicStep} />}
         </div>
       </div>
-      <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, padding: "6px 2px", minHeight: 18 }}>{hint || "Hover a clip to see what dragging does there."}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 2px", minHeight: 18 }}>
+        {(() => {
+          // The footer (p. 16): scroll slider, − Fit +, then the hint line.
+          const r = scrollRange(committed, view, size.w);
+          return (
+            <input type="range" data-testid="deck-scroll" data-guide="deck-scroll" aria-label="Scroll the timeline" min={0} max={Math.max(1, r.max)} step={1} value={Math.min(view.t0, r.max)} disabled={r.max <= 0}
+              onChange={(e) => props.onView({ ...view, t0: Math.round(Number(e.target.value)) })} style={{ width: 160, flex: "none" }} />
+          );
+        })()}
+        <div role="group" aria-label="Zoom" data-guide="deck-zoom" style={{ display: "flex", gap: 2, flex: "none" }}>
+          <button className="md-mini" aria-label="Zoom out" aria-keyshortcuts="-" onClick={() => props.onView(zoomStep(committed, view, 1 / ZOOM_BUTTON, size.w))}>−</button>
+          <button className="md-mini" aria-label="Fit the session" aria-keyshortcuts="0" onClick={() => props.onView({ ...view, t0: 0, pps: -1 })}>Fit</button>
+          <button className="md-mini" aria-label="Zoom in" aria-keyshortcuts="+" onClick={() => props.onView(zoomStep(committed, view, ZOOM_BUTTON, size.w))}>+</button>
+        </div>
+        <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
+      </div>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>
     </div>
   );

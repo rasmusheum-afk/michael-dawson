@@ -4,12 +4,11 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { anyClip, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
+import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, ShortcutSheet, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
-const ZOOM_KEY = 1.4;
 const HEIGHTS = [66, 132, 220];
 
 function deleteSelection(s: Session): void {
@@ -294,11 +293,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           break;
         case "Equal":
         case "NumpadAdd":
-          s.setView({ ...v, pps: Math.min(MAX_PPS, v.pps * ZOOM_KEY) });
+          s.setView(zoomStep(s.project, v, ZOOM_KEY, s.width));
           break;
         case "Minus":
         case "NumpadSubtract":
-          s.setView({ ...v, pps: Math.max(1, v.pps / ZOOM_KEY) });
+          s.setView(zoomStep(s.project, v, 1 / ZOOM_KEY, s.width));
           break;
         case "Digit0":
         case "Numpad0":

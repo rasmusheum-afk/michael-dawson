@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 6, lanes (built: Smart-rider, PAN+, pan and send lanes; the aux send solve and lane sets still open). **Updated:** 2026-12-08.
+**Phase:** 6, lanes (built: Smart-rider, PAN+, pan and send lanes, send compensation; lane sets still open). **Updated:** 2026-12-08.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -65,8 +65,8 @@ Read at the start of every session; update at the end. Keep it short.
   252, e2e 58. Build: `builds/michael-dawson-phase6.zip`.
 
 ## Next
-- Phase 6 leftovers: the aux send compensation solve with Lock (pp. 69–71), lane sets with
-  numbers and their overlay, lanes for module parameters.
+- Phase 6 leftovers: lane sets with numbers and their overlay, lanes for module parameters.
+  Send compensation with Lock is built (pp. 69–71, project format 10).
 - Phase 7, the master chain.
 - Owed from Phase 4 feedback, before the owner can test editing: zoom on clips and the missing
   timeline-editing options, importing files as takes of a channel, and Follow the music on real
