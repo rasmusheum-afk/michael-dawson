@@ -20,7 +20,7 @@ test("tap A for the room, add a lane, add, move, copy and delete points; undo re
   await page.keyboard.press("a");
   await expect.poll(async () => (await pts(page)).room).toBe("automation");
   await expect(page.getByTestId("lanes-empty")).toBeVisible();
-  await page.getByTestId("lane-add").selectOption({ label: "Hits" });
+  await page.getByTestId("lane-add").selectOption({ label: "Fader · Hits" });
   await expect(page.getByTestId("lane")).toHaveCount(1);
   const lane = page.getByTestId("lane-canvas");
   const b = (await lane.boundingBox())!;
@@ -76,7 +76,7 @@ test("the keyboard route: Return adds at the playhead, arrows pick and move, Del
   await page.getByTestId("import-input").setInputFiles([{ name: "Hits.wav", mimeType: "audio/wav", buffer: hitsWav(8, [0.1, 0.6, 1.1]) }]);
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
   await page.getByRole("tab", { name: "Automation" }).click();
-  await page.getByTestId("lane-add").selectOption({ label: "Hits" });
+  await page.getByTestId("lane-add").selectOption({ label: "Fader · Hits" });
   const lane = page.getByTestId("lane-canvas");
   const rate = await page.evaluate(() => (window as unknown as W).mdSession.project.rate);
   await lane.focus();

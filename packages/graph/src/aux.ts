@@ -4,7 +4,7 @@
 // the tail. Playback reads the result like a clip. The render is pure: the same project and
 // sources give the same bits.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { isRendered, projectLength, type Project, type ReverbModule, type Track } from "@md/project";
+import { isRendered, lanePoints, PAN, projectLength, type Project, type ReverbModule, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
 import { fxEnd } from "./clipfx.ts";
@@ -35,7 +35,14 @@ export function renderAux(engine: Engine, project: Project, auxId: string, sourc
       const tr = renderTrack(engine, project, t, sources, 0, total);
       try {
         chains.process(t.id, tr.l, tr.stereo ? tr.r : null);
-        engine.addChannel(l, r, tr.l, tr.r, engine.dbToGain(send.db), t.pan, tr.stereo);
+        // A send lane, when one plays, takes the send level's place; the send follows the pan,
+        // and its lane, as it is tapped after the pan.
+        const sendLane = lanePoints(t, { target: "send", aux: auxId });
+        if (sendLane.length) engine.gainLane(tr.l, tr.stereo ? tr.r : null, 0, sendLane);
+        const g = sendLane.length ? 1 : engine.dbToGain(send.db);
+        const pan = lanePoints(t, PAN);
+        if (pan.length) engine.addChannelPanLane(l, r, tr.l, tr.r, g, 0, pan, tr.stereo);
+        else engine.addChannel(l, r, tr.l, tr.r, g, t.pan, tr.stereo);
       } finally {
         freeTrack(engine, tr);
       }

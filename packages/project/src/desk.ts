@@ -127,11 +127,12 @@ export function removeChannel(p: Project, trackId: string): Edit {
   return done(bump({
     ...p,
     auxes: p.auxes.filter((a) => a.id !== trackId),
-    tracks: p.tracks.map((t) => (t.sends.some((s) => s.aux === trackId) ? { ...t, sends: t.sends.filter((s) => s.aux !== trackId) } : t)),
+    // The sends to it go, and their lanes with them.
+    tracks: p.tracks.map((t) => (t.sends.some((s) => s.aux === trackId) || t.lanes.some((l) => l.aux === trackId) ? { ...t, sends: t.sends.filter((s) => s.aux !== trackId), lanes: t.lanes.filter((l) => !(l.target === "send" && l.aux === trackId)) } : t)),
   }));
 }
 
-/** Set a channel's send to an aux; at −∞ (−80 dB) the send is removed. */
+/** Set a channel's send to an aux; at −∞ (−80 dB) the send is removed, with its lane. */
 export function setSend(p: Project, trackId: string, auxId: string, db: number): Edit {
   const bad = finite("The send level", db);
   if (bad) return refuse(bad);
@@ -140,7 +141,8 @@ export function setSend(p: Project, trackId: string, auxId: string, db: number):
   return withTrack(p, trackId, (t, aux) => {
     if (aux) return "An aux has no Send; sends go from channels to auxes.";
     const i = t.sends.findIndex((s) => s.aux === auxId);
-    if (db <= FADER_MIN_DB) return i < 0 ? t : { ...t, sends: t.sends.filter((s) => s.aux !== auxId) };
+    // At −∞ the send goes, and its lane with it, so a send added later never meets an old lane.
+    if (db <= FADER_MIN_DB) return i < 0 ? t : { ...t, sends: t.sends.filter((s) => s.aux !== auxId), lanes: t.lanes.filter((l) => !(l.target === "send" && l.aux === auxId)) };
     if (i >= 0 && t.sends[i]!.db === db) return t;
     const sends = i < 0 ? [...t.sends, { aux: auxId, db }] : t.sends.map((s) => (s.aux === auxId ? { ...s, db } : s));
     return { ...t, sends };

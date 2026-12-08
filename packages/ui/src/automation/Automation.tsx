@@ -6,7 +6,7 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addFaderLane, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addLane, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 import type { RiderView } from "../desk/Desk.tsx";
@@ -38,12 +38,51 @@ interface Row {
  *  another version of the lane (before an edit or an undo) is not used. */
 type Pick = { readonly lane: string; readonly at: readonly number[]; readonly of?: readonly LanePoint[] };
 
+/** How a lane's values sit on its height: fader and send lanes on the fader's taper in dB, a pan
+ *  lane from full left (bottom) to full right (top). */
+interface Scale {
+  pos(v: number): number;
+  at(pos: number): number;
+  text(v: number): string;
+  clamp(v: number): number;
+  round(v: number): number;
+  step: number;
+  big: number;
+  unit: string;
+}
+
+const DB_SCALE: Scale = {
+  pos: posOf,
+  at: dbAt,
+  text: (v) => `${fmtDb(v)} dB`,
+  clamp: (v) => Math.min(FADER_MAX_DB, Math.max(FADER_MIN_DB, v)),
+  round: (v) => Math.round(v * 10) / 10,
+  step: 0.5,
+  big: 3,
+  unit: "0.5 dB",
+};
+
+const PAN_SCALE: Scale = {
+  pos: (v) => (v + 1) / 2,
+  at: (x) => x * 2 - 1,
+  text: (v) => (Math.abs(v) < 0.005 ? "centre" : `${Math.round(Math.abs(v) * 100)} ${v < 0 ? "left" : "right"}`),
+  clamp: (v) => Math.min(1, Math.max(-1, v)),
+  round: (v) => Math.round(v * 100) / 100,
+  step: 0.05,
+  big: 0.25,
+  unit: "5",
+};
+
+const scaleOf = (l: Lane): Scale => (l.target === "pan" ? PAN_SCALE : DB_SCALE);
+
 function rowsOf(p: Project, filter: string): Row[] {
   const f = filter.trim().toLowerCase();
   const out: Row[] = [];
   for (const s of [...p.tracks, ...p.auxes]) {
-    for (const lane of s.lanes) {
-      const name = `Fader · ${s.name}`;
+    // Fader first, then the pan, then the sends.
+    const order = (l: Lane) => (l.target === "fader" ? 0 : l.target === "pan" ? 1 : 2);
+    for (const lane of [...s.lanes].sort((a, b) => order(a) - order(b))) {
+      const name = `${laneName(p, lane)} · ${s.name}`;
       if (!f || name.toLowerCase().includes(f)) out.push({ strip: s, lane, name });
     }
   }
@@ -107,7 +146,11 @@ export function Automation(props: AutomationProps) {
   const strips = [...p.tracks, ...p.auxes];
   // A strip whose Smart-rider is on has its ride drawn under its fader lane.
   const rides = strips.filter((st) => riderOf(st) && (!filter.trim() || `Fader · Smart-rider · ${st.name}`.toLowerCase().includes(filter.trim().toLowerCase()))).map((st) => st.id);
-  const unlaned = strips.filter((s) => !s.lanes.some((l) => l.target === "fader"));
+  // Every control that has no lane yet: each strip's fader and pan, and each channel's sends.
+  const addable = strips.flatMap((s) => {
+    const refs: LaneRef[] = [FADER, PAN, ...(p.tracks.includes(s) ? s.sends.map((x) => ({ target: "send" as const, aux: x.aux })) : [])];
+    return refs.filter((r) => !laneOf(s, r)).map((r) => ({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` }));
+  });
 
   return (
     <div ref={box} className="md-auto" data-testid="automation" style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
@@ -123,20 +166,21 @@ export function Automation(props: AutomationProps) {
         <label className="md-row">
           Add a lane
           <select
-            aria-label="Add a fader lane for a channel"
+            aria-label="Add a lane for a control"
             value={adding}
             data-testid="lane-add"
             onChange={(e) => {
-              const id = e.currentTarget.value;
+              const key = e.currentTarget.value;
               setAdding("");
-              if (!id) return;
+              if (!key) return;
+              const { strip: id, ref } = parseLaneKey(key);
               const s = strips.find((x) => x.id === id);
-              const why = props.onEdit(`Add lane · Fader · ${s?.name ?? ""}`, (q) => addFaderLane(q, id));
+              const why = props.onEdit(`Add lane · ${laneName(p, ref)} · ${s?.name ?? ""}`, (q) => addLane(q, id, ref));
               if (why) props.onSay(why, true);
             }}
           >
-            <option value="">Fader of…</option>
-            {unlaned.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value="">Control…</option>
+            {addable.map((a) => <option key={a.key} value={a.key}>{a.text}</option>)}
           </select>
         </label>
         <span className="md-hint">Click adds a point, drag moves it, drag on empty space picks points. ⌘ magnet off, ⇧ keeps time, ⌥ copies, Delete removes.</span>
@@ -145,7 +189,7 @@ export function Automation(props: AutomationProps) {
       <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
         {rows.length === 0 && rides.length === 0 ? (
           <p className="md-hint" style={{ padding: 16 }} data-testid="lanes-empty">
-            {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader in the Desk, or add a lane above."}
+            {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader or a pan in the Desk, or add a lane above."}
           </p>
         ) : (
           strips.flatMap((st) => [
@@ -233,8 +277,9 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
   const drag = useRef<{ x: number; y: number; on: number | null; moved: boolean; base: readonly LanePoint[] } | null>(null);
   const points = draft ?? pointsOf(row.lane);
   const picked = new Set(props.pick && (props.pick.of === undefined || props.pick.of === pointsOf(row.lane)) ? props.pick.at : []);
-  const y = (db: number) => 6 + (1 - posOf(db)) * (LANE_H - 12);
-  const dbOfY = (py: number) => Math.round(dbAt(1 - (py - 6) / (LANE_H - 12)) * 10) / 10;
+  const sc = scaleOf(row.lane);
+  const y = (db: number) => 6 + (1 - sc.pos(db)) * (LANE_H - 12);
+  const dbOfY = (py: number) => sc.round(sc.at(Math.min(1, Math.max(0, 1 - (py - 6) / (LANE_H - 12)))));
   const value = laneDbAt(pointsOf(row.lane), view.playhead);
   const hue = `var(--md-hue-${row.strip.hue % 8})`;
 
@@ -257,7 +302,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
       g.stroke();
     }
     g.globalAlpha = 1;
-    // 0 dB, for reference.
+    // 0 dB (or the centre), for reference.
     g.setLineDash([3, 4]);
     g.beginPath();
     g.moveTo(0, y(0) + 0.5);
@@ -319,7 +364,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     });
     return best >= 0 ? best : null;
   };
-  const clampDb = (db: number) => Math.min(FADER_MAX_DB, Math.max(FADER_MIN_DB, db));
+  const clampDb = sc.clamp;
 
   const down = (e: RPointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
@@ -346,7 +391,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     let dt = e.shiftKey ? 0 : tAt(p, view, x) - tAt(p, view, d.x);
     if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) dt = snapToEighth(p, lead.at + dt) - lead.at;
     const ddb = dbOfY(y(lead.db) + py - d.y) - lead.db;
-    const shifted = sel.map((i) => ({ at: samples(Math.max(0, d.base[i]!.at + dt)), db: clampDb(Math.round((d.base[i]!.db + ddb) * 10) / 10) }));
+    const shifted = sel.map((i) => ({ at: samples(Math.max(0, d.base[i]!.at + dt)), db: clampDb(sc.round(d.base[i]!.db + ddb)) }));
     const keep = e.altKey ? d.base : d.base.filter((_, i) => !sel.includes(i));
     setDraft([...keep, ...shifted].sort((a, b) => a.at - b.at));
   };
@@ -402,7 +447,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     } else if (e.key === "Enter") {
       own();
       const at = snapToEighth(p, view.playhead);
-      commit("Add point", [...base, { at: samples(Math.max(0, at)), db: laneDbAt(base, at) ?? 0 }]);
+      commit("Add point", [...base, { at: samples(Math.max(0, at)), db: laneDbAt(base, at) ?? controlValue(row.strip, row.lane) }]);
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey) {
       own();
       if (!base.length) return;
@@ -419,17 +464,17 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
       commit(`Move ${sel.length === 1 ? "point" : `${sel.length} points`}`, keep(base.map((q, i) => (picked.has(i) ? { ...q, at: samples(Math.max(0, q.at + dt)) } : q))));
     } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && sel.length) {
       own();
-      const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 3 : 0.5);
-      commit(`Move ${sel.length === 1 ? "point" : `${sel.length} points`}`, keep(base.map((q, i) => (picked.has(i) ? { ...q, db: clampDb(Math.round((q.db + d) * 10) / 10) } : q))));
+      const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? sc.big : sc.step);
+      commit(`Move ${sel.length === 1 ? "point" : `${sel.length} points`}`, keep(base.map((q, i) => (picked.has(i) ? { ...q, db: clampDb(sc.round(q.db + d)) } : q))));
     }
   };
 
   return (
     <div className="md-row md-lane" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid="lane">
       <div className="md-lane-head" style={{ width: COLUMN_W, borderLeft: `4px solid ${hue}` }}>
-        <b>Fader</b>
+        <b>{laneName(p, row.lane)}</b>
         <span>{row.strip.name}</span>
-        <span className="md-mono" data-testid="lane-value">{value === null ? "no points" : `${fmtDb(value)} dB`}</span>
+        <span className="md-mono" data-testid="lane-value">{value === null ? "no points" : sc.text(value)}</span>
       </div>
       <canvas
         ref={c}
@@ -437,7 +482,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
         style={{ width, height: LANE_H }}
         tabIndex={0}
         role="img"
-        aria-label={`${row.name} lane, ${points.length} point${points.length === 1 ? "" : "s"}${value === null ? "" : `, ${fmtDb(value)} dB at the playhead`}. Click or Return adds a point; arrows pick and move points; Delete removes picked points.`}
+        aria-label={`${row.name} lane, ${points.length} point${points.length === 1 ? "" : "s"}${value === null ? "" : `, ${sc.text(value)} at the playhead`}. Click or Return adds a point; arrows pick and move points, up and down by ${sc.unit}; Delete removes picked points.`}
         data-testid="lane-canvas"
         data-picked={picked.size}
         data-guide="lane"

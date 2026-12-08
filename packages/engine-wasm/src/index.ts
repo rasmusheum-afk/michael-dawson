@@ -31,6 +31,7 @@ interface Exports {
   md_add_piece(out: number, outLen: number, outStart: number, src: number, srcLen: number, sourceStart: number, start: number, length: number, gain: number, fadeIn: number, fadeOut: number, root: number): void;
   md_add_click(l: number, r: number, n: number, at: number, accent: number, rate: number): void;
   md_add_channel(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, pan: number, stereo: number): void;
+  md_add_channel_pan_lane(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, from: number, pts: number, count: number, stereo: number): void;
   md_chain_new(rate: number): number;
   md_chain_free(c: number): void;
   md_chain_truncate(c: number, n: number): void;
@@ -215,6 +216,24 @@ export class Engine {
   addChannel(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, pan: number, stereo: boolean): void {
     const n = Math.min(mixL.length, mixR.length, l.length, r.length);
     this.#x.md_add_channel(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, pan, stereo ? 1 : 0);
+  }
+
+  /** Add a channel whose pan follows a lane (points: time, pan −1 to +1), sample by sample. */
+  addChannelPanLane(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, from: number, points: readonly { readonly at: number; readonly db: number }[], stereo: boolean): void {
+    if (points.length === 0) throw new RangeError("A pan lane needs at least one point.");
+    const n = Math.min(mixL.length, mixR.length, l.length, r.length);
+    const x = this.#x;
+    const ptr = x.md_alloc_f64(points.length * 2);
+    try {
+      const v = new Float64Array(x.memory.buffer, ptr, points.length * 2);
+      points.forEach((p, i) => {
+        v[i * 2] = p.at;
+        v[i * 2 + 1] = p.db;
+      });
+      x.md_add_channel_pan_lane(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, from, ptr, points.length, stereo ? 1 : 0);
+    } finally {
+      x.md_free_f64(ptr, points.length * 2);
+    }
   }
 
   chainNew(rate: number): ChainHandle {

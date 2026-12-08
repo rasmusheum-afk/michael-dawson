@@ -15,6 +15,7 @@ import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
+import { automated } from "./automated.ts";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
 export interface WinProps extends DeskProps {
@@ -639,14 +640,16 @@ function SendBody(p: WinProps) {
   return (
     <div className="md-sends">
       {p.project.auxes.map((a, i) => {
-        const db = live?.aux === a.id ? live.db : (t.sends.find((s) => s.aux === a.id)?.db ?? FADER_MIN_DB);
-        const st = t.sends.some((s) => s.aux === a.id) ? p.renderState(sendNode(t.id, a.id)) : null;
+        const sends = t.sends.some((s) => s.aux === a.id);
+        const au = automated(p, t, { target: "send", aux: a.id }, live?.aux === a.id ? live.db : null);
+        const db = au.value;
+        const st = sends ? p.renderState(sendNode(t.id, a.id)) : null;
         return (
-          <div className="md-row" key={a.id}>
+          <div className="md-row" key={a.id} onPointerDownCapture={sends ? au.capture : undefined}>
             <span className="md-lbl" style={{ minWidth: 92 }}>A{i + 1} {a.name}</span>
             <Slider
-              className="md-hbar"
-              label={`Send to ${a.name}, ${t.name}`}
+              className={`md-hbar${au.className}`}
+              label={`Send to ${a.name}, ${t.name}${au.words}`}
               value={db}
               min={FADER_MIN_DB}
               max={FADER_MAX_DB}
@@ -656,9 +659,16 @@ function SendBody(p: WinProps) {
               fine={0.1}
               neutral={0}
               text={(x) => `${fmtDb(x)} dB`}
-              onPreview={(x) => setLive(x === null ? null : { aux: a.id, db: x })}
-              onCommit={(x) => p.onEdit(`Send · ${t.name} to ${a.name}`, (q) => setSend(q, t.id, a.id, x))}
-            ><i /></Slider>
+              onPreview={(x) => {
+                setLive(x === null ? null : { aux: a.id, db: x });
+                // Armed and playing, the move rides the send lane (heard once the aux renders).
+                if (au.riding) p.onRide(au.key, x);
+              }}
+              onCommit={(x) => { if (!au.riding) p.onEdit(`Send · ${t.name} to ${a.name}`, (q) => setSend(q, t.id, a.id, x)); }}
+            >
+              {au.ghost !== null && <b className="md-ghost-h" style={{ ["--g" as string]: String(posOf(au.ghost)) }} aria-hidden="true" />}
+              <i />
+            </Slider>
             <output className="md-val">{fmtDb(db)} dB</output>
             {st && st !== "solid" && <span className={`md-state md-${st}`}>{st === "hatched" ? "out of date" : "rendering"}</span>}
           </div>

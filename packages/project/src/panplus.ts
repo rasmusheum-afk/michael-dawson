@@ -5,6 +5,7 @@
 // on the position lane; the active pass plays.
 import { bump, done, refuse, type Edit, type OutFormat, type Place, type PlacePoint, type Position, type Project, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
+import { lanePoints, PAN } from "./lanes.ts";
 
 export const PLACE_RANGES = { az: [-180, 180], el: [-40, 90], dist: [0.3, 10] } as const;
 /** The demo's default distance (p. 71). */
@@ -36,11 +37,19 @@ export function placeOf(t: Track): Place {
   return p.linked ? { ...p.place, az: t.pan * 90 } : p.place;
 }
 
-/** The path the binaural render follows: the active pass, or the resting place from the start. */
+/** The path the binaural render follows: the active Motion pass; linked, the pan lane's angle
+ *  (pan × 90°) when one plays (p. 72: with Link on, the position lane drives the binaural angle
+ *  too); otherwise the resting place from the start. */
 export function pathOf(t: Track): readonly PlacePoint[] {
   const p = positionOf(t);
   const pass = p.active >= 0 ? p.passes[p.active] : undefined;
-  return pass && pass.length ? pass : [{ ...placeOf(t), at: samples(0) }];
+  if (pass && pass.length) return pass;
+  const rest = placeOf(t);
+  if (p.linked) {
+    const lane = lanePoints(t, PAN);
+    if (lane.length) return lane.map((q) => ({ ...rest, az: q.db * 90, at: q.at }));
+  }
+  return [{ ...rest, at: samples(0) }];
 }
 
 function withPosition(p: Project, stripId: string, change: (pos: Position, t: Track) => Position | string): Edit {

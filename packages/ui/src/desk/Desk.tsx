@@ -9,7 +9,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
-  activePoints, laneDbAt,
+  activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type Place, type PlacePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
@@ -108,13 +108,14 @@ export interface DeskProps {
   compGain(trackId: string, index: number): number;
   /** A rendered-path node's state (sends and auxes). */
   renderState(node: string): RenderState;
-  /** Automation (pp. 78–79): A is held, which faders are armed, and where playback is. */
+  /** Automation (pp. 78–79): A is held, which lanes are armed (by lane key: a strip id for its
+   *  fader, id:pan, id:send:aux), and where playback is. */
   readonly aHeld: boolean;
   readonly armed: ReadonlySet<string>;
   readonly playing: boolean;
   readonly playhead: number;
-  onArm(stripId: string): void;
-  onRide(stripId: string, db: number | null): void;
+  onArm(laneKey: string): void;
+  onRide(laneKey: string, value: number | null): void;
   onSelect(trackId: string | null): void;
   onEdit(label: string, edit: (p: Project) => Edit): void;
   /** A drag in progress: the project as it would be, so playback follows; null ends it. */
@@ -157,6 +158,9 @@ const ICON = {
 };
 
 /** Each tile's livery: hue and saturation for its plate and accent, and its pattern (the demo). */
+/** A pan in words: centre, or how far left or right out of 100. */
+export const panWords = (x: number) => (Math.abs(x) < 0.005 ? "centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
+
 const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: number; p: string; name: string }> = {
   U: { h: 215, s: 12, p: "ticks", name: "Utility" },
   reverb: { h: 172, s: 64, p: "rings", name: MODULE_NAMES.reverb },
@@ -250,6 +254,9 @@ function Strip(p: StripProps) {
   const kindName = p.aux ? "Aux" : "Channel";
   const lane = activePoints(t);
   const laneDb = laneDbAt(lane, p.playhead);
+  // The pan moves by itself along its lane during playback (pp. 78–79).
+  const panLane = lanePoints(t, PAN);
+  const panNow = laneDbAt(panLane, p.playhead) ?? t.pan;
   const armed = p.armed.has(t.id);
   const riding = armed && p.playing;
   // An automated fader moves by itself; while a hand overrides it, a ghost marks the lane.
@@ -333,6 +340,8 @@ function Strip(p: StripProps) {
       else if (key === "utility") p.onEdit(bypassLabel("Utility", !t.utility.bypass), (q) => setUtility(q, t.id, { bypass: !t.utility.bypass }));
       return;
     }
+    // Hold A and click the pan arms its lane (on pointer down) and opens nothing.
+    if (key === "pan" && p.aHeld) return;
     p.toggle(key, e.currentTarget);
   };
 
@@ -345,13 +354,20 @@ function Strip(p: StripProps) {
     return (
       <button
         key={key}
-        className={`md-mod md-lv md-p-${l.p}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
+        className={`md-mod md-lv md-p-${l.p}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
         style={{ ["--h" as string]: l.h, ["--s" as string]: l.s, transform: dy ? `translateY(${dy}px)` : undefined }}
         data-module={m ? m.id : undefined}
         data-guide={`tile:${kind}`}
         aria-label={`${name}, ${t.name}`}
         aria-pressed={p.isOpen(key)}
         title={`${l.name}: click opens, ⌥-click bypasses${m ? ", Delete removes, drag moves" : ""}${m || key === "utility" || key === "pan" ? ", ⌥-drag onto another strip copies its settings, ⌘C copies" : ""}`}
+        onPointerDownCapture={key === "pan" ? (e) => {
+          // Hold A and click the pan: create its lane and arm it.
+          if (!p.aHeld) return;
+          e.stopPropagation();
+          e.preventDefault();
+          p.onArm(laneKey(t.id, PAN));
+        } : undefined}
         onPointerDown={tileDown(key, m)}
         onPointerMove={tileMove}
         onPointerUp={tileUp(key, m)}
@@ -402,7 +418,7 @@ function Strip(p: StripProps) {
         </div>
         <div className="md-grow" />
         {!p.aux && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `${t.sends.length} send${t.sends.length > 1 ? "s" : ""}`, sendState(p, t))}
-        {tile("pan", "pan", null, false, t.pan === 0 ? "centre" : `${Math.round(Math.abs(t.pan) * 100)} ${t.pan < 0 ? "left" : "right"}`)}
+        {tile("pan", "pan", null, false, panWords(panNow) + (panLane.length ? ", automated" : "") + (p.armed.has(laneKey(t.id, PAN)) ? ", armed" : ""))}
       </div>
       <div className="md-fbox">
         <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>

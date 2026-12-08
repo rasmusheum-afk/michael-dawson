@@ -214,7 +214,9 @@ function point(v: unknown): LanePoint {
 
 function lane(v: unknown): Lane {
   const o = obj(v, "A lane");
-  return { id: str(o.id, "A lane id"), target: oneOf(o.target, ["fader"] as const, "A lane target"), passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass") };
+  const target = oneOf(o.target, ["fader", "pan", "send"] as const, "A lane target");
+  const aux = target === "send" ? { aux: str(o.aux, "A send lane's aux") } : {};
+  return { id: str(o.id, "A lane id"), target, ...aux, passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass") };
 }
 
 function track(v: unknown): Track {
@@ -310,6 +312,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 9 adds pan and send lanes; nothing older changes. */
+function from8(o: Obj): Obj {
+  return { ...o, format: 9 };
+}
+
 /** Format 8 adds the global format and PAN+'s position; nothing older changes. */
 function from7(o: Obj): Obj {
   return { ...o, format: 8 };
@@ -320,7 +327,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {
@@ -352,6 +359,8 @@ export function parseProject(v: unknown): Parsed<Project> {
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),
     };
+    // A send lane belongs to a send that is there.
+    for (const t of project.tracks) for (const l of t.lanes) if (l.target === "send" && !t.sends.some((x) => x.aux === l.aux)) throw new Bad("A send lane has no send to its aux.");
     return { ok: true, value: project, migrated };
   } catch (err) {
     if (err instanceof Bad) return { ok: false, reason: `The project file is damaged: ${err.message} Nothing was opened.` };

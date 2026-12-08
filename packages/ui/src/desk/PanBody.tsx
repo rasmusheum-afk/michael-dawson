@@ -8,10 +8,11 @@
 // azimuth pan, and the window says so.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  beatAt, beatTime, DEFAULT_DIST, formatOf, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked,
+  beatAt, beatTime, DEFAULT_DIST, formatOf, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked, PAN,
   type OutFormat, type Place, type PlacePoint,
 } from "@md/project";
 import { Slider } from "./Slider.tsx";
+import { automated } from "./automated.ts";
 import { paintSetup, type WinProps } from "./windows.tsx";
 
 const FORMATS: readonly { key: OutFormat; name: string; what: string }[] = [
@@ -88,28 +89,39 @@ export function PanPlusBody(p: WinProps) {
 function StereoPan(p: WinProps) {
   const t = p.track;
   const [live, setLive] = useState<number | null>(null);
-  const v = live ?? t.pan;
-  const text = (x: number) => (Math.abs(x) < 0.005 ? "Centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
+  const a = automated(p, t, PAN, live);
+  const v = a.value;
   return (
-    <div className="md-row">
+    <div className="md-row" onPointerDownCapture={a.capture}>
       <span className="md-lbl">Pan</span>
       <Slider
-        className="md-hbar md-centred"
-        label={`Pan, ${t.name}`}
+        className={`md-hbar md-centred${a.className}`}
+        label={`Pan, ${t.name}${a.words}`}
         value={v}
         min={-1}
         max={1}
         step={0.05}
         fine={0.01}
         neutral={0}
-        text={text}
-        onPreview={(x) => { setLive(x); if (x === null) p.onPreview(null); else { const r = setPan(p.project, t.id, x); if (r.ok) p.onPreview(r.project); } }}
-        onCommit={(x) => p.onEdit(`Pan · ${t.name}`, (q) => setPan(q, t.id, x))}
-      ><i /></Slider>
-      <output className="md-val">{text(v)}</output>
+        text={panText}
+        onPreview={(x) => {
+          setLive(x);
+          // Armed and playing, the move rides the pan lane; letting go glides back to it.
+          if (a.riding) return p.onRide(a.key, x);
+          if (x === null) p.onPreview(null);
+          else { const r = setPan(p.project, t.id, x); if (r.ok) p.onPreview(r.project); }
+        }}
+        onCommit={(x) => { if (!a.riding) p.onEdit(`Pan · ${t.name}`, (q) => setPan(q, t.id, x)); }}
+      >
+        {a.ghost !== null && <b className="md-ghost-h" style={{ ["--g" as string]: String((a.ghost + 1) / 2) }} aria-hidden="true" />}
+        <i />
+      </Slider>
+      <output className="md-val">{panText(v)}</output>
     </div>
   );
 }
+
+const panText = (x: number) => (Math.abs(x) < 0.005 ? "Centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
 
 function Binaural(p: WinProps & { view: ReturnType<NonNullable<WinProps["panView"]>> | null }) {
   const t = p.track;

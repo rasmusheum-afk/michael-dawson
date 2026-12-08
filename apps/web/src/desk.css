@@ -239,3 +239,11 @@
 .md-vbar i { position: absolute; left: 50%; bottom: calc(var(--p) * 100%); width: 18px; height: 12px; margin: 0 0 -6px -9px; border-radius: 4px; background: var(--md-knob); border: 1px solid var(--md-knob-edge); }
 .md-pan select { background: var(--md-surface-2); color: var(--md-text); border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 6px; font: inherit; }
 .md-pan select:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+/* Automated controls in windows (pp. 78–79): a ring on the knob, red while armed, and a ghost
+   marking the lane's value while the hand overrides it. */
+.md-hbar.md-automated i { box-shadow: 0 0 0 2px var(--md-blue); }
+.md-hbar.md-armed i { box-shadow: 0 0 0 2px var(--md-red); }
+.md-ghost-h { position: absolute; top: 50%; left: calc(var(--g) * 100%); width: 4px; height: 20px; margin: -10px 0 0 -2px; border-radius: 2px; border: 1px dashed var(--md-blue); pointer-events: none; }
+/* On a tile the open window already has the blue ring, so automation is a dashed outline. */
+.md-mod.md-automated { outline: 2px dashed var(--md-blue); outline-offset: 2px; }
+.md-mod.md-armed { outline: 2px solid var(--md-red); outline-offset: 2px; }

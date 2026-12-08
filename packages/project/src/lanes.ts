@@ -1,19 +1,77 @@
-// Ridden lanes (docs/spec/modules/automation.md; draft pp. 78–79). Phase 3 builds one: the
-// fader. Hold A and click the fader to create and arm its lane; move the fader while playing to
+// Ridden lanes (docs/spec/modules/automation.md; draft pp. 78–79): the fader, the pan and each
+// send. Hold A and click the control to create and arm its lane; move the fader while playing to
 // ride it; when you stop, the pass becomes points, Detail sets how many to keep, Return keeps it
 // as one step on that channel and Esc discards it. Each kept pass is a take on the lane.
 import { FADER_MAX_DB, FADER_MIN_DB, findStrip, gainToDb } from "./desk.ts";
-import { bump, done, refuse, takeId, type Edit, type Lane, type LanePoint, type Project, type Track } from "./model.ts";
+import { bump, done, refuse, takeId, type Edit, type Lane, type LanePoint, type LaneTarget, type Project, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
-export function faderLane(t: Track): Lane | null {
-  return t.lanes.find((l) => l.target === "fader") ?? null;
+/** Which control a lane drives: the target, and for a send its aux. */
+export interface LaneRef {
+  readonly target: LaneTarget;
+  readonly aux?: string;
 }
 
-/** The points that play: the active pass, or none. */
-export function activePoints(t: Track): readonly LanePoint[] {
-  const l = faderLane(t);
+export const FADER: LaneRef = { target: "fader" };
+export const PAN: LaneRef = { target: "pan" };
+
+/** A lane's key among a strip's controls: the strip id for its fader (so arming a fader is as
+ *  before), `id:pan` for its pan and `id:send:aux` for a send. */
+export function laneKey(stripId: string, ref: LaneRef): string {
+  return ref.target === "fader" ? stripId : ref.target === "pan" ? `${stripId}:pan` : `${stripId}:send:${ref.aux ?? ""}`;
+}
+
+export function parseLaneKey(key: string): { strip: string; ref: LaneRef } {
+  const [strip, kind, aux] = key.split(":");
+  if (kind === "pan") return { strip: strip!, ref: PAN };
+  if (kind === "send") return { strip: strip!, ref: { target: "send", aux: aux ?? "" } };
+  return { strip: strip!, ref: FADER };
+}
+
+const same = (l: Lane, ref: LaneRef) => l.target === ref.target && (ref.target !== "send" || l.aux === ref.aux);
+
+export function laneOf(t: Track, ref: LaneRef): Lane | null {
+  return t.lanes.find((l) => same(l, ref)) ?? null;
+}
+
+export function faderLane(t: Track): Lane | null {
+  return laneOf(t, FADER);
+}
+
+/** The points of a lane that play: its active pass, or none. */
+export function lanePoints(t: Track, ref: LaneRef): readonly LanePoint[] {
+  const l = laneOf(t, ref);
   return l && l.active >= 0 ? (l.passes[l.active] ?? []) : [];
+}
+
+/** The fader lane's points that play. */
+export function activePoints(t: Track): readonly LanePoint[] {
+  return lanePoints(t, FADER);
+}
+
+/** A lane's range and unit. */
+export function laneRange(ref: LaneRef): { readonly min: number; readonly max: number } {
+  return ref.target === "pan" ? { min: -1, max: 1 } : { min: FADER_MIN_DB, max: FADER_MAX_DB };
+}
+
+/** The lane's name: Fader, Pan, or Send to the aux's name. */
+export function laneName(p: Project, ref: LaneRef): string {
+  if (ref.target === "fader") return "Fader";
+  if (ref.target === "pan") return "Pan";
+  return `Send to ${p.auxes.find((a) => a.id === ref.aux)?.name ?? "aux"}`;
+}
+
+/** The control's own value when no lane plays: fader dB, pan, or the send's dB. */
+export function controlValue(t: Track, ref: LaneRef): number {
+  if (ref.target === "fader") return gainToDb(t.gain);
+  if (ref.target === "pan") return t.pan;
+  return t.sends.find((s) => s.aux === ref.aux)?.db ?? FADER_MIN_DB;
+}
+
+function outOfRange(ref: LaneRef, v: number): string | null {
+  const r = laneRange(ref);
+  if (v >= r.min && v <= r.max) return null;
+  return ref.target === "pan" ? "A pan point goes from full left (−100) to full right (+100)." : `A ${ref.target === "send" ? "send" : "fader"} point goes from −∞ to +${r.max} dB.`;
 }
 
 /** The lane's value at a time: straight lines in dB between points, flat beyond the ends.
@@ -33,14 +91,23 @@ function replaceStripTrack(p: Project, next: Track): Project {
   return { ...p, tracks: p.tracks.map((t) => (t.id === next.id ? next : t)), auxes: p.auxes.map((a) => (a.id === next.id ? next : a)) };
 }
 
-/** Create the strip's fader lane (hold A and click the fader). One step. */
-export function addFaderLane(p: Project, trackId: string): Edit {
+/** Create a control's lane (hold A and click the control). One step. */
+export function addLane(p: Project, trackId: string, ref: LaneRef): Edit {
   const f = findStrip(p, trackId);
   if (!f) return refuse("That strip is no longer in the project.");
-  if (faderLane(f.strip)) return refuse("This fader already has a lane.");
+  if (ref.target === "send") {
+    if (f.aux) return refuse("An aux has no sends to automate.");
+    if (!f.strip.sends.some((s) => s.aux === ref.aux)) return refuse("This channel does not send to that aux. Add the send first.");
+  }
+  if (laneOf(f.strip, ref)) return refuse(`This ${laneName(p, ref).toLowerCase()} already has a lane.`);
   const [id, q] = takeId(p, "l");
-  const lane: Lane = { id, target: "fader", passes: [], active: -1 };
+  const lane: Lane = ref.target === "send" ? { id, target: "send", aux: ref.aux!, passes: [], active: -1 } : { id, target: ref.target, passes: [], active: -1 };
   return done(bump(replaceStripTrack(q, { ...f.strip, lanes: [...f.strip.lanes, lane] })), id);
+}
+
+/** Create the strip's fader lane (hold A and click the fader). One step. */
+export function addFaderLane(p: Project, trackId: string): Edit {
+  return addLane(p, trackId, FADER);
 }
 
 /** One span of a ride: the points recorded while the hand was on the fader. */
@@ -50,6 +117,9 @@ export interface RideSpan {
 
 /** How many points Detail keeps: the largest error, in dB, a dropped point may leave. */
 export const DETAIL_TOLERANCE_DB = { low: 1.5, medium: 0.5, high: 0.1 } as const;
+/** The same for a pan lane, in pan units (−1 to +1): 1 dB of fader is taken as 1/30 of the pan's
+ *  travel (docs/spec/gaps.md). */
+export const DETAIL_TOLERANCE_PAN = { low: 0.05, medium: 0.0167, high: 0.0033 } as const;
 export type Detail = keyof typeof DETAIL_TOLERANCE_DB;
 
 /** Thin points by the largest-error rule (Ramer–Douglas–Peucker on dB over time). */
@@ -82,21 +152,25 @@ export const GLIDE_MS = 100;
 
 /** Keep a ride as a new pass on the fader lane: the earlier pass outside the ridden spans, the
  *  ridden points inside them. One step on that channel only. */
-export function keepRide(p: Project, trackId: string, spans: readonly RideSpan[], detail: Detail = "medium"): Edit {
+export function keepRide(p: Project, trackId: string, spans: readonly RideSpan[], detail: Detail = "medium", ref: LaneRef = FADER): Edit {
   const f = findStrip(p, trackId);
   if (!f) return refuse("That strip is no longer in the project.");
-  const lane = faderLane(f.strip);
-  if (!lane) return refuse("Hold A and click the fader first, to give it a lane.");
+  const lane = laneOf(f.strip, ref);
+  const what = laneName(p, ref).toLowerCase();
+  if (!lane) return refuse(`Hold A and click the ${what} first, to give it a lane.`);
+  if (ref.target === "send" && !f.strip.sends.some((s) => s.aux === ref.aux)) return refuse("That send is gone, so the ride has nowhere to go.");
   const ridden = spans.filter((s) => s.points.length > 0);
-  if (ridden.length === 0) return refuse("Nothing was ridden: move the armed fader while playing.");
+  if (ridden.length === 0) return refuse(`Nothing was ridden: move the armed ${what} while playing.`);
   for (const s of ridden) {
     for (const pt of s.points) {
       if (!Number.isSafeInteger(pt.at) || pt.at < 0) return refuse("A ridden point must sit at a whole sample from zero.");
-      if (!(pt.db >= FADER_MIN_DB && pt.db <= FADER_MAX_DB)) return refuse(`A fader point goes from −∞ to +${FADER_MAX_DB} dB.`);
+      const why = outOfRange(ref, pt.db);
+      if (why) return refuse(why);
     }
   }
-  const old = activePoints(f.strip);
-  const base = (at: number) => laneDbAt(old, at) ?? gainToDb(f.strip.gain);
+  const old = lanePoints(f.strip, ref);
+  const base = (at: number) => laneDbAt(old, at) ?? controlValue(f.strip, ref);
+  const tolerance = ref.target === "pan" ? DETAIL_TOLERANCE_PAN[detail] : DETAIL_TOLERANCE_DB[detail];
   const glide = Math.round((GLIDE_MS / 1000) * p.rate);
   const sorted = [...ridden].sort((a, b) => a.points[0]!.at - b.points[0]!.at);
   const out: LanePoint[] = [];
@@ -112,7 +186,7 @@ export function keepRide(p: Project, trackId: string, spans: readonly RideSpan[]
     const end = s.points[s.points.length - 1]!.at;
     for (const pt of old) if (pt.at >= cursor && pt.at < start) pushPt(pt.at, pt.db);
     pushPt(start - 1, base(start - 1));
-    for (const pt of thin(s.points, DETAIL_TOLERANCE_DB[detail])) pushPt(pt.at, pt.db);
+    for (const pt of thin(s.points, tolerance)) pushPt(pt.at, pt.db);
     pushPt(end + glide, base(end + glide));
     cursor = end + glide + 1;
   }
@@ -131,7 +205,8 @@ export function setLanePoints(p: Project, stripId: string, laneId: string, point
   if (!lane) return refuse("That lane is no longer on this strip.");
   for (const q of points) {
     if (!Number.isSafeInteger(q.at) || q.at < 0) return refuse("A point sits at a whole sample, at the start or later.");
-    if (!(q.db >= FADER_MIN_DB && q.db <= FADER_MAX_DB)) return refuse(`A fader point goes from ${FADER_MIN_DB} to +${FADER_MAX_DB} dB.`);
+    const why = outOfRange(lane, q.db);
+    if (why) return refuse(why);
   }
   const byTime = new Map<number, LanePoint>();
   for (const q of points) byTime.set(q.at, { at: samples(q.at), db: q.db });

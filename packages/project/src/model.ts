@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 8;
+export const PROJECT_FORMAT = 9;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -231,17 +231,23 @@ export interface Send {
   readonly db: number;
 }
 
-/** One point of a lane: a value at a project time (ridden lanes are anchored to project time). */
+/** One point of a lane: a value at a project time (ridden lanes are anchored to project time).
+ *  `db` holds the lane's value in its own unit: dB for fader and send lanes, −1 (left) to +1
+ *  (right) for a pan lane. */
 export interface LanePoint {
   readonly at: Samples;
   readonly db: number;
 }
 
-/** A ridden lane (pp. 78–79; Phase 3: the fader). Each kept pass is a take on the lane; the
- *  active one plays. */
+/** What a lane drives: the fader, the pan, or the send to one aux. */
+export type LaneTarget = "fader" | "pan" | "send";
+
+/** A ridden lane (pp. 78–79). Each kept pass is a take on the lane; the active one plays. */
 export interface Lane {
   readonly id: string;
-  readonly target: "fader";
+  readonly target: LaneTarget;
+  /** A send lane's aux. */
+  readonly aux?: string;
   readonly passes: readonly (readonly LanePoint[])[];
   /** Index of the pass that plays; −1 before the first pass. */
   readonly active: number;

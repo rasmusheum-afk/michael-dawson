@@ -1,8 +1,10 @@
 // The Deck's canvas painter (draft pp. 16–18). Colours are read from CSS variables on every
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
+import { laneName } from "@md/project";
+import { posOf } from "../desk/taper.ts";
 import { clipEnd, effectsOf, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
-import { barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { bandH, LANE_BAND_H, barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
 
 export interface Palette {
@@ -99,6 +101,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.fillRect(0, y + h - 1, width, 1);
   }
   const rowsBottom = rowY(p, v, p.tracks.length);
+  paintBands(g, d);
 
   // Grid lines, full height from the ruler down.
   for (const l of gridLines(p, v.pps, v.t0, t1)) {
@@ -511,5 +514,51 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.lineTo(px, 8);
     g.closePath();
     g.fill();
+  }
+}
+
+/** The lanes shown beneath a channel (p. 79): each active pass drawn on its own band, fader and
+ *  send lanes on the fader's taper, a pan lane from left (bottom) to right (top). Editing is in
+ *  the Automation room. */
+function paintBands(g: CanvasRenderingContext2D, d: PaintInput): void {
+  const { project: p, view: v, width, palette: c } = d;
+  for (let i = 0; i < p.tracks.length; i++) {
+    const bh = bandH(p, v, i);
+    if (!bh) continue;
+    const t = p.tracks[i]!;
+    const top = rowY(p, v, i) + rowH(p, v, i);
+    g.fillStyle = c.bg;
+    g.fillRect(0, top, width, bh);
+    g.font = "10px ui-monospace, 'DM Mono', monospace";
+    g.textBaseline = "top";
+    if (t.lanes.length === 0) {
+      g.fillStyle = c.text3;
+      g.fillText(`${t.name}: no lanes yet. Hold A and click a control to give it one.`, 8, top + 10);
+    }
+    t.lanes.forEach((lane, k) => {
+      const y0 = top + k * LANE_BAND_H;
+      const pos = (x: number) => (lane.target === "pan" ? (x + 1) / 2 : posOf(x));
+      const y = (x: number) => y0 + 4 + (1 - pos(x)) * (LANE_BAND_H - 8);
+      g.fillStyle = c.line;
+      g.fillRect(0, y0 + LANE_BAND_H - 1, width, 1);
+      const pts = lane.active >= 0 ? (lane.passes[lane.active] ?? []) : [];
+      g.strokeStyle = c.hues[t.hue % c.hues.length] ?? c.select;
+      g.lineWidth = 1.5;
+      if (pts.length) {
+        g.beginPath();
+        g.moveTo(0, y(pts[0]!.db));
+        for (const q of pts) g.lineTo(xOf(p, v, q.at), y(q.db));
+        g.lineTo(width, y(pts[pts.length - 1]!.db));
+        g.stroke();
+        g.fillStyle = g.strokeStyle;
+        for (const q of pts) {
+          const x = xOf(p, v, q.at);
+          if (x < -4 || x > width + 4) continue;
+          g.fillRect(x - 2, y(q.db) - 2, 4, 4);
+        }
+      }
+      g.fillStyle = c.text2;
+      g.fillText(`${laneName(p, lane)}${pts.length ? "" : " · no points"}`, 8, y0 + 3);
+    });
   }
 }

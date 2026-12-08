@@ -3,7 +3,7 @@
 // and its aux's settings, because the send is measured against the aux (p. 69), so changing a
 // shared aux marks every channel that feeds it out of date. The graph is rebuilt from the project
 // on each change; a node whose key did not change keeps its state.
-import { effectsOf, isRendered, projectLength, type Project, type Track } from "@md/project";
+import { effectsOf, isRendered, lanePoints, PAN, projectLength, type Project, type Track } from "@md/project";
 import { RenderGraph, type RenderState } from "./graph.ts";
 import { clipFxKey } from "./clipfx.ts";
 import { rideKey } from "./ride.ts";
@@ -24,7 +24,8 @@ function channelRecipe(p: Project, t: Track): unknown {
   const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
   // Each clip's and take's effects, a set's included, so a set edit marks what the channel feeds.
   const fx = [...t.clips, ...t.takes].map((c) => effectsOf(p, c));
-  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, mute: t.mute };
+  // The pan and its lane reach the sends (tapped after the pan); the fader's lane does not.
+  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: lanePoints(t, PAN), mute: t.mute };
 }
 
 export class ProjectGraph {
@@ -64,7 +65,9 @@ export class ProjectGraph {
         const s = t.sends.find((x) => x.aux === a.id);
         if (!s) continue;
         const id = sendNode(t.id, a.id);
-        g.add({ id, recipe: { db: s.db }, upstream: [chNode(t.id), auxCfgNode(a.id)] });
+        // A send lane, when it plays, takes the level's place, so the level is then not read.
+        const lane = lanePoints(t, { target: "send", aux: a.id });
+        g.add({ id, recipe: lane.length ? { lane } : { db: s.db }, upstream: [chNode(t.id), auxCfgNode(a.id)] });
         sends.push(id);
       }
       g.add({ id: auxNode(a.id), recipe: { aux: a.id, length: projectLength(p) }, upstream: [auxCfgNode(a.id), ...sends] });

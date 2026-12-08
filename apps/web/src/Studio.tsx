@@ -3,7 +3,7 @@
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { anyClip, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
+import { anyClip, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
 import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
@@ -410,6 +410,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           />
         ) : (
         <Deck
+          aHeld={s.aHeld}
+          onToggleLanes={(id) => s.toggleLanes(id)}
           project={p}
           view={s.view}
           peaks={s.peaks}
@@ -555,7 +557,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         )}
         {s.pendingRide && (
           <div className="md-context md-glass" role="toolbar" aria-label="Ride" data-testid="ride-strip">
-            <span>Ride on Fader · {[...p.tracks, ...p.auxes].find((t) => t.id === s.pendingRide!.strip)?.name}</span>
+            <span>Ride on {laneName(p, parseLaneKey(s.pendingRide.key).ref)} · {[...p.tracks, ...p.auxes].find((t) => t.id === s.pendingRide!.strip)?.name}</span>
             <span className="md-lbl">Detail</span>
             {(["low", "medium", "high"] as const).map((d) => (
               <button key={d} className="md-wb" aria-pressed={s.detail === d} onClick={() => s.setDetail(d)}>{d[0]!.toUpperCase() + d.slice(1)}</button>

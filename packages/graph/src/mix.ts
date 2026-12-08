@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, formatOf, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { activePoints, lanePoints, PAN, formatOf, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
@@ -131,6 +131,12 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
   const format = formatOf(project);
+  // A pan lane, when one plays, takes the pan's place, sample by sample (pp. 78–79).
+  const add = (ml: EngineBuffer, mr: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, strip: Track, stereo: boolean) => {
+    const pan = lanePoints(strip, PAN);
+    if (pan.length) engine.addChannelPanLane(ml, mr, l, r, gain, from, pan, stereo);
+    else engine.addChannel(ml, mr, l, r, gain, strip.pan, stereo);
+  };
   try {
     const heard = new Set(audible(project).map((t) => t.id));
     for (const track of project.tracks) {
@@ -155,8 +161,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
             engine.write(rl, engine.read(t.l));
             if (t.stereo) engine.write(rr, engine.read(t.r));
             engine.gainLane(rl, t.stereo ? rr : null, from, ride);
-            engine.addChannel(mixL, mixR, t.l, t.r, gain, track.pan, t.stereo);
-            engine.addChannel(mixL, mixR, rl, rr, -gain, track.pan, t.stereo);
+            add(mixL, mixR, t.l, t.r, gain, track, t.stereo);
+            add(mixL, mixR, rl, rr, -gain, track, t.stereo);
           } finally {
             engine.free(rl);
             if (t.stereo) engine.free(rr);
@@ -197,7 +203,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           continue;
         }
         if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
-        engine.addChannel(mixL, mixR, t.l, t.r, gain, track.pan, t.stereo);
+        add(mixL, mixR, t.l, t.r, gain, track, t.stereo);
         if (options.peaks) {
           const pl = peakOf(engine, t.l, gain);
           options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
@@ -221,7 +227,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         const lane = activePoints(aux);
         const gain = lane.length ? 1 : aux.gain;
         if (lane.length) engine.gainLane(l, r, from, lane);
-        engine.addChannel(mixL, mixR, l, r, gain, aux.pan, true);
+        add(mixL, mixR, l, r, gain, aux, true);
         if (options.peaks) options.peaks.set(aux.id, [peakOf(engine, l, gain), peakOf(engine, r, gain)]);
       } finally {
         engine.free(l);

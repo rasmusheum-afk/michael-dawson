@@ -4,7 +4,7 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { anyClip, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { BEATS_PER_BAR, COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { bandH, BEATS_PER_BAR, COLUMN_W, RULER_H, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
@@ -12,6 +12,9 @@ import { ctxChips, ctxTarget } from "./context.ts";
 import { MagicCard } from "./MagicCard.tsx";
 
 export interface DeckProps {
+  /** A is held: a click on a channel shows or hides its lanes beneath it (p. 79). */
+  readonly aHeld?: boolean;
+  onToggleLanes?(trackId: string): void;
   readonly project: Project;
   readonly view: DeckView;
   readonly peaks: ReadonlyMap<string, Float32Array>;
@@ -460,13 +463,16 @@ export function Deck(props: DeckProps) {
               data-testid={`channel-${i}`}
               data-guide="channel-header"
               aria-label={`Channel ${t.name}`}
-              onClick={() => props.onView({ ...view, selectedTrack: t.id })}
-              style={{ position: "absolute", top: rowY(project, shown, i), height: rowH(project, shown, i) ?? ROW_H, left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", padding: "6px 6px 0 8px", boxSizing: "border-box" }}
+              onClick={() => (props.aHeld && props.onToggleLanes ? props.onToggleLanes(t.id) : props.onView({ ...view, selectedTrack: t.id }))}
+              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
                 <button className="md-mini" data-guide="mute" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { mute: !t.mute }); }}>M</button>
                 <button className="md-mini" data-guide="solo" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { solo: !t.solo }); }}>S</button>
+                {props.onToggleLanes && (
+                  <button className="md-mini" data-guide="lanes-toggle" aria-pressed={!!view.lanesShown?.includes(t.id)} aria-label={`Show lanes of ${t.name}`} title="Lanes beneath the channel (or hold A and click the channel)" onClick={(e) => { e.stopPropagation(); props.onToggleLanes!(t.id); }}>A</button>
+                )}
                 {props.onArmRecord && (
                   <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
                 )}

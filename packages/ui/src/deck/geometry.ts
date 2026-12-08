@@ -31,27 +31,41 @@ export interface DeckView {
   readonly playhead: number;
   /** The set tier shown and picked in, 1 to 9 (p. 33). View state: never part of a snapshot. */
   readonly tier: number;
+  /** Channels whose lanes show beneath them (hold A and click the channel; p. 79). View state. */
+  readonly lanesShown?: readonly string[];
 }
 
-export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0, tier: 1 };
+export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0, tier: 1, lanesShown: [] };
 
 export function rowH(p: Project, v: DeckView, i: number): number {
   const id = p.tracks[i]?.id;
   return id === undefined ? ROW_H : (v.heights[id] ?? ROW_H);
 }
 
+/** Each lane shown beneath a channel takes this much height. */
+export const LANE_BAND_H = 34;
+
+/** The height of the lanes shown beneath channel i (0 when hidden); one band saying there are
+ *  none when the channel has no lane. */
+export function bandH(p: Project, v: DeckView, i: number): number {
+  const t = p.tracks[i];
+  if (!t || !v.lanesShown?.includes(t.id)) return 0;
+  return Math.max(1, t.lanes.length) * LANE_BAND_H;
+}
+
 export function rowY(p: Project, v: DeckView, i: number): number {
   let y = TOP_H;
-  for (let k = 0; k < i; k++) y += rowH(p, v, k);
+  for (let k = 0; k < i; k++) y += rowH(p, v, k) + bandH(p, v, k);
   return y;
 }
 
-/** Which channel row is at y, or -1 above the rows or below the last one. */
+/** Which channel row is at y, or -1 above the rows, in a lanes band or below the last one. */
 export function rowAt(p: Project, v: DeckView, y: number): number {
   if (y < TOP_H) return -1;
   for (let i = 0; i < p.tracks.length; i++) {
     const top = rowY(p, v, i);
     if (y < top + rowH(p, v, i)) return i;
+    if (y < top + rowH(p, v, i) + bandH(p, v, i)) return -1;
   }
   return -1;
 }

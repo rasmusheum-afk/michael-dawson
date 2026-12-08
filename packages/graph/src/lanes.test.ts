@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addFaderLane, addSource, addTrack, createProject, History, keepRide, laneDbAt, placeClip, thin, type Edit, type LanePoint, type Project } from "@md/project";
+import { addAux, addLane, DETAIL_TOLERANCE_PAN, lanePoints, PAN, pathOf, setLanePoints, setPan, setSend, addFaderLane, addSource, addTrack, createProject, History, keepRide, laneDbAt, placeClip, thin, type Edit, type LanePoint, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
+import { renderAux } from "./aux.ts";
+import { auxNode, ProjectGraph, sendNode } from "./project-graph.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -75,5 +77,66 @@ describe("the ridden fader lane", () => {
     expect(whole.l[5_000]).toBeCloseTo(flat.l[5_000]!, 6);
     const b = flat.l[30_000]! / 2; // B alone
     expect((whole.l[30_000]! - b) / b).toBeCloseTo(0.1, 4);
+  });
+});
+
+describe("pan and send lanes", () => {
+  it("a pan lane held still renders the same bits as that pan, and moves the sound between its points", () => {
+    const { p, ids, sources } = setup();
+    const lane = addLane(p, ids[0]!, PAN);
+    let q = ok(lane);
+    q = ok(setLanePoints(q, ids[0]!, lane.ok ? lane.id! : "", [pt(0, -0.6), pt(48_000, -0.6), pt(72_000, 0.6)]));
+    const fixed = ok(setPan(p, ids[0]!, -0.6));
+    const a = renderMix(engine, q, sources, 0, 24_000);
+    const b = renderMix(engine, fixed, sources, 0, 24_000);
+    expect(engine.hash(a.l)).toBe(engine.hash(b.l));
+    expect(engine.hash(a.r)).toBe(engine.hash(b.r));
+    // At the lane's end the channel leans right (channel B stays centred).
+    const late = renderMix(engine, q, sources, 80_000, 4_800);
+    expect(late.r[100]!).toBeGreaterThan(late.l[100]! * 1.2);
+    // A pan point out of range is refused, changing nothing.
+    expect(setLanePoints(q, ids[0]!, lane.ok ? lane.id! : "", [pt(0, 1.5)]).ok).toBe(false);
+  });
+
+  it("a ridden pan is a take on the pan lane, thinned in pan units, gliding back to the pan", () => {
+    const { p, ids } = setup();
+    let q = ok(addLane(p, ids[0]!, PAN));
+    const ride = Array.from({ length: 50 }, (_, i) => pt(24_000 + i * 480, Math.sin(i / 8)));
+    q = ok(keepRide(q, ids[0]!, [{ points: ride }], "medium", PAN));
+    const pts = lanePoints(q.tracks[0]!, PAN);
+    expect(pts.length).toBeLessThan(ride.length);
+    expect(pts[0]).toEqual(pt(23_999, 0));
+    expect(pts[pts.length - 1]).toEqual(pt(24_000 + 49 * 480 + 4_800, 0));
+    for (const x of ride) expect(Math.abs(x.db - lerp(pts, x.at))).toBeLessThanOrEqual(DETAIL_TOLERANCE_PAN.medium + 1e-9);
+    // Linked, the binaural angle follows the pan lane.
+    expect(pathOf(q.tracks[0]!).map((x) => x.az)).toEqual(pts.map((x) => x.db * 90));
+  });
+
+  it("a send lane plays in the aux render and marks only that send out of date; a fader lane marks none", () => {
+    const { p, ids, sources } = setup();
+    const aux = addAux(p);
+    let q = ok(aux);
+    const auxId = aux.ok ? aux.id! : "";
+    q = ok(setSend(q, ids[0]!, auxId, 0));
+    expect(addLane(q, ids[1]!, { target: "send", aux: auxId }).ok).toBe(false); // B does not send
+    const g = new ProjectGraph(engine.version);
+    g.sync(q);
+    g.rendered(auxId, g.key(auxNode(auxId)));
+    const faded = ok(addFaderLane(q, ids[0]!));
+    const fl = faded.tracks[0]!.lanes[0]!.id;
+    const fader = ok(setLanePoints(faded, ids[0]!, fl, [pt(0, -12)]));
+    expect(g.sync(fader)).toEqual([]);
+    const sl = addLane(q, ids[0]!, { target: "send", aux: auxId });
+    const withLane = ok(setLanePoints(ok(sl), ids[0]!, sl.ok ? sl.id! : "", [pt(0, -6)]));
+    expect(g.sync(withLane)).toContain(sendNode(ids[0]!, auxId));
+    // The lane takes the send level's place: −6 dB in the lane is −6 dB of send (to float
+    // rounding: the lane's gain is applied per sample).
+    const a = renderAux(engine, withLane, auxId, sources);
+    const b = renderAux(engine, ok(setSend(q, ids[0]!, auxId, -6)), auxId, sources);
+    expect(a.l.length).toBe(b.l.length);
+    let worst = 0;
+    for (let i = 0; i < a.l.length; i++) worst = Math.max(worst, Math.abs(a.l[i]! - b.l[i]!), Math.abs(a.r[i]! - b.r[i]!));
+    expect(worst).toBeLessThan(1e-6);
+    expect(Math.max(...a.l.subarray(0, 48_000))).toBeGreaterThan(0.01);
   });
 });

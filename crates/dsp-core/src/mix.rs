@@ -77,6 +77,46 @@ pub fn balance_gains(pan: f64) -> (f32, f32) {
     (if p <= 0.0 { 1.0 } else { down(p) }, if p >= 0.0 { 1.0 } else { down(-p) })
 }
 
+/// A lane's value at sample time `t`: straight lines between points (time, value pairs, sorted),
+/// flat beyond the ends. `k` walks forward with `t` and must start at 0 for a block.
+pub fn lane_at(pts: &[f64], t: f64, k: &mut usize) -> f64 {
+    let count = pts.len() / 2;
+    while *k < count && pts[*k * 2] < t {
+        *k += 1;
+    }
+    if *k == 0 {
+        pts[1]
+    } else if *k == count {
+        pts[count * 2 - 1]
+    } else {
+        let (a, va, b, vb) = (pts[*k * 2 - 2], pts[*k * 2 - 1], pts[*k * 2], pts[*k * 2 + 1]);
+        if b > a { va + (vb - va) * (t - a) / (b - a) } else { vb }
+    }
+}
+
+/// Add one channel with its pan following a lane, sample by sample (the pan lane, pp. 78–79).
+/// `from` is the block's first sample on the project's time line. A pan that holds still is
+/// computed once.
+#[allow(clippy::too_many_arguments)]
+pub fn add_channel_pan_lane(mix_l: &mut [f32], mix_r: &mut [f32], l: &[f32], r: &[f32], gain: f32, from: f64, pts: &[f64], stereo: bool) {
+    let n = mix_l.len().min(mix_r.len()).min(l.len()).min(r.len());
+    if pts.len() < 2 {
+        return;
+    }
+    let mut k = 0usize;
+    let mut last = f64::NAN;
+    let mut side = (0f32, 0f32);
+    for i in 0..n {
+        let v = lane_at(pts, from + i as f64, &mut k);
+        if v != last {
+            side = if stereo { balance_gains(v) } else { pan_gains(v) };
+            last = v;
+        }
+        mix_l[i] += l[i] * gain * side.0;
+        mix_r[i] += r[i] * gain * side.1;
+    }
+}
+
 /// Add one channel's left and right into the mix with its gain and gains per side.
 pub fn add_channel(mix_l: &mut [f32], mix_r: &mut [f32], l: &[f32], r: &[f32], gain: f32, side: (f32, f32)) {
     let n = mix_l.len().min(mix_r.len()).min(l.len()).min(r.len());
@@ -185,6 +225,23 @@ mod tests {
         assert!(pan_gains(-1.0).1.abs() < 1e-7);
         let (bl, br) = balance_gains(0.0);
         assert_eq!((bl, br), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_pan_lane_matches_a_fixed_pan_where_it_holds_and_moves_between_points() {
+        let one = [1.0f32; 300];
+        let (mut fl, mut fr) = ([0.0f32; 300], [0.0f32; 300]);
+        add_channel(&mut fl, &mut fr, &one, &one, 0.5, pan_gains(-0.5));
+        let (mut ll, mut lr) = ([0.0f32; 300], [0.0f32; 300]);
+        // Held at −0.5 to sample 1100, then to +0.5 at 1200: the block starts at 1000.
+        let pts = [0.0, -0.5, 1100.0, -0.5, 1200.0, 0.5];
+        add_channel_pan_lane(&mut ll, &mut lr, &one, &one, 0.5, 1000.0, &pts, false);
+        assert_eq!(&ll[..100], &fl[..100]);
+        assert_eq!(&lr[..100], &fr[..100]);
+        let (cl, cr) = pan_gains(0.0);
+        assert!((ll[150] - 0.5 * cl).abs() < 1e-6 && (lr[150] - 0.5 * cr).abs() < 1e-6);
+        let (el, er) = pan_gains(0.5);
+        assert!((ll[250] - 0.5 * el).abs() < 1e-7 && (lr[250] - 0.5 * er).abs() < 1e-7);
     }
 
     #[test]

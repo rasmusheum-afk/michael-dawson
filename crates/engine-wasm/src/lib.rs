@@ -144,6 +144,28 @@ pub unsafe extern "C" fn md_add_channel(mix_l: *mut f32, mix_r: *mut f32, l: *co
     );
 }
 
+/// Add a channel whose pan follows a lane: `pts` holds `count` (time, pan) pairs, sorted.
+///
+/// # Safety
+/// The buffers must hold `n` f32 each and `pts` `count` × 2 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_add_channel_pan_lane(mix_l: *mut f32, mix_r: *mut f32, l: *const f32, r: *const f32, n: usize, gain: f32, from: f64, pts: *const f64, count: usize, stereo: u32) {
+    if n == 0 || count == 0 || mix_l.is_null() || mix_r.is_null() || l.is_null() || r.is_null() || pts.is_null() {
+        return;
+    }
+    let Some(len) = count.checked_mul(2) else { return };
+    dsp_core::mix::add_channel_pan_lane(
+        std::slice::from_raw_parts_mut(mix_l, n),
+        std::slice::from_raw_parts_mut(mix_r, n),
+        std::slice::from_raw_parts(l, n),
+        std::slice::from_raw_parts(r, n),
+        gain,
+        from,
+        std::slice::from_raw_parts(pts, len),
+        stereo != 0,
+    );
+}
+
 // ---- Live chains (draft pp. 44–50): one per Desk strip, kept across playback chunks. ----
 
 use modules::chain::Chain;
