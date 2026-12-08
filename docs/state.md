@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 6, lanes (built: Smart-rider, PAN+, pan and send lanes, send compensation; lane sets still open). **Updated:** 2026-12-08.
+**Phase:** 7, master chain built (Master EQ, Master Compressor, Maximizer, Master Metrics, three bounces, format switch, Link). **Updated:** 2026-12-08.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -64,15 +64,33 @@ Read at the start of every session; update at the end. Keep it short.
   lane; all three bounces render the same bits twice; the stand-in gap measured (gaps.md). Unit
   252, e2e 58. Build: `builds/michael-dawson-phase6.zip`.
 
+- Phase 7 (the master chain): the master strip with its fader and meters; the Maximizer (Lift,
+  Squeeze, a true-peak limiter with lookahead, its ceiling checked 4× oversampled); the Master
+  Compressor (the Compressor's engine on the master); the Master EQ (bands on Both, Mid or Side,
+  static or dynamic with "active x% of the song"); Master Metrics (loudness, range, true peak,
+  DC, mono-fold loss, balance; read-only); three bounces rendered in the background with the
+  active one first, the format switch with a dot per bounce, Link per master module; project
+  format 13. Also the Deck editing owed from Phase 4 (navigation, clipboard, import as takes,
+  L normalize, ⇧⌘X ripple cut) and a fix for glass layers that did not blur. Proofs: true peak
+  under the ceiling in mono and stereo at 44.1 and 48 kHz; a static Mid band leaves Side
+  untouched; a dynamic band reports its active share; reference tones read their known values
+  and Metrics changes no sample; the three bounces of a 3-minute song finish (about 4 s each);
+  Link off keeps the other bounces. Unit 294, e2e 86. Reviewed by dsp-reviewer and
+  browser-verifier; their fixes are in. Build: `builds/michael-dawson-phase7.zip`.
+
 ## Next
 - Phase 6 leftovers: lane sets with numbers and their overlay, lanes for module parameters.
   Send compensation with Lock is built (pp. 69–71, project format 10).
-- Phase 7, the master chain.
+- Phase 8, musical context: Pitch as a clip tool, Bloom, MIDI import and typed chords.
+- Phase 7 leftovers (gaps.md): Original | Processed compare and "What changed", reference tracks,
+  Metrics' scopes, profiles and frequency panels, the consistency strip.
 - Owed from Phase 4 feedback: Deck navigation (wheel zoom, scrolling, − Fit +, double-click to
-  fill), copy/cut/paste/duplicate and import as takes are built (build phase6-v2). Still open:
-  ⇧⌘X ripple cut, L normalize, Follow the music on real music (needs the file or a description).
+  fill), copy/cut/paste/duplicate, import as takes, ⇧⌘X ripple cut and L normalize are built. Still open:
+  Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- Phase 7 check in docs/to-try.md: match loudness against reference tracks; judge the
+  Maximizer, Master EQ and Master Compressor by ear.
 - Phase 4 checks in docs/to-try.md: edit a real multitrack session by ear and compare it with
   the Deck demo.
 - Phase 3 checks in docs/to-try.md: mix a short session, latency feel, punch-in, export,
@@ -81,7 +99,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
   PAN+ stand-in gap (measured in docs/spec/gaps.md).
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
-  crossfade, processed clips and the Noise editor; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer and the Master EQ; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
