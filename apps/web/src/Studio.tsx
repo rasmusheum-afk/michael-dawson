@@ -379,6 +379,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onView={(v) => s.setView(v)}
             onEdit={(label, edit) => s.edit(label, edit)}
             onSay={(t, r) => s.say(t, r)}
+            riderView={s.riderView}
           />
         ) : s.room === "desk" ? (
           <Desk
@@ -400,6 +401,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onWindows={(w) => s.setWindows(w)}
             onTrack={(id, patch) => s.setTrack(id, patch)}
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
+            riderView={s.riderView}
+            {...(s.riderAudition ? { riderAudition: s.riderAudition } : {})}
+            onRiderAudition={s.onRiderAudition}
+            onSeek={s.onSeek}
           />
         ) : (
         <Deck
@@ -558,7 +563,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </div>
         )}
         {toast && (
-          <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
+          <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", zIndex: 40, left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
         )}
       </main>
     </div>

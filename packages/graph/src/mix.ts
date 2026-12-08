@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { activePoints, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
@@ -74,6 +74,12 @@ export interface MixOptions {
   readonly auxes?: ReadonlyMap<string, { readonly l: Float32Array; readonly r: Float32Array }>;
   /** Mix in the metronome click on the grid's beats (p. 24), for playback when Click is on. */
   readonly click?: boolean;
+  /** Smart-rider's rides (relative dB), applied at each strip's fader after its lane (p. 67). */
+  readonly rides?: ReadonlyMap<string, readonly LanePoint[]>;
+  /** Hold D in Smart-rider's window (p. 69): only what this strip's ride removed (dry minus
+   *  ridden), from one pass through its chain; every other strip, the auxes and the click are
+   *  left out. */
+  readonly rideRemoved?: string;
 }
 
 /** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
@@ -132,6 +138,26 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         const lane = activePoints(track);
         const gain = lane.length ? 1 : track.gain;
         if (lane.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, lane);
+        // Smart-rider's ride shares the fader lane: final gain is the fader plus the ride (p. 68).
+        const ride = options.rides?.get(track.id);
+        if (options.rideRemoved !== undefined) {
+          if (options.rideRemoved !== track.id || !ride?.length) continue;
+          // The same chain output, once as it is and once ridden; the difference is what was removed.
+          const rl = engine.alloc(length);
+          const rr = t.stereo ? engine.alloc(length) : rl;
+          try {
+            engine.write(rl, engine.read(t.l));
+            if (t.stereo) engine.write(rr, engine.read(t.r));
+            engine.gainLane(rl, t.stereo ? rr : null, from, ride);
+            engine.addChannel(mixL, mixR, t.l, t.r, gain, track.pan, t.stereo);
+            engine.addChannel(mixL, mixR, rl, rr, -gain, track.pan, t.stereo);
+          } finally {
+            engine.free(rl);
+            if (t.stereo) engine.free(rr);
+          }
+          continue;
+        }
+        if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
         engine.addChannel(mixL, mixR, t.l, t.r, gain, track.pan, t.stereo);
         if (options.peaks) {
           const pl = peakOf(engine, t.l, gain);
@@ -141,7 +167,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         freeTrack(engine, t);
       }
     }
-    for (const aux of audibleAuxes(project)) {
+    for (const aux of options.rideRemoved !== undefined ? [] : audibleAuxes(project)) {
       const a = options.auxes?.get(aux.id);
       if (!a) continue;
       const l = engine.alloc(length);
@@ -163,7 +189,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         engine.free(r);
       }
     }
-    if (options.click) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
+    if (options.click && options.rideRemoved === undefined) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
     return { l: engine.read(mixL), r: engine.read(mixR) };
   } finally {
     engine.free(mixL);

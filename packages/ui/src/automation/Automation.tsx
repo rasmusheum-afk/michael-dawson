@@ -6,9 +6,11 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addFaderLane, eighthLine, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addFaderLane, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
+import type { RiderView } from "../desk/Desk.tsx";
+import { TICK_H } from "../desk/RiderBody.tsx";
 
 export interface AutomationProps {
   readonly project: Project;
@@ -17,6 +19,8 @@ export interface AutomationProps {
   onView(next: DeckView): void;
   onEdit(label: string, edit: (p: Project) => Edit): string | null;
   onSay(text: string, refusal?: boolean): void;
+  /** Smart-rider's ride on a strip, drawn in the fader lane's own ride row (p. 68). */
+  riderView?(stripId: string): RiderView | null;
 }
 
 const LANE_H = 96;
@@ -101,6 +105,8 @@ export function Automation(props: AutomationProps) {
   }, []);
 
   const strips = [...p.tracks, ...p.auxes];
+  // A strip whose Smart-rider is on has its ride drawn under its fader lane.
+  const rides = strips.filter((st) => riderOf(st) && (!filter.trim() || `Fader · Smart-rider · ${st.name}`.toLowerCase().includes(filter.trim().toLowerCase()))).map((st) => st.id);
   const unlaned = strips.filter((s) => !s.lanes.some((l) => l.target === "fader"));
 
   return (
@@ -137,12 +143,15 @@ export function Automation(props: AutomationProps) {
       </div>
       <Ruler project={p} view={view} width={width} onView={props.onView} />
       <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
-        {rows.length === 0 ? (
+        {rows.length === 0 && rides.length === 0 ? (
           <p className="md-hint" style={{ padding: 16 }} data-testid="lanes-empty">
             {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader in the Desk, or add a lane above."}
           </p>
         ) : (
-          rows.map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} />)
+          strips.flatMap((st) => [
+            ...rows.filter((r) => r.strip.id === st.id).map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} />),
+            ...(rides.includes(st.id) ? [<RideRow key={`ride-${st.id}`} {...props} strip={st} width={width} />] : []),
+          ])
         )}
       </div>
     </div>
@@ -436,6 +445,108 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
         onPointerMove={move}
         onPointerUp={up}
         onKeyDown={key}
+      />
+    </div>
+  );
+}
+
+const RIDE_H = 84;
+const RIDE_COLOURS = { transients: "--md-amber", nontonal: "--md-teal", tonal: "--md-purple" } as const;
+
+/** Smart-rider's ride on the fader lane (p. 68): relative dB around a baseline at the fader's
+ *  value, cuts filled down and lifts up, event ticks above, pinned regions as solid bars with a
+ *  pin mark. A click places the playhead; ⌥-click a pinned region gives it back to Smart-rider. */
+function RideRow(props: AutomationProps & { strip: Track; width: number }) {
+  const { project: p, view, strip, width } = props;
+  const c = useRef<HTMLCanvasElement>(null);
+  const v = props.riderView?.(strip.id) ?? null;
+  const m = riderOf(strip);
+  const range = m?.rangeDb ?? 12;
+  const mid = RIDE_H / 2 + 4;
+  const y = (db: number) => mid - (db / range) * (RIDE_H / 2 - 6);
+  const value = v ? (laneDbAt(v.curve, view.playhead) ?? 0) : 0;
+  useEffect(() => {
+    const cv = c.current;
+    const g = cv && setup(cv, width, RIDE_H);
+    if (!g || !m) return;
+    const css = getComputedStyle(cv!);
+    const col = (n: string) => css.getPropertyValue(n).trim();
+    g.strokeStyle = col("--md-line");
+    g.setLineDash([3, 4]);
+    g.beginPath();
+    g.moveTo(0, mid + 0.5);
+    g.lineTo(width, mid + 0.5);
+    g.stroke();
+    g.setLineDash([]);
+    for (const pin of m.pins) {
+      const a = xOf(p, view, pin.from);
+      const b = xOf(p, view, pin.to);
+      if (b < 0 || a > width) continue;
+      g.fillStyle = col("--md-text-2");
+      g.fillRect(a, 3, Math.max(3, b - a), 3);
+      g.beginPath();
+      g.arc(a, 4.5, 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (const e of v?.events ?? []) {
+      const dk = detectorOf(e.kind);
+      const a = xOf(p, view, e.start);
+      if (!m[dk].on || a > width || xOf(p, view, e.end) < 0) continue;
+      g.fillStyle = col(RIDE_COLOURS[dk]);
+      g.fillRect(a, 8, Math.max(2, xOf(p, view, e.end) - a), TICK_H[dk]);
+    }
+    const pts = v?.curve ?? [];
+    if (pts.length) {
+      const path = () => {
+        g.moveTo(0, y(pts[0]!.db));
+        for (const q of pts) g.lineTo(xOf(p, view, q.at), y(q.db));
+        g.lineTo(width, y(pts[pts.length - 1]!.db));
+      };
+      g.beginPath();
+      g.moveTo(0, mid);
+      path();
+      g.lineTo(width, mid);
+      g.closePath();
+      g.globalAlpha = 0.3;
+      g.fillStyle = col("--md-green");
+      g.fill();
+      g.globalAlpha = 1;
+      g.strokeStyle = col("--md-green");
+      g.lineWidth = 1.5;
+      g.beginPath();
+      path();
+      g.stroke();
+    }
+    g.fillStyle = col("--md-text");
+    g.fillRect(Math.round(xOf(p, view, view.playhead)), 0, 1, RIDE_H);
+  });
+  if (!m) return null;
+  const name = `Fader · Smart-rider · ${strip.name}`;
+  return (
+    <div className="md-row md-lane" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid="ride-lane" data-guide="ride-lane">
+      <div className="md-lane-head" style={{ width: COLUMN_W, borderLeft: `4px solid var(--md-hue-${strip.hue % 8})` }}>
+        <b>Smart-rider ride</b>
+        <span>{strip.name}</span>
+        <span className="md-mono">{v?.events ? `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)} dB` : "analysing…"}</span>
+      </div>
+      <canvas
+        ref={c}
+        className="md-lane-canvas"
+        style={{ width, height: RIDE_H }}
+        role="img"
+        aria-label={`${name}: ${v?.events?.length ?? 0} events, ${m.pins.length} pinned regions, ${value.toFixed(1)} dB at the playhead. Click places the playhead; ⌥-click a pinned region gives it back. Open Smart-rider on the Desk to review the rides.`}
+        onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const at = Math.max(0, Math.round(tAt(p, view, e.clientX - r.left)));
+          if (e.altKey) {
+            if (!m.pins.some((x) => at >= x.from && at <= x.to)) return props.onSay("There is no pinned region there.", true);
+            const pin = m.pins.find((x) => at >= x.from && at <= x.to)!;
+            const why = props.onEdit(`Give back ride at ${rideClock(pin.from, p.rate)} · Smart-rider · ${strip.name}`, (q) => restorePin(q, strip.id, m.id, at));
+            if (why) props.onSay(why, true);
+            return;
+          }
+          props.onView({ ...view, playhead: at });
+        }}
       />
     </div>
   );

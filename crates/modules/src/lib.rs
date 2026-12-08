@@ -6,6 +6,7 @@
 pub mod chain;
 pub mod noise;
 pub mod reverb;
+pub mod rider;
 pub mod test_node;
 
 pub use dsp_core::ENGINE_VERSION;

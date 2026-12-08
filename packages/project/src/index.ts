@@ -16,3 +16,4 @@ export * from "./desk.ts";
 export * from "./effects.ts";
 export * from "./lanes.ts";
 export * from "./file.ts";
+export * from "./rider.ts";

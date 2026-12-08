@@ -5,11 +5,11 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, type SourceAudio } from "@md/graph";
+import { analyseRide, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { NoiseStats } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
-import type { Project } from "@md/project";
+import type { Project, RideEvent } from "@md/project";
 
 export type MixRequest =
   | { readonly type: "init"; readonly module: WebAssembly.Module }
@@ -19,6 +19,8 @@ export type MixRequest =
   | { readonly type: "render"; readonly id: number; readonly aux: string; readonly key: string; readonly project: Project }
   /** Render a processed clip's cache; the worker keeps it for its own aux renders and exports. */
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
+  /** Run a strip's Smart-rider analysis on the signal at its slot (pp. 67–69). */
+  | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
   | { readonly type: "cancel"; readonly id: number };
 
@@ -35,6 +37,7 @@ export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, NoiseStats][]; readonly message?: string }
+  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -90,6 +93,23 @@ function ensureClips(e: Engine, p: Project): void {
   }
 }
 
+/** Each strip's Smart-rider events and the key they were found with. */
+const rideEvents = new Map<string, { readonly key: string; readonly events: RideEvent[] }>();
+
+/** Every Smart-rider of the project has events found from its current input. */
+function ensureRides(e: Engine, p: Project): void {
+  for (const t of p.tracks) {
+    const key = rideKey(p, t, e.version);
+    if (key === null) {
+      rideEvents.delete(t.id);
+      continue;
+    }
+    if (rideEvents.get(t.id)?.key === key) continue;
+    rideEvents.set(t.id, { key, events: analyseRide(e, p, t, sources) });
+  }
+  for (const id of [...rideEvents.keys()]) if (!p.tracks.some((t) => t.id === id)) rideEvents.delete(id);
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -100,13 +120,15 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
   exporting++;
   try {
     ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
       return !cancelled.has(m.id);
-    });
+    }, rides);
     if (!out) return post({ type: "exported", id: m.id, result: null });
     const l = e.load(out.l);
     const r = e.load(out.r);
@@ -172,8 +194,9 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tag = m.type === "clipfx" ? `clip:${m.clip}` : `aux:${m.aux}`;
-  const at = queue.findIndex((j) => (j.type === "clipfx" ? `clip:${j.clip}` : `aux:${j.aux}`) === tag);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : `aux:${j.aux}`);
+  const tag = tagOf(m);
+  const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
   queue.push(m);
   if (!busy) {
@@ -182,7 +205,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
 };
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -198,6 +221,7 @@ function drain(): void {
     return;
   }
   if (m.type === "clipfx") runClip(engine, m);
+  else if (m.type === "ride") runRide(engine, m);
   else runAux(engine, m);
   setTimeout(drain, 0);
 }
@@ -224,4 +248,21 @@ function runClip(e: Engine, m: Extract<MixRequest, { type: "clipfx" }>): void {
     ? { type: "clipfx", clip: m.clip, key: m.key, channels: null, stats: [], message: why }
     : { type: "clipfx", clip: m.clip, key: m.key, channels, stats: clipStats.get(m.clip) ?? [] };
   self.postMessage(reply, channels ? channels.map((x) => x.buffer) : []);
+}
+
+function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const key = t ? rideKey(m.project, t, e.version) : null;
+    if (!t || key === null) throw new Error("That channel has no Smart-rider any more.");
+    let got = rideEvents.get(t.id);
+    if (got?.key !== key) {
+      got = { key, events: analyseRide(e, m.project, t, sources) };
+      rideEvents.set(t.id, got);
+    }
+    self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: got.events } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
 }

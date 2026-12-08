@@ -696,3 +696,35 @@ pub unsafe extern "C" fn md_noise_spectrogram(in_l: *const f32, in_r: *const f32
     modules::noise::spectrogram(l, r, rate, cols, rows, fmin, fmax, std::slice::from_raw_parts_mut(out, cols * rows));
     1
 }
+
+/// Smart-rider's analysis (pp. 67–69) over a mono sum of `in_l` (and `in_r`). `params` holds six
+/// values: on and sensitivity (0 to 1) for transients, non-tonal and tonal, in that order. Writes
+/// up to `cap` events of six values each to `out`: kind (0 pop, 1 click, 2 sibilant, 3 breath,
+/// 4 phrase), lead, start, end, tail (samples) and depth (dB at unit strength). Returns how many
+/// events were found, which may be more than `cap` (then call again with room for all).
+///
+/// # Safety
+/// `in_l` (and `in_r` when not null) must point to `n` f32 samples, `params` to six f64 values
+/// and `out` to `6 × cap` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_rider_analyse(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, params: *const f64, out: *mut f64, cap: usize) -> usize {
+    if in_l.is_null() || params.is_null() || n == 0 || !(rate > 0.0) || (cap > 0 && out.is_null()) {
+        return 0;
+    }
+    let p = std::slice::from_raw_parts(params, 6);
+    if !p.iter().all(|v| v.is_finite()) {
+        return 0;
+    }
+    let d = |i: usize| modules::rider::Detector { on: p[i] != 0.0, sensitivity: p[i + 1] };
+    let params = modules::rider::Params { transients: d(0), nontonal: d(2), tonal: d(4) };
+    let l = std::slice::from_raw_parts(in_l, n);
+    let r = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n)) };
+    let ev = modules::rider::analyse(l, r, rate, &params);
+    if cap > 0 {
+        let o = std::slice::from_raw_parts_mut(out, cap * 6);
+        for (i, e) in ev.iter().take(cap).enumerate() {
+            o[i * 6..i * 6 + 6].copy_from_slice(&[e.kind as u8 as f64, e.lead, e.start, e.end, e.tail, e.depth_db]);
+        }
+    }
+    ev.len()
+}

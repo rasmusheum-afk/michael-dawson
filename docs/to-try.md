@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 6, Smart-rider.** Open: the next build, as before. Import a real vocal (a full take with some loud and quiet lines, a few "p"s and "s"es). On the Desk click + on its channel, pick **Smart-rider**, then click its tile. Wait for "Ready". **Listen for:** loud lines brought down and quiet ones up a little, pops and esses softer, no pumping, no clicks where a ride starts or ends. **Try:** Intensity 50 % and 200 %, each detector off and on, hold **B** (without the ride) and **D** (only what it removes), step through the list with N and P, Return on one you like, Delete on one you don't, then raise Sensitivity and check the pinned ones stay. Then put a Compressor before it and listen again. **How to report:** the Notes window (⌥⌘N) or a message here, naming the time of anything wrong.
+
 - **Phase 5 fixes (v2).** Open: unzip `michael-dawson-phase5-v2.zip` and start it as before.
   **Follow the music:** import your straight 120 bpm drum groove and press ⌥K; it should read
   about 120 bpm, swing near 50 % and few doubtful beats. Drag a tick in the tempo lane to bend

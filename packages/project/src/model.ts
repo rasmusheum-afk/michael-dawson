@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 6;
+export const PROJECT_FORMAT = 7;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -186,8 +186,42 @@ export interface NoiseModule {
   readonly edgeSt: number;
 }
 
+/** One of Smart-rider's three detectors (p. 68): its switch, its Sensitivity (0 to 1) and its own
+ *  intensity trim (0 to 2), which scales its rides with the Intensity dial. */
+export type RideDetectorName = "transients" | "nontonal" | "tonal";
+
+export interface RiderDetector {
+  readonly on: boolean;
+  readonly sensitivity: number;
+  readonly trim: number;
+}
+
+/** A pinned region of a ride (p. 68): re-running Smart-rider never overwrites it. Its points are
+ *  the ride there, in dB relative to the fader, at project samples between `from` and `to`. */
+export interface RidePin {
+  readonly from: Samples;
+  readonly to: Samples;
+  readonly points: readonly LanePoint[];
+}
+
+/** Smart-rider (pp. 67–69): a curve-maker on a channel. It reads the signal at its slot and writes
+ *  a ride into the fader lane, applied at the fader after the whole chain. Rendered path. */
+export interface RiderModule {
+  readonly id: string;
+  readonly kind: "rider";
+  readonly bypass: boolean;
+  /** The Intensity dial, 0 to 2 (0 to 200 %, p. 68). */
+  readonly intensity: number;
+  /** Range: a safety limit on the ride, in dB (Detailed, p. 68). */
+  readonly rangeDb: number;
+  readonly transients: RiderDetector;
+  readonly nontonal: RiderDetector;
+  readonly tonal: RiderDetector;
+  readonly pins: readonly RidePin[];
+}
+
 /** An added module on a strip, a clip or a set. Utility, Send and Pan+ are fixed tiles. */
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule;
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

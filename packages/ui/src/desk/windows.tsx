@@ -13,6 +13,7 @@ import {
 import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
+import { RiderBody } from "./RiderBody.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
 export interface WinProps extends DeskProps {
@@ -58,7 +59,7 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : [24, 78];
   return (
     <div
       ref={box}
@@ -96,6 +97,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
+        {m?.kind === "rider" && <RiderBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>
@@ -387,7 +389,7 @@ function EqBody(p: WinProps & { m: EqModule }) {
   );
 }
 
-export function NumberField({ label, unit, value, min, max, onCommit, name }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void; /** The screen-reader name when the visible label is elsewhere, such as a column head. */ name?: string }) {
+export function NumberField({ label, unit, value, min, max, onCommit, name, refuse }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void; /** The screen-reader name when the visible label is elsewhere, such as a column head. */ name?: string; /** Pass a value outside min and max on, so the edit refuses it in words instead of clamping. */ refuse?: boolean }) {
   return (
     <label>
       {label}{" "}
@@ -401,7 +403,8 @@ export function NumberField({ label, unit, value, min, max, onCommit, name }: { 
         aria-label={`${name ?? label}${unit ? ` in ${unit}` : ""}`}
         onBlur={(e) => {
           const v = Number(e.currentTarget.value);
-          if (Number.isFinite(v) && v !== value) onCommit(Math.min(max, Math.max(min, v)));
+          if (Number.isFinite(v) && v !== value) onCommit(refuse ? v : Math.min(max, Math.max(min, v)));
+          else if (refuse && !Number.isFinite(v)) e.currentTarget.value = String(Number(value.toFixed(2)));
         }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
       />{unit && ` ${unit}`}

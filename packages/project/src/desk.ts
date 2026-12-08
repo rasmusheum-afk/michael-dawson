@@ -3,7 +3,8 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
+import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -22,18 +23,18 @@ export const EQ_MAX_BANDS = 8;
 export const CURVE_MAX_NODES = 8;
 
 /** The drawn default order of added modules (the Desk demo's ORDER). */
-const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "reverb"];
+const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider" };
 
-/** What the + slot offers in Phase 3: EQ and Compressor on channels, Reverb on auxes. */
+/** What the + slot offers: EQ, Compressor and Smart-rider on channels, Reverb on auxes. */
 export function modulesFor(aux: boolean): readonly Module["kind"][] {
-  return aux ? ["reverb"] : ["eq", "comp"];
+  return aux ? ["reverb"] : ["eq", "comp", "rider"];
 }
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider";
 }
 
 export function dbToGain(db: number): number {
@@ -77,7 +78,7 @@ function withHost(p: Project, hostId: string, change: (modules: readonly Module[
   return done(bump(withHostModules(p, hostId, next)));
 }
 
-function withModule(p: Project, trackId: string, moduleId: string, change: (m: Module, t: Track) => Module | string): Edit {
+export function withModule(p: Project, trackId: string, moduleId: string, change: (m: Module, t: Track) => Module | string): Edit {
   if (!findStrip(p, trackId)) {
     return withHost(p, trackId, (ms) => {
       const i = ms.findIndex((m) => m.id === moduleId);
@@ -95,6 +96,7 @@ function withModule(p: Project, trackId: string, moduleId: string, change: (m: M
     if (i < 0) return "That module is no longer on this strip.";
     const next = change(t.modules[i]!, t);
     if (typeof next === "string") return next;
+    if (next === t.modules[i]) return t;
     const modules = t.modules.slice();
     modules[i] = next;
     return { ...t, modules };
@@ -183,6 +185,7 @@ function freshModule(id: string, kind: Module["kind"], seed: number): Module {
   if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
+  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
 
@@ -256,7 +259,7 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
   const found = findStrip(p, trackId);
   if (!found) return refuse("That strip is no longer in the project.");
-  if (!modulesFor(found.aux).includes(kind)) return refuse(found.aux ? `In this version an aux holds Reverb only.` : `In this version Reverb goes on an aux: add one with the green + and send to it.`);
+  if (!modulesFor(found.aux).includes(kind)) return refuse(found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const track = found.strip;

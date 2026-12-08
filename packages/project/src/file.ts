@@ -4,6 +4,7 @@
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
+import { checkRider } from "./rider.ts";
 import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { NOISE_RANGES } from "./desk.ts";
@@ -144,7 +145,21 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider"] as const, "A module kind");
+  if (kind === "rider") {
+    const det = (v: unknown, name: string) => {
+      const d = obj(v, name);
+      return { on: bool(d.on, `${name}'s switch`), sensitivity: num(d.sensitivity, `${name}'s Sensitivity`), trim: num(d.trim, `${name}'s trim`) };
+    };
+    const pin = (v: unknown) => {
+      const x = obj(v, "A pinned region");
+      return { from: pos(x.from, "A pinned region's start"), to: pos(x.to, "A pinned region's end"), points: arr(x.points, "A pinned region's points").map(point) };
+    };
+    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin) } as const;
+    const why = checkRider(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
   if (kind === "noise") {
     const area = (v: unknown): NoiseArea => {
       const a = obj(v, "A Noise editor area");
@@ -277,7 +292,12 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5 };
+/** Format 7 adds Smart-rider; nothing older changes. */
+function from6(o: Obj): Obj {
+  return { ...o, format: 7 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

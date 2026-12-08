@@ -63,7 +63,7 @@
 .md-chip { font: 500 11px var(--md-mono); color: var(--md-text-2); background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 2px 8px; }
 .md-wb { font: 500 11.5px var(--md-sans); color: var(--md-text-2); background: transparent; border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 .md-wb:hover { color: var(--md-text); border-color: var(--md-text-2); }
-.md-wb[aria-pressed="true"] { color: var(--md-amber); border-color: var(--md-amber); }
+.md-wb[aria-pressed="true"] { color: var(--md-amber); border-color: var(--md-amber); box-shadow: inset 0 -2px 0 var(--md-amber); font-weight: 700; }
 .md-win.md-off .md-wbody { filter: grayscale(1); opacity: 0.65; }
 .md-wbody { padding: 12px; }
 .md-row { display: flex; align-items: center; gap: 10px; }
@@ -94,6 +94,7 @@
 .md-add-aux:hover { background: var(--md-green); color: var(--md-bg); }
 .md-p-rings { background-image: repeating-radial-gradient(circle at 12% 130%, var(--a-lo) 0 1px, transparent 1px 7px); }
 .md-p-bars { background-image: repeating-linear-gradient(90deg, var(--a-lo) 0 3px, transparent 3px 9px); }
+.md-p-dots { background-image: radial-gradient(var(--a-lo) 1.3px, transparent 1.8px); background-size: 7px 7px; }
 /* Render states (CLAUDE.md, vocabulary): hatched is out of date, progress is rendering. The
    tile's name also says so, so colour and pattern are never the only cue. */
 .md-mod.md-hatched { background-image: repeating-linear-gradient(135deg, rgba(245, 238, 244, 0.28) 0 2px, transparent 2px 6px); }
@@ -207,3 +208,20 @@
 .md-lane-head .md-mono { font-family: var(--md-mono); color: var(--md-text); }
 .md-lane-canvas { display: block; background: var(--md-well); cursor: crosshair; touch-action: none; outline: none; }
 .md-lane-canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+
+/* Smart-rider's window (pp. 67–69). */
+.md-rider { display: flex; flex-direction: column; gap: 8px; width: 620px; max-height: calc(100vh - 130px); overflow: auto; }
+.md-rider > * { flex-shrink: 0; }
+.md-rider-picked { gap: 8px; flex-wrap: wrap; align-items: center; }
+.md-rider-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.md-rider-card { border: 1px solid var(--md-line); border-top: 3px solid var(--c); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.md-rider-card-head { display: flex; justify-content: space-between; align-items: center; }
+.md-rider-card.md-off { opacity: .55; }
+.md-rider-card input { width: 64px; }
+.md-rider-reading { border: 1px solid var(--md-line); border-radius: 4px; background: var(--md-well, var(--md-surface-1)); cursor: pointer; }
+.md-rider-chips { gap: 4px; flex-wrap: wrap; }
+.md-rider-list { flex: 0 0 auto; min-height: 120px; max-height: 200px; overflow: auto; border: 1px solid var(--md-line); border-radius: 4px; }
+.md-rider-list:focus-visible { outline: 2px solid var(--md-outline); }
+.md-rider-row { display: grid; grid-template-columns: 80px 16px 80px 80px 1fr; gap: 6px; padding: 2px 6px; cursor: pointer; }
+.md-rider-row.md-sel { background: var(--md-surface-3); box-shadow: inset 3px 0 0 var(--md-text); font-weight: 600; }
+.md-rider-glyph { font-weight: 700; }

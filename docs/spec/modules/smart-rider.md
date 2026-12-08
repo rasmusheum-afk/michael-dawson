@@ -1,6 +1,6 @@
 # Smart-rider (SR)
 
-**Status:** Not started. Phase P6.
+**Status:** Phase 6, first part built: the engine's three detectors and the Leveler (`crates/modules/src/rider.rs`), the ride on the fader lane with pinned regions (`packages/project/src/rider.ts`, `packages/graph/src/ride.ts`), the window with the events list, B and D, and the ride row in the Automation room. Proofs: `rider.rs` tests (planted pops within 5 ms, clicks within 2 ms, at 44.1 and 48 kHz), `packages/graph/src/ride.test.ts` (reads the live Compressor; a pinned edit survives a new analysis; pass and ride share one lane; Hold D is dry minus ridden), `tests/browser/rider.spec.ts`. Open items in `../gaps.md`.
 **Sources:** draft pp. 67–69; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 
@@ -37,12 +37,12 @@ Filled in when the module is built; a card that runs long means the module is no
 | Context class | Whole-clip |
 | Runs on | Clip, set and channel; on a clip its lane is a clip gain lane |
 | Controls and Detail | see Controls |
-| Context strip | to fill |
+| Context strip | none yet (the window holds the controls) |
 | Lanes | fader lane: analysed layer with pinned regions |
 | Render behaviour | Rendered path |
-| Format behaviour | to fill |
+| Format behaviour | analysis on a mono sum; the Leveler sums K-weighted channel powers, gated |
 | Library roles | none |
 | States | all four |
 | Keys and exceptions | N and P step events inside its window; check against the Deck's N |
-| Guide and tour | to fill |
+| Guide and tour | entries tile:rider, smart-rider, ride-lane |
 | Demo versus build | see below |

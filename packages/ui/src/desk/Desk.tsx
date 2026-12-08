@@ -11,7 +11,7 @@ import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   activePoints, laneDbAt,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type TileKey, type Module, type Project, type Track,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -62,6 +62,24 @@ export interface NoiseAudition {
   readonly mode: "processed" | "original" | "removed";
 }
 
+/** What Smart-rider's window shows (pp. 68–69): its analysis state, the events (null until the
+ *  analysis of the present input arrives), the ride the fader lane plays and the net change. */
+export interface RiderView {
+  readonly state: RenderState;
+  readonly events: readonly RideEvent[] | null;
+  readonly curve: readonly LanePoint[];
+  readonly stats: { readonly share: number; readonly cut: number; readonly lift: number };
+  readonly length: number;
+  readonly rate: number;
+  /** The module Smart-rider reads after (p. 67, "Reads: after …"). */
+  readonly reads: string;
+}
+
+export interface RiderAudition {
+  readonly strip: string;
+  readonly mode: "bypass" | "removed";
+}
+
 export interface DeskWindow {
   readonly strip: string;
   readonly key: string;
@@ -102,6 +120,11 @@ export interface DeskProps {
   noiseAudition?: NoiseAudition;
   onNoiseAudition?(hostId: string, moduleId: string, mode: NoiseAudition["mode"]): void;
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
+  riderView?(stripId: string): RiderView | null;
+  riderAudition?: RiderAudition;
+  onRiderAudition?(stripId: string, mode: RiderAudition["mode"] | null): void;
+  /** Move the playhead to a project sample. */
+  onSeek?(at: number): void;
   /** ⌘C on a tile: keep its settings to paste onto the selected strip with ⌘V. */
   onCopyTile?(strip: string, key: TileKey, name: string): void;
 }
@@ -116,6 +139,7 @@ const ICON = {
   plus: <path d="M12 5v14M5 12h14" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
+  rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
 };
 
 /** Each tile's livery: hue and saturation for its plate and accent, and its pattern (the demo). */
@@ -127,6 +151,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   comp: { h: 24, s: 78, p: "stripes", name: MODULE_NAMES.comp },
   pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
   noise: { h: 188, s: 40, p: "grid", name: MODULE_NAMES.noise },
+  rider: { h: 148, s: 56, p: "dots", name: MODULE_NAMES.rider },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {
@@ -142,8 +167,10 @@ export function Desk(props: DeskProps) {
   const toggle = (strip: string, key: string, anchor: HTMLElement) => {
     if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
     const r = anchor.getBoundingClientRect();
-    const x = Math.min(window.innerWidth - 460, r.right + 10);
-    props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
+    // Smart-rider's window is tall and wide: it opens near the top so all of it stays on screen.
+    const big = [...project.tracks, ...project.auxes].find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
+    const x = Math.min(window.innerWidth - (big ? 660 : 460), r.right + 10);
+    props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: big ? 56 : Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
   };
 
   const strip = (t: Track, label: string, aux: boolean) => (

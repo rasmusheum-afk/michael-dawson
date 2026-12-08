@@ -57,6 +57,7 @@ interface Exports {
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
   md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
+  md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
@@ -528,6 +529,39 @@ export class Engine {
     }
   }
 
+  /** Smart-rider's analysis (pp. 67–69) over a mono sum of one or two channels: the events it
+   *  would ride, each a trapezoid at unit strength in samples of the input. */
+  riderAnalyse(input: readonly EngineBuffer[], rate: number, p: RiderDetectors): RiderEvent[] {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const pp = x.md_alloc_f64(6);
+    let cap = 1024;
+    try {
+      new Float64Array(x.memory.buffer, pp, 6).set([p.transients.on ? 1 : 0, p.transients.sensitivity, p.nontonal.on ? 1 : 0, p.nontonal.sensitivity, p.tonal.on ? 1 : 0, p.tonal.sensitivity]);
+      for (;;) {
+        const out = x.md_alloc_f64(cap * 6);
+        try {
+          const count = x.md_rider_analyse(l.ptr, r ? r.ptr : 0, l.length, rate, pp, out, cap);
+          if (count > cap) {
+            cap = count;
+            continue;
+          }
+          const v = new Float64Array(x.memory.buffer, out, count * 6);
+          const kinds = ["pop", "click", "sibilant", "breath", "phrase"] as const;
+          const list: RiderEvent[] = [];
+          // Times are whole samples from the engine; rounded once here so nothing downstream sees a fraction.
+          for (let i = 0; i < count; i++) list.push({ kind: kinds[v[i * 6]!]!, lead: Math.round(v[i * 6 + 1]!), start: Math.round(v[i * 6 + 2]!), end: Math.round(v[i * 6 + 3]!), tail: Math.round(v[i * 6 + 4]!), depthDb: v[i * 6 + 5]! });
+          return list;
+        } finally {
+          x.md_free_f64(out, cap * 6);
+        }
+      }
+    } finally {
+      x.md_free_f64(pp, 6);
+    }
+  }
+
   /** Samples the Hall's tail adds after its input. */
   reverbTail(decayS: number, predelayMs: number, rate: number): number {
     return this.#x.md_reverb_tail(decayS, predelayMs, rate);
@@ -543,6 +577,23 @@ export class Engine {
   sine(i: number, freq: number, rate: number): number {
     return this.#x.md_sine(i, freq, rate);
   }
+}
+
+/** Smart-rider's detector switches and Sensitivities (0 to 1). */
+export interface RiderDetectors {
+  readonly transients: { readonly on: boolean; readonly sensitivity: number };
+  readonly nontonal: { readonly on: boolean; readonly sensitivity: number };
+  readonly tonal: { readonly on: boolean; readonly sensitivity: number };
+}
+
+/** One ride Smart-rider found: zero at `lead`, `depthDb` from `start` to `end`, zero at `tail`. */
+export interface RiderEvent {
+  readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase";
+  readonly lead: number;
+  readonly start: number;
+  readonly end: number;
+  readonly tail: number;
+  readonly depthDb: number;
 }
 
 /** A Noise editor area, in samples of its input and hertz. */
