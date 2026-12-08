@@ -55,7 +55,8 @@ export function ModuleWindow(p: WinProps) {
     // with ⌘ or Ctrl, such as ⌘Z, still go through.
     // Space plays as everywhere, except on a button or field, where it presses or types.
     const field = (e.target as HTMLElement).closest("button, input, select, textarea") !== null;
-    if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
+    // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
+    if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
   const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : [24, 78];
   return (

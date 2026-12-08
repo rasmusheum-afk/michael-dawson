@@ -97,7 +97,7 @@ const TEMPO_PRIOR_OCT: f64 = 1.0;
 /// tempo and its half or double. Times are binned at 5 ms, so every rate finds the same tempo.
 /// None when there are too few hits to say.
 pub fn estimate_bpm_from(times: &[f64], strengths: &[f64], rate: f64) -> Option<f64> {
-    if times.len() < 8 {
+    if times.len() < 8 || strengths.len() != times.len() || times.windows(2).any(|w| w[1] < w[0]) {
         return None;
     }
     let bin = 0.005 * rate;

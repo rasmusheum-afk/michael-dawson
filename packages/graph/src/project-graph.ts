@@ -93,6 +93,14 @@ export class ProjectGraph {
     return true;
   }
 
+  /** A processed clip's render with this key failed: it is out of date again (it plays dry). */
+  clipFailed(clipId: string, key: string): boolean {
+    const id = clipNode(clipId);
+    if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
+    this.#g.setState(id, "hatched");
+    return true;
+  }
+
   /** A processed clip's cache for this key is in place. Ignored if the clip changed since. */
   clipRendered(clipId: string, key: string): boolean {
     const id = clipNode(clipId);

@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, type SourceAudio } from "@md/graph";
+import { clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, type SourceAudio } from "@md/graph";
 import type { NoiseStats } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -43,10 +43,63 @@ let engine: Engine | null = null;
 const sources = new Map<string, SourceAudio>();
 const cancelled = new Set<number>();
 
+/** The recipe key each processed clip's cache was made from, so no render hears an old one. */
+const fxKeys = new Map<string, string>();
+
+function dropCache(e: Engine, sid: string): void {
+  const old = sources.get(sid);
+  if (old) for (const b of old.channels) e.free(b);
+  sources.delete(sid);
+}
+
+/** Every processed clip of the project has a cache made from its current recipe, and no other
+ *  clip has one: an aux render or an export never hears a stale, missing or refused cache. */
+const clipStats = new Map<string, [string, NoiseStats][]>();
+const clipErrors = new Map<string, string>();
+
+function ensureClips(e: Engine, p: Project): void {
+  const want = new Set<string>();
+  for (const t of p.tracks) {
+    for (const c of [...t.clips, ...t.takes]) {
+      const key = clipFxKey(p, t, c, e.version);
+      if (key === null || !sources.has(c.source)) continue;
+      const sid = fxSourceId(c.id);
+      want.add(sid);
+      if (fxKeys.get(sid) === key && sources.has(sid)) continue;
+      dropCache(e, sid);
+      fxKeys.delete(sid);
+      const st = new Map<string, NoiseStats>();
+      clipErrors.delete(c.id);
+      try {
+        const channels = renderClipFx(e, p, t, c, sources, st);
+        if (channels) {
+          sources.set(sid, { channels: channels.map((b) => e.load(b)) });
+          fxKeys.set(sid, key);
+        }
+        clipStats.set(c.id, [...st]);
+      } catch (err) {
+        // This clip plays dry and says why; the others still render.
+        clipErrors.set(c.id, err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+  for (const sid of [...fxKeys.keys()]) {
+    if (want.has(sid)) continue;
+    dropCache(e, sid);
+    fxKeys.delete(sid);
+  }
+}
+
+/** While an export runs nothing else touches the caches it reads; changes wait for its end. */
+let exporting = 0;
+const deferred: MixRequest[] = [];
+
 async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<void> {
   const e = engine!;
   const post = (r: MixReply, t: Transferable[] = []) => self.postMessage(r, t);
+  exporting++;
   try {
+    ensureClips(e, m.project);
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
@@ -76,6 +129,14 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     post({ type: "exported", id: m.id, result: null, message: err instanceof Error ? err.message : String(err) });
   } finally {
     cancelled.delete(m.id);
+    exporting--;
+    if (exporting === 0) {
+      for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+      if (queue.length && !busy) {
+        busy = true;
+        setTimeout(drain, 0);
+      }
+    }
   }
 }
 
@@ -90,6 +151,10 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   if (!engine) return;
+  if (exporting && (m.type === "source" || m.type === "drop")) {
+    deferred.push(m);
+    return;
+  }
   if (m.type === "source") {
     // A cache made again (a magic crossfade or a processed clip) replaces the old one.
     const old = sources.get(m.id);
@@ -98,9 +163,8 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   if (m.type === "drop") {
-    const old = sources.get(m.id);
-    if (old) for (const c of old.channels) engine!.free(c);
-    sources.delete(m.id);
+    dropCache(engine, m.id);
+    fxKeys.delete(m.id);
     return;
   }
   if (m.type === "export") {
@@ -124,6 +188,10 @@ let busy = false;
 
 /** One job, then a pause so newer requests arrive before the next is picked. */
 function drain(): void {
+  if (exporting) {
+    busy = false; // the export restarts the queue when it ends
+    return;
+  }
   const m = queue.shift();
   if (!m || !engine) {
     busy = false;
@@ -136,6 +204,7 @@ function drain(): void {
 
 function runAux(e: Engine, m: Extract<MixRequest, { type: "render" }>): void {
   try {
+    ensureClips(e, m.project);
     const out = renderAux(e, m.project, m.aux, sources);
     const reply: MixReply = { type: "rendered", id: m.id, aux: m.aux, key: m.key, l: out.l, r: out.r };
     self.postMessage(reply, [out.l.buffer, out.r.buffer]);
@@ -147,19 +216,12 @@ function runAux(e: Engine, m: Extract<MixRequest, { type: "render" }>): void {
 
 function runClip(e: Engine, m: Extract<MixRequest, { type: "clipfx" }>): void {
   const sid = fxSourceId(m.clip);
-  const t = m.project.tracks.find((x) => x.clips.some((c) => c.id === m.clip) || x.takes.some((c) => c.id === m.clip));
-  const c = t ? [...t.clips, ...t.takes].find((x) => x.id === m.clip) : undefined;
-  const stats = new Map<string, NoiseStats>();
-  try {
-    const channels = t && c ? renderClipFx(e, m.project, t, c, sources, stats) : null;
-    const old = sources.get(sid);
-    if (old) for (const b of old.channels) e.free(b);
-    sources.delete(sid);
-    if (channels) sources.set(sid, { channels: channels.map((b) => e.load(b)) });
-    const reply: MixReply = { type: "clipfx", clip: m.clip, key: m.key, channels, stats: [...stats] };
-    self.postMessage(reply, channels ? channels.map((b) => b.buffer) : []);
-  } catch (err) {
-    const reply: MixReply = { type: "clipfx", clip: m.clip, key: m.key, channels: null, stats: [], message: err instanceof Error ? err.message : String(err) };
-    self.postMessage(reply);
-  }
+  ensureClips(e, m.project);
+  const why = clipErrors.get(m.clip);
+  const b = sources.get(sid);
+  const channels = !why && b && fxKeys.has(sid) ? b.channels.map((x) => e.read(x)) : null;
+  const reply: MixReply = why
+    ? { type: "clipfx", clip: m.clip, key: m.key, channels: null, stats: [], message: why }
+    : { type: "clipfx", clip: m.clip, key: m.key, channels, stats: clipStats.get(m.clip) ?? [] };
+  self.postMessage(reply, channels ? channels.map((x) => x.buffer) : []);
 }

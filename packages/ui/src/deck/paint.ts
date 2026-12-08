@@ -150,7 +150,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     if (l.kind === "sub") continue;
     const x = Math.round(xOf(p, v, l.t)) + 0.5;
     const bad = doubt.has(l.index);
-    g.fillStyle = bad ? c.amber : alpha(c.text, (l.kind === "bar" ? 0.55 : 0.3) * (followed ? 1 : 0.7));
+    g.fillStyle = bad ? c.amber : alpha(c.text, (l.kind === "bar" ? 0.7 : 0.45) * (followed ? 1 : 0.8));
     g.fillRect(x, TOP_H - (l.kind === "bar" ? 12 : 8), bad ? 2 : 1, l.kind === "bar" ? 11 : 7);
     if (bad) {
       g.font = "bold 11px ui-monospace, 'DM Mono', monospace";

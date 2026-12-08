@@ -5,8 +5,8 @@
 // on empty space picks the points it covers. The magnet holds points to the grid's eighths; ⌘
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addFaderLane, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { addFaderLane, eighthLine, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 
@@ -30,7 +30,9 @@ interface Row {
   readonly name: string;
 }
 
-type Pick = { readonly lane: string; readonly at: readonly number[] };
+/** Picked points by their place in the lane, and the list they were picked from: a pick made on
+ *  another version of the lane (before an edit or an undo) is not used. */
+type Pick = { readonly lane: string; readonly at: readonly number[]; readonly of?: readonly LanePoint[] };
 
 function rowsOf(p: Project, filter: string): Row[] {
   const f = filter.trim().toLowerCase();
@@ -54,6 +56,41 @@ export function Automation(props: AutomationProps) {
   const rows = useMemo(() => rowsOf(p, filter), [p, filter]);
   const [pick, setPick] = useState<Pick | null>(null);
   const [adding, setAdding] = useState("");
+  // A pick names points by their place in the lane, so any change to the project (an edit, an
+  // undo) ends it rather than let it point at other points.
+  // A keyboard move keeps its points picked: it names them again for after the change.
+  const hold = useRef<Pick | null>(null);
+  useLayoutEffect(() => {
+    const h = hold.current;
+    hold.current = null;
+    const lane = h ? [...p.tracks, ...p.auxes].flatMap((t) => t.lanes).find((l) => l.id === h.lane) : undefined;
+    setPick(h && lane ? { ...h, of: pointsOf(lane) } : null);
+  }, [p]);
+  const lanesBox = useRef<HTMLDivElement>(null);
+  const wheel = useRef<(e: WheelEvent) => void>(() => undefined);
+  wheel.current = (e: WheelEvent) => {
+    // Over the lanes as over the ruler: ⌘ or Ctrl + wheel zooms time around the pointer, ⇧ +
+    // wheel or a sideways swipe scrolls time; the plain wheel scrolls the lanes.
+    const el = lanesBox.current;
+    if (!el) return;
+    const x = e.clientX - el.getBoundingClientRect().left - COLUMN_W;
+    if (e.metaKey || e.ctrlKey) {
+      e.preventDefault();
+      const at = tAt(p, view, x);
+      const pps = Math.min(4000, Math.max(2, view.pps * Math.exp(-e.deltaY * 0.002)));
+      props.onView({ ...view, pps, t0: Math.max(0, Math.round(at - (x / pps) * p.rate)) });
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      e.preventDefault();
+      props.onView({ ...view, t0: Math.max(0, Math.round(view.t0 + ((e.deltaX || e.deltaY) / view.pps) * p.rate)) });
+    }
+  };
+  useEffect(() => {
+    const el = lanesBox.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => wheel.current(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
 
   useEffect(() => {
     const el = box.current;
@@ -99,13 +136,13 @@ export function Automation(props: AutomationProps) {
         <span className="md-hint">Click adds a point, drag moves it, drag on empty space picks points. ⌘ magnet off, ⇧ keeps time, ⌥ copies, Delete removes.</span>
       </div>
       <Ruler project={p} view={view} width={width} onView={props.onView} />
-      <div style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
+      <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
         {rows.length === 0 ? (
           <p className="md-hint" style={{ padding: 16 }} data-testid="lanes-empty">
             {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader in the Desk, or add a lane above."}
           </p>
         ) : (
-          rows.map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} />)
+          rows.map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} />)
         )}
       </div>
     </div>
@@ -179,14 +216,14 @@ function setup(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingConte
   return g;
 }
 
-function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick | null; onPick(p: Pick | null): void }) {
+function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick | null; onPick(p: Pick | null): void; onHold(p: Pick | null): void }) {
   const { project: p, view, row, width } = props;
   const c = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<readonly LanePoint[] | null>(null);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const drag = useRef<{ x: number; y: number; on: number | null; moved: boolean; base: readonly LanePoint[] } | null>(null);
   const points = draft ?? pointsOf(row.lane);
-  const picked = new Set(props.pick?.at ?? []);
+  const picked = new Set(props.pick && (props.pick.of === undefined || props.pick.of === pointsOf(row.lane)) ? props.pick.at : []);
   const y = (db: number) => 6 + (1 - posOf(db)) * (LANE_H - 12);
   const dbOfY = (py: number) => Math.round(dbAt(1 - (py - 6) / (LANE_H - 12)) * 10) / 10;
   const value = laneDbAt(pointsOf(row.lane), view.playhead);
@@ -252,7 +289,10 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
 
   const commit = (label: string, next: readonly LanePoint[]) => {
     const why = props.onEdit(`${label} · ${row.name}`, (q) => setLanePoints(q, row.strip.id, row.lane.id, next));
-    if (why) props.onSay(why, true);
+    if (why) {
+      props.onHold(null);
+      props.onSay(why, true);
+    }
   };
   const local = (e: { clientX: number; clientY: number }) => {
     const r = c.current!.getBoundingClientRect();
@@ -279,7 +319,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     drag.current = { x, y: py, on, moved: false, base: pointsOf(row.lane) };
-    if (on !== null && !picked.has(on)) props.onPick({ lane: row.lane.id, at: e.shiftKey ? [...picked, on] : [on] });
+    if (on !== null && !picked.has(on)) props.onPick({ lane: row.lane.id, at: e.shiftKey ? [...picked, on] : [on], of: pointsOf(row.lane) });
   };
   const move = (e: RPointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
@@ -319,7 +359,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
       const [a, b] = [Math.min(marquee.x0, marquee.x1), Math.max(marquee.x0, marquee.x1)];
       const [t, bt] = [Math.min(marquee.y0, marquee.y1), Math.max(marquee.y0, marquee.y1)];
       const inside = points.map((q, i) => ({ q, i })).filter(({ q }) => xOf(p, view, q.at) >= a && xOf(p, view, q.at) <= b && y(q.db) >= t && y(q.db) <= bt).map(({ i }) => i);
-      props.onPick(inside.length ? { lane: row.lane.id, at: e.shiftKey ? [...new Set([...picked, ...inside])] : inside } : null);
+      props.onPick(inside.length ? { lane: row.lane.id, at: e.shiftKey ? [...new Set([...picked, ...inside])] : inside, of: pointsOf(row.lane) } : null);
       setMarquee(null);
       return;
     }
@@ -330,13 +370,48 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
       props.onPick(null);
     }
   };
+  // The keyboard route: Return adds a point at the playhead, ← → pick the previous or next point,
+  // ⌥ ← → move the picked points by an eighth, ↑ ↓ change them by 0.5 dB (⇧: 3 dB), Delete removes.
   const key = (e: KeyboardEvent<HTMLCanvasElement>) => {
-    if ((e.key === "Delete" || e.key === "Backspace") && picked.size) {
+    const own = () => {
       e.preventDefault();
       e.stopPropagation();
-      const left = pointsOf(row.lane).filter((_, i) => !picked.has(i));
-      commit(`Delete ${picked.size === 1 ? "point" : `${picked.size} points`}`, left);
+    };
+    const base = pointsOf(row.lane);
+    const sel = [...picked].sort((a, b) => a - b);
+    // After a move the same points stay picked, found again in the new order.
+    const keep = (next: readonly LanePoint[]) => {
+      const sorted = [...next].sort((a, b) => a.at - b.at);
+      const mine = next.filter((_, i) => picked.has(i));
+      props.onHold({ lane: row.lane.id, at: mine.map((q) => sorted.indexOf(q)).filter((i) => i >= 0) });
+      return next;
+    };
+    if ((e.key === "Delete" || e.key === "Backspace") && picked.size) {
+      own();
+      commit(`Delete ${picked.size === 1 ? "point" : `${picked.size} points`}`, base.filter((_, i) => !picked.has(i)));
       props.onPick(null);
+    } else if (e.key === "Enter") {
+      own();
+      const at = snapToEighth(p, view.playhead);
+      commit("Add point", [...base, { at: samples(Math.max(0, at)), db: laneDbAt(base, at) ?? 0 }]);
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey) {
+      own();
+      if (!base.length) return;
+      const step = e.key === "ArrowLeft" ? -1 : 1;
+      const from = sel.length ? (step < 0 ? sel[0]! : sel[sel.length - 1]!) : step < 0 ? base.length : -1;
+      const next = Math.min(base.length - 1, Math.max(0, from + step));
+      props.onPick({ lane: row.lane.id, at: [next], of: base });
+      props.onView({ ...view, playhead: base[next]!.at });
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.altKey && sel.length) {
+      own();
+      const lead = base[sel[0]!]!.at;
+      const target = e.key === "ArrowLeft" ? eighthLine(p, lead - 1, "earlier") : eighthLine(p, lead + 1, "later");
+      const dt = target - lead;
+      commit(`Move ${sel.length === 1 ? "point" : `${sel.length} points`}`, keep(base.map((q, i) => (picked.has(i) ? { ...q, at: samples(Math.max(0, q.at + dt)) } : q))));
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && sel.length) {
+      own();
+      const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 3 : 0.5);
+      commit(`Move ${sel.length === 1 ? "point" : `${sel.length} points`}`, keep(base.map((q, i) => (picked.has(i) ? { ...q, db: clampDb(Math.round((q.db + d) * 10) / 10) } : q))));
     }
   };
 
@@ -353,8 +428,9 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
         style={{ width, height: LANE_H }}
         tabIndex={0}
         role="img"
-        aria-label={`${row.name} lane, ${points.length} point${points.length === 1 ? "" : "s"}${value === null ? "" : `, ${fmtDb(value)} dB at the playhead`}. Click adds a point; Delete removes picked points.`}
+        aria-label={`${row.name} lane, ${points.length} point${points.length === 1 ? "" : "s"}${value === null ? "" : `, ${fmtDb(value)} dB at the playhead`}. Click or Return adds a point; arrows pick and move points; Delete removes picked points.`}
         data-testid="lane-canvas"
+        data-picked={picked.size}
         data-guide="lane"
         onPointerDown={down}
         onPointerMove={move}

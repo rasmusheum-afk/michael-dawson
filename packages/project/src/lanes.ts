@@ -136,7 +136,9 @@ export function setLanePoints(p: Project, stripId: string, laneId: string, point
   const byTime = new Map<number, LanePoint>();
   for (const q of points) byTime.set(q.at, { at: samples(q.at), db: q.db });
   const sorted = [...byTime.values()].sort((a, b) => a.at - b.at);
-  const active = lane.active >= 0 ? lane.active : 0;
+  const active = lane.active >= 0 && lane.active < lane.passes.length ? lane.active : 0;
+  const now = lane.passes[active] ?? [];
+  if (now.length === sorted.length && now.every((q, i) => q.at === sorted[i]!.at && q.db === sorted[i]!.db)) return refuse("The lane already has those points.");
   const passes = lane.passes.length ? lane.passes.map((x, i) => (i === active ? sorted : x)) : [sorted];
   const next: Lane = { ...lane, passes, active };
   return done(bump(replaceStripTrack(p, { ...f.strip, lanes: f.strip.lanes.map((l) => (l.id === laneId ? next : l)) })));

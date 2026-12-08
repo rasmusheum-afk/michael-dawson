@@ -40,15 +40,21 @@ function moved(list: readonly number[], pins: ReadonlySet<number>, i: number, d:
   });
 }
 
-function spaced(list: readonly number[], gap: number): boolean {
-  for (let j = 1; j < list.length; j++) if (list[j]! - list[j - 1]! < gap) return false;
-  return list[0]! >= 0;
+/** The lines that moved keep their distance from their neighbours (lines that did not move are
+ *  left as they were, even if an earlier list had them closer). */
+function spaced(list: readonly number[], base: readonly number[], gap: number): boolean {
+  if (list[0]! < 0) return false;
+  for (let j = 1; j < list.length; j++) {
+    if (list[j] === base[j] && list[j - 1] === base[j - 1]) continue;
+    if (list[j]! - list[j - 1]! < gap) return false;
+  }
+  return true;
 }
 
 /** Move beat `index` so it falls at sample `to` (one undo step). The move is shortened to what
  *  keeps every line 120 ms from the next; a move that cannot go anywhere is refused. */
 export function moveBeat(p: Project, index: number, to: number, how: BeatMove = "follow"): Edit {
-  if (!Number.isSafeInteger(index) || index < 0) return refuse("That beat is not on the grid.");
+  if (!Number.isSafeInteger(index) || index < 0 || index > beatList(p).length + 10_000) return refuse("That beat is not on the grid.");
   const list = beatList(p, index);
   const pins = new Set(p.grid.pins);
   const d = Math.round(to) - list[index]!;
@@ -57,15 +63,17 @@ export function moveBeat(p: Project, index: number, to: number, how: BeatMove = 
   // The largest part of the move that keeps the lines apart, found by halving.
   let lo = 0;
   let hi = 1;
-  if (!spaced(moved(list, pins, index, d, how), gap)) {
+  if (!spaced(moved(list, pins, index, d, how), list, gap)) {
     for (let k = 0; k < 30; k++) {
       const mid = (lo + hi) / 2;
-      if (spaced(moved(list, pins, index, d * mid, how), gap)) lo = mid;
+      if (spaced(moved(list, pins, index, d * mid, how), list, gap)) lo = mid;
       else hi = mid;
     }
     hi = lo;
   }
-  const use = Math.round(d * hi);
+  // Rounded toward zero, then checked again, so rounding never closes a gap by a sample.
+  let use = Math.trunc(d * hi);
+  while (use !== 0 && !spaced(moved(list, pins, index, use, how), list, gap)) use -= Math.sign(use);
   if (use === 0) return refuse(`Beats stay at least ${BEAT_MIN_GAP_MS} ms apart, so this one cannot move further that way.`);
   const beats = moved(list, pins, index, use, how);
   const grid: Grid = {

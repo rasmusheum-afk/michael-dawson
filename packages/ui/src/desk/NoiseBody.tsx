@@ -188,7 +188,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
     g.fillStyle = v("--md-text-3");
     g.font = `10px ${v("--md-mono")}`;
     for (const f of [30, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000]) {
-      if (f <= r.f0 || f >= r.f1) continue;
+      if (f <= r.f0 || f >= r.f1 || fy(f) < 14) continue;
       g.beginPath();
       g.moveTo(0, fy(f) + 0.5);
       g.lineTo(W, fy(f) + 0.5);
@@ -255,7 +255,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
       g.stroke();
       const sec = k * step;
       const label = sec >= 60 ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}${step < 1 ? (sec % 1).toFixed(2).slice(1) : ""}` : `${Number(sec.toFixed(2))} s`;
-      g.fillText(label, x + 3, 10);
+      if (x < W - 40) g.fillText(label, x + 3, 10);
     }
     const ph = p.playhead - meta.at + meta.clipFrom;
     if (ph >= r.t0 && ph <= r.t1) {
@@ -396,15 +396,15 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
     if ((e.key === "Delete" || e.key === "Backspace") && sel !== null && p.m.areas[sel]) {
       own();
       remove(sel);
-    } else if (e.key === "+" || e.key === "=") {
+    } else if (e.code === "Equal" || e.code === "NumpadAdd") {
       own();
       if (e.altKey) zoomPitch(0.7);
       else zoomTime(0.7);
-    } else if (e.key === "-" || e.key === "_") {
+    } else if (e.code === "Minus" || e.code === "NumpadSubtract") {
       own();
       if (e.altKey) zoomPitch(1 / 0.7);
       else zoomTime(1 / 0.7);
-    } else if (e.key === "0") {
+    } else if (e.code === "Digit0" || e.code === "Numpad0") {
       own();
       setRange(null);
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -518,7 +518,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
             <span className="md-lbl">Model</span>
             <b className="md-val">{stats?.modelled ? `${stats.frames < 10 ? stats.frames.toFixed(1) : Math.round(stats.frames)} frames` : "—"}</b>
             <span className="md-hint" data-testid="noise-confidence">
-              {!stats ? "Waiting for a render." : !stats.modelled ? (hasNoise ? "The noise samples lie outside the clip, so nothing was learnt." : "Draw a noise sample to start.") : shortSample ? "A short sample: the model is rough. Draw a longer stretch of noise." : `Independent frames behind each pitch; ${Math.round(stats.cover * 100)}% of the pitches are sampled.`}
+              {!stats || st === "hatched" || st === "progress" ? "Waiting for a render." : !stats.modelled ? (hasNoise ? "The noise samples lie outside the clip, so nothing was learnt." : "Draw a noise sample to start.") : shortSample ? "A short sample: the model is rough. Draw a longer stretch of noise." : `Independent frames behind each pitch; ${Math.round(stats.cover * 100)}% of the pitches are sampled.`}
             </span>
           </div>
           <div>

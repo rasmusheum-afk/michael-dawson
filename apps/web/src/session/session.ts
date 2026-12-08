@@ -464,7 +464,7 @@ export class Session {
   noiseAudition: NoiseAudition | undefined = undefined;
   onNoiseAudition = (host: string, module: string, mode: NoiseAudition["mode"]): void => {
     this.noiseAudition = mode === "processed" ? undefined : { host, module, mode };
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, without the Noise editor." : "Playback plays only the noise taken out, 6 dB louder.");
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
 
@@ -579,6 +579,9 @@ export class Session {
 
   setWindows(next: readonly DeskWindow[]): void {
     this.windows = next;
+    // Closing the Noise editor's window ends its audition.
+    const a = this.noiseAudition;
+    if (a && !next.some((w) => w.strip === a.host && w.key === a.module)) this.noiseAudition = undefined;
     this.#changed();
   }
 
@@ -1115,13 +1118,19 @@ export class Session {
     // The Noise editor's audition: the clip as it was (its effects off), or only what they took
     // out (as it was minus processed, 6 dB louder), with its own live chains so neither disturbs
     // the other's state.
-    let dryChains: LiveChains | null = null;
+    let dryChains: LiveChains | null = new LiveChains(this.engine, this.project.rate);
     let dryFor: [Project, NoiseAudition] | null = null;
     let dryProject: Project | null = null;
     const dry = (heard: Project, a: NoiseAudition): Project => {
       if (dryFor && dryFor[0] === heard && dryFor[1] === a && dryProject) return dryProject;
-      const h = hostOf(heard, a.host);
-      dryProject = h ? withHostModules(heard, a.host, h.modules.map((m) => ({ ...m, bypass: true }))) : heard;
+      // Every effect the clip runs is off: the host's, and for a set its members' own too, so no
+      // processed cache is heard.
+      const off = (q: Project, id: string) => {
+        const h = hostOf(q, id);
+        return h ? withHostModules(q, id, h.modules.map((m) => ({ ...m, bypass: true }))) : q;
+      };
+      const set = heard.sets.find((x) => x.id === a.host);
+      dryProject = (set ? set.ids : []).reduce(off, off(heard, a.host));
       dryFor = [heard, a];
       return dryProject;
     };
@@ -1581,11 +1590,18 @@ export class Session {
       if (old) for (const b of old.channels) this.engine.free(b);
       this.audio.delete(sid);
       this.#fxKeys.delete(sid);
-      this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
+      // The worker keeps its own caches by recipe key and makes them again itself.
     }
     // Out-of-date clips render in the worker, 250 ms after the last change, so the page never
-    // waits on a long clip.
-    if (this.graph.staleClips().some((id) => this.#fxFailed.get(id) !== this.graph.key(clipNode(id)))) this.#scheduleRenders();
+    // waits on a long clip. A clip whose audio is still loading waits for it to arrive.
+    const ready = (id: string) => {
+      const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+      return !!c && this.audio.has(c.source) && this.#fxFailed.get(id) !== this.graph.key(clipNode(id));
+    };
+    if (this.graph.staleClips().some(ready)) this.#scheduleRenders();
+    // An audition whose Noise editor is gone ends.
+    const a = this.noiseAudition;
+    if (a && !hostOf(this.project, a.host)?.modules.some((m) => m.id === a.module)) this.noiseAudition = undefined;
   }
   #fxFailed = new Map<string, string>();
 
@@ -1595,6 +1611,7 @@ export class Session {
     const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === m.clip);
     if (m.message) {
       this.#fxFailed.set(m.clip, m.key);
+      this.graph.clipFailed(m.clip, m.key);
       this.say(`${c?.name ?? "A clip"} plays without its effects: ${m.message}`, true);
       return;
     }
