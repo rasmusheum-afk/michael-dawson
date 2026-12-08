@@ -45,7 +45,7 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-mini { font: 600 11px var(--md-mono); width: 21px; height: 22px; padding: 0; color: var(--md-text-2); background: var(--md-surface-3); border: 1px solid var(--md-line); border-radius: 5px; cursor: pointer; }
 .md-mini[aria-pressed="true"] { background: var(--md-amber); color: #1b0d1a; }
 .md-mini[aria-label^="Mute"][aria-pressed="true"] { background: var(--md-red); }
-.md-glass { background: rgba(39, 17, 38, 0.92); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.md-glass { background: rgba(39, 17, 38, 0.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
 @media (prefers-reduced-transparency: reduce) { .md-glass { background: var(--md-surface-2); backdrop-filter: none; } }
 .md-history-row .md-history-back { visibility: hidden; }
 .md-history-row:hover .md-history-back, .md-history-row:focus-within .md-history-back { visibility: visible; }

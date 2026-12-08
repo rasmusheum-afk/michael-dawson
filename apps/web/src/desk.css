@@ -265,3 +265,11 @@
 .md-readout { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font: 500 11.5px var(--md-mono); }
 .md-readout dt { color: var(--md-text-3); }
 .md-readout dd { margin: 0; }
+.md-meqwin .md-wbody { display: grid; gap: 8px; }
+.md-meq-graph { background: var(--md-surface-1); border-radius: 8px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.md-meq-graph:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-meq-add, .md-meq-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.md-meq-chips .md-wb[aria-pressed="true"] { outline: 2px solid var(--md-blue); }
+.md-meq-graph:focus { outline: none; }
+.md-meqwin .md-panel select { width: 96px; }
+.md-meqwin .md-tabs label { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; }

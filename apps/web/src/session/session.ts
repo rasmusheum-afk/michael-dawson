@@ -4,7 +4,7 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type MaximizerReport, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
+import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
 import { masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
 import { MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
@@ -533,6 +533,8 @@ export class Session {
   /** What the master strip shows: none (no module that changes the sound), hatched, progress or solid. */
   masterState: "none" | "hatched" | "progress" | "solid" = "none";
   masterReport: MaximizerReport | null = null;
+  /** The Master EQ's readouts from the last master render. */
+  masterEqReport: MasterEqReport | null = null;
   #masterSaid = false;
   /** The master render chosen at Play (null: none fitted then); undefined until the first block. */
   #masterHeard: MasterAudio | null | undefined = undefined;
@@ -571,10 +573,11 @@ export class Session {
       this.#masterFailed = m.key;
       this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
     } else {
-      const got = { key: m.key, audio: { l: m.l, r: m.r, report: m.report } };
+      const got = { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null } };
       if (this.playing) this.#pendingMaster = got;
       else this.#master = got;
       this.masterReport = m.report;
+      this.masterEqReport = m.eq ?? null;
       this.say(this.playing ? "Master render ready: it is heard from the next Play." : "Master render ready.");
     }
     this.#masterCheck = null;

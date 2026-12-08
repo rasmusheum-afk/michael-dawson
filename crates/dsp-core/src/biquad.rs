@@ -8,6 +8,8 @@ pub enum Kind {
     Peaking,
     LowShelf,
     HighShelf,
+    /// Band-pass with 0 dB at the centre: the Master EQ's detector for a dynamic bell.
+    BandPass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,15 +32,29 @@ pub struct Coeffs {
     pub a2: f64,
 }
 
-impl Coeffs {
-    pub fn new(p: Params, rate: f64) -> Coeffs {
-        let w0 = 2.0 * core::f64::consts::PI * p.freq / rate;
+/// A band's frequency and width worked out once, so its gain can change often (a dynamic band)
+/// without the trigonometry; `Coeffs::new` goes through it, so both give the same numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub kind: Kind,
+    cw: f64,
+    alpha: f64,
+}
+
+impl Shape {
+    pub fn new(kind: Kind, freq: f64, q: f64, rate: f64) -> Shape {
+        let w0 = 2.0 * core::f64::consts::PI * freq / rate;
         let (sw, cw) = (libm::sin(w0), libm::cos(w0));
-        let alpha = sw / (2.0 * p.q);
-        let a = libm::pow(10.0, p.gain_db / 40.0);
-        let (b0, b1, b2, a0, a1, a2) = match p.kind {
+        Shape { kind, cw, alpha: sw / (2.0 * q) }
+    }
+
+    pub fn coeffs(&self, gain_db: f64) -> Coeffs {
+        let (cw, alpha) = (self.cw, self.alpha);
+        let a = libm::pow(10.0, gain_db / 40.0);
+        let (b0, b1, b2, a0, a1, a2) = match self.kind {
             Kind::LowPass => ((1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
             Kind::HighPass => ((1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
+            Kind::BandPass => (alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
             Kind::Peaking => (1.0 + alpha * a, -2.0 * cw, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a),
             Kind::LowShelf => {
                 let s = 2.0 * libm::sqrt(a) * alpha;
@@ -64,6 +80,12 @@ impl Coeffs {
             }
         };
         Coeffs { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+    }
+}
+
+impl Coeffs {
+    pub fn new(p: Params, rate: f64) -> Coeffs {
+        Shape::new(p.kind, p.freq, p.q, rate).coeffs(p.gain_db)
     }
 
     /// Analytic magnitude at `freq` Hz, for tests against the running filter.

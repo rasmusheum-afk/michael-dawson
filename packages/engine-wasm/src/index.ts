@@ -54,6 +54,7 @@ interface Exports {
   md_true_peak(ch: number, n: number): number;
   md_mono_peak(l: number, r: number, n: number): number;
   md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
+  md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
@@ -115,6 +116,28 @@ export interface MaximizerArgs {
   readonly softness: number;
   readonly lookaheadMs: number;
   readonly timing: "tight" | "natural" | "slow";
+}
+
+/** One Master EQ band, as the engine reads it (pp. 73–75). */
+export interface MasterEqBandArgs {
+  readonly kind: "lowpass" | "highpass" | "peaking" | "lowshelf" | "highshelf";
+  readonly freq: number;
+  readonly q: number;
+  readonly gainDb: number;
+  readonly on: boolean;
+  readonly acts: "both" | "mid" | "side";
+  readonly dynamic: null | { readonly dir: "louder" | "quieter"; readonly thresholdDb: number; readonly rangeDb: number };
+}
+
+/** What a Master EQ render reports (p. 75, Readouts; "active x%" per dynamic band). */
+export interface MasterEqReport {
+  readonly inLufs: number;
+  readonly outLufs: number;
+  readonly sideInDb: number;
+  readonly sideOutDb: number;
+  readonly outTp: number;
+  /** Per band, in band order: the percentage of the song a dynamic band was active (0 if static). */
+  readonly active: readonly number[];
 }
 
 /** What a Maximizer render reports (p. 76, Readouts). */
@@ -406,6 +429,33 @@ export class Engine {
     } finally {
       x.md_free_f64(params, 15);
       x.md_free_f64(out, 7);
+    }
+  }
+
+  /** The Master EQ over a whole stereo mix, in place (pp. 73–75). */
+  masterEqRender(l: EngineBuffer, r: EngineBuffer, rate: number, bands: readonly MasterEqBandArgs[]): MasterEqReport {
+    const x = this.#x;
+    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
+    if (bands.length > 8) throw new RangeError("The Master EQ holds at most 8 bands.");
+    const kinds = ["lowpass", "highpass", "peaking", "lowshelf", "highshelf"];
+    const len = bands.length * 9 || 1;
+    const params = x.md_alloc_f64(len);
+    const out = x.md_alloc_f64(13);
+    try {
+      const v = new Float64Array(x.memory.buffer, params, len);
+      bands.forEach((b, k) => {
+        if (kinds.indexOf(b.kind) < 0) throw new RangeError(`"${b.kind}" is not a band shape.`);
+        const d = b.dynamic;
+        v.set([kinds.indexOf(b.kind), b.freq, b.q, b.gainDb, b.on ? 1 : 0, b.acts === "mid" ? 1 : b.acts === "side" ? 2 : 0, d ? (d.dir === "louder" ? 1 : 2) : 0, d ? d.thresholdDb : 0, d ? d.rangeDb : 0], k * 9);
+      });
+      const ok = x.md_master_eq_render(l.ptr, r.ptr, l.length, rate, params, bands.length, out);
+      if (ok === 2) throw new RangeError("The song is longer than the Master EQ takes (30 minutes), so the master plays without it.");
+      if (ok !== 1) throw new RangeError("The Master EQ's settings are out of range.");
+      const o = new Float64Array(x.memory.buffer, out, 13);
+      return { inLufs: o[0]!, outLufs: o[1]!, sideInDb: o[2]!, sideOutDb: o[3]!, outTp: o[4]!, active: Array.from(o.subarray(5, 5 + bands.length)) };
+    } finally {
+      x.md_free_f64(params, len);
+      x.md_free_f64(out, 13);
     }
   }
 

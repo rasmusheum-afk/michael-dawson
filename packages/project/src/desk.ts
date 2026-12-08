@@ -72,15 +72,15 @@ function withTrack(p: Project, trackId: string, change: (t: Track, aux: boolean)
 /** The master's modules that share a channel module's recipe (the Master Compressor is the
  *  Compressor on the master, p. 72), edited through the same functions as a strip's. */
 const MASTER_HOST = "master";
-const MASTER_RANK: Readonly<Record<string, number>> = { eq: 0, comp: 1, maximizer: 2 };
+const MASTER_RANK: Readonly<Record<string, number>> = { meq: 0, comp: 1, maximizer: 2 };
 
 function withMasterHost(p: Project, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
   const m = p.master ?? { gain: 1, modules: [] };
-  const shared = m.modules.filter((x): x is Extract<MasterModule, Module> => x.kind !== "maximizer");
+  const shared = m.modules.filter((x): x is Extract<MasterModule, Module> => x.kind === "comp");
   const next = change(shared);
   if (typeof next === "string") return refuse(next);
   if (next === shared) return refuse("Nothing changed.");
-  const own = m.modules.filter((x) => x.kind === "maximizer");
+  const own = m.modules.filter((x) => x.kind !== "comp");
   const modules = [...(next as MasterModule[]), ...own].sort((a, b) => MASTER_RANK[a.kind]! - MASTER_RANK[b.kind]!);
   return done(bump({ ...p, master: { ...m, modules } }));
 }
@@ -314,7 +314,7 @@ export function moveModule(p: Project, trackId: string, moduleId: string, to: nu
   });
 }
 
-function checkBand(b: EqBand): string | null {
+export function checkBand(b: EqBand): string | null {
   const kinds: readonly BandKind[] = ["lowpass", "highpass", "peaking", "lowshelf", "highshelf"];
   if (!kinds.includes(b.kind)) return `"${b.kind}" is not a band shape.`;
   if (!(b.freq >= EQ_MIN_HZ && b.freq <= EQ_MAX_HZ)) return `A band's frequency goes from ${EQ_MIN_HZ} Hz to ${EQ_MAX_HZ / 1000} kHz.`;

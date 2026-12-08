@@ -1,16 +1,54 @@
 // The master strip (build prompt, The Desk; draft pp. 12–13, 72–78): the final sum, its own module
 // list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
-import { dbToGain, freshModule } from "./desk.ts";
-import { bump, done, refuse, takeId, type Edit, type Master, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
+import { checkBand, dbToGain, EQ_MAX_BANDS, freshModule } from "./desk.ts";
+import { bump, done, refuse, takeId, type Edit, type Master, type MasterEqBand, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
 export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
 export const masterOf = (p: Project): Master => p.master ?? MASTER_DEFAULT;
 
 /** The order modules take on the master, whatever order they were added in. */
-export const MASTER_ORDER: readonly MasterModule["kind"][] = ["comp", "maximizer"];
-export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { comp: "Master Compressor", maximizer: "Maximizer" };
+export const MASTER_ORDER: readonly MasterModule["kind"][] = ["meq", "comp", "maximizer"];
+export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { meq: "Master EQ", comp: "Master Compressor", maximizer: "Maximizer" };
+
+/** A dynamic band's threshold and range (p. 75). */
+export const MEQ_THRESHOLD: readonly [number, number] = [-90, 0];
+export const MEQ_RANGE_DB = 18;
+
+/** Why a Master EQ band set cannot be kept, or null. */
+export function checkMasterEq(bands: readonly MasterEqBand[], rate: number): string | null {
+  if (bands.length > EQ_MAX_BANDS) return `The Master EQ holds at most ${EQ_MAX_BANDS} bands.`;
+  for (const b of bands) {
+    const bad = checkBand(b);
+    if (bad) return bad;
+    if (b.freq > 0.45 * rate) return `At ${rate / 1000} kHz a band goes up to ${Math.floor(0.45 * rate / 100) / 10} kHz.`;
+    if (!["both", "mid", "side"].includes(b.acts)) return "A band acts on Both, Mid or Side.";
+    const d = b.dynamic;
+    if (d) {
+      if (b.kind === "lowpass" || b.kind === "highpass") return "A cut has no gain to move, so it stays static.";
+      if (!(d.thresholdDb >= MEQ_THRESHOLD[0] && d.thresholdDb <= MEQ_THRESHOLD[1])) return `A threshold goes from ${MEQ_THRESHOLD[0]} to ${MEQ_THRESHOLD[1]} dB.`;
+      if (!(Math.abs(d.rangeDb) <= MEQ_RANGE_DB)) return `A range goes from −${MEQ_RANGE_DB} to +${MEQ_RANGE_DB} dB.`;
+    }
+  }
+  return null;
+}
+
+/** Replace the Master EQ's bands (add, move, delete, or change one). */
+export function setMasterEqBands(p: Project, id: string, bands: readonly MasterEqBand[]): Edit {
+  const m = masterOf(p);
+  if (!m.modules.some((x) => x.id === id && x.kind === "meq")) return refuse("That Master EQ is no longer on the master.");
+  const why = checkMasterEq(bands, p.rate);
+  if (why) return refuse(why);
+  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id && x.kind === "meq" ? { ...x, bands } : x)) }));
+}
+
+/** Switch a Master EQ or Maximizer in or out (the Master Compressor goes through the channel route). */
+export function setMasterBypass(p: Project, id: string, bypass: boolean): Edit {
+  const m = masterOf(p);
+  if (!m.modules.some((x) => x.id === id)) return refuse("That module is no longer on the master.");
+  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id ? { ...x, bypass } : x)) }));
+}
 
 /** The Maximizer's defaults (p. 76): every stage neutral, so only the −1.0 dBTP ceiling is on. */
 export const MAXIMIZER_DEFAULTS: Omit<MaximizerModule, "id"> = {
@@ -50,7 +88,8 @@ export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   if (m.modules.some((x) => x.kind === kind)) return refuse(`The master already has a ${MASTER_NAMES[kind]}.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
-  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : (freshModule(id, "comp", seed) as MasterModule);
+  const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [] };
+  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : kind === "meq" ? meq : (freshModule(id, "comp", seed) as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);
 }

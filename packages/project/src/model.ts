@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 11;
+export const PROJECT_FORMAT = 12;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -357,9 +357,34 @@ export interface MaximizerModule {
   readonly timing: MaxTiming;
 }
 
+/** Which part of the stereo mix a Master EQ band acts on (p. 75): both sides, the Mid or the Side. */
+export type BandPath = "both" | "mid" | "side";
+
+/** A dynamic band moves by its Range while its own part of the mix is louder (or quieter) than
+ *  its Threshold (p. 75). */
+export interface BandDynamic {
+  readonly dir: "louder" | "quieter";
+  readonly thresholdDb: number;
+  readonly rangeDb: number;
+}
+
+/** A Master EQ band: the channel EQ's band, plus where it acts and whether it moves (p. 75). */
+export interface MasterEqBand extends EqBand {
+  readonly acts: BandPath;
+  readonly dynamic: BandDynamic | null;
+}
+
+/** The Master EQ (pp. 73–75): one set of bands on the master sum, sharing the EQ's engine. */
+export interface MasterEqModule {
+  readonly id: string;
+  readonly kind: "meq";
+  readonly bypass: boolean;
+  readonly bands: readonly MasterEqBand[];
+}
+
 /** A module on the master's own list (build prompt §13: Master only). The Master Compressor
  *  keeps the Compressor's recipe (p. 72: the Compressor's layout on the master bus). */
-export type MasterModule = MaximizerModule | CompModule;
+export type MasterModule = MasterEqModule | MaximizerModule | CompModule;
 
 /** The master strip: the final sum (build prompt, The Desk). Its chain renders (rendered path);
  *  the fader comes after it. */

@@ -2,7 +2,7 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, placeClip, setFormat, setMasterGainDb, setMaximizer, type Edit, type Project } from "@md/project";
+import { addMasterModule, addSource, addTrack, createProject, placeClip, setFormat, setMasterEqBands, setMasterGainDb, setMaximizer, type Edit, type Project } from "@md/project";
 import { applyMasterChain, masterKey } from "./master.ts";
 import { renderRange } from "./export.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
@@ -108,5 +108,70 @@ describe.each([44_100, 48_000])("the Master Compressor at %i Hz", (rate) => {
     chains.dispose();
     const k = Math.floor(n / 128) * 128;
     expect(engine.hash(l.subarray(0, k))).toBe(engine.hash(out.l.subarray(0, k)));
+  });
+});
+
+describe("the Master EQ (pp. 73–75)", () => {
+  const stereo = (rate: number) => {
+    const n = rate;
+    const l = new Float32Array(n);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const m = 0.3 * engine.sine(i, 1_000, rate);
+      const s = 0.1 * engine.sine(i, 1_000, rate);
+      l[i] = m + s;
+      r[i] = m - s;
+    }
+    return { l, r };
+  };
+  const power = (a: Float32Array, b: Float32Array, sign: 1 | -1) => {
+    let e = 0;
+    for (let i = a.length / 2; i < a.length; i++) e += ((a[i]! + sign * b[i]!) / 2) ** 2;
+    return e;
+  };
+  const withEq = (rate: number, bands: Parameters<typeof setMasterEqBands>[2]) => {
+    let p = createProject(rate);
+    const m = addMasterModule(p, "meq");
+    p = ok(m);
+    return ok(setMasterEqBands(p, m.ok ? m.id! : "", bands));
+  };
+
+  it.each([44_100, 48_000])("a static Mid band leaves Side untouched at %i Hz, and renders the same bits twice", (rate) => {
+    const p = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 6, on: true, acts: "mid", dynamic: null }]);
+    const { l, r } = stereo(rate);
+    const out = applyMasterChain(engine, p, l, r);
+    const midDb = 10 * Math.log10(power(out.l, out.r, 1) / power(l, r, 1));
+    const sideDb = 10 * Math.log10(power(out.l, out.r, -1) / power(l, r, -1));
+    expect(midDb).toBeCloseTo(6, 1);
+    expect(Math.abs(sideDb)).toBeLessThan(0.01);
+    expect(out.eq!.sideOutDb).toBeLessThan(out.eq!.sideInDb - 5.9);
+    const again = applyMasterChain(engine, p, l, r);
+    expect(engine.hash(again.l)).toBe(engine.hash(out.l));
+    expect(engine.hash(again.r)).toBe(engine.hash(out.r));
+  });
+
+  it("a dynamic band reports how much of the song it was active", () => {
+    const rate = 48_000;
+    const n = rate * 2;
+    const l = new Float32Array(n);
+    for (let i = 0; i < n; i++) l[i] = (i < n / 2 ? 0.316 : 0.01) * engine.sine(i, 1_000, rate);
+    const quiet = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -25, rangeDb: -6 } }]);
+    const out = applyMasterChain(engine, quiet, l, l.slice());
+    expect(out.eq!.active[0]).toBeGreaterThan(55);
+    expect(out.eq!.active[0]).toBeLessThan(75);
+    const never = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: 0, rangeDb: -6 } }]);
+    expect(applyMasterChain(engine, never, l, l.slice()).eq!.active[0]).toBe(0);
+  });
+
+  it("refuses what it cannot keep, in plain words, and changes nothing", () => {
+    let p = createProject(48_000);
+    const m = addMasterModule(p, "meq");
+    p = ok(m);
+    const id = m.ok ? m.id! : "";
+    const cut = setMasterEqBands(p, id, [{ kind: "highpass", freq: 30, q: 0.71, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -20, rangeDb: -3 } }]);
+    expect(cut.ok ? "" : cut.reason).toBe("A cut has no gain to move, so it stays static.");
+    const far = setMasterEqBands(p, id, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -20, rangeDb: -30 } }]);
+    expect(far.ok).toBe(false);
+    expect(masterKey(p, 1)).not.toBeNull();
   });
 });

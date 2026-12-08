@@ -68,3 +68,48 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await expect(win).toBeVisible();
   await page.screenshot({ path: "test-results/master-compressor.png" });
 });
+
+test("the Master EQ adds bands from the keyboard, sends one to the Sides, makes it dynamic and reads out how much of the song it was active", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Loud");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const master = page.getByRole("listitem", { name: "Master" });
+  await master.getByRole("button", { name: "Add module to the master" }).click();
+  await page.getByRole("menuitem", { name: "Master EQ" }).click();
+  await master.getByRole("button", { name: /^Master EQ/ }).click();
+  const win = page.getByRole("dialog", { name: "Master EQ, Master" });
+  await expect(win).toBeVisible();
+  // + Bell from the keyboard, then the arrows on the graph raise it 1 dB in two steps.
+  await win.getByRole("button", { name: "+ Bell" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("status")).toContainText("Master EQ · add Bell");
+  await page.getByTestId("meq-graph").focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("meq-graph")).toHaveAttribute("aria-label", /Band 1: Bell at 1.00 kHz, \+1(\.0)? dB, Both/);
+  // A second band on the Sides; the graph says which line is which.
+  await win.getByRole("button", { name: "+ High shelf" }).click();
+  await win.getByRole("radio", { name: "Sides" }).check();
+  await expect(page.getByTestId("meq-graph")).toHaveAttribute("aria-label", /Band 2: High shelf at 8.00 kHz, \+?0(\.0)? dB, Sides.*Middle is the solid line/);
+  // Back to the bell: dynamic, louder than −40 dB, cut 3 dB.
+  await win.getByRole("button", { name: /^Band 1:/ }).click();
+  await win.getByRole("radio", { name: "Dynamic" }).check();
+  const thr = win.getByRole("spinbutton", { name: /Threshold/ });
+  await thr.fill("-40");
+  await thr.press("Enter");
+  await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
+  await expect(page.getByTestId("meq-active")).toHaveText(/active \d+% of the song/);
+  await expect(page.getByTestId("meq-readout")).toContainText("Sides to Middle");
+  // A cut cannot be dynamic: the choice is not offered on it.
+  await win.getByRole("button", { name: "+ Low cut" }).click();
+  await expect(win.getByRole("radio", { name: "Dynamic" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/master-eq.png" });
+  // ⌘Z takes back the cut, one step.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+KeyZ");
+  await expect(page.getByTestId("status")).toContainText("Undid");
+  const n = await page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; bands?: unknown[] }[] } } } }).mdSession.project.master?.modules[0]?.bands?.length);
+  expect(n).toBe(2);
+});

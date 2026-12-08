@@ -6,7 +6,7 @@
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
 import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
-import type { MaximizerReport, NoiseStats, SendSolve } from "@md/engine-wasm";
+import type { MasterEqReport, MaximizerReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
 import type { LanePoint, Project, RideEvent } from "@md/project";
@@ -46,7 +46,7 @@ export type MixReply =
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
-  | { readonly type: "master"; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly message?: string }
+  | { readonly type: "master"; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -195,7 +195,7 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
     if (!got) throw new Error("The master has nothing to render.");
     const l = got.l.slice();
     const r = got.r.slice();
-    self.postMessage({ type: "master", key: m.key, l, r, report: got.report } satisfies MixReply, [l.buffer, r.buffer]);
+    self.postMessage({ type: "master", key: m.key, l, r, report: got.report, eq: got.eq } satisfies MixReply, [l.buffer, r.buffer]);
   } catch (err) {
     self.postMessage({ type: "master", key: m.key, l: null, r: null, report: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   } finally {

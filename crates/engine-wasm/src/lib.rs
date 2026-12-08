@@ -950,3 +950,59 @@ pub unsafe extern "C" fn md_maximizer_render(l: *mut f32, r: *mut f32, n: usize,
     o[6] = rep.passes as f64;
     1
 }
+
+/// The Master EQ over a whole stereo mix, in place (pp. 73–75). `bands` holds `count` × 9
+/// values per band: kind (as `kind`), frequency, Q, gain dB, on, path (0 both, 1 mid, 2 side),
+/// dynamic (0 static, 1 louder, 2 quieter), threshold dB, range dB. `out` receives 5 + 8:
+/// loudness in and out, side relative to mid before and after, true peak after, then each
+/// band's active percentage. Returns 1 rendered, 0 when a value is out of range, 2 when the mix
+/// is longer than the Master EQ takes (nothing is changed then).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `bands` to `count` × 9 f64 and `out` to 13 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_master_eq_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, bands: *const f64, count: usize, out: *mut f64) -> u32 {
+    use modules::master_eq::{Band, Dynamic, Path, MAX_BANDS, MAX_SECONDS};
+    if l.is_null() || r.is_null() || out.is_null() || (count > 0 && bands.is_null()) || count > MAX_BANDS || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let v = if count == 0 { &[][..] } else { std::slice::from_raw_parts(bands, count * 9) };
+    if v.iter().any(|x| !x.is_finite()) {
+        return 0;
+    }
+    let mut list = [Band { kind: Kind::Peaking, freq: 1_000.0, q: 1.0, gain_db: 0.0, on: false, path: Path::Both, dynamic: Dynamic::Static, threshold_db: 0.0, range_db: 0.0 }; MAX_BANDS];
+    for k in 0..count {
+        let b = &v[k * 9..k * 9 + 9];
+        let whole = |x: f64, hi: f64| x.fract() == 0.0 && (0.0..=hi).contains(&x);
+        if !whole(b[0], 4.0) || !whole(b[4], 1.0) || !whole(b[5], 2.0) || !whole(b[6], 2.0) {
+            return 0;
+        }
+        let Some(kd) = kind(b[0] as u32) else { return 0 };
+        if !(10.0..=0.45 * rate).contains(&b[1]) || !(0.1..=18.0).contains(&b[2]) || !(-18.0..=18.0).contains(&b[3]) || !(-90.0..=0.0).contains(&b[7]) || !(-18.0..=18.0).contains(&b[8]) {
+            return 0;
+        }
+        list[k] = Band {
+            kind: kd,
+            freq: b[1],
+            q: b[2],
+            gain_db: b[3],
+            on: b[4] != 0.0,
+            path: match b[5] as i32 { 1 => Path::Mid, 2 => Path::Side, _ => Path::Both },
+            dynamic: match b[6] as i32 { 1 => Dynamic::Louder, 2 => Dynamic::Quieter, _ => Dynamic::Static },
+            threshold_db: b[7],
+            range_db: b[8],
+        };
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return 2;
+    }
+    let rep = modules::master_eq::render(std::slice::from_raw_parts_mut(l, n), std::slice::from_raw_parts_mut(r, n), rate, &list[..count]);
+    let o = std::slice::from_raw_parts_mut(out, 13);
+    o[0] = rep.in_lufs;
+    o[1] = rep.out_lufs;
+    o[2] = rep.side_in_db;
+    o[3] = rep.side_out_db;
+    o[4] = rep.out_tp;
+    o[5..13].copy_from_slice(&rep.active);
+    1
+}

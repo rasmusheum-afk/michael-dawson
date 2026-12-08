@@ -1,6 +1,6 @@
 # Master EQ (MEQ)
 
-**Status:** Not started. Phase P7.
+**Status:** Partly built (Phase 7): bands on Both, Mid or Side, static or dynamic with "active x% of the song", rendered with the master chain. See `docs/spec/gaps.md`, "The Master EQ".
 **Sources:** draft pp. 73–75; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/master-eq.html`.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

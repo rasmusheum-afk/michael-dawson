@@ -17,7 +17,7 @@ import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
-import { MasterStrip, type MasterState, type MaximizerReadout } from "./MasterStrip.tsx";
+import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout } from "./MasterStrip.tsx";
 
 /** An open module window: which strip, which tile ("utility", "pan" or a module id), where. */
 /** A spectrogram of a clip's audio (the Noise editor): bytes row by row, row 0 the lowest, over
@@ -117,6 +117,7 @@ export interface DeskProps {
   /** The master render's state and the Maximizer's readouts (Phase 7). Absent: no master strip. */
   readonly masterState?: MasterState;
   readonly masterReport?: MaximizerReadout | null;
+  readonly masterEqReport?: MasterEqReadout | null;
   readonly selected: string | null;
   readonly windows: readonly DeskWindow[];
   /** Post-fader peaks per strip (linear), for the meters. */
@@ -235,7 +236,7 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
         </div>
       )}
       <div className="md-desk-side" role="list" aria-label="Auxes">
@@ -249,7 +250,7 @@ export function Desk(props: DeskProps) {
         const ai = project.auxes.findIndex((x) => x.id === w.strip);
         if (w.strip === MASTER_ID) {
           // The master's shared-recipe modules (the Master Compressor) open the channel module's window.
-          const shared = masterOf(project).modules.filter((x): x is Extract<typeof x, Module> => x.kind !== "maximizer") as Module[];
+          const shared = masterOf(project).modules.filter((x): x is Extract<typeof x, Module> => x.kind === "comp") as Module[];
           if (!shared.some((x) => x.id === w.key)) return null;
           const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: masterOf(project).gain, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: shared, sends: [], lanes: [], clips: [], family: null, takes: [] };
           return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={strip} label="M" aux={false} />;

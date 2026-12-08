@@ -5,13 +5,16 @@
 // path): the strip says whether the render is out of date, rendering or ready.
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer,
-  FADER_MIN_DB, type Edit, type MaximizerModule, type MaxTiming, type Project,
+  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass,
+  FADER_MIN_DB, type Edit, type MasterEqModule, type MaximizerModule, type MaxTiming, type Project,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
+import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
+
+export type { MasterEqReadout };
 
 export type MasterState = "none" | "hatched" | "progress" | "solid";
 
@@ -30,6 +33,7 @@ export interface MasterProps {
   readonly meters: ReadonlyMap<string, readonly [number, number]>;
   readonly masterState: MasterState;
   readonly masterReport: MaximizerReadout | null;
+  readonly masterEqReport?: MasterEqReadout | null;
   onEdit(label: string, edit: (p: Project) => Edit): unknown;
   onPreview(p: Project | null): void;
   /** The Desk's own module windows, for the modules that share a channel module's window. */
@@ -47,16 +51,24 @@ export function MasterStrip(p: MasterProps) {
   const [preview, setPreview] = useState<number | null>(null);
   const db = preview ?? gainToDb(m.gain);
   const max = m.modules.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
+  const meq = m.modules.find((x): x is MasterEqModule => x.kind === "meq") ?? null;
   const busy = p.masterState === "hatched" || p.masterState === "progress";
+  // Closing a window gives focus back to its tile.
+  const close = (guide: string) => {
+    document.querySelector<HTMLElement>(`[data-strip="${MASTER_ID}"] [data-guide="${guide}"]`)?.focus();
+    setOpen(null);
+  };
   return (
     <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
       <div className="md-head"><span>M</span></div>
       <div className="md-chain md-plate">
         {m.modules.map((mod) => {
-          const isMax = mod.kind === "maximizer";
+          // The Master EQ and the Maximizer have windows of their own; the Master Compressor
+          // shares the Compressor's.
+          const isMax = mod.kind !== "comp";
           const shown = isMax ? open === mod.id : p.isOpen(mod.id);
           const name = MASTER_NAMES[mod.kind];
-          const flip = () => p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · ${name} · Master`, (q) => (isMax ? setMaximizer(q, mod.id, { bypass: !mod.bypass }) : setModuleBypass(q, MASTER_ID, mod.id, !mod.bypass)));
+          const flip = () => p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · ${name} · Master`, (q) => (isMax ? setMasterBypass(q, mod.id, !mod.bypass) : setModuleBypass(q, MASTER_ID, mod.id, !mod.bypass)));
           const remove = () => {
             p.onEdit(`Remove · ${name} · Master`, (q) => (isMax ? removeMasterModule(q, mod.id) : removeModule(q, MASTER_ID, mod.id)));
             if (isMax) setOpen(null);
@@ -66,8 +78,8 @@ export function MasterStrip(p: MasterProps) {
             <button
               key={mod.id}
               className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${shown ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
-              style={{ ["--h" as string]: isMax ? 40 : 24, ["--s" as string]: isMax ? 70 : 78 }}
-              data-guide={isMax ? "tile:maximizer" : "tile:mcomp"}
+              style={{ ["--h" as string]: mod.kind === "maximizer" ? 40 : mod.kind === "meq" ? 32 : 24, ["--s" as string]: mod.kind === "maximizer" ? 70 : mod.kind === "meq" ? 74 : 78 }}
+              data-guide={mod.kind === "maximizer" ? "tile:maximizer" : mod.kind === "meq" ? "tile:meq" : "tile:mcomp"}
               aria-label={`${name}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
               aria-pressed={shown}
               title={`${name}: click opens, ⌥-click bypasses, Delete removes`}
@@ -85,7 +97,7 @@ export function MasterStrip(p: MasterProps) {
                 }
               }}
             >
-              <span className="md-max-logo" aria-hidden="true">{isMax ? "MAX" : "MC"}</span>
+              <span className="md-max-logo" aria-hidden="true">{mod.kind === "maximizer" ? "MAX" : mod.kind === "meq" ? "MEQ" : "MC"}</span>
             </button>
           );
         })}
@@ -140,7 +152,8 @@ export function MasterStrip(p: MasterProps) {
         </div>
       </div>
       <div className="md-name" aria-hidden="true">Master</div>
-      {open && max && open === max.id && <MaximizerWindow {...p} mod={max} onClose={() => setOpen(null)} />}
+      {open && max && open === max.id && <MaximizerWindow {...p} mod={max} onClose={() => close("tile:maximizer")} />}
+      {open && meq && open === meq.id && <MasterEqWindow project={p.project} mod={meq} report={p.masterEqReport ?? null} rendering={busy} onEdit={p.onEdit} onPreview={p.onPreview} onClose={() => close("tile:meq")} />}
     </section>
   );
 }
