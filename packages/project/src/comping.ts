@@ -209,3 +209,21 @@ export function syncSource(p: Project, sourceId: string, d: number): Edit {
   const tracks = p.tracks.map((t) => (t.takes.some((k) => k.source === s.id) ? { ...t, takes: t.takes.map((k) => (k.source === s.id ? { ...k, sourceStart: samples(k.sourceStart - d) } : k)) } : t));
   return done(bump({ ...p, pool, tracks }));
 }
+
+/** An imported file becomes one of a channel's takes (owner, Phase 4 notes): the channel's
+ *  family (named after the channel when it has none yet) gains the source, which is not placed;
+ *  ↑ ↓ on a strip tries it. An imported source lines up with the timeline at sample 0. */
+export function joinFamily(p: Project, ti: number, sourceId: string): Edit {
+  const t = p.tracks[ti];
+  if (!t) return refuse("That channel is no longer in the project.");
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That file is no longer in the Audio Library.");
+  const family = t.family ?? t.id;
+  if (s.family === family) return refuse(`${s.name} is already one of ${t.name}'s takes.`);
+  if (s.family !== null) {
+    const owner = p.tracks.find((x) => x.family === s.family);
+    return refuse(`${s.name} is already a take of ${owner?.name ?? "another channel"}.`);
+  }
+  const q = replaceTrack(p, ti, { ...t, family });
+  return done(bump({ ...q, pool: q.pool.map((x) => (x.id === s.id ? { ...x, family } : x)) }), s.id);
+}

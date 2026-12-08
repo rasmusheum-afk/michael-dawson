@@ -40,6 +40,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   useSyncExternalStore(s.subscribe, s.getVersion);
   const [toast, setToast] = useState<{ text: string; refusal: boolean; n: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  /** ⌥-click on Import: the channel the files join as takes. */
+  const takesOf = useRef<string | undefined>(undefined);
   const deckBox = useRef<HTMLDivElement>(null);
   /** The Guide's name of the element under the pointer, for the notes card. */
   const pointer = useRef("");
@@ -359,10 +361,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
-        <button className="md-btn" data-guide="import" onClick={() => file.current?.click()}>Import audio</button>
+        <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
-        <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f); }} />
+        <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f, takesOf.current); takesOf.current = undefined; }} />
         {s.pendingFolder ? (
           <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
         ) : <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>}
@@ -374,7 +376,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         ref={deckBox}
         style={{ position: "relative", minHeight: 0 }}
         onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); void s.importFiles([...e.dataTransfer.files]); }}
+        onDrop={(e) => {
+          e.preventDefault();
+          // Dropped on a channel's name, the files become that channel's takes.
+          const head = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
+          const i = head ? Number(head.getAttribute("data-testid")!.slice(8)) : NaN;
+          void s.importFiles([...e.dataTransfer.files], Number.isInteger(i) ? s.project.tracks[i]?.id : undefined);
+        }}
         id="md-room"
         role="tabpanel"
         aria-label={s.room === "deck" ? "The Deck" : s.room === "desk" ? "The Desk" : "Automation"}

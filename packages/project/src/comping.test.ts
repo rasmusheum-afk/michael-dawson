@@ -131,3 +131,27 @@ describe("takes and comping (pp. 30–31)", () => {
     expect(ok(putTake(q, 0, 0, 4_800, s.ok ? s.id! : "")).tracks[0]!.takes[0]!.sourceStart).toBe(480);
   });
 });
+
+describe("importing a file as a take (owner, Phase 4 notes)", () => {
+  it("joins the channel's family, is not placed, and ↓ puts it in", async () => {
+    const { addSource, addTrack, createProject, placeClip } = await import("./index.ts");
+    const { joinFamily, stepTake } = await import("./comping.ts");
+    let p = createProject(48_000);
+    const a = addSource(p, { name: "Vox 1", fingerprint: "a", length: 96_000 as never, channels: 1 });
+    p = a.ok ? a.project : p;
+    const t = addTrack(p, "Vox");
+    p = t.ok ? t.project : p;
+    const c = placeClip(p, p.tracks[0]!.id, a.ok ? a.id! : "", 0);
+    p = c.ok ? c.project : p;
+    const b = addSource(p, { name: "Vox 2", fingerprint: "b", length: 96_000 as never, channels: 1 });
+    p = b.ok ? b.project : p;
+    const j = joinFamily(p, 0, b.ok ? b.id! : "");
+    if (!j.ok) throw new Error(j.reason);
+    expect(j.project.tracks[0]!.family).toBe(p.tracks[0]!.id);
+    expect(j.project.tracks[0]!.takes).toEqual([]);
+    expect(joinFamily(j.project, 0, b.ok ? b.id! : "")).toEqual({ ok: false, reason: "Vox 2 is already one of Vox's takes." });
+    const s = stepTake(j.project, 0, 0, 48_000, 1);
+    if (!s.edit.ok) throw new Error(s.edit.reason);
+    expect(s.edit.project.tracks[0]!.takes[0]).toMatchObject({ source: b.ok ? b.id : "", start: 0, length: 48_000 });
+  });
+});

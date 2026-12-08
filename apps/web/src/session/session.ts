@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
 import { scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -1323,8 +1323,9 @@ export class Session {
     return missing;
   }
 
-  /** Import files: each is copied into the Audio Library once and placed on a new channel. */
-  async importFiles(list: readonly File[]): Promise<void> {
+  /** Import files: each is copied into the Audio Library once and placed on a new channel, or,
+   *  with `takesOf`, joins that channel's takes without being placed (↑ ↓ tries it). */
+  async importFiles(list: readonly File[], takesOf?: string): Promise<void> {
     const w = this.workspace ?? (this.workspace = await Workspace.private());
     for (const file of list) {
       this.say(`Reading ${file.name}…`);
@@ -1341,10 +1342,19 @@ export class Session {
       const a = dec.audio;
       const stem = imp.file.name.replace(/\.[^.]+$/, "");
       let sourceId = "";
-      const r = this.history.apply(`Import · ${imp.file.name}`, (p) => {
+      const target = takesOf === undefined ? null : this.project.tracks.find((t) => t.id === takesOf);
+      if (takesOf !== undefined && !target) {
+        this.say("That channel is no longer in the project.", true);
+        return;
+      }
+      const r = this.history.apply(target ? `Import as take · ${target.name} · ${imp.file.name}` : `Import · ${imp.file.name}`, (p) => {
         const s = addSource(p, { name: stem, fingerprint: imp.file.fingerprint, length: a.frames as never, channels: a.channels.length });
         if (!s.ok) return s;
         sourceId = s.id!;
+        if (target) {
+          const ti = s.project.tracks.findIndex((t) => t.id === target.id);
+          return joinFamily(s.project, ti, s.id!);
+        }
         const t = addTrack(s.project, stem);
         if (!t.ok) return t;
         return placeClip(t.project, t.id!, s.id!, 0);
@@ -1361,7 +1371,7 @@ export class Session {
         this.peaksVersion++;
       }
       const converted = a.rate !== this.project.rate;
-      this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}. ⌘Z undoes.`);
+      this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
     }
     if (this.view.pps === EMPTY_VIEW.pps) this.setView({ ...this.view, pps: -1 });
     this.#changed();

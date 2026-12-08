@@ -20,7 +20,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "redo": { name: "Redo", does: "Does the undone step again.", keys: ["⇧⌘Z", "⌘Y"] },
   "time": { name: "Playhead time", does: "Where the playhead is, in bars and beats on the fixed 100 bpm grid, and in seconds." },
   "history": { name: "History", does: "Lists every step by channel. A single step can be switched off without undoing the ones after it.", keys: ["Y"] },
-  "import": { name: "Import audio", does: "Copies audio files into the Audio Library once and places each on a new channel. The originals are never changed.", tip: "Dropping files on the timeline does the same." },
+  "import": { name: "Import audio", does: "Copies audio files into the Audio Library once and places each on a new channel. The originals are never changed.", keys: ["⌥-click imports as takes of the selected channel"], tip: "Dropping files on the timeline does the same; dropped on a channel's name they become its takes, tried with ↑ ↓ on a stretch." },
   "audio-input": { name: "Audio input", does: "Shows the interface that opened, which inputs a take records from, the input levels and the measured round trip.", tip: "The input opens when a channel is armed for recording." },
   "export": { name: "Export", does: "Renders the mix, or the highlighted area, to a WAV file and reports its loudness and true peak." },
   "workspace": { name: "Workspace folder", does: "The folder where the Audio Library, projects, renders and notes live. Until one is chosen, everything stays in the browser's private storage." },
