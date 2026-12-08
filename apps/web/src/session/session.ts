@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
 import { scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -2161,6 +2161,66 @@ export class Session {
 
   /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
    *  selection that already is a set switches to its tier instead. */
+  /** The Deck's clipboard: view state, never in the project or an undo step (p. 32). */
+  clipboard: Clipboard | null = null;
+
+  /** What ⌘C, ⌘X and ⌘D work on: the highlighted area, or the extent of the selected clips. */
+  #copySpan(): { first: number; last: number; from: number; to: number } | null {
+    const v = this.view;
+    if (v.area) return v.area;
+    return v.selectedClips.length ? clipsExtent(this.project, v.selectedClips) : null;
+  }
+
+  /** ⌘C: copy the audio as it plays (p. 32). */
+  copy(): boolean {
+    const span = this.#copySpan();
+    if (!span) {
+      this.say("Highlight an area or select clips first.", true);
+      return false;
+    }
+    const c = copyArea(this.project, span.first, span.last, span.from, span.to);
+    if (!c.ok) {
+      this.say(c.reason, true);
+      return false;
+    }
+    this.clipboard = c.clipboard;
+    const n = c.clipboard.rows.length;
+    this.say(`Copied ${((span.to - span.from) / this.project.rate).toFixed(2)} s${n > 1 ? ` on ${n} channels` : ""}. ⌘V pastes at the playhead on the selected channel.`);
+    return true;
+  }
+
+  /** ⌘V pastes at the playhead onto the selected channel; ⇧⌘V in place (same time, the selected
+   *  channel). The pasted span stays highlighted (p. 32). */
+  paste(inPlace: boolean): void {
+    const cb = this.clipboard;
+    if (!cb) return this.say("Nothing copied yet: highlight an area or select clips, then ⌘C.", true);
+    const ti = this.project.tracks.findIndex((t) => t.id === this.view.selectedTrack);
+    if (ti < 0) return this.say("Click a channel's name to choose where to paste.", true);
+    const at = inPlace ? cb.from : this.view.playhead;
+    this.#pasteAt(cb, ti, at, inPlace ? "Paste in place" : "Paste");
+  }
+
+  /** ⌘D duplicates the area or clips immediately after themselves (p. 32). */
+  duplicate(): void {
+    const span = this.#copySpan();
+    if (!span) return this.say("Highlight an area or select clips first.", true);
+    const c = copyArea(this.project, span.first, span.last, span.from, span.to);
+    if (!c.ok) return this.say(c.reason, true);
+    this.#pasteAt(c.clipboard, span.first, span.to, "Duplicate");
+  }
+
+  #pasteAt(cb: Clipboard, ti: number, at: number, label: string): void {
+    let area: { from: number; to: number; first: number; last: number } | undefined;
+    const name = this.project.tracks[ti]?.name ?? "channel";
+    const r = this.edit(`${label} · ${name}`, (p) => {
+      const e = pasteAt(p, cb, ti, at);
+      if (e.ok) area = e.area;
+      return e;
+    });
+    void r;
+    if (area) this.setView({ ...this.view, area, selectedClips: [], selectedTrack: this.project.tracks[ti]!.id });
+  }
+
   makeSet(): void {
     const v = this.view;
     const p = this.project;

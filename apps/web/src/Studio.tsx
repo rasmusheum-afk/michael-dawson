@@ -207,6 +207,15 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           else s.makeSet();
           return;
         }
+        // ⌘C copy, ⌘X cut (copies first), ⌘V paste at the playhead, ⇧⌘V in place, ⌘D duplicate (p. 32).
+        if (s.room === "deck" && !e.altKey && (e.code === "KeyC" || e.code === "KeyV" || e.code === "KeyD" || (e.code === "KeyX" && !e.shiftKey))) {
+          e.preventDefault();
+          if (e.code === "KeyC" && !e.shiftKey) s.copy();
+          else if (e.code === "KeyV") s.paste(e.shiftKey);
+          else if (e.code === "KeyD" && !e.shiftKey) s.duplicate();
+          else if (e.code === "KeyX" && s.copy()) deleteSelection(s);
+          return;
+        }
         if (e.code === "KeyZ" && !e.shiftKey) s.undo();
         else if ((e.code === "KeyZ" && e.shiftKey) || e.code === "KeyY") s.redo();
         else if (e.code === "KeyX") deleteSelection(s);
