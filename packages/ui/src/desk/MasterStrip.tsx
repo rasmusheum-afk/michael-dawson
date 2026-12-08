@@ -3,9 +3,9 @@
 // EQ, Master Compressor, Maximizer, Metering; provisional), then the fader with an amber knob and
 // larger meters. No Send tile and no Pan+. Its modules render over the whole song (rendered
 // path): the strip says whether the render is out of date, rendering or ready.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer,
+  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer,
   FADER_MIN_DB, type Edit, type MaximizerModule, type MaxTiming, type Project,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
@@ -32,6 +32,9 @@ export interface MasterProps {
   readonly masterReport: MaximizerReadout | null;
   onEdit(label: string, edit: (p: Project) => Edit): unknown;
   onPreview(p: Project | null): void;
+  /** The Desk's own module windows, for the modules that share a channel module's window. */
+  isOpen(key: string): boolean;
+  toggle(key: string, anchor: HTMLElement): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -43,56 +46,60 @@ export function MasterStrip(p: MasterProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const db = preview ?? gainToDb(m.gain);
-  const max = m.modules.find((x) => x.kind === "maximizer") ?? null;
-  const tileKey = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      e.stopPropagation();
-      p.onEdit("Remove · Maximizer · Master", (q) => removeMasterModule(q, id));
-      setOpen(null);
-    }
-  };
-  const tileUp = (mod: MaximizerModule) => (e: RPointerEvent<HTMLButtonElement>) => {
-    if (e.altKey) return void p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Maximizer · Master`, (q) => setMaximizer(q, mod.id, { bypass: !mod.bypass }));
-    setOpen(open === mod.id ? null : mod.id);
-  };
+  const max = m.modules.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
   const busy = p.masterState === "hatched" || p.masterState === "progress";
   return (
     <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
       <div className="md-head"><span>M</span></div>
       <div className="md-chain md-plate">
-        {m.modules.map((mod) => (
-          <button
-            key={mod.id}
-            className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${open === mod.id ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
-            style={{ ["--h" as string]: 40, ["--s" as string]: 70 }}
-            data-guide="tile:maximizer"
-            aria-label={`${MASTER_NAMES[mod.kind]}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
-            aria-pressed={open === mod.id}
-            title="Maximizer: click opens, ⌥-click bypasses, Delete removes"
-            onPointerUp={tileUp(mod)}
-            onKeyDown={(e) => {
-              tileKey(mod.id)(e);
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.altKey) p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Maximizer · Master`, (q) => setMaximizer(q, mod.id, { bypass: !mod.bypass }));
-                else setOpen(open === mod.id ? null : mod.id);
-              }
-            }}
-          >
-            <span className="md-max-logo" aria-hidden="true">MAX</span>
-          </button>
-        ))}
+        {m.modules.map((mod) => {
+          const isMax = mod.kind === "maximizer";
+          const shown = isMax ? open === mod.id : p.isOpen(mod.id);
+          const name = MASTER_NAMES[mod.kind];
+          const flip = () => p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · ${name} · Master`, (q) => (isMax ? setMaximizer(q, mod.id, { bypass: !mod.bypass }) : setModuleBypass(q, MASTER_ID, mod.id, !mod.bypass)));
+          const remove = () => {
+            p.onEdit(`Remove · ${name} · Master`, (q) => (isMax ? removeMasterModule(q, mod.id) : removeModule(q, MASTER_ID, mod.id)));
+            if (isMax) setOpen(null);
+          };
+          const show = (el: HTMLElement) => (isMax ? setOpen(open === mod.id ? null : mod.id) : p.toggle(mod.id, el));
+          return (
+            <button
+              key={mod.id}
+              className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${shown ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
+              style={{ ["--h" as string]: isMax ? 40 : 24, ["--s" as string]: isMax ? 70 : 78 }}
+              data-guide={isMax ? "tile:maximizer" : "tile:mcomp"}
+              aria-label={`${name}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
+              aria-pressed={shown}
+              title={`${name}: click opens, ⌥-click bypasses, Delete removes`}
+              onPointerUp={(e) => (e.altKey ? flip() : show(e.currentTarget))}
+              onKeyDown={(e) => {
+                if (e.key === "Delete" || e.key === "Backspace") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  remove();
+                } else if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.altKey) flip();
+                  else show(e.currentTarget);
+                }
+              }}
+            >
+              <span className="md-max-logo" aria-hidden="true">{isMax ? "MAX" : "MC"}</span>
+            </button>
+          );
+        })}
         <div className="md-slot-wrap">
           <button className="md-slot" data-guide="add-master-module" aria-label="Add module to the master" aria-expanded={menu} aria-haspopup="menu" title="Add module" onClick={() => setMenu(!menu)}>+</button>
           {menu && (
             <div className="md-menu md-glass" role="menu" aria-label="Add master module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMenu(false); } }}>
               <div className="md-menu-head">Master</div>
-              <button role="menuitem" autoFocus disabled={!!max} onClick={() => {
-                setMenu(false);
-                p.onEdit("Add Maximizer · Master", (q) => addMasterModule(q, "maximizer"));
-              }}>Maximizer</button>
+              {MASTER_ORDER.map((k, i) => (
+                <button key={k} role="menuitem" autoFocus={i === 0} disabled={m.modules.some((x) => x.kind === k)} onClick={() => {
+                  setMenu(false);
+                  p.onEdit(`Add ${MASTER_NAMES[k]} · Master`, (q) => addMasterModule(q, k));
+                }}>{MASTER_NAMES[k]}</button>
+              ))}
             </div>
           )}
         </div>

@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -69,7 +69,24 @@ function withTrack(p: Project, trackId: string, change: (t: Track, aux: boolean)
 }
 
 /** Change the effects of a clip or set (build prompt §13): the same module edits as a strip. */
+/** The master's modules that share a channel module's recipe (the Master Compressor is the
+ *  Compressor on the master, p. 72), edited through the same functions as a strip's. */
+const MASTER_HOST = "master";
+const MASTER_RANK: Readonly<Record<string, number>> = { eq: 0, comp: 1, maximizer: 2 };
+
+function withMasterHost(p: Project, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
+  const m = p.master ?? { gain: 1, modules: [] };
+  const shared = m.modules.filter((x): x is Extract<MasterModule, Module> => x.kind !== "maximizer");
+  const next = change(shared);
+  if (typeof next === "string") return refuse(next);
+  if (next === shared) return refuse("Nothing changed.");
+  const own = m.modules.filter((x) => x.kind === "maximizer");
+  const modules = [...(next as MasterModule[]), ...own].sort((a, b) => MASTER_RANK[a.kind]! - MASTER_RANK[b.kind]!);
+  return done(bump({ ...p, master: { ...m, modules } }));
+}
+
 function withHost(p: Project, hostId: string, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
+  if (hostId === MASTER_HOST) return withMasterHost(p, change);
   const h = hostOf(p, hostId);
   if (!h) return refuse("That strip, clip or set is no longer in the project.");
   const next = change(h.modules);
@@ -183,7 +200,7 @@ export function setUtility(p: Project, trackId: string, patch: { db?: number; by
   });
 }
 
-function freshModule(id: string, kind: Module["kind"], seed: number): Module {
+export function freshModule(id: string, kind: Module["kind"], seed: number): Module {
   if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;

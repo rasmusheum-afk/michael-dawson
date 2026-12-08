@@ -73,3 +73,40 @@ describe.each([44_100, 48_000])("the master chain at %i Hz", (rate) => {
     expect(masterKey(q, 1)).toBe(masterKey(p, 1));
   });
 });
+
+describe.each([44_100, 48_000])("the Master Compressor at %i Hz", (rate) => {
+  it("is the Compressor's engine on the stereo bus: it compresses, links nothing it should not, and any block size gives the same samples", async () => {
+    const { addMasterModule: add, setCurve, CURVE_MIN, CURVE_MAX, MASTER_ID: M } = await import("@md/project");
+    const { LiveChains } = await import("./chains.ts");
+    const { p: p0, sources, n } = setup(rate, 0);
+    // Only the compressor: the Maximizer from setup is taken off.
+    let p: Project = { ...p0, master: { gain: 1, modules: [] } };
+    const a = add(p, "comp");
+    p = ok(a);
+    p = ok(setCurve(p, M, a.ok ? a.id! : "", [{ in: CURVE_MIN, out: CURVE_MIN }, { in: -30, out: -30 }, { in: CURVE_MAX, out: -20 }]));
+    const pre = await renderRange(engine, p, sources, new Map(), 0, n, undefined, undefined, undefined, undefined, { premaster: true });
+    const out = applyMasterChain(engine, p, pre!.l, pre!.r);
+    // Once its 400 ms window has filled, the loud tone comes down by well over 3 dB.
+    const half = (x: Float32Array) => tp(x.subarray(n >> 1));
+    expect(Math.max(half(out.l), half(out.r))).toBeLessThan(Math.max(half(pre!.l), half(pre!.r)) - 3);
+    // The same recipe through a channel chain in 128-frame blocks gives the same samples.
+    const comp = p.master!.modules[0]!;
+    const strip = { id: "x", name: "x", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [comp as never], sends: [], lanes: [], clips: [], family: null, takes: [] };
+    const chains = new LiveChains(engine, rate);
+    chains.sync({ ...p, tracks: [strip], auxes: [] });
+    const l = new Float32Array(n);
+    const bl = engine.alloc(128);
+    const br = engine.alloc(128);
+    for (let at = 0; at + 128 <= n; at += 128) {
+      engine.write(bl, pre!.l.subarray(at, at + 128));
+      engine.write(br, pre!.r.subarray(at, at + 128));
+      chains.process("x", bl, br);
+      l.set(engine.read(bl), at);
+    }
+    engine.free(bl);
+    engine.free(br);
+    chains.dispose();
+    const k = Math.floor(n / 128) * 128;
+    expect(engine.hash(l.subarray(0, k))).toBe(engine.hash(out.l.subarray(0, k)));
+  });
+});

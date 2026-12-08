@@ -9,7 +9,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
-  activePoints, laneDbAt, laneKey, lanePoints, PAN,
+  masterOf, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
@@ -235,7 +235,7 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} />
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
         </div>
       )}
       <div className="md-desk-side" role="list" aria-label="Auxes">
@@ -247,6 +247,13 @@ export function Desk(props: DeskProps) {
       {windows.map((w) => {
         const ti = project.tracks.findIndex((x) => x.id === w.strip);
         const ai = project.auxes.findIndex((x) => x.id === w.strip);
+        if (w.strip === MASTER_ID) {
+          // The master's shared-recipe modules (the Master Compressor) open the channel module's window.
+          const shared = masterOf(project).modules.filter((x): x is Extract<typeof x, Module> => x.kind !== "maximizer") as Module[];
+          if (!shared.some((x) => x.id === w.key)) return null;
+          const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: masterOf(project).gain, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: shared, sends: [], lanes: [], clips: [], family: null, takes: [] };
+          return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={strip} label="M" aux={false} />;
+        }
         const t = ti >= 0 ? project.tracks[ti] : project.auxes[ai];
         if (!t) return null;
         return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={t} label={ti >= 0 ? String(ti + 1) : `A${ai + 1}`} aux={ti < 0} />;

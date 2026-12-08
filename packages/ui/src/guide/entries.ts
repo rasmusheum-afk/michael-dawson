@@ -65,6 +65,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "remove-strip": { name: "Remove strip", does: "Removes the strip and what feeds it. One step, so ⌘Z brings it back." },
   "master": { name: "Master", does: "The final sum. Its modules (the Maximizer for now) render over the whole song in the background; until the render is ready the mix plays without them, and the strip says so. Its fader comes after them.", tip: "The master order is Master EQ, Master Compressor, Maximizer, then Metering." },
   "add-master-module": { name: "Add master module", does: "Adds a module to the master, in its place in the master order. One of each." },
+  "tile:mcomp": { name: "Master Compressor", does: "The Compressor on the whole mix: the same curve, timing and measure, rendered over the whole song with the rest of the master.", keys: ["⌥-click bypasses", "Delete removes"] },
   "tile:maximizer": { name: "Maximizer", does: "Lift raises quiet material, Squeeze gently lowers loud material, then a soft limiter keeps every true peak under the ceiling (−1 dBTP by default). With every stage at 0 only the ceiling acts.", keys: ["⌥-click bypasses", "Delete removes"] },
   "add-module": { name: "Add module", does: "Adds a module to the strip at its usual place in the chain. Its window opens from its tile." },
   "tile:U": { name: "Utility", does: "Trim gain before everything else on the strip. Click opens its window.", keys: ["⌥-click bypasses", "⌥-drag onto another strip copies its settings", "⌘C copies, ⌘V pastes on the selected strip"] },

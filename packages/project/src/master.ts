@@ -1,7 +1,7 @@
 // The master strip (build prompt, The Desk; draft pp. 12–13, 72–78): the final sum, its own module
 // list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
-import { dbToGain } from "./desk.ts";
+import { dbToGain, freshModule } from "./desk.ts";
 import { bump, done, refuse, takeId, type Edit, type Master, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
@@ -9,8 +9,8 @@ export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
 export const masterOf = (p: Project): Master => p.master ?? MASTER_DEFAULT;
 
 /** The order modules take on the master, whatever order they were added in. */
-export const MASTER_ORDER: readonly MasterModule["kind"][] = ["maximizer"];
-export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { maximizer: "Maximizer" };
+export const MASTER_ORDER: readonly MasterModule["kind"][] = ["comp", "maximizer"];
+export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { comp: "Master Compressor", maximizer: "Maximizer" };
 
 /** The Maximizer's defaults (p. 76): every stage neutral, so only the −1.0 dBTP ceiling is on. */
 export const MAXIMIZER_DEFAULTS: Omit<MaximizerModule, "id"> = {
@@ -48,8 +48,9 @@ export function setMasterGainDb(p: Project, db: number): Edit {
 export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   const m = masterOf(p);
   if (m.modules.some((x) => x.kind === kind)) return refuse(`The master already has a ${MASTER_NAMES[kind]}.`);
+  const seed = p.nextId;
   const [id, q] = takeId(p, "m");
-  const mod: MasterModule = { ...MAXIMIZER_DEFAULTS, id };
+  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : (freshModule(id, "comp", seed) as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);
 }
@@ -62,7 +63,7 @@ export function removeMasterModule(p: Project, id: string): Edit {
 
 export function setMaximizer(p: Project, id: string, patch: Partial<Omit<MaximizerModule, "id" | "kind">>): Edit {
   const m = masterOf(p);
-  const cur = m.modules.find((x) => x.id === id);
+  const cur = m.modules.find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
   if (!cur) return refuse("That Maximizer is no longer on the master.");
   const next: MaximizerModule = { ...cur, ...patch };
   const why = checkMaximizer(next);

@@ -357,8 +357,9 @@ export interface MaximizerModule {
   readonly timing: MaxTiming;
 }
 
-/** A module on the master's own list (build prompt §13: Master only). */
-export type MasterModule = MaximizerModule;
+/** A module on the master's own list (build prompt §13: Master only). The Master Compressor
+ *  keeps the Compressor's recipe (p. 72: the Compressor's layout on the master bus). */
+export type MasterModule = MaximizerModule | CompModule;
 
 /** The master strip: the final sum (build prompt, The Desk). Its chain renders (rendered path);
  *  the fader comes after it. */

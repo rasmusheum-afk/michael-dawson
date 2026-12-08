@@ -3,7 +3,11 @@
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
 import type { Engine, MaximizerReport } from "@md/engine-wasm";
-import { activeMaster, type Project, type SendSolution } from "@md/project";
+import { activeMaster, MASTER_ID, type Project, type SendSolution, type Track } from "@md/project";
+import { LiveChains } from "./chains.ts";
+
+/** The block the Master Compressor runs in over the whole song (any size gives the same samples). */
+const BLOCK = 4096;
 
 export interface MasterAudio {
   readonly l: Float32Array<ArrayBuffer>;
@@ -31,7 +35,36 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
   let outL = l;
   let outR = r;
   for (const m of activeMaster(p)) {
-    if (m.kind === "maximizer") {
+    if (m.kind === "comp") {
+      // The Master Compressor is the Compressor's engine on the stereo bus (p. 72), run over the
+      // whole song in blocks, in a chain of its own.
+      const chains = new LiveChains(engine, p.rate);
+      const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [m], sends: [], lanes: [], clips: [], family: null, takes: [] };
+      chains.sync({ ...p, tracks: [strip], auxes: [] });
+      const bl = engine.alloc(BLOCK);
+      const br = engine.alloc(BLOCK);
+      const nl = new Float32Array(outL.length);
+      const nr = new Float32Array(outR.length);
+      try {
+        for (let at = 0; at < outL.length; at += BLOCK) {
+          const n = at + BLOCK <= outL.length ? BLOCK : outL.length - at;
+          const zero = new Float32Array(BLOCK);
+          engine.write(bl, zero);
+          engine.write(br, zero);
+          engine.write(bl, outL.subarray(at, at + n));
+          engine.write(br, outR.subarray(at, at + n));
+          chains.process(MASTER_ID, bl, br);
+          nl.set(engine.read(bl).subarray(0, n), at);
+          nr.set(engine.read(br).subarray(0, n), at);
+        }
+      } finally {
+        engine.free(bl);
+        engine.free(br);
+        chains.dispose();
+      }
+      outL = nl;
+      outR = nr;
+    } else if (m.kind === "maximizer") {
       const bl = engine.load(outL);
       const br = engine.load(outR);
       try {

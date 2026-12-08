@@ -1,6 +1,6 @@
 # Master Compressor (MC)
 
-**Status:** Not started. Phase P7.
+**Status:** Partly built (Phase 7): the Compressor's engine on the master bus, rendered with the master chain; L/R only. See `docs/spec/gaps.md`, "The Master Compressor".
 **Sources:** draft pp. 72–73; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

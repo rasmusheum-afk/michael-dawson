@@ -239,8 +239,12 @@ function master(v: unknown): Master {
   const o = obj(v, "The master");
   const modules = arr(o.modules, "The master's modules").map((x): MasterModule => {
     const m = obj(x, "A master module");
-    const kind = oneOf(m.kind, ["maximizer"] as const, "A master module's kind");
-    void kind;
+    const kind = oneOf(m.kind, ["comp", "maximizer"] as const, "A master module's kind");
+    if (kind === "comp") {
+      const c = module(x);
+      if (c.kind !== "comp") throw new Bad("A master module is not a compressor.");
+      return c;
+    }
     const b = (k: string) => {
       if (typeof m[k] !== "boolean") throw new Bad(`The Maximizer's ${k} is not on or off.`);
       return m[k] as boolean;
