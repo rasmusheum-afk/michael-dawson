@@ -68,9 +68,9 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 6 leftovers: lane sets with numbers and their overlay, lanes for module parameters.
   Send compensation with Lock is built (pp. 69–71, project format 10).
 - Phase 7, the master chain.
-- Owed from Phase 4 feedback, before the owner can test editing: zoom on clips and the missing
-  timeline-editing options, importing files as takes of a channel, and Follow the music on real
-  music (needs the file or a description of what went wrong).
+- Owed from Phase 4 feedback: Deck navigation (wheel zoom, scrolling, − Fit +, double-click to
+  fill), copy/cut/paste/duplicate and import as takes are built (build phase6-v2). Still open:
+  ⇧⌘X ripple cut, L normalize, Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
 - Phase 4 checks in docs/to-try.md: edit a real multitrack session by ear and compare it with
