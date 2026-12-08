@@ -10,6 +10,8 @@ import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type L
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
+/** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
+const A_TAP_MS = 350;
 const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -73,7 +75,7 @@ export class Session {
   readonly files = new Map<string, string>();
   playing = false;
   /** Which room is showing (view state, never undone). */
-  room: "deck" | "desk" = "deck";
+  room: "deck" | "desk" | "automation" = "deck";
   deskSelected: string | null = null;
   windows: readonly DeskWindow[] = [];
   /** Post-fader peaks per strip at the playhead. */
@@ -178,7 +180,7 @@ export class Session {
       return `${m.kind} on ${t.name}: ${JSON.stringify(settings)}`;
     }).filter(Boolean);
     const history = this.history.entries.slice(-5).map((e) => e.label);
-    const entry = noteEntry(text, { room: this.room === "desk" ? "Desk" : "Deck", selection, modules, pointer, history, build, engine: this.engine.version }, new Date());
+    const entry = noteEntry(text, { room: this.room === "desk" ? "Desk" : this.room === "automation" ? "Automation" : "Deck", selection, modules, pointer, history, build, engine: this.engine.version }, new Date());
     try {
       const w = this.workspace ?? (this.workspace = await Workspace.private());
       const where = await appendNote(w.root, entry);
@@ -293,11 +295,24 @@ export class Session {
   setAHeld(on: boolean): void {
     if (this.aHeld === on) return;
     this.aHeld = on;
+    if (on) {
+      this.#aDown = performance.now();
+      this.#aUsed = false;
+    } else if (!this.#aUsed && performance.now() - this.#aDown < A_TAP_MS) {
+      // Tapping A on its own goes to the Automation room, and back (p. 78).
+      this.#aDown = 0;
+      this.setRoom(this.room === "automation" ? this.#roomBeforeA : "automation");
+      return;
+    }
     this.#changed();
   }
+  #aDown = 0;
+  #aUsed = false;
+  #roomBeforeA: "deck" | "desk" = "deck";
 
   /** Hold A and click a fader: create its lane if needed and arm it. */
   armFader(stripId: string): void {
+    this.#aUsed = true;
     const f = findStrip(this.project, stripId);
     if (!f) return;
     if (!faderLane(f.strip)) this.edit(`Lane · Fader · ${f.strip.name}`, (p) => addFaderLane(p, stripId));
@@ -551,7 +566,8 @@ export class Session {
     this.#preview = p;
   }
 
-  setRoom(room: "deck" | "desk"): void {
+  setRoom(room: "deck" | "desk" | "automation"): void {
+    if (room === "automation" && this.room !== "automation") this.#roomBeforeA = this.room;
     this.room = room;
     this.#changed();
   }

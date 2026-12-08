@@ -1,6 +1,6 @@
 # Automation (room and lanes)
 
-**Status:** Phase 3, one ridden fader lane built: A-click arms, a pass while playing becomes a take with Detail, Return keeps and Esc discards, the lane replaces the fader in the render, and the fader moves by itself (vitest `lanes.test.ts`, Playwright `desk.spec.ts`). The room is Phase 6.
+**Status:** Phase 6 started. Phase 3: one ridden fader lane (A-click arms, a pass while playing becomes a take with Detail, Return keeps and Esc discards; vitest `lanes.test.ts`, Playwright `desk.spec.ts`). Phase 6 so far: the Automation room (tap A, or the Automation tab) with fader lanes on the Deck's time axis and playhead, a lane head with the channel's colour, the parameter, the channel and the value at the playhead, typing to filter, adding a lane for a channel, and the smart tool on a lane (click adds, drag moves, ⌥ copies, ⇧ keeps time, ⌘ magnet off, marquee picks, Delete removes), each one step (Playwright `automation.spec.ts`).
 **Sources:** draft pp. 78–79; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Lane (build prompt §12, the plan's suggestion). **Path:** n/a (`docs/decisions.md`; game plan).
 

@@ -100,3 +100,24 @@ describe("copying a tile's settings to another strip", () => {
     expect(copyTile(p, a.id!, "pan", a.id!)).toEqual({ ok: false, reason: "Drop it on another strip to copy it there." });
   });
 });
+
+import { setLanePoints as setPts, addFaderLane as addLane } from "./lanes.ts";
+import { addTrack } from "./edits.ts";
+describe("drawing on a lane", () => {
+  it("replaces the active pass's points, sorted, as one step, and refuses out-of-range values", () => {
+    let p = createProject(48_000);
+    const t = addTrack(p, "Bass");
+    p = t.ok ? t.project : p;
+    const id = t.ok ? t.id! : "";
+    const l = addLane(p, id);
+    p = l.ok ? l.project : p;
+    const lid = l.ok ? l.id! : "";
+    const r = setPts(p, id, lid, [{ at: 96_000 as never, db: -6 }, { at: 0 as never, db: 0 }]);
+    expect(r.ok).toBe(true);
+    const lane = r.ok ? r.project.tracks[0]!.lanes[0]! : null;
+    expect(lane?.passes[0]!.map((x) => x.at)).toEqual([0, 96_000]);
+    expect(lane?.active).toBe(0);
+    const bad = setPts(p, id, lid, [{ at: 0 as never, db: 40 }]);
+    expect(bad.ok).toBe(false);
+  });
+});

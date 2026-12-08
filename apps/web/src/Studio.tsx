@@ -4,7 +4,7 @@
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { anyClip, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
+import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, MAX_PPS, ROW_H, ShortcutSheet, timeLabel, TourCard, zoneAt, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -225,7 +225,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
-      if (s.room === "desk" && (e.code === "Delete" || e.code === "Backspace")) return;
+      if (s.room !== "deck" && (e.code === "Delete" || e.code === "Backspace")) return;
       // Hold G to see where Snap puts the selection; release applies it. ⇧G earlier, ⌥G later (p. 25).
       if (s.room === "deck" && e.code === "KeyG") {
         e.preventDefault();
@@ -342,8 +342,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           <b>{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
         </button>
         <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
-          {(["deck", "desk"] as const).map((r) => (
-            <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)}>{r === "deck" ? "Deck" : "Desk"}</button>
+          {(["deck", "desk", "automation"] as const).map((r) => (
+            <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)} {...(r === "automation" ? { "aria-keyshortcuts": "A" } : {})}>{r === "deck" ? "Deck" : r === "desk" ? "Desk" : "Automation"}</button>
           ))}
         </div>
         <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
@@ -369,9 +369,18 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         onDrop={(e) => { e.preventDefault(); void s.importFiles([...e.dataTransfer.files]); }}
         id="md-room"
         role="tabpanel"
-        aria-label={s.room === "deck" ? "The Deck" : "The Desk"}
+        aria-label={s.room === "deck" ? "The Deck" : s.room === "desk" ? "The Desk" : "Automation"}
       >
-        {s.room === "desk" ? (
+        {s.room === "automation" ? (
+          <Automation
+            project={p}
+            view={s.view}
+            playing={s.playing}
+            onView={(v) => s.setView(v)}
+            onEdit={(label, edit) => s.edit(label, edit)}
+            onSay={(t, r) => s.say(t, r)}
+          />
+        ) : s.room === "desk" ? (
           <Desk
             project={p}
             selected={s.deskSelected}

@@ -3,6 +3,7 @@
 export const PACKAGE = "ui" as const;
 export { App, type AppProps } from "./App.tsx";
 export { Deck, type DeckProps, type GridAction } from "./deck/Deck.tsx";
+export { Automation, type AutomationProps } from "./automation/Automation.tsx";
 export * from "./deck/geometry.ts";
 export { zoneAt, type Zone } from "./deck/zones.ts";
 export { FxCard, FxWindows, type FxCardProps } from "./deck/ClipFx.tsx";

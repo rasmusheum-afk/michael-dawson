@@ -120,3 +120,24 @@ export function keepRide(p: Project, trackId: string, spans: readonly RideSpan[]
   const next: Lane = { ...lane, passes: [...lane.passes, out], active: lane.passes.length };
   return done(bump(replaceStripTrack(p, { ...f.strip, lanes: f.strip.lanes.map((l) => (l.id === lane.id ? next : l)) })));
 }
+
+/** Replace the points of a lane's active pass (the Automation room's smart tool: add, move,
+ *  copy, delete; pp. 78–79). A lane with no pass gets its first. Points are sorted by time;
+ *  two at the same time keep the later-listed. One step. */
+export function setLanePoints(p: Project, stripId: string, laneId: string, points: readonly LanePoint[]): Edit {
+  const f = findStrip(p, stripId);
+  if (!f) return refuse("That strip is no longer in the project.");
+  const lane = f.strip.lanes.find((l) => l.id === laneId);
+  if (!lane) return refuse("That lane is no longer on this strip.");
+  for (const q of points) {
+    if (!Number.isSafeInteger(q.at) || q.at < 0) return refuse("A point sits at a whole sample, at the start or later.");
+    if (!(q.db >= FADER_MIN_DB && q.db <= FADER_MAX_DB)) return refuse(`A fader point goes from ${FADER_MIN_DB} to +${FADER_MAX_DB} dB.`);
+  }
+  const byTime = new Map<number, LanePoint>();
+  for (const q of points) byTime.set(q.at, { at: samples(q.at), db: q.db });
+  const sorted = [...byTime.values()].sort((a, b) => a.at - b.at);
+  const active = lane.active >= 0 ? lane.active : 0;
+  const passes = lane.passes.length ? lane.passes.map((x, i) => (i === active ? sorted : x)) : [sorted];
+  const next: Lane = { ...lane, passes, active };
+  return done(bump(replaceStripTrack(p, { ...f.strip, lanes: f.strip.lanes.map((l) => (l.id === laneId ? next : l)) })));
+}
