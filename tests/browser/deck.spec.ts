@@ -135,7 +135,7 @@ test("trims with the audio in time, sets a fade, changes clip gain, and highligh
   const keys = (await clips(page))[1]!;
   expect(keys).toHaveLength(2);
   expect(keys[0]!.start + keys[0]!.length).toBeLessThan(keys[1]!.start);
-  await expect(page.getByTestId("status")).toHaveText("Cut area. ⌘Z undoes.");
+  await expect(page.getByTestId("status")).toHaveText("Cut area; copied, ⌘V pastes it. ⌘Z undoes.");
   await page.screenshot({ path: "test-results/deck-edits.png" });
 });
 

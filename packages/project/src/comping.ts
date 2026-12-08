@@ -220,6 +220,7 @@ export function joinFamily(p: Project, ti: number, sourceId: string): Edit {
   if (!s) return refuse("That file is no longer in the Audio Library.");
   const family = t.family ?? t.id;
   if (s.family === family) return refuse(`${s.name} is already one of ${t.name}'s takes.`);
+  if (t.clips.some((c) => c.source === s.id)) return refuse(`${s.name} already plays on ${t.name} as its original.`);
   if (s.family !== null) {
     const owner = p.tracks.find((x) => x.family === s.family);
     return refuse(`${s.name} is already a take of ${owner?.name ?? "another channel"}.`);

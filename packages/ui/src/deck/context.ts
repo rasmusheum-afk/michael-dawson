@@ -56,7 +56,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
-    if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original."]);
+    if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original."]);
     if (t.set && t.set.tier === v.tier) {
       chips.push(["rename", `✎ ${t.set.name}`, "", "Renames the set."]);
       chips.push(["break", "Break set", "⇧⌘G", "Breaks the set; its clips stay where they are."]);
@@ -69,12 +69,12 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     const k = findTake(p, t.id)?.take;
     chips.push(["effects", k?.effects.length ? `Effects · ${k.effects.length}` : "Effects", "", "Effects on this take: they run before the channel's own modules."]);
     chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
-    if (hasTakes(p, t.row)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
+    if (hasTakes(p, t.row)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);
   } else if (t.kind === "area") {
     if (t.first === t.last) chips.push(["snap", "Snap", "G", "Makes the strongest hit in the highlighted part the clip's hit, and snaps the clip by it."]);
     if (t.first === t.last && hasSeam(p, t.first, t.from, t.to)) chips.push(["magic", "Magic crossfade", "⌥X", "Joins the two takes in the area into one sound: matches pitch and phase, then blends them."]);
-    if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take ↑↓", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
+    if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);
   }

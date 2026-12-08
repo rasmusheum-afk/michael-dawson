@@ -491,9 +491,18 @@ export function Deck(props: DeckProps) {
               key={t.id}
               data-testid={`channel-${i}`}
               data-guide="channel-header"
-              aria-label={`Channel ${t.name}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={t.id === view.selectedTrack}
+              aria-label={`Channel ${t.name}${t.id === view.selectedTrack ? ", selected: paste and ⌥-Import go here" : ""}`}
               onClick={() => (props.aHeld && props.onToggleLanes ? props.onToggleLanes(t.id) : props.onView({ ...view, selectedTrack: t.id }))}
-              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", padding: "6px 6px 0 8px", boxSizing: "border-box" }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                props.onView({ ...view, selectedTrack: t.id });
+              }}
+              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>

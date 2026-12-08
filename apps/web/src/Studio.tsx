@@ -102,7 +102,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   useEffect(() => {
     const el = deckBox.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => (s.width = Math.max(200, el.clientWidth - 118)));
+    const ro = new ResizeObserver(() => (s.width = Math.max(200, el.clientWidth - 120)  /* the Channels column (118) and the frame's two borders */));
     ro.observe(el);
     return () => ro.disconnect();
   }, [s]);
@@ -215,7 +215,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           if (e.code === "KeyC" && !e.shiftKey) s.copy();
           else if (e.code === "KeyV") s.paste(e.shiftKey);
           else if (e.code === "KeyD" && !e.shiftKey) s.duplicate();
-          else if (e.code === "KeyX" && s.copy()) deleteSelection(s);
+          else if (e.code === "KeyX" && s.copy()) {
+            deleteSelection(s);
+            if (!s.status.refusal) s.say(`${s.status.text.replace(/\. ⌘Z undoes\.$/, "")}; copied, ⌘V pastes it. ⌘Z undoes.`);
+          }
           return;
         }
         if (e.code === "KeyZ" && !e.shiftKey) s.undo();
