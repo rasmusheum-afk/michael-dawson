@@ -64,6 +64,11 @@ export interface BloomView {
   readonly stats: { readonly resonators: number; readonly strings: number; readonly partials: number; readonly pedalDown: number; readonly ringDb: number } | null;
 }
 
+/** Chorus's window: what its last render on the clip (or the set's first clip) reported. */
+export interface ChorusView {
+  readonly stats: { readonly meanMs: readonly number[]; readonly wetDb: number } | null;
+}
+
 /** Saturation's settings resolved, for its window (the engine's `satView`), with its latency. */
 export interface SatView {
   readonly comp: number;
@@ -194,6 +199,7 @@ export interface DeskProps {
   pitchView?(hostId: string, moduleId: string): PitchView | null;
   /** Bloom's chords, pedal and report for a clip or set (its first clip). */
   bloomView?(hostId: string, moduleId: string): BloomView | null;
+  chorusView?(hostId: string, moduleId: string): ChorusView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   riderView?(stripId: string): RiderView | null;
@@ -221,6 +227,7 @@ const ICON = {
   noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
   pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
   bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
+  chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
   sat: <><path d="M3 12h18" opacity=".3" /><path d="M3 19h3c4.5 0 4.5-14 9-14h6" /></>,
   rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
 };
@@ -241,6 +248,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   pitch: { h: 328, s: 80, p: "steps", name: MODULE_NAMES.pitch },
   bloom: { h: 328, s: 80, p: "rings", name: MODULE_NAMES.bloom },
   sat: { h: 356, s: 68, p: "lattice", name: MODULE_NAMES.sat },
+  chorus: { h: 236, s: 56, p: "wave", name: MODULE_NAMES.chorus },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

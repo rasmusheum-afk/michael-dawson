@@ -4,11 +4,11 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import type { BloomStats, Engine, EngineBuffer, NoiseStats, PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, type BloomStats, type ChorusStats, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats;
-import { chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats;
+import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -50,8 +50,33 @@ export function fxTail(engine: Engine, fx: readonly Module[], rate: number): num
   for (const m of fx) {
     if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
     else if (m.kind === "bloom") n += engine.bloomTail(m.decayS, rate);
+    else if (m.kind === "chorus") n += engine.chorusTail(rate, m);
   }
   return n;
+}
+
+/** The tempo map's beat at every `CHORUS_BEAT_HOP` samples over [from, from + length], for a
+ *  Chorus synced to it. */
+export function chorusBeats(p: Project, from: number, length: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i <= Math.ceil(length / CHORUS_BEAT_HOP) + 1; i++) out.push(beatAt(p, from + i * CHORUS_BEAT_HOP));
+  return out;
+}
+
+/** How far past a clip a Chorus can read the tempo map: its longest tail, 120 ms plus 0.9
+ *  feedback ringing on a 53.6 ms delay (about 3.5 s). */
+const CHORUS_KEY_REACH_S = 4;
+
+/** The tempo map's beats that a render over [from, to) reads, with one either side; null on the
+ *  straight grid. */
+function gridKey(p: Project, from: number, to: number): number[] | null {
+  const b = p.grid.beats;
+  if (!b) return null;
+  let i = 0;
+  while (i < b.length - 1 && b[i + 1]! < from) i++;
+  let j = i;
+  while (j < b.length - 1 && b[j]! < to) j++;
+  return b.slice(Math.max(0, i - 1), j + 2);
 }
 
 /** The key of a processed clip's cache, or null when the clip runs no effects (or is not heard). */
@@ -69,6 +94,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     fx: fx.map(({ id: _id, ...rest }) => rest),
     // Pitch on Chords reads the chord lane under the clip, relative to where the clip starts.
     ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
+    // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
+    // Chorus reads the tempo map over the clip and its tail.
+    ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && m.sweep.syncBeats > 0) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round(CHORUS_KEY_REACH_S * p.rate)) } : {}) } : {}),
     // Bloom reads the chords through its ring too: root, tones and extensions.
     ...(fx.some((m) => m.kind === "bloom") ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
   });
@@ -186,6 +214,26 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         } catch (e) {
           engine.free(ol);
           if (or) engine.free(or);
+          throw e;
+        }
+        stats?.set(m.id, st);
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "chorus") {
+        flush();
+        const len = l.length + engine.chorusTail(p.rate, m);
+        const ol = engine.alloc(len);
+        const or = engine.alloc(len);
+        let st: ChorusStats;
+        try {
+          st = engine.chorusRender(r ? [l, r] : [l], p.rate, from, m, m.sweep.syncBeats > 0 ? chorusBeats(p, from, len) : [], [ol, or]);
+        } catch (e) {
+          engine.free(ol);
+          engine.free(or);
           throw e;
         }
         stats?.set(m.id, st);

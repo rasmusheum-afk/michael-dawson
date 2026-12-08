@@ -292,6 +292,78 @@ pub unsafe extern "C" fn md_chain_reset_slot(c: *mut Chain, i: usize) {
     }
 }
 
+// ---- Chorus (rendered path, draft pp. 61–63). ----
+
+/// Samples Chorus adds after its input: 120 ms, plus the Chorus engine's feedback decay (pass
+/// feedback 0 when that engine is off).
+#[no_mangle]
+pub extern "C" fn md_chorus_tail(rate: f64, feedback: f64, delay_ms: f64, depth_ms: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) || !(-0.9..=0.9).contains(&feedback) || !(3.0..=40.0).contains(&delay_ms) || !(0.0..=10.0).contains(&depth_ms) {
+        return 0;
+    }
+    modules::chorus::tail_for(rate, feedback, delay_ms, depth_ms)
+}
+
+/// Chorus (pp. 61–63) over one or two channels starting at timeline sample `t0`. `params`: 33
+/// values (power ×4 as 0/1, blend x, blend y, mix; Doubler delay ms, wow, wow rate, flutter, age,
+/// pan, seed; Choir voices, detune, scatter, vibrato, vibrato rate, width, seed; Chorus rate Hz,
+/// beats per cycle (0 free), depth ms, delay ms, voices, stereo, character, feedback; Leslie speed
+/// 0–2, balance, drive, crossover). `beats`: the beat at every 64 samples from `t0` (may be
+/// empty when not synced). Outputs are stereo, `n + md_chorus_tail(rate)` long. `report`: 5
+/// values (mean delay ms ×4, wet level dB). Returns 1, 0 when a value is out of range, −2 when
+/// the input is too long.
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32, `params` to 33 f64, `beats` to `n_beats` f64,
+/// `out_l` and `out_r` to `n + md_chorus_tail(…)` f32 and `report` to 5 f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chorus_render(l: *const f32, r: *const f32, n: usize, rate: f64, t0: f64, params: *const f64, beats: *const f64, n_beats: usize, out_l: *mut f32, out_r: *mut f32, report: *mut f64) -> i32 {
+    use modules::chorus::{render, tail, Choir, Doubler, Leslie, Params, Sweep, MAX_SAMPLES};
+    if l.is_null() || params.is_null() || out_l.is_null() || out_r.is_null() || report.is_null() || (n_beats > 0 && beats.is_null()) || !(8_000.0..=384_000.0).contains(&rate) || !(t0 >= 0.0 && t0.fract() == 0.0 && t0 < 9.0e15) {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(params, 33);
+    let whole = |x: f64, lo: f64, hi: f64| x.fract() == 0.0 && (lo..=hi).contains(&x);
+    let within = |x: f64, lo: f64, hi: f64| (lo..=hi).contains(&x);
+    let ok = (0..4).all(|i| whole(v[i], 0.0, 1.0))
+        && within(v[4], 0.0, 1.0) && within(v[5], 0.0, 1.0) && within(v[6], 0.0, 1.0)
+        && within(v[7], -20.0, 60.0) && within(v[8], 0.0, 40.0) && within(v[9], 0.1, 4.0) && within(v[10], 0.0, 10.0) && within(v[11], 0.0, 1.0) && within(v[12], -1.0, 1.0) && whole(v[13], 0.0, 4.0e9)
+        && whole(v[14], 2.0, 32.0) && within(v[15], 0.0, 40.0) && within(v[16], 0.0, 60.0) && within(v[17], 0.0, 40.0) && within(v[18], 3.0, 8.0) && within(v[19], 0.0, 1.0) && whole(v[20], 0.0, 4.0e9)
+        && within(v[21], 0.05, 10.0) && within(v[22], 0.0, 64.0) && within(v[23], 0.0, 10.0) && within(v[24], 3.0, 40.0) && whole(v[25], 1.0, 4.0) && within(v[26], 0.0, 1.0) && within(v[27], 0.0, 1.0) && within(v[28], -0.9, 0.9)
+        && whole(v[29], 0.0, 2.0) && within(v[30], -1.0, 1.0) && within(v[31], 0.0, 1.0) && within(v[32], 200.0, 3_000.0);
+    if !ok {
+        return 0;
+    }
+    if n > MAX_SAMPLES {
+        return -2;
+    }
+    let p = Params {
+        power: [v[0] != 0.0, v[1] != 0.0, v[2] != 0.0, v[3] != 0.0],
+        blend_x: v[4],
+        blend_y: v[5],
+        mix: v[6],
+        doubler: Doubler { delay_ms: v[7], wow: v[8], wow_rate: v[9], flutter: v[10], age: v[11], pan: v[12], seed: v[13] as u64 },
+        choir: Choir { voices: v[14] as u32, detune: v[15], scatter: v[16], vib: v[17], vib_rate: v[18], width: v[19], seed: v[20] as u64 },
+        sweep: Sweep { rate_hz: v[21], sync_beats: v[22], depth_ms: v[23], delay_ms: v[24], voices: v[25] as u32, stereo: v[26], character: v[27], feedback: v[28] },
+        leslie: Leslie { speed: v[29] as u32, balance: v[30], drive: v[31], crossover: v[32] },
+    };
+    let li = std::slice::from_raw_parts(l, n);
+    let ri = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let bt: &[f64] = if n_beats > 0 { std::slice::from_raw_parts(beats, n_beats) } else { &[] };
+    if bt.iter().any(|b| !b.is_finite()) || (p.sweep.sync_beats > 0.0 && p.power[2] && bt.len() < (n + tail(&p, rate)) / modules::chorus::BEAT_HOP + 1) {
+        return 0;
+    }
+    let (ol, or, rep) = render(li, ri, rate, t0 as u64, &p, bt);
+    let m = n + tail(&p, rate);
+    std::slice::from_raw_parts_mut(out_l, m).copy_from_slice(&ol);
+    std::slice::from_raw_parts_mut(out_r, m).copy_from_slice(&or);
+    let o = std::slice::from_raw_parts_mut(report, 5);
+    o[..4].copy_from_slice(&rep.mean_ms);
+    o[4] = rep.wet_db;
+    1
+}
+
 // ---- Saturation (live path, draft pp. 50–52). ----
 
 /// Saturation's 9 settings (amount 0–100, color −100–100, balance −1–1, mix 0–1, output dB

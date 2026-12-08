@@ -295,7 +295,27 @@ export interface SatModule {
   readonly calibrationDb: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule;
+/** Chorus (pp. 61–63): four engines that copy the signal and move it, rendered on a clip or a
+ *  set. The Doubler and the Choir add copies; the Chorus and the Leslie add motion. */
+export interface ChorusModule {
+  readonly id: string;
+  readonly kind: "chorus";
+  readonly bypass: boolean;
+  /** Which engines are powered: Doubler, Choir, Chorus, Leslie. */
+  readonly power: readonly [boolean, boolean, boolean, boolean];
+  /** The Blend puck, 0 to 1 across (Doubler and Chorus left) and down (copies top, motion below). */
+  readonly blendX: number;
+  readonly blendY: number;
+  /** 0 dry to 1 wet, equal power. */
+  readonly mix: number;
+  readonly doubler: { readonly delayMs: number; readonly wow: number; readonly wowRate: number; readonly flutter: number; readonly age: number; readonly pan: number; readonly seed: number };
+  readonly choir: { readonly voices: number; readonly detune: number; readonly scatterMs: number; readonly vib: number; readonly vibRate: number; readonly width: number; readonly seed: number };
+  /** Rate in Hz, or `syncBeats` beats per cycle of the tempo map (0 = free). */
+  readonly sweep: { readonly rateHz: number; readonly syncBeats: number; readonly depthMs: number; readonly delayMs: number; readonly voices: number; readonly stereo: number; readonly character: number; readonly feedback: number };
+  readonly leslie: { readonly speed: "stop" | "slow" | "fast"; readonly balance: number; readonly drive: number; readonly crossoverHz: number };
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

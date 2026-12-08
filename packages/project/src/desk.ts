@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
  *  auxes. */
@@ -35,7 +35,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus";
 }
 
 export function dbToGain(db: number): number {
@@ -217,6 +217,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
+  if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
 
@@ -285,6 +286,93 @@ export function setSat(p: Project, hostId: string, moduleId: string, patch: Part
     const next = { ...m, ...patch };
     return checkSat(next) ?? next;
   });
+}
+
+/** Chorus's defaults: the Quad Chorus demo's "Everything" (all four modules, gently). */
+export const CHORUS_DEFAULTS = {
+  power: [true, true, true, true] as const,
+  blendX: 0.5,
+  blendY: 0.5,
+  mix: 0.45,
+  doubler: { delayMs: 28, wow: 10, wowRate: 0.6, flutter: 2, age: 0.25, pan: 0.6, seed: 1 },
+  choir: { voices: 8, detune: 12, scatterMs: 22, vib: 10, vibRate: 5.6, width: 0.8, seed: 1 },
+  sweep: { rateHz: 0.7, syncBeats: 0, depthMs: 2.5, delayMs: 13, voices: 2, stereo: 1, character: 0.25, feedback: 0 },
+  leslie: { speed: "slow", balance: 0, drive: 0.2, crossoverHz: 800 },
+} as const;
+
+/** The Chorus's tempo notes: beats per LFO cycle (the demo's, from 4 bars to an eighth). */
+export const CHORUS_SYNC = [
+  { name: "4 bars", beats: 16 },
+  { name: "2 bars", beats: 8 },
+  { name: "1 bar", beats: 4 },
+  { name: "1/2", beats: 2 },
+  { name: "1/4", beats: 1 },
+  { name: "1/8", beats: 0.5 },
+] as const;
+
+type ChorusSettings = Omit<ChorusModule, "id" | "kind" | "bypass">;
+
+/** Why Chorus's settings cannot be kept, or null (the demo's ranges). */
+export function checkChorus(m: ChorusSettings): string | null {
+  const within = (v: number, a: number, b: number) => typeof v === "number" && v >= a && v <= b;
+  const whole = (v: number, a: number, b: number) => Number.isInteger(v) && v >= a && v <= b;
+  if (!Array.isArray(m.power) || m.power.length !== 4 || m.power.some((b) => typeof b !== "boolean")) return "Each engine is on or off.";
+  if (!within(m.blendX, 0, 1) || !within(m.blendY, 0, 1)) return "The Blend puck stays inside its square.";
+  if (!within(m.mix, 0, 1)) return "Mix goes from 0 to 100%.";
+  const d = m.doubler;
+  if (!within(d.delayMs, -20, 60)) return "The Doubler's delay goes from −20 ms (ahead of the lead) to 60 ms.";
+  if (!within(d.wow, 0, 40)) return "Wow goes from 0 to 40 cents.";
+  if (!within(d.wowRate, 0.1, 4)) return "Wow rate goes from 0.1 to 4 Hz.";
+  if (!within(d.flutter, 0, 10)) return "Flutter goes from 0 to 10 cents.";
+  if (!within(d.age, 0, 1)) return "Tape age goes from 0 to 100%.";
+  if (!within(d.pan, -1, 1)) return "The Doubler's pan goes from full left to full right.";
+  if (!whole(d.seed, 0, 4e9) || !whole(m.choir.seed, 0, 4e9)) return "A seed is a whole number.";
+  const c = m.choir;
+  if (!whole(c.voices, 2, 32)) return "The Choir has 2 to 32 voices.";
+  if (!within(c.detune, 0, 40)) return "Detune goes from 0 to 40 cents.";
+  if (!within(c.scatterMs, 0, 60)) return "Scatter goes from 0 to 60 ms.";
+  if (!within(c.vib, 0, 40)) return "Vibrato goes from 0 to 40 cents.";
+  if (!within(c.vibRate, 3, 8)) return "Vibrato rate goes from 3 to 8 Hz.";
+  if (!within(c.width, 0, 1)) return "The Choir's width goes from 0 to 100%.";
+  const s = m.sweep;
+  if (!within(s.rateHz, 0.05, 10)) return "The Chorus's rate goes from 0.05 to 10 Hz.";
+  if (s.syncBeats !== 0 && !CHORUS_SYNC.some((x) => x.beats === s.syncBeats)) return "The Chorus follows the tempo at 4 bars, 2 bars, 1 bar, 1/2, 1/4 or 1/8, or runs free.";
+  if (!within(s.depthMs, 0, 10)) return "Depth goes from 0 to 10 ms.";
+  if (!within(s.delayMs, 3, 40)) return "The Chorus's delay goes from 3 to 40 ms.";
+  if (!whole(s.voices, 1, 4)) return "The Chorus has 1 to 4 voices.";
+  if (!within(s.stereo, 0, 1)) return "Stereo phase goes from 0 to 100%.";
+  if (!within(s.character, 0, 1)) return "Character goes from Clean (0) to BBD (100%).";
+  if (!within(s.feedback, -0.9, 0.9)) return "Feedback goes from −90 to +90%.";
+  const l = m.leslie;
+  if (!["stop", "slow", "fast"].includes(l.speed)) return "The Leslie is stopped, slow or fast.";
+  if (!within(l.balance, -1, 1)) return "Horn and drum balance goes from all drum to all horn.";
+  if (!within(l.drive, 0, 1)) return "Drive goes from 0 to 100%.";
+  if (!within(l.crossoverHz, 200, 3_000)) return "The crossover goes from 200 to 3 000 Hz.";
+  return null;
+}
+
+/** Change Chorus's settings: one step. Engine settings merge into their engine. */
+export function setChorus(p: Project, hostId: string, moduleId: string, patch: { readonly power?: ChorusSettings["power"]; readonly blendX?: number; readonly blendY?: number; readonly mix?: number; readonly doubler?: Partial<ChorusSettings["doubler"]>; readonly choir?: Partial<ChorusSettings["choir"]>; readonly sweep?: Partial<ChorusSettings["sweep"]>; readonly leslie?: Partial<ChorusSettings["leslie"]> }): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "chorus") return "That module is not Chorus.";
+    const next: ChorusModule = {
+      ...m,
+      ...(patch.power ? { power: patch.power } : {}),
+      ...(patch.blendX !== undefined ? { blendX: patch.blendX } : {}),
+      ...(patch.blendY !== undefined ? { blendY: patch.blendY } : {}),
+      ...(patch.mix !== undefined ? { mix: patch.mix } : {}),
+      doubler: { ...m.doubler, ...patch.doubler },
+      choir: { ...m.choir, ...patch.choir },
+      sweep: { ...m.sweep, ...patch.sweep },
+      leslie: { ...m.leslie, ...patch.leslie },
+    };
+    return checkChorus(next) ?? next;
+  });
+}
+
+/** A new set of Choir singers: the next seed, the same each time from the same seed (p. 62). */
+export function rerollSeed(seed: number): number {
+  return ((seed * 1_103_515_245 + 12_345) % 2_147_483_647) % 4_000_000_000;
 }
 
 /** Pitch's defaults: full strength, no drift kept, 12TET (docs/spec/gaps.md). */

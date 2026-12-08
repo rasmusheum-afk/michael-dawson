@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
 import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBloom, checkPitch, checkSat, NOISE_RANGES } from "./desk.ts";
+import { checkBloom, checkChorus, checkPitch, checkSat, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -149,7 +149,24 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus"] as const, "A module kind");
+  if (kind === "chorus") {
+    const pw = arr(o.power, "Chorus's engines").map((b) => bool(b, "An engine's power"));
+    if (pw.length !== 4) throw new Bad("Chorus has four engines.");
+    const d = obj(o.doubler, "The Doubler"), c = obj(o.choir, "The Choir"), s = obj(o.sweep, "The Chorus engine"), l = obj(o.leslie, "The Leslie");
+    const m = {
+      id, kind, bypass,
+      power: [pw[0]!, pw[1]!, pw[2]!, pw[3]!] as const,
+      blendX: num(o.blendX, "The Blend puck"), blendY: num(o.blendY, "The Blend puck"), mix: num(o.mix, "Chorus's mix"),
+      doubler: { delayMs: num(d.delayMs, "The Doubler's delay"), wow: num(d.wow, "Wow"), wowRate: num(d.wowRate, "Wow rate"), flutter: num(d.flutter, "Flutter"), age: num(d.age, "Tape age"), pan: num(d.pan, "The Doubler's pan"), seed: num(d.seed, "The Doubler's seed") },
+      choir: { voices: num(c.voices, "Voices"), detune: num(c.detune, "Detune"), scatterMs: num(c.scatterMs, "Scatter"), vib: num(c.vib, "Vibrato"), vibRate: num(c.vibRate, "Vibrato rate"), width: num(c.width, "Width"), seed: num(c.seed, "The Choir's seed") },
+      sweep: { rateHz: num(s.rateHz, "Rate"), syncBeats: num(s.syncBeats, "The tempo note"), depthMs: num(s.depthMs, "Depth"), delayMs: num(s.delayMs, "The Chorus's delay"), voices: num(s.voices, "The Chorus's voices"), stereo: num(s.stereo, "Stereo phase"), character: num(s.character, "Character"), feedback: num(s.feedback, "Feedback") },
+      leslie: { speed: oneOf(l.speed, ["stop", "slow", "fast"] as const, "The Leslie's speed"), balance: num(l.balance, "Horn and drum balance"), drive: num(l.drive, "Drive"), crossoverHz: num(l.crossoverHz, "Crossover") },
+    };
+    const why = checkChorus(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
   if (kind === "sat") {
     const m = {
       id, kind, bypass,

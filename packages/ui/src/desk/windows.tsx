@@ -18,6 +18,7 @@ import { RiderBody } from "./RiderBody.tsx";
 import { PitchBody } from "./PitchBody.tsx";
 import { BloomBody } from "./BloomBody.tsx";
 import { SatBody } from "./SatBody.tsx";
+import { ChorusBody } from "./ChorusBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -45,8 +46,11 @@ export function ModuleWindow(p: WinProps) {
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      const over = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
+      const r = el.getBoundingClientRect();
+      const over = r.bottom - (window.innerHeight - 8);
       if (over > 0) setPos((q) => ({ ...q, y: Math.max(48, q.y - over) }));
+      const wide = r.right - (window.innerWidth - 8);
+      if (wide > 0) setPos((q) => ({ ...q, x: Math.max(8, q.x - wide) }));
     };
     fit();
     // A <details> does not bubble its toggle: listen in the capture phase.
@@ -86,9 +90,15 @@ export function ModuleWindow(p: WinProps) {
     // Space plays as everywhere, except on a button or field, where it presses or types.
     const field = (e.target as HTMLElement).closest("button, input, select, textarea") !== null;
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
+    // Digits belong to the window too (views, solos): they never change the Deck's set tier.
+    const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea, select") !== null;
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^Digit[0-9]$/.test(e.code) && !typing) {
+      e.stopPropagation();
+      return;
+    }
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : m?.kind === "chorus" ? [236, 56] : [24, 78];
   return (
     <div
       ref={box}
@@ -131,6 +141,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && <BloomBody {...p} m={m} />}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}
+        {m?.kind === "chorus" && <ChorusBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>

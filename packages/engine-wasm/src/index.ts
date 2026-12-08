@@ -48,6 +48,8 @@ interface Exports {
   md_chain_latency(c: number): number;
   md_sat_latency(quality: number): number;
   md_sat_view(params: number, rate: number, points: number, out: number): number;
+  md_chorus_tail(rate: number, feedback: number, delayMs: number, depthMs: number): number;
+  md_chorus_render(l: number, r: number, n: number, rate: number, t0: number, params: number, beats: number, nBeats: number, outL: number, outR: number, report: number): number;
   md_db_to_gain(db: number): number;
   md_alloc_bytes(len: number): number;
   md_free_bytes(ptr: number, len: number): void;
@@ -354,6 +356,44 @@ export class Engine {
     const k = FILTER_KINDS.indexOf(kind);
     if (k < 0) throw new RangeError(`"${kind}" is not a filter kind.`);
     this.#x.md_chain_set_eq_band(c, slot, band, count, k, freq, q, gainDb, on ? 1 : 0);
+  }
+
+  /** Samples Chorus adds after its input at these settings (feedback rings on). */
+  chorusTail(rate: number, p: Pick<ChorusParams, "power" | "sweep">): number {
+    return this.#x.md_chorus_tail(rate, p.power[2] ? p.sweep.feedback : 0, p.sweep.delayMs, p.sweep.depthMs);
+  }
+
+  /** Chorus (pp. 61–63) over one or two channels starting at timeline sample `t0`. The outputs
+   *  are stereo and `chorusTail` longer than the input. `beats` is the tempo map's beat at every
+   *  `CHORUS_BEAT_HOP` samples from `t0` (empty when the Chorus runs free). */
+  chorusRender(input: readonly EngineBuffer[], rate: number, t0: number, p: ChorusParams, beats: readonly number[], out: readonly [EngineBuffer, EngineBuffer]): ChorusStats {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const pp = x.md_alloc_f64(33);
+    const nb = Math.max(1, beats.length);
+    const bp = x.md_alloc_f64(nb);
+    const rp = x.md_alloc_f64(5);
+    try {
+      const d = p.doubler, c = p.choir, s = p.sweep, k = p.leslie;
+      new Float64Array(x.memory.buffer, pp, 33).set([
+        ...p.power.map((b) => (b ? 1 : 0)), p.blendX, p.blendY, p.mix,
+        d.delayMs, d.wow, d.wowRate, d.flutter, d.age, d.pan, d.seed,
+        c.voices, c.detune, c.scatterMs, c.vib, c.vibRate, c.width, c.seed,
+        s.rateHz, s.syncBeats, s.depthMs, s.delayMs, s.voices, s.stereo, s.character, s.feedback,
+        ["stop", "slow", "fast"].indexOf(k.speed), k.balance, k.drive, k.crossoverHz,
+      ]);
+      new Float64Array(x.memory.buffer, bp, nb).set(beats.length ? beats : [0]);
+      const ok = x.md_chorus_render(l.ptr, r ? r.ptr : 0, l.length, rate, t0, pp, bp, beats.length, out[0].ptr, out[1].ptr, rp);
+      if (ok === -2) throw new RangeError("Chorus takes clips up to ten minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("Chorus's settings are out of range.");
+      const v = new Float64Array(x.memory.buffer, rp, 5);
+      return { kind: "chorus", meanMs: [v[0]!, v[1]!, v[2]!, v[3]!], wetDb: v[4]! };
+    } finally {
+      x.md_free_f64(pp, 33);
+      x.md_free_f64(bp, nb);
+      x.md_free_f64(rp, 5);
+    }
   }
 
   /** Saturation in `slot`: a new quality builds a new one, any other change glides over 10 ms. */
@@ -990,6 +1030,28 @@ export interface RiderEvent {
 
 /** Bloom's settings as the engine takes them (Lead 20 ms, Lift 80 ms, re-pedal on a change and
  *  the reach to 8 partials on dominant chords are fixed for now). */
+/** Samples between entries of the beats handed to `chorusRender`. */
+export const CHORUS_BEAT_HOP = 64;
+
+/** Chorus's settings (pp. 61–63), as the project holds them. */
+export interface ChorusParams {
+  readonly power: readonly boolean[];
+  readonly blendX: number;
+  readonly blendY: number;
+  readonly mix: number;
+  readonly doubler: { readonly delayMs: number; readonly wow: number; readonly wowRate: number; readonly flutter: number; readonly age: number; readonly pan: number; readonly seed: number };
+  readonly choir: { readonly voices: number; readonly detune: number; readonly scatterMs: number; readonly vib: number; readonly vibRate: number; readonly width: number; readonly seed: number };
+  readonly sweep: { readonly rateHz: number; readonly syncBeats: number; readonly depthMs: number; readonly delayMs: number; readonly voices: number; readonly stereo: number; readonly character: number; readonly feedback: number };
+  readonly leslie: { readonly speed: "stop" | "slow" | "fast"; readonly balance: number; readonly drive: number; readonly crossoverHz: number };
+}
+
+/** What a Chorus render reports: each engine's mean delay and the wet's level against the dry. */
+export interface ChorusStats {
+  readonly kind: "chorus";
+  readonly meanMs: readonly [number, number, number, number];
+  readonly wetDb: number;
+}
+
 const SAT_QUALITY = ["eco", "standard", "high", "max"] as const;
 
 /** Saturation's settings (pp. 50–52), as the project holds them. */

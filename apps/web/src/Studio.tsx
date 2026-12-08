@@ -517,6 +517,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             pitchView={s.pitchView}
             bloomView={s.bloomView}
             satView={s.satView}
+            chorusView={s.chorusView}
             onNoiseSeek={s.onNoiseSeek}
             {...(s.noiseAudition ? { noiseAudition: s.noiseAudition } : {})}
             onNoiseAudition={s.onNoiseAudition}

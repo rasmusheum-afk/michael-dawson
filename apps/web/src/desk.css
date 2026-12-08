@@ -21,6 +21,7 @@
 .md-p-stripes { background-image: repeating-linear-gradient(135deg, var(--a-lo) 0 2px, transparent 2px 7px); }
 .md-p-steps { background-image: repeating-linear-gradient(90deg, var(--a-lo) 0 2px, transparent 2px 8px); }
 .md-p-lattice { background-image: repeating-linear-gradient(45deg, var(--a-lo) 0 1px, transparent 1px 6px), repeating-linear-gradient(-45deg, var(--a-lo) 0 1px, transparent 1px 6px); }
+.md-p-wave { background-image: repeating-radial-gradient(circle at 50% 160%, var(--a-lo) 0 1px, transparent 1px 6px); }
 .md-p-ticks { background-image: repeating-linear-gradient(90deg, var(--a-lo) 0 1px, transparent 1px 5px); background-size: 100% 8px; background-repeat: repeat-x; background-position: bottom; }
 .md-mod { position: relative; width: 100%; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--edge); background-color: var(--plate); color: var(--a); cursor: pointer; touch-action: none; transition: box-shadow 0.12s; }
 .md-mod::after { content: ""; position: absolute; top: 5px; right: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--a); box-shadow: 0 0 5px var(--a); }

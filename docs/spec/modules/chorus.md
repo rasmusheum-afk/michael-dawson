@@ -1,6 +1,6 @@
 # Chorus
 
-**Status:** Not started. Phase P9.
+**Status:** Built, Phase 9 (four engines, the Blend puck and one Mix; rendered on clip and set). Proofs: `crates/modules/src/chorus.rs` tests, `packages/graph/src/chorus.test.ts`, `tests/browser/chorus.spec.ts`. Open items in `docs/spec/gaps.md`, Chorus.
 **Sources:** draft pp. 61–63; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/quad-chorus.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 
@@ -26,7 +26,7 @@ Four engines (Doubler, Choir, Chorus, Leslie) and one Mix (game plan).
 - Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
 
 ## Gaps
-- Live or rendered path still to decide (game plan).
+- Rendered path chosen (the draft's offline design, p. 63). See `docs/spec/gaps.md`, Chorus (Phase 9).
 - Chorus needs a new letter (build prompt §16).
 
 ## Module card (build prompt §12)
@@ -38,12 +38,12 @@ Filled in when the module is built; a card that runs long means the module is no
 | Context class | Tailed |
 | Runs on | Clip, set and channel |
 | Controls and Detail | see Controls |
-| Context strip | to fill |
+| Context strip | none: settings live in the window |
 | Lanes | every control |
-| Render behaviour | Rendered (to decide) path |
-| Format behaviour | to fill |
+| Render behaviour | Rendered path, tailed (120 ms plus feedback) |
+| Format behaviour | stereo out from the mono sum; the channel's pan follows |
 | Library roles | Presets/ |
 | States | all four |
 | Keys and exceptions | new letter to choose; R re-rolls the Choir in the draft (p. 63) and collides with Reverb's letter |
-| Guide and tour | to fill |
+| Guide and tour | tile:chorus, chorus-mix, chorus-blend, chorus-doubler, chorus-choir, chorus-chorus, chorus-leslie, chorus-detail |
 | Demo versus build | see below |
