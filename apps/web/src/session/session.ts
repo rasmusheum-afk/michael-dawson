@@ -5,8 +5,8 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
-import { scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -2169,8 +2169,35 @@ export class Session {
     this.say(n === 1 ? "Tier 1: every clip on its own." : sets.length === 0 ? `Tier ${n} has no sets yet. Select two or more clips and press ⌘G.` : `Tier ${n}: ${sets.map((s) => `${s.name} (${s.ids.length} clips)`).join(", ")}.`);
   }
 
-  /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
-   *  selection that already is a set switches to its tier instead. */
+  /** L normalizes loudness to −23 LUFS, ⇧L peak to −3 dBFS, ⌥ every channel (p. 34). Gain only:
+   *  one step, shown in the gain pill. */
+  normalize(peak: boolean, everyChannel: boolean): void {
+    const p = this.project;
+    const units = normalizeUnits(p, this.view, everyChannel);
+    if (typeof units === "string") return this.say(units, true);
+    const target = peak ? NORMALIZE_PEAK_DB : NORMALIZE_LUFS;
+    const changes: { ids: readonly string[]; changeDb: number; name: string; skipped: boolean; limited: boolean }[] = [];
+    for (const u of units) {
+      const m = measureUnit(this.engine, p, this.audio, u, peak ? "peak" : "loudness");
+      const d = normalizeChange(m, target);
+      changes.push({ ids: u.ids, changeDb: d ?? 0, name: u.name, skipped: d === null, limited: d !== null && d !== target - m });
+    }
+    const live = changes.filter((c) => !c.skipped);
+    if (live.length === 0) return this.say(peak ? "Silent: nothing to normalize." : "Silent, or shorter than the 0.4 s loudness needs: nothing to normalize.", true);
+    const moved = live.filter((c) => Math.abs(c.changeDb) >= NORMALIZE_ALREADY_DB);
+    if (moved.length === 0) return this.say(`Already there: ${peak ? "−3 dBFS peak" : "−23 LUFS"}.`);
+    const label = `Normalize ${peak ? "peak" : "loudness"}${everyChannel ? " (all channels)" : ""}`;
+    const r = this.history.apply(label, (q) => applyNormalize(q, live), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    const now_ = peak ? "−3 dBFS peak" : "−23 LUFS";
+    const one = moved[0]!;
+    const fmt = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} dB`;
+    const skipped = changes.length - live.length;
+    const limited = moved.filter((c) => c.limited).length;
+    this.say(`${moved.length === 1 ? `${one.name}: ${fmt(one.changeDb)}` : `${moved.length} units, ${fmt(Math.min(...moved.map((c) => c.changeDb)))} to ${fmt(Math.max(...moved.map((c) => c.changeDb)))}`}, ${limited ? `${limited === moved.length ? "" : `${limited} `}limited to ±40 dB, short of ${now_}` : `now ${now_}`}${skipped ? `; ${skipped} silent left as ${skipped === 1 ? "it was" : "they were"}` : ""}. ⌘Z undoes.`);
+  }
+
   /** The Deck's clipboard: view state, never in the project or an undo step (p. 32). */
   clipboard: Clipboard | null = null;
 
@@ -2231,6 +2258,8 @@ export class Session {
     if (area) this.setView({ ...this.view, area, selectedClips: [], selectedTrack: this.project.tracks[ti]!.id });
   }
 
+  /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
+   *  selection that already is a set switches to its tier instead. */
   makeSet(): void {
     const v = this.view;
     const p = this.project;

@@ -35,7 +35,8 @@ export interface DeckProps {
   /** While G is held: where Snap would put the selection (p. 25). */
   readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
   /** A context-strip chip was pressed (p. 22). */
-  onChip?(id: string): void;
+  /** A chip was clicked; ⇧ and ⌥ give its alternatives (p. 22). */
+  onChip?(id: string, mods?: { readonly shift: boolean; readonly alt: boolean }): void;
   /** The set whose name the strip asks for after ⌘G, and the answer: a name, or null to keep it. */
   readonly naming?: { readonly id: string; readonly name: string } | null;
   onName?(name: string | null): void;
@@ -141,7 +142,7 @@ function Strip(props: DeckProps & { width: number }) {
         <NameField key={naming.id} name={naming.name} onName={(n) => props.onName?.(n)} />
       ) : (
         chips.map(([id, label, key, tip]) => (
-          <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${id === "rename" ? `Rename set ${label.replace(/^✎ /, "")}` : label}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} onClick={() => props.onChip?.(id)}>
+          <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${id === "rename" ? `Rename set ${label.replace(/^✎ /, "")}` : label}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} onClick={(e) => props.onChip?.(id, { shift: e.shiftKey, alt: e.altKey })}>
             {label}
             {key && <span style={{ color: "var(--md-text-3)", marginLeft: 5 }}>{key}</span>}
           </button>

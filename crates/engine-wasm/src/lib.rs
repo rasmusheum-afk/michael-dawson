@@ -439,11 +439,13 @@ pub unsafe extern "C" fn md_pcm(l: *const f32, r: *const f32, n: usize, bits: u3
 /// `l` and `r` must point to `n` f32 samples.
 #[no_mangle]
 pub unsafe extern "C" fn md_integrated_loudness(l: *const f32, r: *const f32, n: usize, rate: f64) -> f64 {
-    if l.is_null() || r.is_null() || n == 0 {
+    if l.is_null() || n == 0 {
         return -200.0;
     }
+    // A null right channel measures one channel (a mono unit, p. 34).
+    let r = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
     let mut scratch = vec![0f64; dsp_core::loudness::blocks(n, rate)];
-    dsp_core::loudness::integrated(std::slice::from_raw_parts(l, n), Some(std::slice::from_raw_parts(r, n)), rate, &mut scratch)
+    dsp_core::loudness::integrated(std::slice::from_raw_parts(l, n), r, rate, &mut scratch)
 }
 
 /// True peak of one channel in dBTP (−200 when silent).
@@ -456,6 +458,19 @@ pub unsafe extern "C" fn md_true_peak(ch: *const f32, n: usize) -> f64 {
         return -200.0;
     }
     dsp_core::loudness::true_peak(std::slice::from_raw_parts(ch, n))
+}
+
+/// Sample peak of the mono sum in dBFS (Normalize peak, p. 34); `r` may be null for one channel.
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_mono_peak(l: *const f32, r: *const f32, n: usize) -> f64 {
+    if l.is_null() || n == 0 {
+        return -200.0;
+    }
+    let r = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    dsp_core::loudness::mono_peak(std::slice::from_raw_parts(l, n), r)
 }
 
 /// The punch-in trigger over a mono sum: writes start and end into `out[0..2]` and returns 1,

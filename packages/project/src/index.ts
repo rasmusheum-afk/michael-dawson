@@ -20,3 +20,4 @@ export * from "./rider.ts";
 export * from "./panplus.ts";
 export * from "./sendcomp.ts";
 export * from "./clipboard.ts";
+export * from "./normalize.ts";

@@ -12,3 +12,4 @@ export * from "./export.ts";
 export * from "./ride.ts";
 export * from "./binaural.ts";
 export * from "./sendcomp.ts";
+export * from "./normalize.ts";

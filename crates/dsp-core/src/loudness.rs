@@ -190,6 +190,23 @@ pub fn true_peak(ch: &[f32]) -> f64 {
     if peak <= 0.0 { -200.0 } else { 20.0 * libm::log10(peak) }
 }
 
+/// Sample peak of the mono sum (l + r) / 2 in dBFS, for Normalize peak (p. 34): the largest
+/// absolute sample. −200 for silence. With no right channel the left is the sum.
+pub fn mono_peak(l: &[f32], r: Option<&[f32]>) -> f64 {
+    let mut peak = 0f64;
+    for i in 0..l.len() {
+        let x = match r {
+            Some(r) if i < r.len() => (l[i] as f64 + r[i] as f64) * 0.5,
+            _ => l[i] as f64,
+        };
+        let a = if x < 0.0 { -x } else { x };
+        if a > peak {
+            peak = a;
+        }
+    }
+    if peak <= 0.0 { -200.0 } else { 20.0 * libm::log10(peak) }
+}
+
 #[cfg(test)]
 mod integrated_tests {
     extern crate std;
@@ -224,5 +241,14 @@ mod integrated_tests {
         let tp = true_peak(&x);
         assert!(tp > -0.3 && tp < 0.3, "read {tp}");
         assert_eq!(true_peak(&[0.0; 10]), -200.0);
+    }
+
+    #[test]
+    fn mono_peak_reads_the_sum() {
+        let l = vec![0.5f32, -0.25, 0.0];
+        let r = vec![0.5f32, 0.25, 0.0];
+        assert!((mono_peak(&l, Some(&r)) - 20.0 * libm::log10(0.5)).abs() < 1e-12);
+        assert!((mono_peak(&l, None) - 20.0 * libm::log10(0.5)).abs() < 1e-12);
+        assert_eq!(mono_peak(&[0.0f32; 4], None), -200.0);
     }
 }

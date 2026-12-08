@@ -52,6 +52,7 @@ interface Exports {
   md_send_comp_solve(dl: number, dr: number, rl: number, rr: number, n: number, rate: number, mode: number, strength: number, out: number): number;
   md_send_comp_layer_db(g0: number, g1: number, g2: number, f: number, rate: number): number;
   md_true_peak(ch: number, n: number): number;
+  md_mono_peak(l: number, r: number, n: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
@@ -352,8 +353,15 @@ export class Engine {
     return this.#x.md_send_comp_layer_db(gainsDb[0], gainsDb[1], gainsDb[2], freq, rate);
   }
 
-  integratedLoudness(l: EngineBuffer, r: EngineBuffer, rate: number): number {
+  /** With `r` null (or the same buffer as `l`) one channel is measured. */
+  integratedLoudness(l: EngineBuffer, r: EngineBuffer | null, rate: number): number {
+    if (!r || r === l) return this.#x.md_integrated_loudness(l.ptr, 0, l.length, rate);
     return this.#x.md_integrated_loudness(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
+  }
+
+  /** Sample peak of the mono sum in dBFS (−200 when silent); `r` null for one channel. */
+  monoPeak(l: EngineBuffer, r: EngineBuffer | null): number {
+    return this.#x.md_mono_peak(l.ptr, r && r !== l ? r.ptr : 0, r && r !== l ? Math.min(l.length, r.length) : l.length);
   }
 
   /** True peak of one channel in dBTP (−200 when silent). */

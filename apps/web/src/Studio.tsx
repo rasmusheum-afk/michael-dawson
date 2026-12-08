@@ -250,6 +250,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         s.snapCancel();
         return;
       }
+      // L normalizes loudness, ⇧L peak, ⌥ every channel (p. 34).
+      if (s.room === "deck" && e.code === "KeyL") {
+        e.preventDefault();
+        if (!e.repeat) s.normalize(e.shiftKey, e.altKey);
+        return;
+      }
       // T lines the channel up with the band; ⇧T only the selection; ⌥T by tapping (pp. 26–28).
       if (s.room === "deck" && e.code === "KeyT") {
         e.preventDefault();
@@ -445,9 +451,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onTier={(n) => s.setTier(n)}
           snap={s.snapGhost}
           anchors={s.anchors}
-          onChip={(id) => {
+          onChip={(id, mods) => {
             const sel = s.view.selectedClips;
             if (id === "take") s.stepTake(1);
+            else if (id === "normalize") s.normalize(!!mods?.shift, !!mods?.alt);
             else if (id === "snap") {
               s.snapHold("nearest");
               s.snapRelease();
