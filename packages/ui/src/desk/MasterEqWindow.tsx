@@ -11,6 +11,7 @@ import {
 } from "@md/project";
 import { bandDb, fmtDb } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
+import { LinkButton } from "./LinkButton.tsx";
 
 /** What the Master EQ reports after a master render (p. 75, Readouts). */
 export interface MasterEqReadout {
@@ -224,6 +225,7 @@ export function MasterEqWindow(p: Props) {
         <b>Master EQ</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
+        <LinkButton project={p.project} id={mod.id} name="Master EQ" onEdit={p.onEdit} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Switch Master EQ back on" : "Bypass Master EQ"} onClick={() => p.onEdit(`Master EQ · ${mod.bypass ? "on" : "bypass"}`, (q) => setMasterBypass(q, mod.id, !mod.bypass))}>{mod.bypass ? "Bypassed" : "On"}</button>
         <button className="md-wb" aria-label="Remove Master EQ" onClick={() => { p.onEdit("Remove · Master EQ · Master", (q) => removeMasterModule(q, mod.id)); p.onClose(); }}>Remove</button>
         <button className="md-wb" aria-label="Close Master EQ" onClick={p.onClose}>×</button>

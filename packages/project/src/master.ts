@@ -2,7 +2,8 @@
 // list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
 import { checkBand, dbToGain, EQ_MAX_BANDS, freshModule } from "./desk.ts";
-import { bump, done, refuse, takeId, type Edit, type Master, type MasterEqBand, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
+import { formatOf } from "./panplus.ts";
+import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
 export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
@@ -36,18 +37,18 @@ export function checkMasterEq(bands: readonly MasterEqBand[], rate: number): str
 
 /** Replace the Master EQ's bands (add, move, delete, or change one). */
 export function setMasterEqBands(p: Project, id: string, bands: readonly MasterEqBand[]): Edit {
-  const m = masterOf(p);
-  if (!m.modules.some((x) => x.id === id && x.kind === "meq")) return refuse("That Master EQ is no longer on the master.");
+  const cur = masterModulesFor(p).find((x): x is MasterEqModule => x.id === id && x.kind === "meq");
+  if (!cur) return refuse("That Master EQ is no longer on the master.");
   const why = checkMasterEq(bands, p.rate);
   if (why) return refuse(why);
-  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id && x.kind === "meq" ? { ...x, bands } : x)) }));
+  return done(putMasterModule(p, { ...cur, bands }));
 }
 
 /** Switch a Master EQ or Maximizer in or out (the Master Compressor goes through the channel route). */
 export function setMasterBypass(p: Project, id: string, bypass: boolean): Edit {
-  const m = masterOf(p);
-  if (!m.modules.some((x) => x.id === id)) return refuse("That module is no longer on the master.");
-  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id ? { ...x, bypass } : x)) }));
+  const cur = masterModulesFor(p).find((x) => x.id === id);
+  if (!cur) return refuse("That module is no longer on the master.");
+  return done(putMasterModule(p, { ...cur, bypass }));
 }
 
 /** The Maximizer's defaults (p. 76): every stage neutral, so only the −1.0 dBTP ceiling is on. */
@@ -101,16 +102,44 @@ export function removeMasterModule(p: Project, id: string): Edit {
 }
 
 export function setMaximizer(p: Project, id: string, patch: Partial<Omit<MaximizerModule, "id" | "kind">>): Edit {
-  const m = masterOf(p);
-  const cur = m.modules.find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
+  const cur = masterModulesFor(p).find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
   if (!cur) return refuse("That Maximizer is no longer on the master.");
   const next: MaximizerModule = { ...cur, ...patch };
   const why = checkMaximizer(next);
   if (why) return refuse(why);
-  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id ? next : x)) }));
+  return done(putMasterModule(p, next));
 }
 
-/** The master modules that change the sound: present and not bypassed. */
+/** The master modules as the given format (the active one by default) reads them: a module
+ *  with Link off gives that format's own copy. */
+export function masterModulesFor(p: Project, f: OutFormat = formatOf(p)): MasterModule[] {
+  return masterOf(p).modules.map((m) => (m.formats ? m.formats[f] : m));
+}
+
+/** The master modules that change the sound in the active format: present and not bypassed. */
 export function activeMaster(p: Project): MasterModule[] {
-  return masterOf(p).modules.filter((m) => !m.bypass);
+  return masterModulesFor(p).filter((m) => !m.bypass);
+}
+
+/** Put an edited module back: into the active format's copy when Link is off. */
+export function putMasterModule(p: Project, next: MasterModule): Project {
+  const m = masterOf(p);
+  const f = formatOf(p);
+  const { formats: _drop, ...own } = next;
+  void _drop;
+  return withMaster(p, { ...m, modules: m.modules.map((x) => (x.id !== next.id ? x : x.formats ? { ...x, formats: { ...x.formats, [f]: own as MasterModule } } : (own as MasterModule))) });
+}
+
+const FORMATS: readonly OutFormat[] = ["mono", "stereo", "binaural"];
+
+/** Link on or off for one master module (pp. 72–76). Off copies its settings to each format, so
+ *  each can change on its own; on keeps the active format's settings for all three. */
+export function setMasterLink(p: Project, id: string, link: boolean): Edit {
+  const m = masterOf(p);
+  const cur = m.modules.find((x) => x.id === id);
+  if (!cur) return refuse("That module is no longer on the master.");
+  if (link === !cur.formats) return refuse(link ? "Link is already on." : "Link is already off.");
+  const f = formatOf(p);
+  const next: MasterModule = link ? cur.formats![f] : ({ ...cur, formats: Object.fromEntries(FORMATS.map((k) => [k, cur])) as Record<OutFormat, MasterModule> } as MasterModule);
+  return done(withMaster(p, { ...m, modules: m.modules.map((x) => (x.id === id ? next : x)) }));
 }

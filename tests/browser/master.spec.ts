@@ -155,3 +155,34 @@ test("Master Metrics reads the whole song after the Maximizer, changes nothing, 
   await expect(win).toHaveCount(0);
   await expect(master.getByRole("button", { name: /^Master Metrics/ })).toBeFocused();
 });
+
+test("the master renders all three bounces, the active one first; the format switch plays a finished one at once; Link off re-renders only the format you hear", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Loud");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const master = page.getByRole("listitem", { name: "Master" });
+  await master.getByRole("button", { name: "Add module to the master" }).click();
+  await page.getByRole("menuitem", { name: "Maximizer" }).click();
+  for (const f of ["mono", "stereo", "binaural"]) await expect(page.getByTestId(`bounce-${f}`)).toHaveAttribute("data-state", "solid", { timeout: 30_000 });
+  await expect(page.getByTestId("status")).toContainText("All three bounces are ready");
+  // Switching plays the finished mono bounce at once: no new render.
+  await master.getByRole("radio", { name: /^Mono/ }).click();
+  await expect(master.getByRole("radio", { name: /^Mono/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("master-state")).toHaveText("Master render ready");
+  await master.getByRole("radio", { name: /^Stereo/ }).click();
+  // Link off, then Push: only stereo goes out of date; mono and binaural stay ready.
+  await master.getByRole("button", { name: /^Maximizer/ }).click();
+  const win = page.getByRole("dialog", { name: "Maximizer, Master" });
+  await win.getByRole("button", { name: /Turn Link off/ }).click();
+  await expect(win.getByRole("button", { name: /Turn Link on/ })).toContainText("Unlinked · Stereo");
+  const push = win.getByRole("spinbutton", { name: "Push" });
+  await push.fill("6");
+  await push.press("Enter");
+  await expect(page.getByTestId("bounce-stereo")).not.toHaveAttribute("data-state", "solid");
+  await expect(page.getByTestId("bounce-mono")).toHaveAttribute("data-state", "solid");
+  await expect(page.getByTestId("bounce-binaural")).toHaveAttribute("data-state", "solid");
+  await expect(page.getByTestId("bounce-stereo")).toHaveAttribute("data-state", "solid", { timeout: 30_000 });
+  await page.screenshot({ path: "test-results/master-bounces.png" });
+});

@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12]);
   });
 });
 
@@ -184,6 +184,28 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11]);
+    expect(o.ok && o.migrated).toEqual([11, 12]);
+  });
+});
+
+describe("format 13, Link per master module", () => {
+  it("keeps each format's own settings with Link off, edits only the active one, and Link on keeps the active one's", async () => {
+    const { addMasterModule, setMaximizer, setMasterLink, setFormat, masterModulesFor, createProject, parseProject } = await import("./index.ts");
+    const ok = <T extends { ok: boolean }>(e: T): Extract<T, { ok: true }> => {
+      if (!e.ok) throw new Error((e as unknown as { reason: string }).reason);
+      return e as Extract<T, { ok: true }>;
+    };
+    let p = createProject(48_000);
+    const a = ok(addMasterModule(p, "maximizer"));
+    p = ok(setMasterLink(a.project, a.id!, false)).project;
+    p = ok(setMaximizer(p, a.id!, { pushDb: 6 })).project;
+    const pushOf = (q: typeof p, f: "mono" | "stereo" | "binaural") => (masterModulesFor(q, f)[0] as { pushDb: number }).pushDb;
+    expect([pushOf(p, "mono"), pushOf(p, "stereo"), pushOf(p, "binaural")]).toEqual([0, 6, 0]);
+    const back = parseProject(JSON.parse(JSON.stringify(p)));
+    expect(back.ok && back.value).toEqual(p);
+    p = ok(setFormat(p, "mono")).project;
+    p = ok(setMasterLink(p, a.id!, true)).project;
+    expect([pushOf(p, "mono"), pushOf(p, "stereo"), pushOf(p, "binaural")]).toEqual([0, 0, 0]);
+    expect(setMasterLink(p, a.id!, true)).toEqual({ ok: false, reason: "Link is already on." });
   });
 });

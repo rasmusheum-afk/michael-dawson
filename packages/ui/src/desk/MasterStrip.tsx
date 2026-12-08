@@ -5,13 +5,14 @@
 // path): the strip says whether the render is out of date, rendering or ready.
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  addMasterModule, gainToDb, masterOf, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass,
+  addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass,
   FADER_MIN_DB, type Edit, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
+import { LinkButton } from "./LinkButton.tsx";
 import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
 import { MetricsWindow, type MetricsReadout } from "./MetricsWindow.tsx";
 
@@ -36,6 +37,8 @@ export interface MasterProps {
   readonly masterReport: MaximizerReadout | null;
   readonly masterEqReport?: MasterEqReadout | null;
   readonly masterMetrics?: MetricsReadout | null;
+  /** Each bounce's render state, for the format switch's dots. */
+  readonly bounceStates?: Readonly<Record<OutFormat, MasterState>>;
   onEdit(label: string, edit: (p: Project) => Edit): unknown;
   onPreview(p: Project | null): void;
   /** The Desk's own module windows, for the modules that share a channel module's window. */
@@ -45,6 +48,7 @@ export interface MasterProps {
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
 const MASTER_FADER_MAX_DB = 12;
+const BOUNCE_WORDS: Record<MasterState, string> = { none: "", hatched: "out of date", progress: "rendering", solid: "bounce ready" };
 /** Each master tile's livery, logo and Guide entry (graphite-and-amber plate, p. 12). */
 const TILE: Record<MasterModule["kind"], { h: number; s: number; logo: string; guide: string }> = {
   meq: { h: 32, s: 74, logo: "MEQ", guide: "tile:meq" },
@@ -55,13 +59,15 @@ const TILE: Record<MasterModule["kind"], { h: number; s: number; logo: string; g
 
 export function MasterStrip(p: MasterProps) {
   const m = masterOf(p.project);
+  const mods = masterModulesFor(p.project);
+  const fmt = formatOf(p.project);
   const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const db = preview ?? gainToDb(m.gain);
-  const max = m.modules.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
-  const meq = m.modules.find((x): x is MasterEqModule => x.kind === "meq") ?? null;
-  const met = m.modules.find((x): x is MetricsModule => x.kind === "metrics") ?? null;
+  const max = mods.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
+  const meq = mods.find((x): x is MasterEqModule => x.kind === "meq") ?? null;
+  const met = mods.find((x): x is MetricsModule => x.kind === "metrics") ?? null;
   const busy = p.masterState === "hatched" || p.masterState === "progress";
   // Closing a window gives focus back to its tile.
   const close = (guide: string) => {
@@ -72,7 +78,7 @@ export function MasterStrip(p: MasterProps) {
     <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
       <div className="md-head"><span>M</span></div>
       <div className="md-chain md-plate">
-        {m.modules.map((mod) => {
+        {mods.map((mod) => {
           // The Master EQ and the Maximizer have windows of their own; the Master Compressor
           // shares the Compressor's.
           const isMax = mod.kind !== "comp";
@@ -128,6 +134,50 @@ export function MasterStrip(p: MasterProps) {
         <div className="md-grow" />
         {p.masterState !== "none" && <div className="md-master-state" role="status" data-testid="master-state">{STATE_WORDS[p.masterState]}</div>}
       </div>
+      <div
+        className="md-formats"
+        role="radiogroup"
+        aria-label="Format: what is heard and what Export bounces"
+        data-guide="master-format"
+        onKeyDown={(e) => {
+          // The radio pattern: Space or Enter picks the focused one, arrows move and pick.
+          const list = ["mono", "stereo", "binaural"] as const;
+          const at = list.indexOf(((e.target as HTMLElement).dataset.testid ?? "").replace("bounce-", "") as OutFormat);
+          if (at < 0) return;
+          let to = -1;
+          if (e.key === " " || e.key === "Enter") to = at;
+          else if (e.key === "ArrowRight" || e.key === "ArrowDown") to = (at + 1) % 3;
+          else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = (at + 2) % 3;
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+          const f = list[to]!;
+          if (f !== fmt) p.onEdit(`Format · ${f[0]!.toUpperCase()}${f.slice(1)}`, (q) => setFormat(q, f));
+          (e.currentTarget.querySelector(`[data-testid="bounce-${f}"]`) as HTMLElement | null)?.focus();
+        }}
+      >
+        {(["mono", "stereo", "binaural"] as const).map((f) => {
+          const st = p.bounceStates?.[f] ?? "none";
+          const word = f[0]!.toUpperCase() + f.slice(1);
+          return (
+            <button
+              key={f}
+              role="radio"
+              aria-checked={fmt === f}
+              tabIndex={fmt === f ? 0 : -1}
+              className={`md-fmt${fmt === f ? " md-on" : ""}`}
+              data-testid={`bounce-${f}`}
+              data-state={st}
+              aria-label={`${word}${st === "none" ? "" : `, ${BOUNCE_WORDS[st]}`}`}
+              title={`${word}${st === "none" ? "" : `: ${BOUNCE_WORDS[st]}`}`}
+              onClick={() => fmt !== f && p.onEdit(`Format · ${word}`, (q) => setFormat(q, f))}
+            >
+              {st !== "none" && <span className={`md-dot md-dot-${st}`} aria-hidden="true">{st === "solid" ? "●" : st === "progress" ? "◐" : "○"}</span>}
+              {f === "binaural" ? "Bin" : word}
+            </button>
+          );
+        })}
+      </div>
       <div className="md-fbox">
         <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
         <div className="md-fx">
@@ -176,7 +226,7 @@ function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): voi
   const mod = p.mod;
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState({ x: Math.max(8, window.innerWidth / 2 - 330), y: 56 });
+  const [pos, setPos] = useState({ x: Math.max(8, Math.min(window.innerWidth - 668, (document.querySelector(`[data-strip="${MASTER_ID}"]`)?.getBoundingClientRect().right ?? 0) + 12)), y: 56 });
   useEffect(() => box.current?.focus(), []);
   const set = (label: string, patch: Partial<MaximizerModule>) => p.onEdit(`Maximizer · ${label}`, (q) => setMaximizer(q, mod.id, patch));
   const num = (k: keyof typeof MAXIMIZER_RANGES, unit: string) => {
@@ -216,6 +266,7 @@ function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): voi
         <b>Maximizer</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
+        <LinkButton project={p.project} id={mod.id} name="Maximizer" onEdit={p.onEdit} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Switch Maximizer back on" : "Bypass Maximizer"} onClick={() => set(mod.bypass ? "on" : "bypass", { bypass: !mod.bypass })}>{mod.bypass ? "Bypassed" : "On"}</button>
         <button className="md-wb" aria-label="Remove Maximizer" onClick={() => { p.onEdit("Remove · Maximizer · Master", (q) => removeMasterModule(q, mod.id)); p.onClose(); }}>Remove</button>
         <button className="md-wb" aria-label="Close Maximizer" onClick={p.onClose}>×</button>

@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 12;
+export const PROJECT_FORMAT = 13;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -384,7 +384,11 @@ export interface MasterEqModule {
 
 /** A module on the master's own list (build prompt §13: Master only). The Master Compressor
  *  keeps the Compressor's recipe (p. 72: the Compressor's layout on the master bus). */
-export type MasterModule = MasterEqModule | MaximizerModule | CompModule | MetricsModule;
+export type MasterModule = (MasterEqModule | MaximizerModule | CompModule | MetricsModule) & {
+  /** Link off (pp. 72–76): each format keeps its own copy of the module's settings, read in
+   *  place of the module's own. Absent while linked: one setting drives all three bounces. */
+  readonly formats?: Readonly<Record<OutFormat, MasterModule>>;
+};
 
 /** Master Metrics (pp. 76–78): reads the whole mix after the master's other modules, never
  *  changes a sample. Version one keeps no settings. */

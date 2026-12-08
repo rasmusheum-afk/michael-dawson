@@ -17,6 +17,7 @@ import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
+import { LinkButton } from "./LinkButton.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
 export interface WinProps extends DeskProps {
@@ -82,6 +83,7 @@ export function ModuleWindow(p: WinProps) {
         <b>{name}</b>
         <span className="md-chip">{p.label} · {t.name}</span>
         <span style={{ flex: 1 }} />
+        {m && t.id === "master" && <LinkButton project={p.project} id={m.id} name={name} onEdit={p.onEdit} />}
         {p.win.key !== "pan" && p.win.key !== "send" && (
           <button className="md-wb" aria-pressed={off} aria-label={off ? `Switch ${name} back on` : `Bypass ${name}`} title="Bypass (⌥-click the tile)" onClick={bypass}>{off ? "Bypassed" : "On"}</button>
         )}

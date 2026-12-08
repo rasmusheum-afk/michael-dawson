@@ -6,12 +6,14 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
 import { masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
 const A_TAP_MS = 350;
+/** The three bounces the master renders (game plan, P7). */
+const BOUNCES: readonly OutFormat[] = ["mono", "stereo", "binaural"];
 const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
@@ -521,75 +523,98 @@ export class Session {
     this.#changed();
   }
 
-  /** The master chain's render of the whole song (rendered path), with its key; a newer one
-   *  waits for the next Play, as an aux's does. A stale one is never heard: the sum plays without
-   *  the master's modules until the new one arrives (the stand-in). */
-  #master: { readonly key: string; readonly audio: MasterAudio } | null = null;
-  #pendingMaster: { readonly key: string; readonly audio: MasterAudio } | null = null;
-  #masterFailed: string | null = null;
-  #masterAsked: string | null = null;
+  /** The master chain's three bounces (game plan, P7): one render of the whole song per format,
+   *  each with its key. The active format renders first, the other two after it in the
+   *  background, so the format switch plays a finished bounce at once. A stale render is never
+   *  heard: the sum plays without the master's modules until the new one arrives (the
+   *  stand-in). The render heard at Play stays until Stop. */
+  #masters = new Map<OutFormat, { readonly key: string; readonly audio: MasterAudio }>();
+  #masterFailed = new Map<OutFormat, string>();
+  #masterAsked = new Map<OutFormat, string>();
   #masterCheck: [Project, number] | null = null;
   #masterTimer = 0;
-  /** What the master strip shows: none (no module that changes the sound), hatched, progress or solid. */
+  /** What the master strip shows for the active format: none (no module that changes the
+   *  sound), hatched, progress or solid. */
   masterState: "none" | "hatched" | "progress" | "solid" = "none";
-  masterReport: MaximizerReport | null = null;
-  /** The Master EQ's readouts from the last master render. */
-  masterEqReport: MasterEqReport | null = null;
-  /** Master Metrics' reading from the last master render. */
-  masterMetrics: MetricsReport | null = null;
+  /** The same for each of the three bounces, for the format switch's dots. */
+  bounceStates: Readonly<Record<OutFormat, "none" | "hatched" | "progress" | "solid">> = { mono: "none", stereo: "none", binaural: "none" };
   #masterSaid = false;
   /** The master render chosen at Play (null: none fitted then); undefined until the first block. */
   #masterHeard: MasterAudio | null | undefined = undefined;
 
+  /** The active format's readouts, from its last render. */
+  get masterReport(): MaximizerReport | null {
+    return this.#masters.get(formatOf(this.project))?.audio.report ?? null;
+  }
+  get masterEqReport(): MasterEqReport | null {
+    return this.#masters.get(formatOf(this.project))?.audio.eq ?? null;
+  }
+  get masterMetrics(): MetricsReport | null {
+    return this.#masters.get(formatOf(this.project))?.audio.metrics ?? null;
+  }
+
+  #bounceKey(p: Project, f: OutFormat): string | null {
+    const q = formatOf(p) === f ? p : { ...p, outFormat: f };
+    return masterKey(q, this.engine.version, this.compFor(q));
+  }
+
   #checkMaster(): void {
     if (this.#masterCheck && this.#masterCheck[0] === this.project && this.#masterCheck[1] === this.#solveVersion) return;
     this.#masterCheck = [this.project, this.#solveVersion];
-    const key = masterKey(this.project, this.engine.version, this.compFor(this.project));
-    if (key === null) {
-      this.masterState = "none";
-      return;
+    const p = this.project;
+    const active = formatOf(p);
+    const states = {} as Record<OutFormat, "none" | "hatched" | "progress" | "solid">;
+    const todo: OutFormat[] = [];
+    for (const f of [active, ...BOUNCES.filter((x) => x !== active)]) {
+      const key = this.#bounceKey(p, f);
+      if (key === null) states[f] = "none";
+      else if (this.#masters.get(f)?.key === key) states[f] = "solid";
+      else {
+        states[f] = this.#masterAsked.get(f) === key ? "progress" : "hatched";
+        if (this.#masterFailed.get(f) !== key && this.#masterAsked.get(f) !== key) todo.push(f);
+      }
     }
-    if (this.#master?.key === key || this.#pendingMaster?.key === key) {
-      this.masterState = "solid";
-      return;
-    }
-    this.masterState = this.#masterAsked === key ? "progress" : "hatched";
-    if (this.#masterFailed === key || this.#masterAsked === key) return;
+    this.bounceStates = states;
+    this.masterState = states[active];
+    if (todo.length === 0) return;
     window.clearTimeout(this.#masterTimer);
     // A pause after the last change, so a drag does not start a whole-song render per step.
     this.#masterTimer = window.setTimeout(() => {
-      const p = this.project;
-      if (p.tracks.some((t) => t.clips.some((c) => !this.audio.has(c.source)))) return; // its audio is still loading
-      const k = masterKey(p, this.engine.version, this.compFor(p));
-      if (k === null || this.#master?.key === k) return;
-      this.#masterAsked = k;
-      this.masterState = "progress";
-      this.#worker.postMessage({ type: "master", id: ++this.#job, key: k, project: p, compensation: [...this.compFor(p)] } satisfies MixRequest);
+      const q = this.project;
+      if (q.tracks.some((t) => t.clips.some((c) => !this.audio.has(c.source)))) return; // its audio is still loading
+      // The active format first; the worker takes the others after it.
+      for (const f of [formatOf(q), ...BOUNCES.filter((x) => x !== formatOf(q))]) {
+        const k = this.#bounceKey(q, f);
+        if (k === null || this.#masters.get(f)?.key === k || this.#masterAsked.get(f) === k || this.#masterFailed.get(f) === k) continue;
+        this.#masterAsked.set(f, k);
+        const fp = formatOf(q) === f ? q : { ...q, outFormat: f };
+        this.#worker.postMessage({ type: "master", id: ++this.#job, key: k, format: f, project: fp, compensation: [...this.compFor(fp)] } satisfies MixRequest);
+      }
+      this.#masterCheck = null;
       this.#changed();
     }, 400);
   }
 
   #onMaster(m: Extract<MixReply, { type: "master" }>): void {
-    if (this.#masterAsked === m.key) this.#masterAsked = null;
+    const f = m.format;
+    if (this.#masterAsked.get(f) === m.key) this.#masterAsked.delete(f);
+    const active = f === formatOf(this.project);
     if (!m.l || !m.r) {
-      this.#masterFailed = m.key;
-      this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
+      this.#masterFailed.set(f, m.key);
+      if (active) this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
     } else {
-      const got = { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null } };
-      if (this.playing) this.#pendingMaster = got;
-      else this.#master = got;
-      this.masterReport = m.report;
-      this.masterEqReport = m.eq ?? null;
-      this.masterMetrics = m.metrics ?? null;
-      this.say(this.playing ? "Master render ready: it is heard from the next Play." : "Master render ready.");
+      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null } });
+      const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
+      if (active) this.say(this.playing ? "Master render ready: it is heard from the next Play." : "Master render ready.");
+      else if (done) this.say("All three bounces are ready: the format switch plays each at once.");
     }
     this.#masterCheck = null;
     this.#changed();
   }
 
-  /** The master render that matches a project, if there is one. */
+  /** The master render that matches a project in its own format, if there is one. */
   masterFor(p: Project): MasterAudio | undefined {
-    const m = this.#master;
+    const m = this.#masters.get(formatOf(p));
     if (!m) return undefined;
     if (this.#masterForMemo?.[0] !== p || this.#masterForMemo[1] !== this.#solveVersion || this.#masterForMemo[2] !== m) {
       this.#masterForMemo = [p, this.#solveVersion, m, masterKey(p, this.engine.version, this.compFor(p)) === m.key ? m.audio : undefined];
@@ -1613,10 +1638,6 @@ export class Session {
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
     this.#masterSaid = false;
     this.#masterHeard = undefined;
-    if (this.#pendingMaster) {
-      this.#master = this.#pendingMaster;
-      this.#pendingMaster = null;
-    }
     if (this.#pendingBins.size) {
       for (const [k, v] of this.#pendingBins) this.#bins.set(k, v);
       this.#pendingBins.clear();

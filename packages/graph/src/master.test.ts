@@ -2,7 +2,7 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, placeClip, setFormat, setMasterEqBands, setMasterGainDb, setMaximizer, type Edit, type Project } from "@md/project";
+import { addMasterModule, addSource, addTrack, createProject, placeClip, masterModulesFor, setFormat, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, type Edit, type Project } from "@md/project";
 import { applyMasterChain, masterKey } from "./master.ts";
 import { renderRange } from "./export.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
@@ -203,5 +203,52 @@ describe("Master Metrics (pp. 76–78)", () => {
     const a = await master(q, sources, n);
     expect(Math.max(a.metrics!.tpL, a.metrics!.tpR)).toBeLessThanOrEqual(-1 + 1e-9);
     expect(a.metrics!.integrated).toBeCloseTo(a.report!.outLufs, 6);
+  });
+});
+
+describe("the three bounces (game plan, P7)", () => {
+  it("renders mono, stereo and binaural on a three-minute song, each under the ceiling; one linked band set reads the same in all three", async () => {
+    const rate = 48_000;
+    let p = createProject(rate);
+    const n = rate * 180;
+    const a = new Float32Array(n);
+    for (let i = 0; i < n; i++) a[i] = 0.6 * engine.sine(i, 997, rate) + 0.2 * engine.sine(i, 110, rate);
+    const s = addSource(p, { name: "Long", fingerprint: "long", length: n as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Long");
+    p = ok(t);
+    p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
+    const e = addMasterModule(p, "meq");
+    p = ok(e);
+    p = ok(setMasterEqBands(p, e.ok ? e.id! : "", [{ kind: "peaking", freq: 3_000, q: 1, gainDb: 2, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -30, rangeDb: -2 } }]));
+    const m = addMasterModule(p, "maximizer");
+    p = ok(m);
+    p = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: 8 }));
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(a)] }]]);
+    const keys = new Set<string>();
+    const times: string[] = [];
+    for (const f of ["stereo", "mono", "binaural"] as const) {
+      const q = f === "stereo" ? p : ok(setFormat(p, f));
+      expect(masterModulesFor(q)).toEqual(masterModulesFor(p));
+      keys.add(masterKey(q, 1)!);
+      const t0 = performance.now();
+      const out = await master(q, sources, n);
+      times.push(`${f} ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      expect(out.l.length).toBe(n);
+      expect(Math.max(tp(out.l), tp(out.r))).toBeLessThanOrEqual(-1 + 1e-9);
+      expect(out.eq!.active[0]).toBeGreaterThan(0);
+    }
+    expect(keys.size).toBe(3);
+    console.log(`three bounces of a 3-minute song: ${times.join(", ")}`);
+  }, 120_000);
+
+  it("with Link off, an edit to one format's copy leaves the other bounces' keys alone", () => {
+    let p = createProject(48_000);
+    const m = addMasterModule(p, "maximizer");
+    p = ok(setMasterLink(ok(m), m.ok ? m.id! : "", false));
+    const mono = masterKey(ok(setFormat(p, "mono")), 1);
+    const q = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: 4 }));
+    expect(masterKey(ok(setFormat(q, "mono")), 1)).toBe(mono);
+    expect(masterKey(q, 1)).not.toBe(masterKey(p, 1));
   });
 });

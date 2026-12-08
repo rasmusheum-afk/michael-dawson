@@ -75,13 +75,21 @@ const MASTER_HOST = "master";
 const MASTER_RANK: Readonly<Record<string, number>> = { meq: 0, comp: 1, maximizer: 2, metrics: 3 };
 
 function withMasterHost(p: Project, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
+  // The Compressor's edits see each module as the active format reads it, and an edit to a
+  // module with Link off goes into that format's copy only.
   const m = p.master ?? { gain: 1, modules: [] };
-  const shared = m.modules.filter((x): x is Extract<MasterModule, Module> => x.kind === "comp");
+  const f = p.outFormat ?? "stereo";
+  const raw = m.modules.filter((x) => x.kind === "comp");
+  const shared = raw.map((x) => (x.formats ? x.formats[f] : x)) as Extract<MasterModule, Module>[];
   const next = change(shared);
   if (typeof next === "string") return refuse(next);
   if (next === shared) return refuse("Nothing changed.");
+  const back = (next as MasterModule[]).map((x) => {
+    const was = raw.find((r) => r.id === x.id);
+    return was?.formats ? ({ ...was, formats: { ...was.formats, [f]: x } } as MasterModule) : x;
+  });
   const own = m.modules.filter((x) => x.kind !== "comp");
-  const modules = [...(next as MasterModule[]), ...own].sort((a, b) => MASTER_RANK[a.kind]! - MASTER_RANK[b.kind]!);
+  const modules = [...back, ...own].sort((a, b) => MASTER_RANK[a.kind]! - MASTER_RANK[b.kind]!);
   return done(bump({ ...p, master: { ...m, modules } }));
 }
 

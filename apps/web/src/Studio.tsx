@@ -419,6 +419,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             masterReport={s.masterReport}
             masterEqReport={s.masterEqReport}
             masterMetrics={s.masterMetrics}
+            bounceStates={s.bounceStates}
             selected={s.deskSelected}
             windows={s.windows}
             meters={s.meters}

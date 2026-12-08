@@ -237,7 +237,7 @@ function sendComp(v: unknown): SendComp {
 
 function master(v: unknown, rate: number): Master {
   const o = obj(v, "The master");
-  const modules = arr(o.modules, "The master's modules").map((x): MasterModule => {
+  const one = (x: unknown): MasterModule => {
     const m = obj(x, "A master module");
     const kind = oneOf(m.kind, ["meq", "comp", "maximizer", "metrics"] as const, "A master module's kind");
     if (kind === "metrics") return { id: str(m.id, "A module id"), kind: "metrics", bypass: bool(m.bypass, "A module's bypass") };
@@ -275,6 +275,18 @@ function master(v: unknown, rate: number): Master {
     const why = checkMaximizer(mx);
     if (why) throw new Bad(why);
     return mx;
+  };
+  const modules = arr(o.modules, "The master's modules").map((x): MasterModule => {
+    const top = one(x);
+    const f = obj(x, "A master module").formats;
+    if (f === undefined) return top;
+    const fo = obj(f, "A module's formats");
+    const each = (k: "mono" | "stereo" | "binaural") => {
+      const c = one(fo[k]);
+      if (c.id !== top.id || c.kind !== top.kind) throw new Bad("A module's format copy is not the same module.");
+      return c;
+    };
+    return { ...top, formats: { mono: each("mono"), stereo: each("stereo"), binaural: each("binaural") } } as MasterModule;
   });
   return { gain: num(o.gain, "The master fader"), modules };
 }
@@ -373,6 +385,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 13 adds Master Metrics and Link per master module; nothing older changes. */
+function from12(o: Obj): Obj {
+  return { ...o, format: 13 };
+}
+
 /** Format 12 adds the Master EQ; nothing older changes. */
 function from11(o: Obj): Obj {
   return { ...o, format: 12 };
@@ -403,7 +420,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

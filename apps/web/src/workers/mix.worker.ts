@@ -7,9 +7,9 @@
 import { Engine } from "@md/engine-wasm";
 import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
-import { fxSourceId } from "@md/project";
+import { formatOf, fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
-import type { LanePoint, Project, RideEvent } from "@md/project";
+import type { LanePoint, OutFormat, Project, RideEvent } from "@md/project";
 
 export type MixRequest =
   | { readonly type: "init"; readonly module: WebAssembly.Module }
@@ -27,7 +27,7 @@ export type MixRequest =
   | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
   /** Render the master chain over the whole song (rendered path). */
-  | { readonly type: "master"; readonly id: number; readonly key: string; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
+  | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   | { readonly type: "cancel"; readonly id: number };
 
 export interface ExportResult {
@@ -46,7 +46,7 @@ export type MixReply =
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
-  | { readonly type: "master"; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
+  | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -166,19 +166,21 @@ function ensureSolves(e: Engine, p: Project): Map<string, SendSolve> {
   return out;
 }
 
-/** The master chain's last render, with the key it was made from. */
-let masterCache: { key: string; audio: MasterAudio } | null = null;
+/** The master chain's last render per format (the three bounces), with the key it was made from. */
+const masterCache = new Map<OutFormat, { key: string; audio: MasterAudio }>();
 
 /** The master render for a project, made once per key; null when the master changes nothing. */
 async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, AuxAudio>, rides: ReadonlyMap<string, readonly LanePoint[]>, binaural: ReadonlyMap<string, BinauralAudio>, compensation: ReadonlyMap<string, SendSolve>): Promise<MasterAudio | null> {
   const key = masterKey(p, e.version, compensation);
   if (key === null) return null;
-  if (masterCache?.key === key) return masterCache.audio;
+  const f = formatOf(p);
+  const had = masterCache.get(f);
+  if (had?.key === key) return had.audio;
   const end = exportEnd(p, auxes, sources);
   if (end <= 0) return null;
   const pre = await renderRange(e, p, sources, auxes, 0, end, undefined, rides, binaural, compensation, { premaster: true });
   const audio = applyMasterChain(e, p, pre!.l, pre!.r);
-  masterCache = { key, audio };
+  masterCache.set(f, { key, audio });
   return audio;
 }
 
@@ -195,9 +197,9 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
     if (!got) throw new Error("The master has nothing to render.");
     const l = got.l.slice();
     const r = got.r.slice();
-    self.postMessage({ type: "master", key: m.key, l, r, report: got.report, eq: got.eq, metrics: got.metrics } satisfies MixReply, [l.buffer, r.buffer]);
+    self.postMessage({ type: "master", key: m.key, format: m.format, l, r, report: got.report, eq: got.eq, metrics: got.metrics } satisfies MixReply, [l.buffer, r.buffer]);
   } catch (err) {
-    self.postMessage({ type: "master", key: m.key, l: null, r: null, report: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+    self.postMessage({ type: "master", key: m.key, format: m.format, l: null, r: null, report: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   } finally {
     exporting--;
     if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
@@ -292,7 +294,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? "master" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
