@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
 import { measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -2196,6 +2196,22 @@ export class Session {
     const skipped = changes.length - live.length;
     const limited = moved.filter((c) => c.limited).length;
     this.say(`${moved.length === 1 ? `${one.name}: ${fmt(one.changeDb)}` : `${moved.length} units, ${fmt(Math.min(...moved.map((c) => c.changeDb)))} to ${fmt(Math.max(...moved.map((c) => c.changeDb)))}`}, ${limited ? `${limited === moved.length ? "" : `${limited} `}limited to ±40 dB, short of ${now_}` : `now ${now_}`}${skipped ? `; ${skipped} silent left as ${skipped === 1 ? "it was" : "they were"}` : ""}. ⌘Z undoes.`);
+  }
+
+  /** ⇧⌘X: remove the highlighted time, rounded to beat lines, from every channel (p. 32). */
+  rippleCut(): void {
+    const a = this.view.area;
+    if (!a) return this.say("Highlight the stretch to take out first.", true);
+    let span: { from: number; to: number } | undefined;
+    this.edit("Ripple cut", (p) => {
+      const e = rippleCut(p, a.from, a.to);
+      if (e.ok) span = e.span;
+      return e;
+    });
+    if (!span) return;
+    const p = this.project;
+    this.setView({ ...this.view, area: null, selectedClips: [], playhead: span.from });
+    this.say(`Ripple cut: took ${((span.to - span.from) / p.rate).toFixed(2)} s out at ${barBeat(p, span.from)} on every channel; everything after moved up and the grid closed. ⌘Z undoes.`);
   }
 
   /** The Deck's clipboard: view state, never in the project or an undo step (p. 32). */

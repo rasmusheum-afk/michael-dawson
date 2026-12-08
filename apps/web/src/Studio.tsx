@@ -209,6 +209,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           else s.makeSet();
           return;
         }
+        // ⇧⌘X ripple cut: the area rounded to beats goes from every channel and the grid (p. 32).
+        if (s.room === "deck" && e.code === "KeyX" && e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          s.rippleCut();
+          return;
+        }
         // ⌘C copy, ⌘X cut (copies first), ⌘V paste at the playhead, ⇧⌘V in place, ⌘D duplicate (p. 32).
         if (s.room === "deck" && !e.altKey && (e.code === "KeyC" || e.code === "KeyV" || e.code === "KeyD" || (e.code === "KeyX" && !e.shiftKey))) {
           e.preventDefault();
