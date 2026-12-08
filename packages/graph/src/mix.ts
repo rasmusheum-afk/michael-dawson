@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, lanePoints, PAN, formatOf, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
@@ -85,6 +85,9 @@ export interface MixOptions {
   readonly binaural?: ReadonlyMap<string, BinauralAudio>;
   /** Filled with the channels that played the binaural stand-in in this block. */
   readonly standins?: Set<string>;
+  /** Send compensation per channel (pp. 69–71): its EQ layer runs after the inserts and its
+   *  offset joins the fader. The sends tap before it. */
+  readonly compensation?: ReadonlyMap<string, SendSolution>;
 }
 
 /** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
@@ -127,7 +130,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   }
   const own = options.chains ? null : new LiveChains(engine, project.rate);
   const chains = options.chains ?? own!;
-  chains.sync(project);
+  const comp = options.compensation;
+  chains.sync(project, comp ? new Map([...comp].map(([id, x]) => [id, { gains: x.gainsDb, offset: x.offsetDb }])) : undefined);
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
   const format = formatOf(project);
@@ -183,6 +187,9 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
               }
               if (lane.length) engine.gainLane(bl, br, from, lane);
               if (ride?.length) engine.gainLane(bl, br, from, ride);
+              // The bounce is rendered without the compensation layer; its offset is applied here.
+              const offset = comp?.get(track.id)?.offsetDb ?? 0;
+              if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
               engine.addChannel(mixL, mixR, bl, br, gain, 0, true);
               if (options.peaks) options.peaks.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
             } finally {

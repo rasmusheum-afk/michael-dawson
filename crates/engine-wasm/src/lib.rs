@@ -830,3 +830,52 @@ pub unsafe extern "C" fn md_mono_fold(l: *mut f32, r: *mut f32, n: usize) {
         r[i] = m;
     }
 }
+
+// ---- Send compensation (draft pp. 69–71). ----
+
+/// Solve a channel's send compensation from its dry contribution and its sends' return. Writes
+/// seven values to `out`: the three EQ gains (dB), the fader offset (dB), the residual (LU), the
+/// tonal residual (dB) and 1 when Limited. `mode`: 0 off, 1 tone, 2 tone and level. Returns 0 when
+/// the inputs cannot be read.
+///
+/// # Safety
+/// The four inputs must point to `n` f32 each and `out` to 7 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_send_comp_solve(dl: *const f32, dr: *const f32, rl: *const f32, rr: *const f32, n: usize, rate: f64, mode: u32, strength: f64, out: *mut f64) -> u32 {
+    if dl.is_null() || dr.is_null() || rl.is_null() || rr.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !strength.is_finite() {
+        return 0;
+    }
+    use modules::sendcomp::{solve, Mode};
+    let m = match mode {
+        1 => Mode::Tone,
+        2 => Mode::ToneLevel,
+        _ => Mode::Off,
+    };
+    let s = solve(
+        std::slice::from_raw_parts(dl, n),
+        std::slice::from_raw_parts(dr, n),
+        std::slice::from_raw_parts(rl, n),
+        std::slice::from_raw_parts(rr, n),
+        rate,
+        m,
+        strength,
+    );
+    let o = std::slice::from_raw_parts_mut(out, 7);
+    o[0] = s.gains_db[0];
+    o[1] = s.gains_db[1];
+    o[2] = s.gains_db[2];
+    o[3] = s.offset_db;
+    o[4] = s.residual_lu;
+    o[5] = s.tone_residual_db;
+    o[6] = if s.limited { 1.0 } else { 0.0 };
+    1
+}
+
+/// The compensation EQ layer's response in dB at `f` Hz, for readouts.
+#[no_mangle]
+pub extern "C" fn md_send_comp_layer_db(g0: f64, g1: f64, g2: f64, f: f64, rate: f64) -> f64 {
+    if !(g0.is_finite() && g1.is_finite() && g2.is_finite() && f > 0.0 && f < rate / 2.0 && (8_000.0..=384_000.0).contains(&rate)) {
+        return 0.0;
+    }
+    modules::sendcomp::layer_db(&[g0, g1, g2], f, rate)
+}

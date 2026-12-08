@@ -49,6 +49,8 @@ interface Exports {
   md_free_bytes(ptr: number, len: number): void;
   md_pcm(l: number, r: number, n: number, bits: number, seed: bigint, out: number, outLen: number): number;
   md_integrated_loudness(l: number, r: number, n: number, rate: number): number;
+  md_send_comp_solve(dl: number, dr: number, rl: number, rr: number, n: number, rate: number, mode: number, strength: number, out: number): number;
+  md_send_comp_layer_db(g0: number, g1: number, g2: number, f: number, rate: number): number;
   md_true_peak(ch: number, n: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
@@ -330,6 +332,26 @@ export class Engine {
   }
 
   /** Gated integrated loudness of a stereo range in LUFS (−200 when silent or shorter than 400 ms). */
+  /** Solve a channel's send compensation (pp. 69–71) from its dry contribution and its sends'
+   *  return, all four as long. */
+  sendCompSolve(dl: EngineBuffer, dr: EngineBuffer, rl: EngineBuffer, rr: EngineBuffer, rate: number, mode: "off" | "tone" | "level", strength: number): SendSolve {
+    const x = this.#x;
+    const n = Math.min(dl.length, dr.length, rl.length, rr.length);
+    const out = x.md_alloc_f64(7);
+    try {
+      if (!x.md_send_comp_solve(dl.ptr, dr.ptr, rl.ptr, rr.ptr, n, rate, mode === "tone" ? 1 : mode === "level" ? 2 : 0, strength, out)) throw new RangeError("The compensation could not be solved at that rate.");
+      const v = new Float64Array(x.memory.buffer, out, 7);
+      return { gainsDb: [v[0]!, v[1]!, v[2]!], offsetDb: v[3]!, residualLu: v[4]!, toneResidualDb: v[5]!, limited: v[6] === 1 };
+    } finally {
+      x.md_free_f64(out, 7);
+    }
+  }
+
+  /** The compensation EQ layer's response in dB at a frequency. */
+  sendCompLayerDb(gainsDb: readonly [number, number, number], freq: number, rate: number): number {
+    return this.#x.md_send_comp_layer_db(gainsDb[0], gainsDb[1], gainsDb[2], freq, rate);
+  }
+
   integratedLoudness(l: EngineBuffer, r: EngineBuffer, rate: number): number {
     return this.#x.md_integrated_loudness(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
   }
@@ -650,6 +672,20 @@ export interface RiderDetectors {
 }
 
 /** One ride Smart-rider found: zero at `lead`, `depthDb` from `start` to `end`, zero at `tail`. */
+/** A solved send compensation (pp. 69–71): the EQ layer's three broad bands (150 Hz, 800 Hz and
+ *  4 kHz, Q 0.7), the fader offset, what is left over, and whether a cap or the return's level
+ *  limited it. */
+export interface SendSolve {
+  readonly gainsDb: readonly [number, number, number];
+  readonly offsetDb: number;
+  readonly residualLu: number;
+  readonly toneResidualDb: number;
+  readonly limited: boolean;
+}
+
+/** The compensation layer's broad bands, as the engine solves them. */
+export const SEND_COMP_BANDS = [{ freq: 150, q: 0.7 }, { freq: 800, q: 0.7 }, { freq: 4_000, q: 0.7 }] as const;
+
 export interface RiderEvent {
   readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase";
   readonly lead: number;

@@ -5,8 +5,8 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
-import type { NoiseStats } from "@md/engine-wasm";
+import { sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import type { NoiseStats, SendSolve } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
 import type { Project, RideEvent } from "@md/project";
@@ -23,7 +23,9 @@ export type MixRequest =
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
-  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
+  /** Solve a channel's send compensation (pp. 69–71). */
+  | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
   | { readonly type: "cancel"; readonly id: number };
 
 export interface ExportResult {
@@ -41,6 +43,7 @@ export type MixReply =
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, NoiseStats][]; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
+  | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -136,6 +139,30 @@ function ensureBins(e: Engine, p: Project): Map<string, BinauralAudio> {
   return out;
 }
 
+/** Each channel's compensation solve and the key it was made with. */
+const solves = new Map<string, { readonly key: string; readonly solve: SendSolve }>();
+
+/** The compensation the mix applies: locked ones from the project, the rest solved now. */
+function ensureSolves(e: Engine, p: Project): Map<string, SendSolve> {
+  const out = new Map<string, SendSolve>();
+  for (const t of p.tracks) {
+    const locked = t.sendComp?.locked;
+    if (locked && t.sendComp!.mode !== "off") {
+      out.set(t.id, locked);
+      continue;
+    }
+    const key = sendCompKey(p, t, e.version);
+    if (key === null) continue;
+    let got = solves.get(t.id);
+    if (got?.key !== key) {
+      got = { key, solve: solveSendComp(e, p, t, sources) };
+      solves.set(t.id, got);
+    }
+    out.set(t.id, got.solve);
+  }
+  return out;
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -149,13 +176,15 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     ensureRides(e, m.project);
     const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
     const binaural = ensureBins(e, m.project);
+    // The compensation heard is the one exported, frozen solves included (p. 71).
+    const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
       return !cancelled.has(m.id);
-    }, rides, binaural);
+    }, rides, binaural, compensation);
     if (!out) return post({ type: "exported", id: m.id, result: null });
     const l = e.load(out.l);
     const r = e.load(out.r);
@@ -221,7 +250,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -232,7 +261,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
 };
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -250,6 +279,7 @@ function drain(): void {
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
+  else if (m.type === "sendcomp") runSendComp(engine, m);
   else runAux(engine, m);
   setTimeout(drain, 0);
 }
@@ -312,5 +342,22 @@ function runBin(e: Engine, m: Extract<MixRequest, { type: "binaural" }>): void {
     self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l, r } satisfies MixReply, [l.buffer, r.buffer]);
   } catch (err) {
     self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l: null, r: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+function runSendComp(e: Engine, m: Extract<MixRequest, { type: "sendcomp" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const key = t ? sendCompKey(m.project, t, e.version) : null;
+    if (!t || key === null) throw new Error("That channel has no compensation to solve any more.");
+    let got = solves.get(t.id);
+    if (got?.key !== key) {
+      got = { key, solve: solveSendComp(e, m.project, t, sources) };
+      solves.set(t.id, got);
+    }
+    self.postMessage({ type: "sendcomp", strip: m.strip, key: m.key, solve: got.solve } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "sendcomp", strip: m.strip, key: m.key, solve: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }

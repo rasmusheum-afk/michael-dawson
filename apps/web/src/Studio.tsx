@@ -403,6 +403,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
             riderView={s.riderView}
             panView={s.panView}
+            sendCompView={s.sendCompView}
             onMotion={s.onMotion}
             {...(s.riderAudition ? { riderAudition: s.riderAudition } : {})}
             onRiderAudition={s.onRiderAudition}

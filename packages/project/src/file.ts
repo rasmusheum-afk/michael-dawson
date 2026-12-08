@@ -4,9 +4,10 @@
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
+import { checkSendComp } from "./sendcomp.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { NOISE_RANGES } from "./desk.ts";
 
@@ -219,6 +220,20 @@ function lane(v: unknown): Lane {
   return { id: str(o.id, "A lane id"), target, ...aux, passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass") };
 }
 
+function sendComp(v: unknown): SendComp {
+  const o = obj(v, "Send compensation");
+  const locked = o.locked === null ? null : (() => {
+    const l = obj(o.locked, "A locked compensation");
+    const g = arr(l.gainsDb, "The compensation's bands").map((x) => num(x, "A band gain"));
+    if (g.length !== 3) throw new Bad("A locked compensation has three bands.");
+    return { gainsDb: [g[0]!, g[1]!, g[2]!] as const, offsetDb: num(l.offsetDb, "The offset"), residualLu: num(l.residualLu, "The residual"), toneResidualDb: num(l.toneResidualDb, "The tonal residual"), limited: l.limited === true };
+  })();
+  const c: SendComp = { mode: oneOf(o.mode, ["off", "tone", "level"] as const, "The compensation mode"), strength: num(o.strength, "The strength"), locked };
+  const why = checkSendComp(c);
+  if (why) throw new Bad(why);
+  return c;
+}
+
 function track(v: unknown): Track {
   const o = obj(v, "A channel");
   const u = obj(o.utility, "Utility");
@@ -238,6 +253,7 @@ function track(v: unknown): Track {
     family: o.family === null ? null : str(o.family, "A take family"),
     takes: arr(o.takes, "Takes").map(take),
     ...(o.position === undefined ? {} : { position: position(o.position) }),
+    ...(o.sendComp === undefined ? {} : { sendComp: sendComp(o.sendComp) }),
   };
 }
 
@@ -312,6 +328,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 10 adds send compensation; nothing older changes. */
+function from9(o: Obj): Obj {
+  return { ...o, format: 10 };
+}
+
 /** Format 9 adds pan and send lanes; nothing older changes. */
 function from8(o: Obj): Obj {
   return { ...o, format: 9 };
@@ -327,7 +348,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {

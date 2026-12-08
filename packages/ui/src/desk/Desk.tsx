@@ -11,7 +11,7 @@ import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type Place, type PlacePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -86,6 +86,19 @@ export interface PanView {
   readonly playhead: number;
 }
 
+/** What the Send window's compensation card shows (pp. 69–71). */
+export interface SendCompView {
+  readonly mode: "off" | "tone" | "level";
+  readonly strength: number;
+  readonly locked: boolean;
+  /** The solve applied (frozen while out of date), or none yet. */
+  readonly solve: SendSolution | null;
+  /** The solve's state; null when there is nothing to solve. */
+  readonly state: RenderState | null;
+  /** The layer's deepest move, for the readout. */
+  readonly peak: { readonly db: number; readonly hz: number } | null;
+}
+
 export interface RiderAudition {
   readonly strip: string;
   readonly mode: "bypass" | "removed";
@@ -135,6 +148,7 @@ export interface DeskProps {
   riderView?(stripId: string): RiderView | null;
   riderAudition?: RiderAudition;
   panView?(stripId: string): PanView | null;
+  sendCompView?(stripId: string): SendCompView | null;
   /** Motion (p. 72): the puck's place while recording; null when the hand lets go. */
   onMotion?(stripId: string, place: Place | null): void;
   onRiderAudition?(stripId: string, mode: RiderAudition["mode"] | null): void;

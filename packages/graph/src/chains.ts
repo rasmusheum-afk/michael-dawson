@@ -3,7 +3,7 @@
 // from one block to the next, so playback in chunks sounds the same as one long render. The
 // settings are pushed again only when the project changed; a module that stays the same kind in
 // the same place keeps its state.
-import type { ChainHandle, Engine, EngineBuffer } from "@md/engine-wasm";
+import { SEND_COMP_BANDS, type ChainHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { isRendered, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
 export class LiveChains {
@@ -12,14 +12,21 @@ export class LiveChains {
   readonly #chains = new Map<string, ChainHandle>();
   /** What each chain was last set from, so unchanged strips are not pushed again. */
   readonly #from = new Map<string, Track>();
+  /** The send-compensation layer each chain last ran, by its gains. */
+  readonly #comp = new Map<string, string>();
+  /** Where each chain's compensation layer starts. */
+  readonly #layerAt = new Map<string, number>();
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
     this.#rate = rate;
   }
 
-  /** Bring every chain in line with the project; strips that are gone are freed. */
-  sync(project: Project): void {
+  /** Bring every chain in line with the project; strips that are gone are freed. `comp` holds the
+   *  send-compensation layer per channel (pp. 69–71): three broad bands after the inserts. It is
+   *  left out where the sends tap (an aux render), since compensation never reaches what the aux
+   *  hears. */
+  sync(project: Project, comp?: ReadonlyMap<string, { readonly gains: readonly [number, number, number]; readonly offset: number }>): void {
     const e = this.#engine;
     const strips = [...project.tracks, ...project.auxes];
     for (const [id, c] of this.#chains) {
@@ -27,6 +34,8 @@ export class LiveChains {
         e.chainFree(c);
         this.#chains.delete(id);
         this.#from.delete(id);
+        this.#comp.delete(id);
+        this.#layerAt.delete(id);
       }
     }
     for (const t of strips) {
@@ -34,7 +43,7 @@ export class LiveChains {
       if (c === undefined) {
         c = e.chainNew(this.#rate);
         this.#chains.set(t.id, c);
-      } else if (this.#from.get(t.id)?.utility === t.utility && this.#from.get(t.id)?.modules === t.modules) {
+      } else if (this.#from.get(t.id)?.utility === t.utility && this.#from.get(t.id)?.modules === t.modules && (this.#comp.get(t.id) ?? "") === (comp?.has(t.id) ? `${comp.get(t.id)!.gains.join()}|${comp.get(t.id)!.offset}` : "")) {
         continue;
       }
       // Rendered modules (Reverb) run before playback; only live ones sit in the chain.
@@ -47,7 +56,29 @@ export class LiveChains {
         // A different module of the same kind now sits here: it starts from silence.
         if (before[i] && before[i]!.id !== m.id) e.chainResetSlot(c!, i + 1);
       });
-      e.chainTruncate(c, 1 + live.length);
+      // The compensation layer: an EQ slot with the three broad bands, then a Utility slot with
+      // the offset, which ramps (p. 70: inserts → compensation layer → fader).
+      const layer = comp?.get(t.id);
+      const was = this.#layerAt.get(t.id) ?? -1;
+      const slot = 1 + live.length;
+      if (layer) {
+        e.chainEq(c, slot, false);
+        SEND_COMP_BANDS.forEach((b, k) => e.chainEqBand(c, slot, k, 3, "peaking", b.freq, b.q, layer.gains[k]!, true));
+        e.chainUtility(c, slot + 1, layer.offset, false);
+        // Whatever sat in these slots before (a module, or the layer one place over) leaves no state.
+        if (was !== slot) {
+          e.chainResetSlot(c, slot);
+          e.chainResetSlot(c, slot + 1);
+        }
+        this.#comp.set(t.id, `${layer.gains.join()}|${layer.offset}`);
+        this.#layerAt.set(t.id, slot);
+      } else {
+        this.#comp.delete(t.id);
+        this.#layerAt.delete(t.id);
+      }
+      // A module now in a slot the layer held starts from silence.
+      if (was >= 1 && was !== (layer ? slot : -1)) for (let k = was; k < Math.min(was + 2, 1 + live.length); k++) e.chainResetSlot(c, k);
+      e.chainTruncate(c, 1 + live.length + (layer ? 2 : 0));
     }
   }
 
@@ -71,6 +102,8 @@ export class LiveChains {
     for (const c of this.#chains.values()) this.#engine.chainFree(c);
     this.#chains.clear();
     this.#from.clear();
+    this.#comp.clear();
+    this.#layerAt.clear();
   }
 }
 

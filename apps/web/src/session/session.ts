@@ -4,10 +4,10 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type EngineBuffer, type NoiseStats } from "@md/engine-wasm";
-import { auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type RiderAudition, type RiderView } from "@md/ui";
+import { Engine, compileEngine, type EngineBuffer, type NoiseStats, type SendSolve } from "@md/engine-wasm";
+import { scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -224,7 +224,7 @@ export class Session {
     this.exportState = { ...st, job: { id, done: 0, total: 1, started: performance.now() }, result: null, note: "" };
     const from = st.range === "selection" && a ? a.from : 0;
     const to = st.range === "selection" && a ? a.to : null;
-    this.#worker.postMessage({ type: "export", id, project: this.project, from, to, bits: st.bits, seed: 1 } satisfies MixRequest);
+    this.#worker.postMessage({ type: "export", id, project: this.project, compensation: [...this.compFor(this.project)], from, to, bits: st.bits, seed: 1 } satisfies MixRequest);
     this.#changed();
   }
 
@@ -575,6 +575,61 @@ export class Session {
     this.edit(`Motion · Pan+ · ${t.name}`, (p) => keepMotion(p, m.strip, mergeMotion(pathOf(t), m.points, glide)));
   }
 
+  /** Send compensation solves per channel (pp. 69–71). While a solve is out of date the last one
+   *  stays applied, frozen, and shows as out of date (p. 71, "No silent changes"). */
+  #solves = new Map<string, { readonly key: string; readonly solve: SendSolve }>();
+  #solveFailed = new Map<string, string>();
+  #compFor: [Project, number, Map<string, SendSolution>] | null = null;
+  #solveVersion = 0;
+
+  #onSendComp(m: Extract<MixReply, { type: "sendcomp" }>): void {
+    if (!this.graph.has(scNode(m.strip)) || this.graph.key(scNode(m.strip)) !== m.key) return; // changed since
+    if (!m.solve) {
+      this.#solveFailed.set(m.strip, m.key);
+      this.graph.scState(m.strip, m.key, "hatched");
+      this.say(`The send compensation could not be solved: ${m.message ?? "no reason given"}.`, true);
+      return;
+    }
+    this.#solves.set(m.strip, { key: m.key, solve: m.solve });
+    this.#solveVersion++;
+    this.graph.scState(m.strip, m.key, "solid");
+    this.#changed();
+  }
+
+  /** The compensation the mix applies: a locked one as kept, else the last solve (frozen while
+   *  out of date); none when off. */
+  compFor(p: Project): Map<string, SendSolution> {
+    if (this.#compFor && this.#compFor[0] === p && this.#compFor[1] === this.#solveVersion) return this.#compFor[2];
+    const out = new Map<string, SendSolution>();
+    for (const t of p.tracks) {
+      const c = sendCompOf(t);
+      if (c.mode === "off" || t.sends.length === 0) continue;
+      const got = c.locked ?? this.#solves.get(t.id)?.solve;
+      if (got) out.set(t.id, got);
+    }
+    this.#compFor = [p, this.#solveVersion, out];
+    return out;
+  }
+
+  /** What the Send window's compensation card shows. */
+  sendCompView = (stripId: string): SendCompView | null => {
+    const t = this.project.tracks.find((x) => x.id === stripId);
+    if (!t) return null;
+    const c = sendCompOf(t);
+    const solve = c.locked ?? this.#solves.get(stripId)?.solve ?? null;
+    const state = c.locked ? "solid" : this.graph.has(scNode(stripId)) ? this.graph.state(scNode(stripId)) : null;
+    // The readout names the layer's deepest move ("−2.6 dB @ 260 Hz").
+    let peak: { db: number; hz: number } | null = null;
+    if (solve) {
+      for (let k = -16; k <= 13; k++) {
+        const hz = 1000 * 2 ** (k / 3);
+        const db = this.engine.sendCompLayerDb(solve.gainsDb, hz, this.project.rate);
+        if (!peak || Math.abs(db) > Math.abs(peak.db)) peak = { db, hz };
+      }
+    }
+    return { mode: c.mode, strength: c.strength, locked: c.locked !== null, solve, state, peak };
+  };
+
   /** Smart-rider's events per strip, with the key they were found with. A stale analysis is
    *  never heard: until the new one arrives the channel plays unridden. */
   #rideEvents = new Map<string, { readonly key: string; readonly events: readonly RideEvent[] }>();
@@ -726,6 +781,15 @@ export class Session {
         this.graph.rideState(strip, key, "progress");
         this.#worker.postMessage({ type: "ride", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
       }
+      // Send compensation solves, once the channel's audio is in.
+      for (const strip of this.graph.staleSendComps()) {
+        const t = this.project.tracks.find((x) => x.id === strip);
+        if (!t || t.clips.some((c) => !this.audio.has(c.source))) continue;
+        const key = this.graph.key(scNode(strip));
+        if (this.#solveFailed.get(strip) === key) continue;
+        this.graph.scState(strip, key, "progress");
+        this.#worker.postMessage({ type: "sendcomp", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
+      }
       // PAN+'s binaural bounces, once the channel's audio is in.
       for (const strip of this.graph.staleBins()) {
         const t = this.project.tracks.find((x) => x.id === strip);
@@ -749,6 +813,7 @@ export class Session {
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "binaural") return this.#onBin(m);
+    if (m.type === "sendcomp") return this.#onSendComp(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
       return;
@@ -1368,7 +1433,7 @@ export class Session {
         rides = without;
         if (ra.mode === "removed") {
           // One pass through the channel's chain, so chain state never leaks into the difference.
-          const d = renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, rides: all, rideRemoved: ra.strip });
+          const d = renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, rides: all, rideRemoved: ra.strip, compensation: this.compFor(heard) });
           const out = new Float32Array(n * 2);
           for (let i = 0; i < n; i++) {
             out[i * 2] = d.l[i]!;
@@ -1379,11 +1444,11 @@ export class Session {
         }
       }
       const binaural = this.binsFor(heard);
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, standins: this.#standins, click: this.click && !mix && a?.mode !== "removed" });
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed" });
       let m = proc;
       if (a) {
         dryChains ??= new LiveChains(this.engine, this.project.rate);
-        const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, rides, binaural, click: this.click && a.mode === "original" });
+        const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), click: this.click && a.mode === "original" });
         if (a.mode === "original") m = d;
         else if (proc) {
           const l = new Float32Array(n);

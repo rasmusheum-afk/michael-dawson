@@ -8,6 +8,7 @@ import { RenderGraph, type RenderState } from "./graph.ts";
 import { clipFxKey } from "./clipfx.ts";
 import { rideKey } from "./ride.ts";
 import { binauralKey } from "./binaural.ts";
+import { sendCompKey } from "./sendcomp.ts";
 
 export const chNode = (id: string) => `ch:${id}`;
 export const auxCfgNode = (id: string) => `auxcfg:${id}`;
@@ -19,6 +20,8 @@ export const clipNode = (id: string) => `clip:${id}`;
 export const rideNode = (stripId: string) => `ride:${stripId}`;
 /** A channel's binaural bounce (PAN+, Binaural format): rendered path, keyed by what it reads. */
 export const binNode = (stripId: string) => `bin:${stripId}`;
+/** A channel's send compensation solve (pp. 69–71): rendered path, keyed by what it reads. */
+export const scNode = (stripId: string) => `sc:${stripId}`;
 
 function channelRecipe(p: Project, t: Track): unknown {
   const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
@@ -58,6 +61,10 @@ export class ProjectGraph {
       const key = binauralKey(p, t, this.#engineVersion);
       if (key !== null) g.add({ id: binNode(t.id), recipe: key, upstream: [] });
     }
+    for (const t of p.tracks) {
+      const key = sendCompKey(p, t, this.#engineVersion);
+      if (key !== null) g.add({ id: scNode(t.id), recipe: key, upstream: [] });
+    }
     for (const a of p.auxes) g.add({ id: auxCfgNode(a.id), recipe: { modules: a.modules.filter(isRendered) }, upstream: [] });
     for (const a of p.auxes) {
       const sends: string[] = [];
@@ -76,7 +83,7 @@ export class ProjectGraph {
     for (const id of g.ids()) {
       const kept = old.has(id) && old.key(id) === g.key(id) ? old.state(id) : "hatched";
       g.setState(id, kept);
-      if (kept === "hatched" && (!old.has(id) || old.state(id) !== "hatched") && (id.startsWith("send:") || id.startsWith("aux:") || id.startsWith("clip:") || id.startsWith("ride:") || id.startsWith("bin:"))) marked.push(id);
+      if (kept === "hatched" && (!old.has(id) || old.state(id) !== "hatched") && (id.startsWith("send:") || id.startsWith("aux:") || id.startsWith("clip:") || id.startsWith("ride:") || id.startsWith("bin:") || id.startsWith("sc:"))) marked.push(id);
     }
     // Live-path channel and settings nodes have no render of their own.
     for (const id of g.ids()) if (id.startsWith("ch:") || id.startsWith("auxcfg:")) g.setState(id, "solid");
@@ -147,6 +154,19 @@ export class ProjectGraph {
   /** A binaural bounce with this key started, failed (back to out of date) or arrived. */
   binState(stripId: string, key: string, state: RenderState): boolean {
     const id = binNode(stripId);
+    if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
+    this.#g.setState(id, state);
+    return true;
+  }
+
+  /** Channels whose send compensation is out of date. */
+  staleSendComps(): string[] {
+    return this.#g.ids().filter((id) => id.startsWith("sc:") && this.#g.state(id) === "hatched").map((id) => id.slice(3));
+  }
+
+  /** A compensation solve with this key started, failed (back to out of date) or arrived. */
+  scState(stripId: string, key: string, state: RenderState): boolean {
+    const id = scNode(stripId);
     if (!this.#g.has(id) || this.#g.key(id) !== key) return false;
     this.#g.setState(id, state);
     return true;

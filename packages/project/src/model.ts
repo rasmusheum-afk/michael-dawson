@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 9;
+export const PROJECT_FORMAT = 10;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -278,6 +278,8 @@ export interface Track {
   readonly takes: readonly Take[];
   /** PAN+'s binaural place and its recorded motion (pp. 71–72). Absent: linked to the pan. */
   readonly position?: Position;
+  /** Send compensation (pp. 69–71). Absent: off. */
+  readonly sendComp?: SendComp;
 }
 
 /** Where a channel sits for headphones: degrees of azimuth (0 ahead, 90 right, −90 left),
@@ -300,6 +302,24 @@ export interface Position {
   readonly place: Place;
   readonly passes: readonly (readonly PlacePoint[])[];
   readonly active: number;
+}
+
+/** A solved send compensation, as kept when locked: the EQ layer's three broad bands (dB), the
+ *  fader offset (dB), and what the solve left over. */
+export interface SendSolution {
+  readonly gainsDb: readonly [number, number, number];
+  readonly offsetDb: number;
+  readonly residualLu: number;
+  readonly toneResidualDb: number;
+  readonly limited: boolean;
+}
+
+/** Send compensation on a channel (pp. 69–71): Off, Tone, or Tone + Level ("level"); Strength
+ *  multiplies the solve (0 to 200 %); Lock keeps a solve and stops it re-solving. */
+export interface SendComp {
+  readonly mode: "off" | "tone" | "level";
+  readonly strength: number;
+  readonly locked: SendSolution | null;
 }
 
 /** The global format (build prompt §7): what is heard and what Export bounces. */

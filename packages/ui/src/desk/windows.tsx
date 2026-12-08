@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as R
 import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
+  lockSendComp, setSendComp, SEND_COMP_MODES, SEND_COMP_STRENGTH_MAX,
   removeModule, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
@@ -674,6 +675,46 @@ function SendBody(p: WinProps) {
           </div>
         );
       })}
+      {t.sends.length > 0 && <CompCard {...p} />}
+    </div>
+  );
+}
+
+const COMP_STATE = { hatched: "Out of date: the last solve stays applied until it solves again.", progress: "Solving…", outlined: "Solving…", solid: "Solved." } as const;
+
+/** The compensation card (p. 70): Off, Tone, Tone + Level; Strength; the readout; Lock. */
+function CompCard(p: WinProps) {
+  const t = p.track;
+  const v = p.sendCompView?.(t.id) ?? null;
+  if (!v) return null;
+  const s = v.solve;
+  const sign = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(1)}`;
+  const hz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10_000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`);
+  return (
+    <div className="md-panel md-comp" data-testid="send-comp" data-guide="send-comp">
+      <div className="md-row">
+        <b>Compensation</b>
+        <div className="md-tabs" role="radiogroup" aria-label={`Send compensation, ${t.name}`}>
+          {(Object.keys(SEND_COMP_MODES) as (keyof typeof SEND_COMP_MODES)[]).map((m) => (
+            <button key={m} role="radio" aria-checked={v.mode === m} className="md-tab" disabled={v.locked} onClick={() => v.mode !== m && p.onEdit(`Compensation · ${SEND_COMP_MODES[m]} · ${t.name}`, (q) => setSendComp(q, t.id, { mode: m }))}>{SEND_COMP_MODES[m]}</button>
+          ))}
+        </div>
+      </div>
+      {v.mode !== "off" && (
+        <>
+          <div className="md-row">
+            <NumberField refuse label="Strength" unit="%" value={Math.round(v.strength * 100)} min={0} max={SEND_COMP_STRENGTH_MAX * 100} onCommit={(x) => p.onEdit(`Compensation strength · ${t.name}`, (q) => setSendComp(q, t.id, { strength: x / 100 }))} />
+            <button className="md-wb" aria-pressed={v.locked} data-testid="send-comp-lock" title="Lock keeps this solve and stops it solving again" disabled={!v.locked && (!s || v.state !== "solid")} onClick={() => p.onEdit(`${v.locked ? "Unlock" : "Lock"} compensation · ${t.name}`, (q) => lockSendComp(q, t.id, v.locked ? null : s))}>
+              {v.locked ? "Locked" : "Lock"}
+            </button>
+          </div>
+          <p className="md-note" data-testid="send-comp-readout">
+            {s ? `${sign(s.offsetDb)} dB${v.peak && Math.abs(v.peak.db) >= 0.05 ? `, ${sign(v.peak.db)} dB @ ${hz(v.peak.hz)}` : ""} · residual ${sign(s.residualLu)} LU${s.limited ? " · Limited" : " · Restored"}` : "Not solved yet."}
+          </p>
+          {s?.limited && <p className="md-note">Limited: the return is as loud as the dry in some band, or a cap was reached. Lower the send or put the fix on the aux.</p>}
+          {v.state && <p className={`md-note md-${v.state}`} role="status" data-testid="send-comp-state" data-state={v.state}>{v.locked ? "Locked: it does not solve again." : COMP_STATE[v.state]}</p>}
+        </>
+      )}
     </div>
   );
 }
