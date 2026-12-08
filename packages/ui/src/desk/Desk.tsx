@@ -11,7 +11,7 @@ import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   activePoints, laneDbAt,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type Place, type PlacePoint, type RideEvent, type TileKey, type Module, type Project, type Track,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -75,6 +75,17 @@ export interface RiderView {
   readonly reads: string;
 }
 
+/** What PAN+'s window shows (pp. 71–72): the global format, the state of this channel's binaural
+ *  render (null outside Binaural), the path it plays and a Motion take in progress. */
+export interface PanView {
+  readonly format: OutFormat;
+  readonly state: RenderState | null;
+  readonly path: readonly PlacePoint[];
+  readonly recording: readonly PlacePoint[] | null;
+  readonly playing: boolean;
+  readonly playhead: number;
+}
+
 export interface RiderAudition {
   readonly strip: string;
   readonly mode: "bypass" | "removed";
@@ -122,6 +133,9 @@ export interface DeskProps {
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
   riderView?(stripId: string): RiderView | null;
   riderAudition?: RiderAudition;
+  panView?(stripId: string): PanView | null;
+  /** Motion (p. 72): the puck's place while recording; null when the hand lets go. */
+  onMotion?(stripId: string, place: Place | null): void;
   onRiderAudition?(stripId: string, mode: RiderAudition["mode"] | null): void;
   /** Move the playhead to a project sample. */
   onSeek?(at: number): void;
@@ -167,8 +181,8 @@ export function Desk(props: DeskProps) {
   const toggle = (strip: string, key: string, anchor: HTMLElement) => {
     if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
     const r = anchor.getBoundingClientRect();
-    // Smart-rider's window is tall and wide: it opens near the top so all of it stays on screen.
-    const big = [...project.tracks, ...project.auxes].find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
+    // Smart-rider's and Pan+'s windows are tall: they open near the top so all of them stays on screen.
+    const big = key === "pan" || [...project.tracks, ...project.auxes].find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
     const x = Math.min(window.innerWidth - (big ? 660 : 460), r.right + 10);
     props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: big ? 56 : Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
   };

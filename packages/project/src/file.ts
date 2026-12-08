@@ -5,7 +5,8 @@
 import { History, type Entry } from "./history.ts";
 import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
 import { checkRider } from "./rider.ts";
-import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
+import { checkPlace } from "./panplus.ts";
+import { PROJECT_FORMAT, type BandKind, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { NOISE_RANGES } from "./desk.ts";
 
@@ -185,6 +186,22 @@ function module(v: unknown): Module {
   return { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
 }
 
+function place(v: unknown, what: string): Place {
+  const o = obj(v, what);
+  const p = { az: num(o.az, `${what}'s angle`), el: num(o.el, `${what}'s height`), dist: num(o.dist, `${what}'s distance`) };
+  const why = checkPlace(p);
+  if (why) throw new Bad(why);
+  return p;
+}
+
+function position(v: unknown): Position {
+  const o = obj(v, "A position");
+  const passes = arr(o.passes, "Position passes").map((x) => arr(x, "A position pass").map((q) => ({ ...place(q, "A position point"), at: pos(obj(q, "A position point").at, "A position point's time") })));
+  const active = int(o.active, "The active position pass");
+  if (active < -1 || active >= passes.length) throw new Bad("The active position pass is not one of its passes.");
+  return { linked: bool(o.linked, "Position link"), place: place(o.place, "A place"), passes, active };
+}
+
 function send(v: unknown): Send {
   const o = obj(v, "A send");
   return { aux: str(o.aux, "A send's aux"), db: num(o.db, "A send level") };
@@ -218,6 +235,7 @@ function track(v: unknown): Track {
     clips: arr(o.clips, "Clips").map(clip),
     family: o.family === null ? null : str(o.family, "A take family"),
     takes: arr(o.takes, "Takes").map(take),
+    ...(o.position === undefined ? {} : { position: position(o.position) }),
   };
 }
 
@@ -292,12 +310,17 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 8 adds the global format and PAN+'s position; nothing older changes. */
+function from7(o: Obj): Obj {
+  return { ...o, format: 8 };
+}
+
 /** Format 7 adds Smart-rider; nothing older changes. */
 function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7 };
 
 /** Narrow a project read from disk, migrating it to the current format first. */
 export function parseProject(v: unknown): Parsed<Project> {
@@ -324,6 +347,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       auxes: arr(o.auxes, "Auxes").map(track),
       sets: arr(o.sets, "Sets").map(clipSet),
       grid: grid(o.grid),
+      ...(o.outFormat === undefined ? {} : { outFormat: oneOf(o.outFormat, ["mono", "stereo", "binaural"] as const, "The format") }),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

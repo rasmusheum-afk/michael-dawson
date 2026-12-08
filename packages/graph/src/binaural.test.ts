@@ -1,0 +1,114 @@
+// Phase 6 proofs for PAN+ (game plan, P6; build prompt §12): all three bounces render, the same
+// recipe renders identical bits twice, and the gap between the stand-in and the final binaural
+// render is measured (written to docs/spec/gaps.md for the owner to accept or reject).
+import { beforeAll, describe, expect, it } from "vitest";
+import { compileEngine, Engine } from "@md/engine-wasm";
+import { setPan, addSource, addTrack, createProject, placeClip, setFormat, setPlace, type Edit, type OutFormat, type Project } from "@md/project";
+import { renderMix, type SourceAudio } from "./mix.ts";
+import { binauralKey, renderBinaural } from "./binaural.ts";
+import { binNode, ProjectGraph } from "./project-graph.ts";
+
+let engine: Engine;
+beforeAll(async () => {
+  engine = Engine.fromModule(await compileEngine());
+});
+
+function ok(e: Edit): Project {
+  if (!e.ok) throw new Error(e.reason);
+  return e.project;
+}
+
+/** A broad test signal through the engine's own sine: 24 partials from 100 Hz to 12 kHz. */
+function broad(rate: number, seconds: number): Float32Array {
+  const n = Math.round(rate * seconds);
+  const a = new Float32Array(n);
+  for (let k = 0; k < 24; k++) {
+    const f = 100 * Math.pow(120, k / 23);
+    for (let i = 0; i < n; i++) a[i]! += 0.03 * engine.sine(i + k * 97, f, rate);
+  }
+  return a;
+}
+
+function setup(rate: number, format: OutFormat, az = 60) {
+  let p = createProject(rate);
+  const s = addSource(p, { name: "Bell", fingerprint: "b", length: (rate * 2) as never, channels: 1 });
+  p = ok(s);
+  const t = addTrack(p, "Bell");
+  p = ok(t);
+  const strip = t.ok ? t.id! : "";
+  p = ok(placeClip(p, strip, s.ok ? s.id! : "", 0));
+  // Linked to the pan where the pan reaches (±90°), so Stereo leans the same way; beyond, the
+  // angle is set on its own.
+  p = ok(Math.abs(az) <= 90 ? (az === 0 ? { ok: true, project: p } as Edit : setPan(p, strip, az / 90)) : setPlace(p, strip, { az }));
+  if (format !== "stereo") p = ok(setFormat(p, format));
+  const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(broad(rate, 2))] }]]);
+  return { p, strip, sources };
+}
+
+const power = (x: Float32Array, a: number, b: number) => {
+  let s = 0;
+  for (let i = a; i < b; i++) s += x[i]! * x[i]!;
+  return s / (b - a);
+};
+const db = (x: number) => 10 * Math.log10(x);
+
+describe("PAN+ on the graph", () => {
+  for (const rate of [44_100, 48_000]) {
+    it(`renders all three bounces at ${rate} Hz, the same bits twice`, () => {
+      const n = rate; // one second from 0.5 s
+      const from = Math.round(rate / 2);
+      const out: Record<string, { l: Float32Array; r: Float32Array }> = {};
+      for (const f of ["mono", "stereo", "binaural"] as const) {
+        const { p, strip, sources } = setup(rate, f);
+        const binaural = f === "binaural" ? new Map([[strip, renderBinaural(engine, p, p.tracks[0]!, sources)]]) : undefined;
+        const a = renderMix(engine, p, sources, from, n, binaural ? { binaural } : {});
+        const b = renderMix(engine, p, sources, from, n, binaural ? { binaural: new Map([[strip, renderBinaural(engine, p, p.tracks[0]!, sources)]]) } : {});
+        expect(engine.hash(a.l)).toBe(engine.hash(b.l));
+        expect(engine.hash(a.r)).toBe(engine.hash(b.r));
+        expect(power(a.l, 0, n) + power(a.r, 0, n)).toBeGreaterThan(1e-5);
+        out[f] = a;
+      }
+      // Mono is folded: both sides the same. Stereo and binaural lean right at 60°.
+      expect(engine.hash(out.mono!.l)).toBe(engine.hash(out.mono!.r));
+      expect(db(power(out.stereo!.r, 0, n) / power(out.stereo!.l, 0, n))).toBeGreaterThan(3);
+      expect(db(power(out.binaural!.r, 0, n) / power(out.binaural!.l, 0, n))).toBeGreaterThan(3);
+    });
+  }
+
+  it("keys the bounce by format and place, so a fader move never re-renders it", () => {
+    const { p, strip } = setup(48_000, "binaural");
+    const t = p.tracks[0]!;
+    const k = binauralKey(p, t, engine.version);
+    expect(k).not.toBeNull();
+    expect(binauralKey(ok(setFormat(p, "stereo")), t, engine.version)).toBeNull();
+    const moved = ok(setPlace(p, strip, { dist: 4 }));
+    expect(binauralKey(moved, moved.tracks[0]!, engine.version)).not.toBe(k);
+    const g = new ProjectGraph(engine.version);
+    g.sync(p);
+    expect(g.staleBins()).toEqual([strip]);
+    g.binState(strip, g.key(binNode(strip)), "solid");
+    g.sync(moved);
+    expect(g.state(binNode(strip))).toBe("hatched");
+  });
+
+  it("measures the gap between the stand-in and the final render", () => {
+    const rate = 48_000;
+    const rows: string[] = [];
+    for (const az of [0, 30, 60, 90, 135, 180, -90]) {
+      const { p, strip, sources } = setup(rate, "binaural", az);
+      const from = Math.round(rate / 2);
+      const n = rate;
+      const fin = renderMix(engine, p, sources, from, n, { binaural: new Map([[strip, renderBinaural(engine, p, p.tracks[0]!, sources)]]) });
+      const standins = new Set<string>();
+      const sub = renderMix(engine, p, sources, from, n, { standins });
+      expect([...standins]).toEqual([strip]);
+      const ild = (m: { l: Float32Array; r: Float32Array }) => db(power(m.r, 0, n) / power(m.l, 0, n));
+      const lvl = (m: { l: Float32Array; r: Float32Array }) => db(power(m.l, 0, n) + power(m.r, 0, n));
+      const row = { az, ildFinal: ild(fin), ildStandin: ild(sub), levelGap: lvl(sub) - lvl(fin) };
+      // A plain pan at ±90° silences one side, so its level difference can be infinite.
+      for (const v of [row.ildFinal, row.levelGap]) expect(Number.isFinite(v), JSON.stringify(row)).toBe(true);
+      rows.push(`${az}°: ILD final ${row.ildFinal.toFixed(1)} dB, stand-in ${Number.isFinite(row.ildStandin) ? row.ildStandin.toFixed(1) : (row.ildStandin > 0 ? "+∞" : "−∞")} dB; stand-in level ${row.levelGap >= 0 ? "+" : ""}${row.levelGap.toFixed(1)} dB against final`);
+    }
+    console.log(`PAN+ stand-in gap (broad signal, 1.2 m, level):\n${rows.join("\n")}`);
+  });
+});

@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type EngineBuffer, type NoiseStats } from "@md/engine-wasm";
-import { auxNode, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type RiderAudition, type RiderView } from "@md/ui";
+import { auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -460,6 +460,93 @@ export class Session {
     if (was) void this.togglePlay();
   };
 
+  /** PAN+'s binaural bounces per channel, with the key each was made from. A stale bounce is never
+   *  heard: until the new one arrives the channel plays the stand-in, and the status line says so. */
+  #bins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+  #binFailed = new Map<string, string>();
+  #pendingBins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+  #binsFor: [Project, number, Map<string, BinauralAudio>] | null = null;
+  #binVersion = 0;
+  /** The channels heard on the stand-in in the last block, and the set last named. */
+  #standins = new Set<string>();
+  #standinsSaid = "";
+  /** A Motion recording in progress: the channel and its timed places. */
+  #motion: { strip: string; points: PlacePoint[] } | null = null;
+
+  #onBin(m: Extract<MixReply, { type: "binaural" }>): void {
+    if (!this.graph.has(binNode(m.strip)) || this.graph.key(binNode(m.strip)) !== m.key) return; // changed since
+    if (!m.l || !m.r) {
+      this.#binFailed.set(m.strip, m.key);
+      this.graph.binState(m.strip, m.key, "hatched");
+      this.say(`The binaural render failed, so this channel keeps its stand-in pan: ${m.message ?? "no reason given"}.`, true);
+      return;
+    }
+    // Swapping from the stand-in mid-playback would jump in level and place, so a new render
+    // waits for the next start, as an aux's does.
+    if (this.playing) this.#pendingBins.set(m.strip, { key: m.key, audio: { l: m.l, r: m.r } });
+    else {
+      this.#bins.set(m.strip, { key: m.key, audio: { l: m.l, r: m.r } });
+      this.#binVersion++;
+    }
+    this.graph.binState(m.strip, m.key, "solid");
+    if (this.graph.staleBins().length === 0 && !this.project.tracks.some((t) => this.graph.state(binNode(t.id)) === "progress")) this.say(this.playing ? "Binaural render ready: it is heard from the next Play; the stand-in plays until then." : "Binaural render ready: every channel plays its final render.");
+    this.#changed();
+  }
+
+  /** The binaural bounces that match a project's channels (the one heard). */
+  binsFor(p: Project): Map<string, BinauralAudio> {
+    if (this.#binsFor && this.#binsFor[0] === p && this.#binsFor[1] === this.#binVersion) return this.#binsFor[2];
+    const out = new Map<string, BinauralAudio>();
+    if (formatOf(p) === "binaural") {
+      for (const t of p.tracks) {
+        const got = this.#bins.get(t.id);
+        if (got && binauralKey(p, t, this.engine.version) === got.key) out.set(t.id, got.audio);
+      }
+    }
+    this.#binsFor = [p, this.#binVersion, out];
+    return out;
+  }
+
+  /** What the Pan+ window shows. */
+  panView = (stripId: string): PanView | null => {
+    const t = this.project.tracks.find((x) => x.id === stripId);
+    if (!t) return null;
+    const rec = this.#motion?.strip === stripId ? this.#motion.points : null;
+    return {
+      format: formatOf(this.project),
+      state: this.graph.has(binNode(stripId)) ? this.graph.state(binNode(stripId)) : null,
+      path: pathOf(t),
+      recording: rec,
+      playing: this.playing,
+      playhead: this.view.playhead,
+    };
+  };
+
+  /** Motion (p. 72): while playing, the puck's place is written at the playhead; letting go keeps
+   *  the take as a pass on the position lane, gliding back to the existing path over half a second. */
+  onMotion = (stripId: string, place: Place | null): void => {
+    if (place) {
+      if (!this.playing) return;
+      if (this.#motion && this.#motion.strip !== stripId) this.#endMotion();
+      this.#motion ??= { strip: stripId, points: [] };
+      this.#motion.points.push({ ...place, at: samples(this.view.playhead) });
+      this.#changed();
+      return;
+    }
+    this.#endMotion();
+  };
+
+  #endMotion(): void {
+    const m = this.#motion;
+    this.#motion = null;
+    this.#preview = null;
+    if (!m || m.points.length === 0) return this.#changed();
+    const t = this.project.tracks.find((x) => x.id === m.strip);
+    if (!t) return this.say("The Motion take was not kept: its channel is no longer in the project.", true);
+    const glide = Math.round(MOTION_GLIDE_MS * this.project.rate / 1000);
+    this.edit(`Motion · Pan+ · ${t.name}`, (p) => keepMotion(p, m.strip, mergeMotion(pathOf(t), m.points, glide)));
+  }
+
   /** Smart-rider's events per strip, with the key they were found with. A stale analysis is
    *  never heard: until the new one arrives the channel plays unridden. */
   #rideEvents = new Map<string, { readonly key: string; readonly events: readonly RideEvent[] }>();
@@ -611,6 +698,15 @@ export class Session {
         this.graph.rideState(strip, key, "progress");
         this.#worker.postMessage({ type: "ride", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
       }
+      // PAN+'s binaural bounces, once the channel's audio is in.
+      for (const strip of this.graph.staleBins()) {
+        const t = this.project.tracks.find((x) => x.id === strip);
+        if (!t || t.clips.some((c) => !this.audio.has(c.source))) continue;
+        const key = this.graph.key(binNode(strip));
+        if (this.#binFailed.get(strip) === key) continue;
+        this.graph.binState(strip, key, "progress");
+        this.#worker.postMessage({ type: "binaural", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
+      }
       for (const aux of this.graph.staleAuxes()) {
         const key = this.graph.key(auxNode(aux));
         this.graph.rendering(aux, key);
@@ -624,6 +720,7 @@ export class Session {
     if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
+    if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
       return;
@@ -1253,11 +1350,12 @@ export class Session {
           return out;
         }
       }
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, click: this.click && !mix && a?.mode !== "removed" });
+      const binaural = this.binsFor(heard);
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, standins: this.#standins, click: this.click && !mix && a?.mode !== "removed" });
       let m = proc;
       if (a) {
         dryChains ??= new LiveChains(this.engine, this.project.rate);
-        const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, rides, click: this.click && a.mode === "original" });
+        const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, rides, binaural, click: this.click && a.mode === "original" });
         if (a.mode === "original") m = d;
         else if (proc) {
           const l = new Float32Array(n);
@@ -1290,6 +1388,7 @@ export class Session {
       const q = this.#meterQueue;
       while (q.length > 1 && q[1]!.at <= t) q.shift();
       if (q[0] && q[0].at <= t) this.meters = q[0].peaks;
+      this.#sayStandins();
       this.#changed();
       this.#raf = requestAnimationFrame(tick);
     };
@@ -1297,8 +1396,20 @@ export class Session {
     this.#changed();
   }
 
+  /** Any stand-in heard is named in the status line (build prompt §7). */
+  #sayStandins(): void {
+    const names = this.project.tracks.filter((t) => this.#standins.has(t.id)).map((t) => t.name);
+    this.#standins.clear();
+    const said = names.join(", ");
+    if (said === this.#standinsSaid) return;
+    this.#standinsSaid = said;
+    if (names.length) this.say(`Stand-in: ${said} ${names.length === 1 ? "plays" : "play"} a plain azimuth pan until the binaural render is ready.`);
+  }
+
   stop(): void {
     if (!this.playing) return;
+    this.#standinsSaid = "";
+    if (this.#motion) this.#endMotion();
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
@@ -1311,6 +1422,11 @@ export class Session {
       this.say("Ride recorded. Return keeps it as a take on the lane, Esc discards it.");
     }
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
+    if (this.#pendingBins.size) {
+      for (const [k, v] of this.#pendingBins) this.#bins.set(k, v);
+      this.#pendingBins.clear();
+      this.#binVersion++;
+    }
     this.#pendingAux.clear();
     this.meters = new Map();
     this.#meterQueue = [];

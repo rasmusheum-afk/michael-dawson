@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![no_std]
 
+pub mod binaural;
 pub mod chain;
 pub mod noise;
 pub mod reverb;

@@ -57,6 +57,10 @@ interface Exports {
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
   md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
+  md_binaural_render(input: number, n: number, rate: number, path: number, count: number, outL: number, outR: number): number;
+  md_standin_pan(az: number): number;
+  md_standin_pan_at(path: number, count: number, at: number): number;
+  md_mono_fold(l: number, r: number, n: number): void;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
@@ -560,6 +564,46 @@ export class Engine {
     } finally {
       x.md_free_f64(pp, 6);
     }
+  }
+
+  /** PAN+'s binaural render (pp. 71–72): a mono input along a path of places into two ears. */
+  binauralRender(input: EngineBuffer, rate: number, path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[], outL: EngineBuffer, outR: EngineBuffer): void {
+    const x = this.#x;
+    const count = path.length;
+    if (count === 0) throw new RangeError("A binaural render needs a place.");
+    const pp = x.md_alloc_f64(count * 4);
+    try {
+      const v = new Float64Array(x.memory.buffer, pp, count * 4);
+      path.forEach((q, i) => v.set([q.at, q.az, q.el, q.dist], i * 4));
+      if (!x.md_binaural_render(input.ptr, input.length, rate, pp, count, outL.ptr, outR.ptr)) throw new RangeError("The binaural render could not run with those places.");
+    } finally {
+      x.md_free_f64(pp, count * 4);
+    }
+  }
+
+  /** The binaural stand-in's pan for an azimuth (a plain azimuth pan, −1 to +1). */
+  standinPan(az: number): number {
+    return this.#x.md_standin_pan(az);
+  }
+
+  /** The stand-in's pan at a time on a path (the engine reads the angle there). */
+  standinPanAt(path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[], at: number): number {
+    const x = this.#x;
+    const count = path.length;
+    if (count === 0) return 0;
+    const pp = x.md_alloc_f64(count * 4);
+    try {
+      const v = new Float64Array(x.memory.buffer, pp, count * 4);
+      path.forEach((q, i) => v.set([q.at, q.az, q.el, q.dist], i * 4));
+      return x.md_standin_pan_at(pp, count, at);
+    } finally {
+      x.md_free_f64(pp, count * 4);
+    }
+  }
+
+  /** Fold a stereo pair to mono in place (the Mono format). */
+  monoFold(l: EngineBuffer, r: EngineBuffer): void {
+    this.#x.md_mono_fold(l.ptr, r.ptr, Math.min(l.length, r.length));
   }
 
   /** Samples the Hall's tail adds after its input. */

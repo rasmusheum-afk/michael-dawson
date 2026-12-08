@@ -2,8 +2,9 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { activePoints, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { activePoints, formatOf, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
+import type { BinauralAudio } from "./binaural.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
 export interface SourceAudio {
@@ -80,6 +81,10 @@ export interface MixOptions {
    *  ridden), from one pass through its chain; every other strip, the auxes and the click are
    *  left out. */
   readonly rideRemoved?: string;
+  /** The Binaural format's renders per channel (PAN+). A channel without one plays the stand-in. */
+  readonly binaural?: ReadonlyMap<string, BinauralAudio>;
+  /** Filled with the channels that played the binaural stand-in in this block. */
+  readonly standins?: Set<string>;
 }
 
 /** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
@@ -125,6 +130,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   chains.sync(project);
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
+  const format = formatOf(project);
   try {
     const heard = new Set(audible(project).map((t) => t.id));
     for (const track of project.tracks) {
@@ -154,6 +160,39 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           } finally {
             engine.free(rl);
             if (t.stereo) engine.free(rr);
+          }
+          continue;
+        }
+        if (format === "binaural") {
+          const b = options.binaural?.get(track.id);
+          if (b && b.l.length > 0) {
+            // The render, with the fader, its lane and the ride applied as gains.
+            const bl = engine.alloc(length);
+            const br = engine.alloc(length);
+            try {
+              if (from < b.l.length) {
+                const end = from + length < b.l.length ? from + length : b.l.length;
+                engine.write(bl, b.l.subarray(from, end));
+                engine.write(br, b.r.subarray(from, end));
+              }
+              if (lane.length) engine.gainLane(bl, br, from, lane);
+              if (ride?.length) engine.gainLane(bl, br, from, ride);
+              engine.addChannel(mixL, mixR, bl, br, gain, 0, true);
+              if (options.peaks) options.peaks.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
+            } finally {
+              engine.free(bl);
+              engine.free(br);
+            }
+            continue;
+          }
+          // The stand-in: a plain azimuth pan of the channel, read at the block's start.
+          options.standins?.add(track.id);
+          if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
+          if (t.stereo) engine.monoFold(t.l, t.r);
+          engine.addChannel(mixL, mixR, t.l, t.l, gain, engine.standinPanAt(pathOf(track), from), false);
+          if (options.peaks) {
+            const pl = peakOf(engine, t.l, gain);
+            options.peaks.set(track.id, [pl, pl]);
           }
           continue;
         }
@@ -190,6 +229,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
       }
     }
     if (options.click && options.rideRemoved === undefined) for (const c of clickBeats(project, from, length)) engine.addClick(mixL, mixR, c.at - from, c.accent, project.rate);
+    // The Mono format: both sides become their mean.
+    if (format === "mono") engine.monoFold(mixL, mixR);
     return { l: engine.read(mixL), r: engine.read(mixR) };
   } finally {
     engine.free(mixL);

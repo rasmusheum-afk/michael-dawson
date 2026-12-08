@@ -1,6 +1,6 @@
 // Module windows on the Desk (docs/spec/rooms/desk.md; pp. 12–13, 40, 42–50). A floating,
 // draggable glass window beside its strip. Header: logo, name, strip chip, bypass, remove, close.
-// Esc closes it. Bodies: Utility (gain), Pan+ (pan, until the full module arrives), the EQ graph
+// Esc closes it. Bodies: Utility (gain), Pan+ (format tabs, pan and the binaural scene), the EQ graph
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode } from "@md/graph";
@@ -14,6 +14,7 @@ import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
+import { PanPlusBody } from "./PanBody.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
 
 export interface WinProps extends DeskProps {
@@ -92,7 +93,7 @@ export function ModuleWindow(p: WinProps) {
       </header>
       <div className="md-wbody">
         {p.win.key === "utility" && <UtilityBody {...p} />}
-        {p.win.key === "pan" && <PanBody {...p} />}
+        {p.win.key === "pan" && <PanPlusBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} />}
         {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
@@ -129,32 +130,6 @@ function UtilityBody(p: WinProps) {
         onCommit={(x) => p.onEdit(`Utility · ${t.name}`, (q) => setUtility(q, t.id, { db: x }))}
       ><i /></Slider>
       <output className="md-val">{fmtDb(v)} dB</output>
-    </div>
-  );
-}
-
-function PanBody(p: WinProps) {
-  const t = p.track;
-  const [live, setLive] = useState<number | null>(null);
-  const v = live ?? t.pan;
-  const text = (x: number) => (Math.abs(x) < 0.005 ? "Centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
-  return (
-    <div className="md-row">
-      <span className="md-lbl">Pan</span>
-      <Slider
-        className="md-hbar md-centred"
-        label={`Pan, ${t.name}`}
-        value={v}
-        min={-1}
-        max={1}
-        step={0.05}
-        fine={0.01}
-        neutral={0}
-        text={text}
-        onPreview={(x) => { setLive(x); if (x === null) p.onPreview(null); else preview(p, setPan(p.project, t.id, x)); }}
-        onCommit={(x) => p.onEdit(`Pan · ${t.name}`, (q) => setPan(q, t.id, x))}
-      ><i /></Slider>
-      <output className="md-val">{text(v)}</output>
     </div>
   );
 }

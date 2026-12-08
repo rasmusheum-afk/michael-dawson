@@ -72,7 +72,7 @@ pub fn window_for(rate: f64) -> (usize, usize) {
     (n, n / 16)
 }
 
-struct Fft {
+pub(crate) struct Fft {
     n: usize,
     c: Vec<f64>,
     s: Vec<f64>,
@@ -81,7 +81,7 @@ struct Fft {
 }
 
 impl Fft {
-    fn new(n: usize) -> Fft {
+    pub(crate) fn new(n: usize) -> Fft {
         let h = n / 2;
         let mut c = vec![0.0; h];
         let mut s = vec![0.0; h];
@@ -107,7 +107,7 @@ impl Fft {
     }
 
     /// In place; `inv` runs the inverse and divides by n.
-    fn run(&self, re: &mut [f64], im: &mut [f64], inv: bool) {
+    pub(crate) fn run(&self, re: &mut [f64], im: &mut [f64], inv: bool) {
         let n = self.n;
         for &(i, j) in &self.swaps {
             re.swap(i as usize, j as usize);

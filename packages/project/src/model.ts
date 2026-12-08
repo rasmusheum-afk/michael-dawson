@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 7;
+export const PROJECT_FORMAT = 8;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -270,7 +270,34 @@ export interface Track {
   /** Takes put into the channel, later ones on top: they override the clips beneath when the
    *  channel is resolved, so Original back is always possible (p. 30). */
   readonly takes: readonly Take[];
+  /** PAN+'s binaural place and its recorded motion (pp. 71–72). Absent: linked to the pan. */
+  readonly position?: Position;
 }
+
+/** Where a channel sits for headphones: degrees of azimuth (0 ahead, 90 right, −90 left),
+ *  degrees of height and metres of distance (pp. 71–72). */
+export interface Place {
+  readonly az: number;
+  readonly el: number;
+  readonly dist: number;
+}
+
+/** One point of a recorded motion: a place at a project time. */
+export interface PlacePoint extends Place {
+  readonly at: Samples;
+}
+
+/** PAN+'s position: the place it rests at (or, linked, the pan's angle) and the position lane's
+ *  passes, recorded with Motion and thinned to breakpoints; the active pass plays. */
+export interface Position {
+  readonly linked: boolean;
+  readonly place: Place;
+  readonly passes: readonly (readonly PlacePoint[])[];
+  readonly active: number;
+}
+
+/** The global format (build prompt §7): what is heard and what Export bounces. */
+export type OutFormat = "mono" | "stereo" | "binaural";
 
 /** A take put into a channel (p. 23): a clip in every respect the user sees, plus its fence, the
  *  stretch that was selected when it went in (used by Original back), and its window, how far its
@@ -292,6 +319,8 @@ export interface Project {
   readonly sets: readonly ClipSet[];
   /** The grid: straight, or the beats Follow the music found (pp. 24–25). */
   readonly grid: Grid;
+  /** The global format; absent is stereo. */
+  readonly outFormat?: OutFormat;
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */

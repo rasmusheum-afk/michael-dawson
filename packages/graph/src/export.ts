@@ -1,6 +1,7 @@
 // The Mix export render (docs/spec/panels/export.md; draft p. 3). Offline, in chunks, with fresh
 // live chains carried from the start of the range, so it matches playback from that point; auxes
 // are rendered first. Between chunks the caller may report progress and cancel.
+import type { BinauralAudio } from "./binaural.ts";
 import type { Engine } from "@md/engine-wasm";
 import { projectLength, type LanePoint, type Project } from "@md/project";
 import { renderAux, type AuxAudio } from "./aux.ts";
@@ -32,6 +33,7 @@ export async function renderRange(
   to: number,
   step?: (done: number, total: number) => Promise<boolean>,
   rides?: ReadonlyMap<string, readonly LanePoint[]>,
+  binaural?: ReadonlyMap<string, BinauralAudio>,
 ): Promise<{ l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } | null> {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new RangeError("Choose a range that is longer than nothing.");
   const total = to - from;
@@ -42,7 +44,7 @@ export async function renderRange(
   try {
     for (let at = 0; at < total; at += chunk) {
       const n = at + chunk <= total ? chunk : total - at;
-      const m = renderMix(engine, project, sources, from + at, n, { chains, auxes, ...(rides ? { rides } : {}) });
+      const m = renderMix(engine, project, sources, from + at, n, { chains, auxes, ...(rides ? { rides } : {}), ...(binaural ? { binaural } : {}) });
       l.set(m.l, at);
       r.set(m.r, at);
       if (step && !(await step(at + n, total))) return null;

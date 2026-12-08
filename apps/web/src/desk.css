@@ -225,3 +225,17 @@
 .md-rider-row { display: grid; grid-template-columns: 80px 16px 80px 80px 1fr; gap: 6px; padding: 2px 6px; cursor: pointer; }
 .md-rider-row.md-sel { background: var(--md-surface-3); box-shadow: inset 3px 0 0 var(--md-text); font-weight: 600; }
 .md-rider-glyph { font-weight: 700; }
+
+/* PAN+ (pp. 71–72): format tabs, the scene and the height strip. */
+.md-pan { display: flex; flex-direction: column; gap: 8px; width: 330px; }
+.md-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--md-well); }
+.md-tab { flex: 1; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--md-text-2); font: inherit; cursor: pointer; }
+.md-tab[aria-selected="true"] { background: var(--md-surface-2); color: var(--md-text); border-color: var(--md-line); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.md-tab:focus-visible, .md-scene:focus-visible, .md-vbar:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-scene { border-radius: 50%; background: var(--md-well); cursor: crosshair; touch-action: none; }
+.md-col { display: flex; flex-direction: column; gap: 4px; }
+.md-vbar { position: relative; width: 22px; flex: 1; min-height: 180px; cursor: ns-resize; touch-action: none; border-radius: 6px; }
+.md-vbar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--md-well); }
+.md-vbar i { position: absolute; left: 50%; bottom: calc(var(--p) * 100%); width: 18px; height: 12px; margin: 0 0 -6px -9px; border-radius: 4px; background: var(--md-knob); border: 1px solid var(--md-knob-edge); }
+.md-pan select { background: var(--md-surface-2); color: var(--md-text); border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.md-pan select:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }

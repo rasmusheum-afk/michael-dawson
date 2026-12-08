@@ -728,3 +728,83 @@ pub unsafe extern "C" fn md_rider_analyse(in_l: *const f32, in_r: *const f32, n:
     }
     ev.len()
 }
+
+/// PAN+'s binaural render (pp. 71–72): a mono input of `n` samples along a path of `count`
+/// points (four values each: sample, azimuth, height in degrees, distance in metres) into the two
+/// ears. Returns 1, or 0 when the arguments are not usable.
+///
+/// # Safety
+/// `input`, `out_l` and `out_r` must point to `n` f32 samples, `path` to `4 × count` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_binaural_render(input: *const f32, n: usize, rate: f64, path: *const f64, count: usize, out_l: *mut f32, out_r: *mut f32) -> u32 {
+    if input.is_null() || out_l.is_null() || out_r.is_null() || n == 0 {
+        return 0;
+    }
+    let Some(pts) = read_path(path, count) else { return 0 };
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    // The head set is read once per rate and kept.
+    RENDERER.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.as_ref().map(|(r, _)| *r) != Some(rate.to_bits()) {
+            *cell = Some((rate.to_bits(), modules::binaural::Renderer::new(rate)));
+        }
+        let r = &cell.as_ref().unwrap().1;
+        r.render(std::slice::from_raw_parts(input, n), &pts, std::slice::from_raw_parts_mut(out_l, n), std::slice::from_raw_parts_mut(out_r, n));
+    });
+    1
+}
+
+thread_local! {
+    static RENDERER: std::cell::RefCell<Option<(u64, modules::binaural::Renderer)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A path of `count` points, four numbers each (at, az, el, dist), all finite.
+unsafe fn read_path(path: *const f64, count: usize) -> Option<Vec<modules::binaural::Point>> {
+    if path.is_null() || count == 0 {
+        return None;
+    }
+    let raw = std::slice::from_raw_parts(path, count.checked_mul(4)?);
+    if !raw.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some(raw.chunks(4).map(|p| modules::binaural::Point { at: p[0], place: modules::binaural::Place { az: p[1], el: p[2], dist: p[3] } }).collect())
+}
+
+/// The binaural stand-in's pan (−1 to +1) at a time on a path: a plain azimuth pan of the
+/// path's angle there.
+///
+/// # Safety
+/// `path` must point to `count` × 4 f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_standin_pan_at(path: *const f64, count: usize, at: f64) -> f64 {
+    match read_path(path, count) {
+        Some(pts) if at.is_finite() => modules::binaural::standin_pan(modules::binaural::place_at(&pts, at).az),
+        _ => 0.0,
+    }
+}
+
+/// The binaural stand-in's pan (−1 to +1) for an azimuth in degrees: a plain azimuth pan.
+#[no_mangle]
+pub extern "C" fn md_standin_pan(az: f64) -> f64 {
+    if az.is_finite() { modules::binaural::standin_pan(az) } else { 0.0 }
+}
+
+/// Fold a stereo pair to mono in place: both sides become their mean (the Mono format).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples each.
+#[no_mangle]
+pub unsafe extern "C" fn md_mono_fold(l: *mut f32, r: *mut f32, n: usize) {
+    if l.is_null() || r.is_null() {
+        return;
+    }
+    let l = std::slice::from_raw_parts_mut(l, n);
+    let r = std::slice::from_raw_parts_mut(r, n);
+    for i in 0..n {
+        let m = ((l[i] as f64 + r[i] as f64) * 0.5) as f32;
+        l[i] = m;
+        r[i] = m;
+    }
+}

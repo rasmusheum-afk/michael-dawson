@@ -402,6 +402,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onTrack={(id, patch) => s.setTrack(id, patch)}
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
             riderView={s.riderView}
+            panView={s.panView}
+            onMotion={s.onMotion}
             {...(s.riderAudition ? { riderAudition: s.riderAudition } : {})}
             onRiderAudition={s.onRiderAudition}
             onSeek={s.onSeek}

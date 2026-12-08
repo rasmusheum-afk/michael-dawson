@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { analyseRide, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import { analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { NoiseStats } from "@md/engine-wasm";
 import { fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -21,6 +21,8 @@ export type MixRequest =
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
   /** Run a strip's Smart-rider analysis on the signal at its slot (pp. 67–69). */
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
+  | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
   | { readonly type: "cancel"; readonly id: number };
 
@@ -38,6 +40,7 @@ export type MixReply =
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, NoiseStats][]; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
+  | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
@@ -110,6 +113,29 @@ function ensureRides(e: Engine, p: Project): void {
   for (const id of [...rideEvents.keys()]) if (!p.tracks.some((t) => t.id === id)) rideEvents.delete(id);
 }
 
+/** Each channel's binaural bounce and the key it was made with. */
+const bins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+
+/** Every channel of a Binaural project has a bounce made from its current recipe. */
+function ensureBins(e: Engine, p: Project): Map<string, BinauralAudio> {
+  const out = new Map<string, BinauralAudio>();
+  for (const t of p.tracks) {
+    const key = binauralKey(p, t, e.version);
+    if (key === null) {
+      bins.delete(t.id);
+      continue;
+    }
+    let got = bins.get(t.id);
+    if (got?.key !== key) {
+      got = { key, audio: renderBinaural(e, p, t, sources) };
+      bins.set(t.id, got);
+    }
+    out.set(t.id, got.audio);
+  }
+  for (const id of [...bins.keys()]) if (!p.tracks.some((t) => t.id === id)) bins.delete(id);
+  return out;
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -122,13 +148,14 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     ensureClips(e, m.project);
     ensureRides(e, m.project);
     const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const binaural = ensureBins(e, m.project);
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
       return !cancelled.has(m.id);
-    }, rides);
+    }, rides, binaural);
     if (!out) return post({ type: "exported", id: m.id, result: null });
     const l = e.load(out.l);
     const r = e.load(out.r);
@@ -194,7 +221,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -205,7 +232,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
 };
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -222,6 +249,7 @@ function drain(): void {
   }
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
+  else if (m.type === "binaural") runBin(engine, m);
   else runAux(engine, m);
   setTimeout(drain, 0);
 }
@@ -264,5 +292,25 @@ function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: got.events } satisfies MixReply);
   } catch (err) {
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+function runBin(e: Engine, m: Extract<MixRequest, { type: "binaural" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const key = t ? binauralKey(m.project, t, e.version) : null;
+    if (!t || key === null) throw new Error("The project is not in the Binaural format any more.");
+    let got = bins.get(t.id);
+    if (got?.key !== key) {
+      got = { key, audio: renderBinaural(e, m.project, t, sources) };
+      bins.set(t.id, got);
+    }
+    // Copies go to the page; the worker keeps its own for exports.
+    const l = got.audio.l.slice();
+    const r = got.audio.r.slice();
+    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l, r } satisfies MixReply, [l.buffer, r.buffer]);
+  } catch (err) {
+    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l: null, r: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }

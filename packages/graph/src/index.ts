@@ -10,3 +10,4 @@ export * from "./clipfx.ts";
 export * from "./project-graph.ts";
 export * from "./export.ts";
 export * from "./ride.ts";
+export * from "./binaural.ts";
