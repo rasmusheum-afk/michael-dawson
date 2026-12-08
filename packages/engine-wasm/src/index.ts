@@ -54,6 +54,7 @@ interface Exports {
   md_true_peak(ch: number, n: number): number;
   md_mono_peak(l: number, r: number, n: number): number;
   md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
+  md_master_metrics(l: number, r: number, n: number, rate: number, out: number): number;
   md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
@@ -138,6 +139,22 @@ export interface MasterEqReport {
   readonly outTp: number;
   /** Per band, in band order: the percentage of the song a dynamic band was active (0 if static). */
   readonly active: readonly number[];
+}
+
+/** What Master Metrics reads from the whole mix (pp. 76–78). */
+export interface MetricsReport {
+  readonly integrated: number;
+  readonly range: number;
+  readonly shortMax: number;
+  readonly tpL: number;
+  readonly tpR: number;
+  readonly samplePeak: number;
+  readonly rms: number;
+  readonly dcL: number;
+  readonly dcR: number;
+  readonly monoLoss: number;
+  readonly lMinusR: number;
+  readonly sMinusM: number;
 }
 
 /** What a Maximizer render reports (p. 76, Readouts). */
@@ -429,6 +446,22 @@ export class Engine {
     } finally {
       x.md_free_f64(params, 15);
       x.md_free_f64(out, 7);
+    }
+  }
+
+  /** Master Metrics over a whole stereo mix (pp. 76–78). Reads only. */
+  masterMetrics(l: EngineBuffer, r: EngineBuffer, rate: number): MetricsReport {
+    const x = this.#x;
+    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
+    const out = x.md_alloc_f64(12);
+    try {
+      const ok = x.md_master_metrics(l.ptr, r.ptr, l.length, rate, out);
+      if (ok === 2) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
+      if (ok !== 1) throw new RangeError("Master Metrics cannot read at this sample rate.");
+      const o = new Float64Array(x.memory.buffer, out, 12);
+      return { integrated: o[0]!, range: o[1]!, shortMax: o[2]!, tpL: o[3]!, tpR: o[4]!, samplePeak: o[5]!, rms: o[6]!, dcL: o[7]!, dcR: o[8]!, monoLoss: o[9]!, lMinusR: o[10]!, sMinusM: o[11]! };
+    } finally {
+      x.md_free_f64(out, 12);
     }
   }
 

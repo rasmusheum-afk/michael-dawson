@@ -17,7 +17,7 @@ import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
-import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout } from "./MasterStrip.tsx";
+import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout, type MetricsReadout } from "./MasterStrip.tsx";
 
 /** An open module window: which strip, which tile ("utility", "pan" or a module id), where. */
 /** A spectrogram of a clip's audio (the Noise editor): bytes row by row, row 0 the lowest, over
@@ -118,6 +118,7 @@ export interface DeskProps {
   readonly masterState?: MasterState;
   readonly masterReport?: MaximizerReadout | null;
   readonly masterEqReport?: MasterEqReadout | null;
+  readonly masterMetrics?: MetricsReadout | null;
   readonly selected: string | null;
   readonly windows: readonly DeskWindow[];
   /** Post-fader peaks per strip (linear), for the meters. */
@@ -236,7 +237,7 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} masterMetrics={props.masterMetrics ?? null} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
         </div>
       )}
       <div className="md-desk-side" role="list" aria-label="Auxes">

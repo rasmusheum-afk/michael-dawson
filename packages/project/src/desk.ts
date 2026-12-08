@@ -72,7 +72,7 @@ function withTrack(p: Project, trackId: string, change: (t: Track, aux: boolean)
 /** The master's modules that share a channel module's recipe (the Master Compressor is the
  *  Compressor on the master, p. 72), edited through the same functions as a strip's. */
 const MASTER_HOST = "master";
-const MASTER_RANK: Readonly<Record<string, number>> = { meq: 0, comp: 1, maximizer: 2 };
+const MASTER_RANK: Readonly<Record<string, number>> = { meq: 0, comp: 1, maximizer: 2, metrics: 3 };
 
 function withMasterHost(p: Project, change: (modules: readonly Module[]) => readonly Module[] | string): Edit {
   const m = p.master ?? { gain: 1, modules: [] };

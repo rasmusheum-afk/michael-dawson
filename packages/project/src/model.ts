@@ -384,7 +384,15 @@ export interface MasterEqModule {
 
 /** A module on the master's own list (build prompt §13: Master only). The Master Compressor
  *  keeps the Compressor's recipe (p. 72: the Compressor's layout on the master bus). */
-export type MasterModule = MasterEqModule | MaximizerModule | CompModule;
+export type MasterModule = MasterEqModule | MaximizerModule | CompModule | MetricsModule;
+
+/** Master Metrics (pp. 76–78): reads the whole mix after the master's other modules, never
+ *  changes a sample. Version one keeps no settings. */
+export interface MetricsModule {
+  readonly id: string;
+  readonly kind: "metrics";
+  readonly bypass: boolean;
+}
 
 /** The master strip: the final sum (build prompt, The Desk). Its chain renders (rendered path);
  *  the fader comes after it. */

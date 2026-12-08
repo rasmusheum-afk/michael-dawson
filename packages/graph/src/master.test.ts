@@ -175,3 +175,33 @@ describe("the Master EQ (pp. 73–75)", () => {
     expect(masterKey(p, 1)).not.toBeNull();
   });
 });
+
+describe("Master Metrics (pp. 76–78)", () => {
+  it.each([44_100, 48_000])("reads a reference tone's known values at %i Hz and changes no sample of the mix", (rate) => {
+    const n = rate * 6;
+    const l = new Float32Array(n);
+    for (let i = 0; i < n; i++) l[i] = 0.1 * engine.sine(i, 997, rate);
+    let p = createProject(rate);
+    p = ok(addMasterModule(p, "metrics"));
+    const out = applyMasterChain(engine, p, l, l.slice());
+    expect(engine.hash(out.l)).toBe(engine.hash(l));
+    expect(engine.hash(out.r)).toBe(engine.hash(l));
+    const m = out.metrics!;
+    expect(m.integrated).toBeCloseTo(-20, 1);
+    expect(m.tpL).toBeCloseTo(-20, 1);
+    expect(m.samplePeak).toBeCloseTo(-20, 1);
+    expect(m.rms).toBeCloseTo(-23.01, 1);
+    expect(m.range).toBeCloseTo(0, 1);
+    expect(m.monoLoss).toBeCloseTo(0, 2);
+    expect(Math.abs(m.dcL)).toBeLessThan(1e-4);
+  });
+
+  it("reads what the modules before it made: after a Maximizer pushing 12 dB, its true peak sits under the ceiling", async () => {
+    const { p, sources, n } = setup(48_000, 12);
+    const q = ok(addMasterModule(p, "metrics"));
+    expect(q.master!.modules.map((m) => m.kind)).toEqual(["maximizer", "metrics"]);
+    const a = await master(q, sources, n);
+    expect(Math.max(a.metrics!.tpL, a.metrics!.tpR)).toBeLessThanOrEqual(-1 + 1e-9);
+    expect(a.metrics!.integrated).toBeCloseTo(a.report!.outLufs, 6);
+  });
+});

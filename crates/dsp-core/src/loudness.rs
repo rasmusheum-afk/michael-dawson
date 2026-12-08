@@ -117,10 +117,16 @@ pub fn integrated(l: &[f32], r: Option<&[f32]>, rate: f64, scratch: &mut [f64]) 
             }
         }
     }
+    gated(&scratch[..count])
+}
+
+/// BS.1770-4's two gates over block mean squares: absolute at −70 LUFS, relative 10 LU below
+/// the blocks that pass it. −200 when none pass.
+pub fn gated(blocks: &[f64]) -> f64 {
     let gate = |ms: f64| lufs(ms);
     let mut sum = 0.0;
     let mut m = 0usize;
-    for b in &scratch[..count] {
+    for b in blocks {
         if gate(*b) > -70.0 {
             sum += *b;
             m += 1;
@@ -132,7 +138,7 @@ pub fn integrated(l: &[f32], r: Option<&[f32]>, rate: f64, scratch: &mut [f64]) 
     let rel = lufs(sum / m as f64) - 10.0;
     let mut sum2 = 0.0;
     let mut m2 = 0usize;
-    for b in &scratch[..count] {
+    for b in blocks {
         let l = gate(*b);
         if l > -70.0 && l > rel {
             sum2 += *b;

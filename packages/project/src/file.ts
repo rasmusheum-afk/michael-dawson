@@ -239,7 +239,8 @@ function master(v: unknown, rate: number): Master {
   const o = obj(v, "The master");
   const modules = arr(o.modules, "The master's modules").map((x): MasterModule => {
     const m = obj(x, "A master module");
-    const kind = oneOf(m.kind, ["meq", "comp", "maximizer"] as const, "A master module's kind");
+    const kind = oneOf(m.kind, ["meq", "comp", "maximizer", "metrics"] as const, "A master module's kind");
+    if (kind === "metrics") return { id: str(m.id, "A module id"), kind: "metrics", bypass: bool(m.bypass, "A module's bypass") };
     if (kind === "meq") {
       const bands = arr(m.bands, "The Master EQ's bands").map((y): MasterEqBand => {
         const o = obj(y, "A Master EQ band");

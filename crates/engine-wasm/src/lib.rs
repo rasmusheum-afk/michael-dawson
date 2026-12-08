@@ -1006,3 +1006,24 @@ pub unsafe extern "C" fn md_master_eq_render(l: *mut f32, r: *mut f32, n: usize,
     o[5..13].copy_from_slice(&rep.active);
     1
 }
+
+/// Master Metrics over a whole stereo mix, read-only (pp. 76–78). `out` receives 12: integrated
+/// loudness, loudness range, short-term maximum, true peak left and right, sample peak, RMS,
+/// DC left and right, mono-fold loss, L − R, S − M. Returns 1 measured, 0 when the rate is out
+/// of range, 2 when the mix is longer than Metrics takes.
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples and `out` to 12 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_master_metrics(l: *const f32, r: *const f32, n: usize, rate: f64, out: *mut f64) -> u32 {
+    if l.is_null() || r.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if n as f64 > modules::metrics::MAX_SECONDS * rate {
+        return 2;
+    }
+    let m = modules::metrics::measure(std::slice::from_raw_parts(l, n), std::slice::from_raw_parts(r, n), rate);
+    let o = std::slice::from_raw_parts_mut(out, 12);
+    o.copy_from_slice(&[m.integrated, m.range, m.short_max, m.tp_l, m.tp_r, m.sample_peak, m.rms, m.dc_l, m.dc_r, m.mono_loss, m.l_minus_r, m.s_minus_m]);
+    1
+}

@@ -273,3 +273,8 @@
 .md-meq-graph:focus { outline: none; }
 .md-meqwin .md-panel select { width: 96px; }
 .md-meqwin .md-tabs label { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; }
+.md-metwin .md-wbody { display: grid; gap: 6px; }
+.md-metrics { border-collapse: collapse; font: 500 12px var(--md-mono); width: 100%; }
+.md-metrics th { text-align: left; font-weight: 500; color: var(--md-text-3); padding: 2px 10px 2px 0; }
+.md-metrics td { padding: 2px 0; }
+.md-metrics tr:nth-child(9) th, .md-metrics tr:nth-child(9) td { border-top: 1px solid var(--md-line); padding-top: 5px; }

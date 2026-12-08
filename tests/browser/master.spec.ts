@@ -113,3 +113,45 @@ test("the Master EQ adds bands from the keyboard, sends one to the Sides, makes 
   const n = await page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; bands?: unknown[] }[] } } } }).mdSession.project.master?.modules[0]?.bands?.length);
   expect(n).toBe(2);
 });
+
+test("Master Metrics reads the whole song after the Maximizer, changes nothing, and closes back to its tile", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(6, 997) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const master = page.getByRole("listitem", { name: "Master" });
+  await master.getByRole("button", { name: "Add module to the master" }).click();
+  await page.getByRole("menuitem", { name: "Master Metrics" }).click();
+  await expect(page.getByTestId("status")).toContainText("Add Master Metrics · Master");
+  await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
+  await master.getByRole("button", { name: /^Master Metrics/ }).focus();
+  await page.keyboard.press("Enter");
+  const win = page.getByRole("dialog", { name: "Master Metrics, Master" });
+  const table = page.getByTestId("metrics-table");
+  await expect(table).toContainText("Integrated loudness");
+  await expect(table).toContainText("Mono-fold loss");
+  await expect(table).toContainText("DC offset");
+  const tp = await table.getByRole("row", { name: /True peak/ }).innerText();
+  // Add a Maximizer pushing 12 dB: Metrics stays last and reads under its −1 dBTP ceiling.
+  await master.getByRole("button", { name: "Add module to the master" }).click();
+  await page.getByRole("menuitem", { name: "Maximizer" }).click();
+  const kinds = await page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string }[] } } } }).mdSession.project.master?.modules.map((m) => m.kind));
+  expect(kinds).toEqual(["maximizer", "metrics"]);
+  await master.getByRole("button", { name: /^Maximizer/ }).click();
+  const max = page.getByRole("dialog", { name: "Maximizer, Master" });
+  const push = max.getByRole("spinbutton", { name: "Push" });
+  await push.fill("12");
+  await push.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
+  await master.getByRole("button", { name: /^Master Metrics/ }).click();
+  await expect(win).toBeVisible();
+  const after = await page.getByTestId("metrics-table").getByRole("row", { name: /True peak/ }).innerText();
+  expect(after).not.toBe(tp);
+  for (const v of after.match(/−?\d+\.\d/g)!) expect(Number(v.replace("−", "-"))).toBeLessThanOrEqual(-1);
+  await page.screenshot({ path: "test-results/master-metrics.png" });
+  await page.keyboard.press("Escape");
+  await expect(win).toHaveCount(0);
+  await expect(master.getByRole("button", { name: /^Master Metrics/ })).toBeFocused();
+});

@@ -2,7 +2,7 @@
 // mix, then the format switch). Its modules run on the rendered path over the whole song, so the
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
-import type { Engine, MasterEqReport, MaximizerReport } from "@md/engine-wasm";
+import type { Engine, MasterEqReport, MaximizerReport, MetricsReport } from "@md/engine-wasm";
 import { activeMaster, MASTER_ID, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
@@ -16,6 +16,8 @@ export interface MasterAudio {
   readonly report: MaximizerReport | null;
   /** The Master EQ's readouts, when it ran. */
   readonly eq: MasterEqReport | null;
+  /** Master Metrics' reading of the chain's output, when it is on. */
+  readonly metrics: MetricsReport | null;
 }
 
 /** What the master render is made from: the whole project except what cannot change its sound
@@ -35,10 +37,21 @@ export function masterKey(p: Project, engineVersion: number, compensation?: Read
 export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>): MasterAudio {
   let report: MaximizerReport | null = null;
   let eq: MasterEqReport | null = null;
+  let metrics: MetricsReport | null = null;
   let outL = l;
   let outR = r;
   for (const m of activeMaster(p)) {
-    if (m.kind === "meq") {
+    if (m.kind === "metrics") {
+      // Read-only: it measures what the modules before it made and changes no sample.
+      const bl = engine.load(outL);
+      const br = engine.load(outR);
+      try {
+        metrics = engine.masterMetrics(bl, br, p.rate);
+      } finally {
+        engine.free(bl);
+        engine.free(br);
+      }
+    } else if (m.kind === "meq") {
       // One band set on the master sum, the EQ's engine with Mid/Side paths and dynamic bands.
       const bl = engine.load(outL);
       const br = engine.load(outR);
@@ -92,5 +105,5 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
       }
     }
   }
-  return { l: outL, r: outR, report, eq };
+  return { l: outL, r: outR, report, eq, metrics };
 }

@@ -9,8 +9,8 @@ export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
 export const masterOf = (p: Project): Master => p.master ?? MASTER_DEFAULT;
 
 /** The order modules take on the master, whatever order they were added in. */
-export const MASTER_ORDER: readonly MasterModule["kind"][] = ["meq", "comp", "maximizer"];
-export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { meq: "Master EQ", comp: "Master Compressor", maximizer: "Maximizer" };
+export const MASTER_ORDER: readonly MasterModule["kind"][] = ["meq", "comp", "maximizer", "metrics"];
+export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { meq: "Master EQ", comp: "Master Compressor", maximizer: "Maximizer", metrics: "Master Metrics" };
 
 /** A dynamic band's threshold and range (p. 75). */
 export const MEQ_THRESHOLD: readonly [number, number] = [-90, 0];
@@ -89,7 +89,7 @@ export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [] };
-  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : kind === "meq" ? meq : (freshModule(id, "comp", seed) as MasterModule);
+  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : (freshModule(id, "comp", seed) as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);
 }
