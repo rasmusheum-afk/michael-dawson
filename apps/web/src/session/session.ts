@@ -4,10 +4,10 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type SendSolve } from "@md/engine-wasm";
+import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type SendSolve } from "@md/engine-wasm";
 import { masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
+import { chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -844,9 +844,30 @@ export class Session {
     const set = this.project.sets.find((x) => x.id === hostId);
     const id = set ? set.ids[0] : hostId;
     const st = this.#noiseStats.get(`${id}:${moduleId}`);
-    return st && "kind" in st ? st : null;
+    return st && "kind" in st && st.kind === "pitch" ? st : null;
   };
-  #noiseStats = new Map<string, NoiseStats | PitchStats>();
+  /** Bloom's window: the chords under the host's (first) clip and its ring, and the pedal. */
+  bloomView = (hostId: string, moduleId: string): BloomView | null => {
+    const c = this.#noiseClip(hostId);
+    const h = hostOf(this.project, hostId);
+    const m = h?.modules.find((x) => x.id === moduleId);
+    if (!c || !m || m.kind !== "bloom") return null;
+    const rate = this.project.rate;
+    const tail = this.engine.bloomTail(m.decayS, rate);
+    const lane = chordsOf(this.project).filter((b) => b.start < c.start + c.length + tail && b.start + b.length > c.start);
+    const chords = lane.map((b) => ({ from: b.start - c.start, to: b.start + b.length - c.start, symbol: b.symbol }));
+    const read = chordsIn(this.project, c.start, c.start + c.length + tail).map((x) => ({ ...x, from: Math.max(0, x.from - c.start), to: x.to - c.start }));
+    const pedal = this.engine.bloomPedal(m.pedal, read, c.length + tail, rate);
+    return { at: c.start, length: c.length, tail, rate, chords, pedal, stats: this.bloomStats(hostId, moduleId) };
+  };
+  /** What Bloom's last render on the host reported. */
+  bloomStats = (hostId: string, moduleId: string): BloomStats | null => {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    const id = set ? set.ids[0] : hostId;
+    const st = this.#noiseStats.get(`${id}:${moduleId}`);
+    return st && "kind" in st && st.kind === "bloom" ? st : null;
+  };
+  #noiseStats = new Map<string, NoiseStats | PitchStats | BloomStats>();
 
   /** + EQ or + Reverb on the Effects card: one step, and its window opens. */
   addFx(kind: Module["kind"]): void {

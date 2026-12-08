@@ -138,6 +138,18 @@ export function chordSpans(p: Project, from: number, to: number): { from: number
   return out;
 }
 
+/** Every chord block that overlaps [from, to), read: its span in project samples, root, tones
+ *  and extensions. */
+export function chordsIn(p: Project, from: number, to: number): { from: number; to: number; root: number; tones: number; extensions: number }[] {
+  const out: { from: number; to: number; root: number; tones: number; extensions: number }[] = [];
+  for (const b of chordsOf(p)) {
+    if (b.start + b.length <= from || b.start >= to) continue;
+    const c = parseChord(b.symbol);
+    if (c) out.push({ from: b.start, to: b.start + b.length, root: c.root, tones: c.tones, extensions: c.extensions });
+  }
+  return out;
+}
+
 function check(blocks: readonly ChordBlock[]): string | null {
   for (const b of blocks) {
     if (!Number.isSafeInteger(b.start) || b.start < 0 || !Number.isSafeInteger(b.length) || b.length <= 0) return "A chord sits at a whole sample from the start and lasts at least one.";

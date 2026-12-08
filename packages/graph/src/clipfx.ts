@@ -4,11 +4,11 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import type { Engine, EngineBuffer, NoiseStats, PitchStats } from "@md/engine-wasm";
+import type { BloomStats, Engine, EngineBuffer, NoiseStats, PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats;
-import { chordSpans, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+export type ClipStats = NoiseStats | PitchStats | BloomStats;
+import { chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -47,7 +47,10 @@ export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
 /** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
 export function fxTail(engine: Engine, fx: readonly Module[], rate: number): number {
   let n = 0;
-  for (const m of fx) if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
+  for (const m of fx) {
+    if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
+    else if (m.kind === "bloom") n += engine.bloomTail(m.decayS, rate);
+  }
   return n;
 }
 
@@ -66,6 +69,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     fx: fx.map(({ id: _id, ...rest }) => rest),
     // Pitch on Chords reads the chord lane under the clip, relative to where the clip starts.
     ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
+    // Bloom reads the chords through its ring too: root, tones and extensions.
+    ...(fx.some((m) => m.kind === "bloom") ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
   });
 }
 
@@ -140,6 +145,29 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           if (or) engine.free(or);
           engine.free(l);
           if (r) engine.free(r);
+          throw e;
+        }
+        stats?.set(m.id, st);
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "bloom") {
+        // The chord lane under the clip and past it (its tail), in samples of the buffer.
+        flush();
+        const len = l.length;
+        const chords = chordsIn(p, from, from + len + engine.bloomTail(m.decayS, p.rate)).map((c) => ({ ...c, from: Math.max(0, c.from - from), to: c.to - from }));
+        const total = len + engine.bloomTail(m.decayS, p.rate);
+        const ol = engine.alloc(total);
+        const or = r ? engine.alloc(total) : null;
+        let st: BloomStats;
+        try {
+          st = engine.bloomRender(r ? [l, r] : [l], p.rate, m, chords, or ? [ol, or] : [ol]);
+        } catch (e) {
+          engine.free(ol);
+          if (or) engine.free(or);
           throw e;
         }
         stats?.set(m.id, st);

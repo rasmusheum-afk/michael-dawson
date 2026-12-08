@@ -64,6 +64,9 @@ interface Exports {
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
   md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
   md_pitch_hop(rate: number): number;
+  md_bloom_tail(decayS: number, rate: number): number;
+  md_bloom_pedal(pedal: number, chords: number, nChords: number, n: number, rate: number, out: number, cap: number): number;
+  md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
@@ -751,6 +754,62 @@ export class Engine {
     }
   }
 
+  /** Where Bloom's pedal is down over `n` samples, as its render holds it. */
+  bloomPedal(pedal: BloomParams["pedal"], chords: readonly BloomChord[], n: number, rate: number): { from: number; to: number }[] {
+    const x = this.#x;
+    const cn = Math.max(1, chords.length * 5);
+    const cap = chords.length + 1;
+    const cp = x.md_alloc_f64(cn);
+    const op = x.md_alloc_f64(cap * 2);
+    try {
+      const cv = new Float64Array(x.memory.buffer, cp, cn);
+      chords.forEach((c, i) => cv.set([c.from, c.to, c.root, c.tones, c.extensions], i * 5));
+      const k = x.md_bloom_pedal(["follow", "always", "off"].indexOf(pedal), cp, chords.length, n, rate, op, cap);
+      if (k < 0) throw new RangeError("Bloom's pedal could not be read from those chords.");
+      const v = new Float64Array(x.memory.buffer, op, k * 2);
+      return Array.from({ length: k }, (_, i) => ({ from: v[i * 2]!, to: v[i * 2 + 1]! }));
+    } finally {
+      x.md_free_f64(cp, cn);
+      x.md_free_f64(op, cap * 2);
+    }
+  }
+
+  /** Samples Bloom's ring adds after its input. */
+  bloomTail(decayS: number, rate: number): number {
+    return this.#x.md_bloom_tail(decayS, rate);
+  }
+
+  /** Bloom (pp. 56–61) over one or two channels: the outputs are the input's length plus
+   *  `bloomTail`. Chords are in samples of the input, in time order. */
+  bloomRender(input: readonly EngineBuffer[], rate: number, p: BloomParams, chords: readonly BloomChord[], out: readonly EngineBuffer[]): BloomStats {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if ((r === null) !== (out[1] === undefined)) throw new RangeError("Bloom's output has as many channels as its input.");
+    const pp = x.md_alloc_f64(16);
+    const cn = Math.max(1, chords.length * 5);
+    const cp = x.md_alloc_f64(cn);
+    const rp = x.md_alloc_f64(5);
+    try {
+      const idx = <T,>(xs: readonly T[], v: T) => xs.indexOf(v);
+      new Float64Array(x.memory.buffer, pp, 16).set([
+        p.partials, p.weight, p.q, p.decayS, p.a4, idx(["chord", "extended", "all"], p.strings), 0, idx(["melody", "root", "fixed"], p.zone),
+        p.zoneKey, p.zoneOffset, idx(["follow", "always", "off"], p.pedal), 20, 80, 1, 1, p.mix,
+      ]);
+      const cv = new Float64Array(x.memory.buffer, cp, cn);
+      chords.forEach((c, i) => cv.set([c.from, c.to, c.root, c.tones, c.extensions], i * 5));
+      const ok = x.md_bloom_render(l.ptr, r ? r.ptr : 0, l.length, rate, pp, cp, chords.length, out[0]!.ptr, out[1]?.ptr ?? 0, rp);
+      if (ok === -2) throw new RangeError("Bloom takes clips up to 28.8 million samples: ten minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("Bloom could not render with those settings.");
+      const v = new Float64Array(x.memory.buffer, rp, 5);
+      return { kind: "bloom", resonators: v[0]!, strings: v[1]!, partials: v[2]!, pedalDown: v[3]!, ringDb: v[4]! };
+    } finally {
+      x.md_free_f64(pp, 16);
+      x.md_free_f64(cp, cn);
+      x.md_free_f64(rp, 5);
+    }
+  }
+
   /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
   noiseSpectrogram(input: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): Uint8Array<ArrayBuffer> {
     const x = this.#x;
@@ -883,6 +942,43 @@ export interface RiderEvent {
   readonly end: number;
   readonly tail: number;
   readonly depthDb: number;
+}
+
+/** Bloom's settings as the engine takes them (Lead 20 ms, Lift 80 ms, re-pedal on a change and
+ *  the reach to 8 partials on dominant chords are fixed for now). */
+export interface BloomParams {
+  readonly mix: number;
+  readonly partials: number;
+  readonly weight: number;
+  readonly q: number;
+  readonly decayS: number;
+  readonly a4: number;
+  readonly strings: "chord" | "extended" | "all";
+  readonly zone: "melody" | "root" | "fixed";
+  readonly zoneKey: number;
+  readonly zoneOffset: number;
+  readonly pedal: "follow" | "always" | "off";
+}
+
+/** A chord in samples of Bloom's input: root and 12-bit masks (bit 0 = C). */
+export interface BloomChord {
+  readonly from: number;
+  readonly to: number;
+  readonly root: number;
+  readonly tones: number;
+  readonly extensions: number;
+}
+
+/** What Bloom's render reports. */
+export interface BloomStats {
+  readonly kind: "bloom";
+  readonly resonators: number;
+  readonly strings: number;
+  readonly partials: number;
+  /** The share of the clip with the pedal down, 0 to 1. */
+  readonly pedalDown: number;
+  /** The ring's level against the dry clip, dB. */
+  readonly ringDb: number;
 }
 
 export interface PitchParams {

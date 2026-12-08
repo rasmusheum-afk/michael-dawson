@@ -4,6 +4,7 @@
 #![no_std]
 
 pub mod binaural;
+pub mod bloom;
 pub mod chain;
 pub mod master_eq;
 pub mod maximizer;

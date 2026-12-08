@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom" };
 
 /** What the + slot offers: EQ, Compressor and Smart-rider on channels, Reverb on auxes. */
 export function modulesFor(aux: boolean): readonly Module["kind"][] {
@@ -34,7 +34,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom";
 }
 
 export function dbToGain(db: number): number {
@@ -214,7 +214,38 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
+  if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
+}
+
+/** Bloom's defaults (p. 58's dials and the Bloom demo). */
+export const BLOOM_DEFAULTS = { mix: 0.5, partials: 6, weight: 1, q: 1.5, decayS: 1.5, zone: "melody", zoneKey: 60, zoneOffset: 0, pedal: "follow", strings: "chord", a4: 440 } as const;
+
+type BloomSettings = Omit<BloomModule, "id" | "kind" | "bypass">;
+
+/** Why Bloom's settings cannot be kept, or null (p. 58's ranges). */
+export function checkBloom(m: BloomSettings): string | null {
+  if (!(m.mix >= 0 && m.mix <= 1)) return "Mix goes from 0 to 100%.";
+  if (!(Number.isInteger(m.partials) && m.partials >= 1 && m.partials <= 16)) return "Partials go from 1 to 16, in whole steps.";
+  if (!(m.weight >= 0 && m.weight <= 1)) return "Weight goes from 0 to 100%.";
+  if (!(m.q >= 0.5 && m.q <= 24)) return "Q goes from 0.5 to 24.";
+  if (!(m.decayS >= 0.1 && m.decayS <= 8)) return "Decay goes from 0.1 to 8 seconds.";
+  if (!["melody", "root", "fixed"].includes(m.zone)) return "The zone follows the melody or the chord root, or stays fixed.";
+  if (!(m.zoneKey >= 21 && m.zoneKey <= 108)) return "The zone sits on the piano, from A0 to C8.";
+  if (!(m.zoneOffset >= -60 && m.zoneOffset <= 60)) return "The zone's offset goes from −60 to +60 semitones.";
+  if (!["follow", "always", "off"].includes(m.pedal)) return "The pedal follows the chords, stays down or stays up.";
+  if (!["chord", "extended", "all"].includes(m.strings)) return "The strings are the chord's, the chord's with extensions, or all 88.";
+  if (!(m.a4 >= 400 && m.a4 <= 480)) return "A4 tuning goes from 400 to 480 Hz.";
+  return null;
+}
+
+/** Change Bloom's settings: one step. */
+export function setBloom(p: Project, hostId: string, moduleId: string, patch: Partial<BloomSettings>): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "bloom") return "That module is not Bloom.";
+    const next = { ...m, ...patch };
+    return checkBloom(next) ?? next;
+  });
 }
 
 /** Pitch's defaults: full strength, no drift kept, 12TET (docs/spec/gaps.md). */

@@ -52,6 +52,18 @@ export interface PitchView {
   readonly notes: readonly { readonly start: number; readonly end: number; readonly pitch: number; readonly target: number; readonly source: "tet" | "chord" | "manual" | "left" }[];
 }
 
+/** Bloom's window: the clip's span on the timeline with its ring, the chords under it and where
+ *  the pedal is down (samples from the clip's start), and what the last render reported. */
+export interface BloomView {
+  readonly at: number;
+  readonly length: number;
+  readonly tail: number;
+  readonly rate: number;
+  readonly chords: readonly { readonly from: number; readonly to: number; readonly symbol: string }[];
+  readonly pedal: readonly { readonly from: number; readonly to: number }[];
+  readonly stats: { readonly resonators: number; readonly strings: number; readonly partials: number; readonly pedalDown: number; readonly ringDb: number } | null;
+}
+
 /** What the Noise editor measured on its last render (the engine's report). */
 export interface NoiseStats {
   readonly reductionDb: number;
@@ -168,6 +180,8 @@ export interface DeskProps {
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
   /** Pitch's traces and notes for a clip or set (its first clip); null until it has rendered. */
   pitchView?(hostId: string, moduleId: string): PitchView | null;
+  /** Bloom's chords, pedal and report for a clip or set (its first clip). */
+  bloomView?(hostId: string, moduleId: string): BloomView | null;
   riderView?(stripId: string): RiderView | null;
   riderAudition?: RiderAudition;
   panView?(stripId: string): PanView | null;
@@ -192,6 +206,7 @@ const ICON = {
   x: <path d="M6 6l12 12M18 6L6 18" />,
   noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
   pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
+  bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
   rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
 };
 
@@ -208,7 +223,8 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
   noise: { h: 188, s: 40, p: "grid", name: MODULE_NAMES.noise },
   rider: { h: 148, s: 56, p: "dots", name: MODULE_NAMES.rider },
-  pitch: { h: 290, s: 46, p: "steps", name: MODULE_NAMES.pitch },
+  pitch: { h: 328, s: 80, p: "steps", name: MODULE_NAMES.pitch },
+  bloom: { h: 328, s: 80, p: "rings", name: MODULE_NAMES.bloom },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

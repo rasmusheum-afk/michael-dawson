@@ -243,7 +243,34 @@ export interface PitchModule {
   readonly manual: readonly PitchManual[];
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule;
+/** Bloom (pp. 56–61): the ring of undamped piano strings, on a clip or set. Chords come from the
+ *  shared chord lane; the zone can follow the traced pitch. */
+export interface BloomModule {
+  readonly id: string;
+  readonly kind: "bloom";
+  readonly bypass: boolean;
+  /** 0 to 1: how much of the ring is heard against the dry clip. */
+  readonly mix: number;
+  /** 1 to 16 partials per string. */
+  readonly partials: number;
+  /** 0 to 1: at 1 strings outside the zone sit 40 dB down. */
+  readonly weight: number;
+  /** 0.5 to 24: the zone's width is 24 / Q semitones. */
+  readonly q: number;
+  /** 0.1 to 8 s: the ring's fall of 60 dB. */
+  readonly decayS: number;
+  readonly zone: "melody" | "root" | "fixed";
+  /** The zone's centre in Fixed, a MIDI key (21 = A0 to 108 = C8). */
+  readonly zoneKey: number;
+  /** The zone's offset in semitones from what it follows (−60 to 60). */
+  readonly zoneOffset: number;
+  readonly pedal: "follow" | "always" | "off";
+  readonly strings: "chord" | "extended" | "all";
+  /** A4 tuning in hertz. */
+  readonly a4: number;
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

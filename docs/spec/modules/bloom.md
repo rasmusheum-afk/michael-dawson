@@ -1,6 +1,6 @@
 # Bloom (B)
 
-**Status:** Not started. Phase P8.
+**Status:** Built for version one on clips and sets (Phase 8): the pedal vocabulary, the piano zone, Partials, Weight, Q and Decay, chords from the shared lane. Proof: `crates/modules/src/bloom.rs` tests (the just third over C rings C2 × 5 at 327.03 Hz; the pedal clears within 10 ms; bit-identical renders), `packages/graph/src/clipfx.test.ts` ("Bloom on a clip"), `tests/browser/bloom.spec.ts` (hatched then solid), `tests/browser/bloom-edges.spec.ts`. Open items: `docs/spec/gaps.md`, "Bloom".
 **Sources:** draft pp. 56–61; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/bloom-demo.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 
@@ -26,7 +26,7 @@ The pedal vocabulary, a piano zone, partial count and ring length (game plan).
 - Common to every module (build prompt §12): the recipe renders bit-identically twice; behaviour as stated in mono, stereo and binaural; works at 44.1 and 48 kHz; every edit is one named undo step.
 
 ## Gaps
-None logged.
+See `docs/spec/gaps.md`, "Bloom".
 
 ## Module card (build prompt §12)
 Filled in when the module is built; a card that runs long means the module is not yet fitted into the chain.
@@ -35,14 +35,14 @@ Filled in when the module is built; a card that runs long means the module is no
 | --- | --- |
 | Reads / Feeds | clip pitch data (tuning) and the chord lane |
 | Context class | Tailed |
-| Runs on | Clip, set and channel |
+| Runs on | Clip and set (channel later) |
 | Controls and Detail | see Controls |
-| Context strip | to fill |
+| Context strip | none: the Effects card opens it |
 | Lanes | every control |
 | Render behaviour | Rendered path |
-| Format behaviour | to fill |
+| Format behaviour | the ring of the mono sum is added to each channel; mono stays mono; binaural follows on the channel |
 | Library roles | Presets/ |
 | States | all four |
 | Keys and exceptions | B in the shared map is a hold; Bloom's own letter must be checked |
-| Guide and tour | to fill |
+| Guide and tour | bloom-graph, bloom-zone, bloom-dials, bloom-mix |
 | Demo versus build | see below |

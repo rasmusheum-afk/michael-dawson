@@ -2,7 +2,7 @@
 // draggable glass window beside its strip. Header: logo, name, strip chip, bypass, remove, close.
 // Esc closes it. Bodies: Utility (gain), Pan+ (format tabs, pan and the binaural scene), the EQ graph
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
@@ -16,6 +16,7 @@ import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { PitchBody } from "./PitchBody.tsx";
+import { BloomBody } from "./BloomBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -38,6 +39,13 @@ export function ModuleWindow(p: WinProps) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pos, setPos] = useState({ x: p.win.x, y: p.win.y });
   useEffect(() => box.current?.focus(), []);
+  // A tall window opens high enough to fit the page; it can still be dragged anywhere.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const over = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
+    if (over > 0) setPos((q) => ({ ...q, y: Math.max(48, q.y - over) }));
+  }, []);
   if (!name) return null;
   const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
   const close = () => {
@@ -72,7 +80,7 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" ? [290, 46] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : [24, 78];
   return (
     <div
       ref={box}
@@ -113,6 +121,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
+        {m?.kind === "bloom" && <BloomBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>

@@ -1127,3 +1127,136 @@ pub unsafe extern "C" fn md_pitch_render(l: *mut f32, r: *mut f32, n: usize, rat
     }
     count as i32
 }
+
+/// Bloom's pedal: where it is down over a render `n` long, as `md_bloom_render` would hold it.
+/// `pedal` 0 follow, 1 always, 2 off; `chords` as for `md_bloom_render`. Writes up to `cap`
+/// pairs (from, to) to `out`; returns their number, or −1 when a value is out of range.
+///
+/// # Safety
+/// `chords` must point to `n_chords × 5` f64 and `out` to `cap × 2`.
+#[no_mangle]
+pub unsafe extern "C" fn md_bloom_pedal(pedal: f64, chords: *const f64, n_chords: usize, n: usize, rate: f64, out: *mut f64, cap: usize) -> i32 {
+    use modules::bloom::{pedal_spans, Chord, Params, Pedal, DEFAULTS, MAX_SAMPLES};
+    if n > 2 * MAX_SAMPLES || out.is_null() || (n_chords > 0 && chords.is_null()) || !(8_000.0..=384_000.0).contains(&rate) || !(pedal == 0.0 || pedal == 1.0 || pedal == 2.0) {
+        return -1;
+    }
+    let mut cs: Vec<Chord> = Vec::with_capacity(n_chords);
+    if n_chords > 0 {
+        let c = std::slice::from_raw_parts(chords, n_chords * 5);
+        for k in 0..n_chords {
+            let (a, b) = (c[k * 5], c[k * 5 + 1]);
+            if !(a >= 0.0 && b > a && a.fract() == 0.0 && b.fract() == 0.0) {
+                return -1;
+            }
+            cs.push(Chord { from: a.min(n as f64) as usize, to: b.min(n as f64) as usize, root: (c[k * 5 + 2] as u8) % 12, tones: c[k * 5 + 3] as u16, extensions: c[k * 5 + 4] as u16 });
+        }
+    }
+    let p = Params { pedal: [Pedal::Follow, Pedal::Always, Pedal::Off][pedal as usize], ..DEFAULTS };
+    let sp = pedal_spans(&p, &cs, n, rate);
+    let o = std::slice::from_raw_parts_mut(out, cap * 2);
+    let count = sp.len().min(cap);
+    for (k, &(a, b)) in sp.iter().take(count).enumerate() {
+        o[k * 2] = a as f64;
+        o[k * 2 + 1] = b as f64;
+    }
+    count as i32
+}
+
+/// Samples Bloom's ring adds after its input (the fundamental's 60 dB fall).
+#[no_mangle]
+pub extern "C" fn md_bloom_tail(decay_s: f64, rate: f64) -> usize {
+    if !(0.1..=8.0).contains(&decay_s) || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::bloom::tail(decay_s, rate)
+}
+
+/// Bloom (pp. 56–61) over one or two channels: the ring of the mono sum, mixed into each
+/// channel as (1 − mix) × dry + mix × ring. `params`: 16 values (partials, weight, Q, decay,
+/// A4, strings 0 chord 1 extended 2 all, by partial 0/1, zone 0 melody 1 root 2 fixed, zone key,
+/// zone offset, pedal 0 follow 1 always 2 off, lead ms, lift ms, re-pedal 0 every 1 change
+/// 2 never, reach 0/1, mix). `chords`: `n_chords` × 5 (from, to, root, tones, extensions) in
+/// samples of the input, in time order. The outputs are `n + md_bloom_tail` long. `report`: 5
+/// values (resonators, strings, partials, pedal-down share, ring dB). Returns 1, 0 when a value
+/// is out of range, −2 when the input is longer than Bloom takes (nothing is written then).
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; `out_l` (and `out_r` when `r` is not null)
+/// to `n + md_bloom_tail(decay, rate)` f32; the other pointers to the sizes above.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_bloom_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, chords: *const f64, n_chords: usize, out_l: *mut f32, out_r: *mut f32, report: *mut f64) -> i32 {
+    use modules::bloom::{render, tail, Chord, Params, Pedal, Repedal, Strings, Zone, MAX_SAMPLES};
+    if l.is_null() || params.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || (n_chords > 0 && chords.is_null()) || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(params, 16);
+    let whole = |x: f64, lo: f64, hi: f64| x.fract() == 0.0 && (lo..=hi).contains(&x);
+    if !whole(v[0], 1.0, 16.0) || !(0.0..=1.0).contains(&v[1]) || !(0.5..=24.0).contains(&v[2]) || !(0.1..=8.0).contains(&v[3]) || !(400.0..=480.0).contains(&v[4]) || !whole(v[5], 0.0, 2.0) || !whole(v[6], 0.0, 1.0) || !whole(v[7], 0.0, 2.0) || !(21.0..=108.0).contains(&v[8]) || !(-60.0..=60.0).contains(&v[9]) || !whole(v[10], 0.0, 2.0) || !(0.0..=500.0).contains(&v[11]) || !(0.0..=1000.0).contains(&v[12]) || !whole(v[13], 0.0, 2.0) || !whole(v[14], 0.0, 1.0) || !(0.0..=1.0).contains(&v[15]) {
+        return 0;
+    }
+    if n > MAX_SAMPLES {
+        return -2;
+    }
+    let p = Params {
+        partials: v[0] as u32,
+        weight: v[1],
+        q: v[2],
+        decay_s: v[3],
+        a4: v[4],
+        strings: [Strings::Chord, Strings::Extended, Strings::All][v[5] as usize],
+        by_partial: v[6] == 1.0,
+        zone: [Zone::Melody, Zone::Root, Zone::Fixed][v[7] as usize],
+        zone_key: v[8],
+        zone_offset: v[9],
+        pedal: [Pedal::Follow, Pedal::Always, Pedal::Off][v[10] as usize],
+        lead_ms: v[11],
+        lift_ms: v[12],
+        repedal: [Repedal::Every, Repedal::Change, Repedal::Never][v[13] as usize],
+        reach: v[14] == 1.0,
+    };
+    let mix = v[15];
+    let mut cs: Vec<Chord> = Vec::with_capacity(n_chords);
+    if n_chords > 0 {
+        let c = std::slice::from_raw_parts(chords, n_chords * 5);
+        for k in 0..n_chords {
+            let (a, b, root, t, e) = (c[k * 5], c[k * 5 + 1], c[k * 5 + 2], c[k * 5 + 3], c[k * 5 + 4]);
+            if !(a >= 0.0 && b > a && a.fract() == 0.0 && b.fract() == 0.0 && whole(root, 0.0, 11.0) && whole(t, 0.0, 4095.0) && whole(e, 0.0, 4095.0)) {
+                return 0;
+            }
+            if cs.last().is_some_and(|q: &Chord| (a as usize) < q.from) {
+                return 0;
+            }
+            // Chords are clamped to the render, so nothing past it can overflow.
+            let lim = (n + tail(v[3], rate)) as f64;
+            cs.push(Chord { from: a.min(lim) as usize, to: b.min(lim) as usize, root: root as u8, tones: t as u16, extensions: e as u16 });
+        }
+    }
+    let lv = std::slice::from_raw_parts(l, n);
+    let mono: Vec<f32> = if r.is_null() { lv.to_vec() } else {
+        let rv = std::slice::from_raw_parts(r, n);
+        lv.iter().zip(rv.iter()).map(|(a, b)| (a + b) * 0.5).collect()
+    };
+    // The zone follows the traced pitch: Pitch's own analysis, in MIDI keys.
+    let hop = modules::pitch::hop(rate);
+    let melody: Vec<f64> = if p.zone == Zone::Melody { modules::pitch::analyse(&mono, rate).iter().map(|f| if f.voiced { f.avg / 100.0 } else { 0.0 }).collect() } else { Vec::new() };
+    let (wet, rep) = render(&mono, rate, &p, &cs, &melody, hop);
+    let total = n + tail(p.decay_s, rate);
+    let write = |dry: &[f32], out: &mut [f32]| {
+        for (i, o) in out.iter_mut().enumerate() {
+            let d = if i < n { dry[i] } else { 0.0 };
+            *o = ((1.0 - mix) * d as f64 + mix * wet[i] as f64) as f32;
+        }
+    };
+    write(lv, std::slice::from_raw_parts_mut(out_l, total));
+    if !r.is_null() {
+        write(std::slice::from_raw_parts(r, n), std::slice::from_raw_parts_mut(out_r, total));
+    }
+    let o = std::slice::from_raw_parts_mut(report, 5);
+    o[0] = rep.resonators as f64;
+    o[1] = rep.strings as f64;
+    o[2] = rep.partials as f64;
+    o[3] = rep.pedal_down;
+    o[4] = rep.ring_db;
+    1
+}

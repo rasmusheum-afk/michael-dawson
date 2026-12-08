@@ -14,6 +14,7 @@ import { auxNode } from "@md/graph";
 import { refuse, setPitch, type PitchManual, type PitchModule } from "@md/project";
 import type { PitchView } from "./Desk.tsx";
 import { NumberField, STATE_TEXT, type WinProps } from "./windows.tsx";
+import { rove } from "./BloomBody.tsx";
 
 const NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"] as const;
 const SOURCE_CHIP = { tet: "♯", chord: "C", manual: "✎", left: "✎" } as const;
@@ -313,11 +314,13 @@ function Controls(p: WinProps & { m: PitchModule }) {
   return (
     <div className="md-panel" data-guide="pitch-controls">
       <span role="radiogroup" aria-label="Target source" style={{ display: "inline-flex", gap: 4 }}>
-        {(["chromatic", "chords"] as const).map((s) => (
+        {(["chromatic", "chords"] as const).map((s, i, all) => (
           <button
             key={s}
             role="radio"
             aria-checked={p.m.source === s}
+            tabIndex={p.m.source === s ? 0 : -1}
+            onKeyDown={(e) => rove(e, all, i, (x) => set("Pitch source", { source: x }))}
             className="md-wb"
             data-testid={`pitch-source-${s}`}
             onClick={() => p.m.source !== s && set("Pitch source", { source: s })}

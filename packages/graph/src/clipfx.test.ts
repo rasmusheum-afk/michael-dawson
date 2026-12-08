@@ -139,7 +139,7 @@ describe("effects on a clip (the clip layer)", () => {
   it("refuses effects a clip cannot take yet, in words", () => {
     const { p, a } = setup();
     const r = addEffect(p, a, "comp");
-    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, Pitch, EQ or Reverb.");
+    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, Pitch, EQ, Bloom or Reverb.");
   });
 });
 
@@ -284,5 +284,56 @@ describe("Pitch on a clip", () => {
     expect(r.ok ? "" : r.reason).toBe("Strength goes from 0 to 100%.");
     const m = setPitch(p, id, mid, { manual: [{ at: 10, cents: 20_000 }] });
     expect(m.ok ? "" : m.reason).toBe("A target goes from C−1 to G9.");
+  });
+});
+
+describe("Bloom on a clip", () => {
+  it("rings the strings of the chord lane after the clip, keyed on the lane, and stays mono", async () => {
+    const { setBloom, typeChords } = await import("@md/project");
+    let p = createProject(RATE);
+    const n = RATE * 2;
+    const s = addSource(p, { name: "Voice", fingerprint: "bv", length: n as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Voice");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0, 0, RATE);
+    p = ok(c);
+    const id = c.ok ? c.id! : "";
+    // A just major third over C: 327.03 Hz for one second.
+    const x = new Float32Array(n);
+    for (let i = 0; i < RATE; i++) x[i] = 0.3 * engine.sine(i, 327.03, RATE);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    const e = addEffect(p, id, "bloom");
+    p = ok(e);
+    const mid = e.ok ? e.id! : "";
+    // The C chord holds for two bars (4.8 s), past the clip, so its strings ring on.
+    p = ok(typeChords(p, 0, "C C"));
+    p = ok(setBloom(p, id, mid, { zone: "fixed", zoneKey: 40, mix: 1 }));
+    const amp = (y: Float32Array, a: number, b: number) => {
+      let re = 0;
+      let im = 0;
+      for (let i = a; i < b; i++) {
+        re += y[i]! * engine.sine(i, 327.03, RATE);
+        im += y[i]! * engine.sine(i + RATE / 327.03 / 4, 327.03, RATE);
+      }
+      return Math.hypot(re, im);
+    };
+    const tr = p.tracks[0]!;
+    const stats = new Map();
+    const out = renderClipFx(engine, p, tr, tr.clips[0]!, sources, stats)!;
+    expect(out.length).toBe(1);
+    expect(out[0]!.length).toBe(RATE + engine.bloomTail(1.5, RATE));
+    expect(clipFxSpan(engine, p, tr, tr.clips[0]!)!.length).toBe(out[0]!.length);
+    const st = stats.get(mid);
+    expect(st.kind).toBe("bloom");
+    expect(st.strings).toBe(22);
+    const q = ok(setBloom(p, id, mid, { partials: 4 }));
+    const four = renderClipFx(engine, q, q.tracks[0]!, q.tracks[0]!.clips[0]!, sources)!;
+    // The C strings' fifth partial rings on after the note: far louder with six partials than four.
+    const after = (y: Float32Array) => amp(y, RATE + 2_400, RATE + 14_400);
+    expect(20 * Math.log10(after(out[0]!) / after(four[0]!))).toBeGreaterThan(10);
+    const k = (x2: typeof p) => clipFxKey(x2, x2.tracks[0]!, x2.tracks[0]!.clips[0]!, 1);
+    expect(k(ok(typeChords(p, 0, "Am")))).not.toBe(k(p));
+    expect(renderClipFx(engine, p, tr, tr.clips[0]!, sources)![0]).toEqual(out[0]);
   });
 });

@@ -108,7 +108,7 @@ export class LiveChains {
 }
 
 function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
-  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch") return;
+  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom") return;
   if (m.kind === "eq") {
     e.chainEq(c, slot, m.bypass);
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.
