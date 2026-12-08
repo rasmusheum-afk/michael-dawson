@@ -1,6 +1,6 @@
 # Pitch (P)
 
-**Status:** Not started. Phase P8.
+**Status:** Built for version one (Phase 8): traces, notes, targets from 12TET and by hand, Strength, Natural feel. Chord targets wait for the chord lane. Proof: `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `tests/browser/pitch.spec.ts`, `tests/browser/pitch-edges.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch".
 **Sources:** draft pp. 52–56; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/ipa-pitch-studio.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 
@@ -37,12 +37,12 @@ Filled in when the module is built; a card that runs long means the module is no
 | Context class | Whole-clip |
 | Runs on | Clip and set only |
 | Controls and Detail | see Controls |
-| Context strip | to fill |
+| Context strip | none: the Effects card opens it |
 | Lanes | pitch curve as analysed layer |
 | Render behaviour | Rendered path |
-| Format behaviour | to fill |
+| Format behaviour | mono and stereo clips; one analysis on the mono sum drives both channels; binaural follows on the channel |
 | Library roles | none |
 | States | all four |
 | Keys and exceptions | no V, P, S, G |
-| Guide and tour | to fill |
+| Guide and tour | pitch-graph, pitch-controls, pitch-inspector |
 | Demo versus build | see below |

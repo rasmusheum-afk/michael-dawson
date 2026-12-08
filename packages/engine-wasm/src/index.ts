@@ -63,6 +63,9 @@ interface Exports {
   md_sync_refine(bandL: number, bandR: number, partL: number, partR: number, n: number, rate: number, around: number, range: number, out: number): number;
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
   md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
+  md_pitch_hop(rate: number): number;
+  md_pitch_frames(n: number, rate: number): number;
+  md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
   md_binaural_render(input: number, n: number, rate: number, path: number, count: number, outL: number, outR: number): number;
   md_standin_pan(az: number): number;
@@ -702,6 +705,52 @@ export class Engine {
     }
   }
 
+  /** Pitch (pp. 52–56) over a whole clip, in place on one or two channels. Chord spans and
+   *  manual targets are in samples of the input; a manual `cents` is an absolute pitch (MIDI × 100)
+   *  and null leaves the note alone. Returns the trace and the notes for the window. */
+  pitchRender(io: readonly EngineBuffer[], rate: number, p: PitchParams, chords: readonly PitchChord[], manual: readonly PitchTarget[]): PitchStats {
+    const x = this.#x;
+    const l = io[0]!;
+    const r = io[1] ?? null;
+    const n = l.length;
+    const nf = x.md_pitch_frames(n, rate);
+    const cap = Math.max(1, nf);
+    const pp = x.md_alloc_f64(3);
+    const cp = x.md_alloc_f64(Math.max(1, chords.length * 3));
+    const mp = x.md_alloc_f64(Math.max(1, manual.length * 2));
+    const fp = x.md_alloc_f64(Math.max(1, nf * 3));
+    const np = x.md_alloc_f64(cap * 5);
+    try {
+      new Float64Array(x.memory.buffer, pp, 3).set([p.strength, p.natural, p.chords ? 1 : 0]);
+      const cv = new Float64Array(x.memory.buffer, cp, Math.max(1, chords.length * 3));
+      chords.forEach((c, i) => cv.set([c.from, c.to, c.mask], i * 3));
+      const mv = new Float64Array(x.memory.buffer, mp, Math.max(1, manual.length * 2));
+      manual.forEach((m, i) => mv.set([m.at, m.cents === null ? Number.NaN : m.cents], i * 2));
+      const count = x.md_pitch_render(l.ptr, r ? r.ptr : 0, n, rate, pp, cp, chords.length, mp, manual.length, fp, np, cap);
+      if (count === -2) throw new RangeError("Pitch takes clips up to ten minutes long.");
+      if (count < 0) throw new RangeError("Pitch could not render with those settings.");
+      const f = new Float64Array(x.memory.buffer, fp, nf * 3);
+      const raw = new Float32Array(nf), avg = new Float32Array(nf), voiced = new Uint8Array(nf);
+      for (let k = 0; k < nf; k++) {
+        raw[k] = f[k * 3]!;
+        avg[k] = f[k * 3 + 1]!;
+        voiced[k] = f[k * 3 + 2]! > 0 ? 1 : 0;
+      }
+      const nv = new Float64Array(x.memory.buffer, np, count * 5);
+      const notes: PitchNote[] = [];
+      for (let k = 0; k < count; k++) {
+        notes.push({ start: nv[k * 5]!, end: nv[k * 5 + 1]!, pitch: nv[k * 5 + 2]!, target: nv[k * 5 + 3]!, source: PITCH_SOURCES[nv[k * 5 + 4]!] ?? "tet" });
+      }
+      return { kind: "pitch", hop: x.md_pitch_hop(rate), origin: 0, raw, avg, voiced, notes };
+    } finally {
+      x.md_free_f64(pp, 3);
+      x.md_free_f64(cp, Math.max(1, chords.length * 3));
+      x.md_free_f64(mp, Math.max(1, manual.length * 2));
+      x.md_free_f64(fp, Math.max(1, nf * 3));
+      x.md_free_f64(np, cap * 5);
+    }
+  }
+
   /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
   noiseSpectrogram(input: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): Uint8Array<ArrayBuffer> {
     const x = this.#x;
@@ -834,6 +883,48 @@ export interface RiderEvent {
   readonly end: number;
   readonly tail: number;
   readonly depthDb: number;
+}
+
+export interface PitchParams {
+  readonly strength: number;
+  readonly natural: number;
+  readonly chords: boolean;
+}
+
+/** A chord span in samples of the input; `mask` holds the twelve pitch classes (bit 0 = C). */
+export interface PitchChord {
+  readonly from: number;
+  readonly to: number;
+  readonly mask: number;
+}
+
+/** A manual target for the note sounding at `at`: an absolute pitch in cents, or null to leave it. */
+export interface PitchTarget {
+  readonly at: number;
+  readonly cents: number | null;
+}
+
+const PITCH_SOURCES = ["tet", "chord", "manual", "left"] as const;
+
+/** One detected note: samples of the input, pitches in cents (MIDI × 100). */
+export interface PitchNote {
+  readonly start: number;
+  readonly end: number;
+  readonly pitch: number;
+  readonly target: number;
+  readonly source: (typeof PITCH_SOURCES)[number];
+}
+
+/** The pitch trace (one value per hop, cents; 0 where unvoiced) and the notes. */
+export interface PitchStats {
+  readonly kind: "pitch";
+  readonly hop: number;
+  /** The source sample that frame 0 and sample 0 of `notes` stand for (set by the clip layer). */
+  readonly origin: number;
+  readonly raw: Float32Array;
+  readonly avg: Float32Array;
+  readonly voiced: Uint8Array;
+  readonly notes: readonly PitchNote[];
 }
 
 /** A Noise editor area, in samples of its input and hertz. */

@@ -15,6 +15,7 @@ import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
+import { PitchBody } from "./PitchBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -39,7 +40,15 @@ export function ModuleWindow(p: WinProps) {
   useEffect(() => box.current?.focus(), []);
   if (!name) return null;
   const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
-  const close = () => p.onWindows(p.windows.filter((w) => w !== p.win));
+  const close = () => {
+    // A clip's or set's window hands focus back to the Effects card's entry, or to the Deck.
+    if (p.host && box.current?.contains(document.activeElement)) {
+      const back = (m && document.querySelector<HTMLElement>(`[data-testid="fx-open-${m.kind}"]`)) ?? document.querySelector<HTMLElement>('[data-testid="deck-canvas"]');
+      if (back && back.tabIndex < 0 && !back.hasAttribute("tabindex")) back.tabIndex = -1;
+      back?.focus();
+    }
+    p.onWindows(p.windows.filter((w) => w !== p.win));
+  };
   const bypass = () => {
     if (p.win.key === "utility") p.onEdit(`${!off ? "Bypass" : "Unbypass"} · Utility · ${t.name}`, (q) => setUtility(q, t.id, { bypass: !off }));
     else if (m) p.onEdit(`${!off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`, (q) => setModuleBypass(q, t.id, m.id, !off));
@@ -63,7 +72,7 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" ? [290, 46] : [24, 78];
   return (
     <div
       ref={box}
@@ -103,6 +112,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
+        {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>

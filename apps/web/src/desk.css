@@ -63,7 +63,7 @@
 .md-chip { font: 500 11px var(--md-mono); color: var(--md-text-2); background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 2px 8px; }
 .md-wb { font: 500 11.5px var(--md-sans); color: var(--md-text-2); background: transparent; border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 .md-wb:hover { color: var(--md-text); border-color: var(--md-text-2); }
-.md-wb[aria-pressed="true"] { color: var(--md-amber); border-color: var(--md-amber); box-shadow: inset 0 -2px 0 var(--md-amber); font-weight: 700; }
+.md-wb[aria-pressed="true"], .md-wb[aria-checked="true"] { color: var(--md-amber); border-color: var(--md-amber); box-shadow: inset 0 -2px 0 var(--md-amber); font-weight: 700; }
 .md-win.md-off .md-wbody { filter: grayscale(1); opacity: 0.65; }
 .md-wbody { padding: 12px; }
 .md-row { display: flex; align-items: center; gap: 10px; }

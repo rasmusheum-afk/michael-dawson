@@ -221,7 +221,29 @@ export interface RiderModule {
 }
 
 /** An added module on a strip, a clip or a set. Utility, Send and Pan+ are fixed tiles. */
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule;
+/** A manual target on a Pitch note (p. 54): the note that holds `at` (source samples) goes to
+ *  `cents` (MIDI cents, 6900 = A4), or is left uncorrected when `cents` is null (M). */
+export interface PitchManual {
+  readonly at: number;
+  readonly cents: number | null;
+}
+
+/** Pitch (pp. 52–56): a clip and set tool. Each note's target comes from the highest-priority
+ *  source that applies (manual, chords, 12TET); only the average pitch moves. */
+export interface PitchModule {
+  readonly id: string;
+  readonly kind: "pitch";
+  readonly bypass: boolean;
+  /** 0 to 1. */
+  readonly strength: number;
+  /** 0 to 1: how much of each note's own drift is kept. */
+  readonly natural: number;
+  /** Chromatic: nearest semitone. Chords: the chord lane where it has a chord, then 12TET. */
+  readonly source: "chromatic" | "chords";
+  readonly manual: readonly PitchManual[];
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

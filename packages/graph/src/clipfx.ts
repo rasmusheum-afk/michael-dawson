@@ -4,7 +4,10 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import type { Engine, EngineBuffer, NoiseStats } from "@md/engine-wasm";
+import type { Engine, EngineBuffer, NoiseStats, PitchStats } from "@md/engine-wasm";
+
+/** What a clip's rendered modules report to their windows. */
+export type ClipStats = NoiseStats | PitchStats;
 import { effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
@@ -75,7 +78,7 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip)
 
 /** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
  *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard. */
-export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, NoiseStats>): Float32Array<ArrayBuffer>[] | null {
+export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>): Float32Array<ArrayBuffer>[] | null {
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
@@ -142,6 +145,16 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         if (r) engine.free(r);
         l = ol;
         r = or;
+        continue;
+      }
+      if (m.kind === "pitch") {
+        // In place on the clip as it stands; manual targets are in source time.
+        flush();
+        const at = clip.start - clip.sourceStart - from;
+        const manual = m.manual.map((x) => ({ at: x.at + at, cents: x.cents })).filter((x) => x.at >= 0 && x.at < l.length);
+        // The chord lane is not built yet, so Chords falls back to 12TET (docs/spec/gaps.md).
+        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, chords: m.source === "chords" }, [], manual);
+        stats?.set(m.id, { ...st, origin: -at, notes: st.notes.map((x) => ({ ...x, start: x.start - at, end: x.end - at })) });
         continue;
       }
       if (m.kind === "eq") {

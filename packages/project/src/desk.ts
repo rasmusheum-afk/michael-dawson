@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type Project, type ReverbModule, type RiderModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch" };
 
 /** What the + slot offers: EQ, Compressor and Smart-rider on channels, Reverb on auxes. */
 export function modulesFor(aux: boolean): readonly Module["kind"][] {
@@ -34,7 +34,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch";
 }
 
 export function dbToGain(db: number): number {
@@ -213,7 +213,34 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
+  if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
+}
+
+/** Pitch's defaults: full strength, no drift kept, 12TET (docs/spec/gaps.md). */
+export const PITCH_DEFAULTS = { strength: 1, natural: 0, source: "chromatic" } as const;
+
+/** Why Pitch's settings cannot be kept, or null. */
+export function checkPitch(m: Pick<PitchModule, "strength" | "natural" | "source" | "manual">): string | null {
+  if (!(m.strength >= 0 && m.strength <= 1)) return "Strength goes from 0 to 100%.";
+  if (!(m.natural >= 0 && m.natural <= 1)) return "Natural feel goes from 0 to 100%.";
+  if (m.source !== "chromatic" && m.source !== "chords") return "The target source is Chromatic or Chords.";
+  for (const x of m.manual) {
+    if (!Number.isSafeInteger(x.at) || x.at < 0) return "A manual target sits at a whole sample of the clip.";
+    if (x.cents !== null && !(x.cents >= 0 && x.cents <= 12_700)) return "A target goes from C−1 to G9.";
+  }
+  return null;
+}
+
+/** Change Pitch's settings or manual targets: one step. */
+export function setPitch(p: Project, hostId: string, moduleId: string, patch: Partial<Pick<PitchModule, "strength" | "natural" | "source" | "manual">>): Edit {
+  // Manual targets sit in source time, like the Noise editor's areas.
+  if (patch.manual && patch.manual.length > 0 && !oneRecording(p, hostId)) return refuse("Notes set by hand on a set need clips cut from one recording without moving them. Put Pitch on each clip instead.");
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "pitch") return "That module is not Pitch.";
+    const next = { ...m, ...patch };
+    return checkPitch(next) ?? next;
+  });
 }
 
 /** The Noise editor's defaults, the draft's tuned values (p. 41). */
@@ -252,6 +279,17 @@ export function setNoiseAreas(p: Project, hostId: string, moduleId: string, area
 /** A clip's or set's new reverb mix: 30 % wet. */
 export const CLIP_REVERB_MIX = 0.3;
 
+/** Whether a set's members are cut from one recording at one place on the timeline, so that a
+ *  drawing in source time means the same stretch in each. True for anything but a set. */
+function oneRecording(p: Project, hostId: string): boolean {
+  const set = p.sets.find((x) => x.id === hostId);
+  if (!set) return true;
+  const all = p.tracks.flatMap((t) => [...t.clips, ...t.takes]);
+  const ms = set.ids.map((id) => all.find((c) => c.id === id)).filter((c) => c !== undefined);
+  const one = ms[0];
+  return !one || ms.every((c) => c.source === one.source && c.start - c.sourceStart === one.start - one.sourceStart);
+}
+
 /** Add an effect to a clip, a take or a set (the Effects chip; build prompt §13), at its place in
  *  the fixed order. A set's effect is stored once and every member runs it. */
 export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edit {
@@ -264,11 +302,7 @@ export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edi
   } else if (kind === "noise") {
     // The Noise editor's areas are drawn in source time, so a set's members must be cut from one
     // recording at one place on the timeline for one drawing to mean the same stretch in each.
-    const set = p.sets.find((x) => x.id === hostId)!;
-    const all = p.tracks.flatMap((t) => [...t.clips, ...t.takes]);
-    const ms = set.ids.map((id) => all.find((c) => c.id === id)).filter((c) => c !== undefined);
-    const one = ms[0];
-    if (one && ms.some((c) => c.source !== one.source || c.start - c.sourceStart !== one.start - one.sourceStart)) return refuse("The Noise editor on a set needs clips cut from one recording without moving them. Put it on each clip instead.");
+    if (!oneRecording(p, hostId)) return refuse("The Noise editor on a set needs clips cut from one recording without moving them. Put it on each clip instead.");
   }
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");

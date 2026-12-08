@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -42,7 +42,7 @@ export interface ExportResult {
 export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
-  | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, NoiseStats][]; readonly message?: string }
+  | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
@@ -66,7 +66,7 @@ function dropCache(e: Engine, sid: string): void {
 
 /** Every processed clip of the project has a cache made from its current recipe, and no other
  *  clip has one: an aux render or an export never hears a stale, missing or refused cache. */
-const clipStats = new Map<string, [string, NoiseStats][]>();
+const clipStats = new Map<string, [string, ClipStats][]>();
 const clipErrors = new Map<string, string>();
 
 function ensureClips(e: Engine, p: Project): void {
@@ -80,7 +80,7 @@ function ensureClips(e: Engine, p: Project): void {
       if (fxKeys.get(sid) === key && sources.has(sid)) continue;
       dropCache(e, sid);
       fxKeys.delete(sid);
-      const st = new Map<string, NoiseStats>();
+      const st = new Map<string, ClipStats>();
       clipErrors.delete(c.id);
       try {
         const channels = renderClipFx(e, p, t, c, sources, st);

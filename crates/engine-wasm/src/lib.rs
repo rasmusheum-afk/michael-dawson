@@ -1027,3 +1027,103 @@ pub unsafe extern "C" fn md_master_metrics(l: *const f32, r: *const f32, n: usiz
     o.copy_from_slice(&[m.integrated, m.range, m.short_max, m.tp_l, m.tp_r, m.sample_peak, m.rms, m.dc_l, m.dc_r, m.mono_loss, m.l_minus_r, m.s_minus_m]);
     1
 }
+
+/// How many analysis frames Pitch makes for `n` samples (one every 5 ms).
+/// Samples between Pitch's trace values at this rate (5 ms); 0 for a rate out of range.
+#[no_mangle]
+pub extern "C" fn md_pitch_hop(rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::pitch::hop(rate)
+}
+
+#[no_mangle]
+pub extern "C" fn md_pitch_frames(n: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    n / modules::pitch::hop(rate)
+}
+
+/// Pitch over a whole clip, in place (pp. 52–56). `params`: strength, natural feel, chords on.
+/// `chords`: `n_chords` × 3 (from, to, mask); `manual`: `n_manual` × 2 (at, cents or NaN to leave
+/// the note alone). Writes `md_pitch_frames` × 3 values to `frames` (raw, average, voiced) and
+/// up to `note_cap` × 5 to `notes` (start, end, pitch, target, source 0 12TET, 1 chord,
+/// 2 manual, 3 left). Returns the number of notes, −1 when a value is out of range, −2 when
+/// the clip is longer than Pitch takes (nothing is changed then).
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; the other pointers to the sizes above.
+#[no_mangle]
+pub unsafe extern "C" fn md_pitch_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, params: *const f64, chords: *const f64, n_chords: usize, manual: *const f64, n_manual: usize, frames: *mut f64, notes: *mut f64, note_cap: usize) -> i32 {
+    use modules::pitch::{ChordSpan, Manual, Params, Source, MAX_SECONDS};
+    if l.is_null() || params.is_null() || frames.is_null() || notes.is_null() || !(8_000.0..=384_000.0).contains(&rate) || (n_chords > 0 && chords.is_null()) || (n_manual > 0 && manual.is_null()) {
+        return -1;
+    }
+    let v = std::slice::from_raw_parts(params, 3);
+    if !(0.0..=1.0).contains(&v[0]) || !(0.0..=1.0).contains(&v[1]) || !(v[2] == 0.0 || v[2] == 1.0) {
+        return -1;
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return -2;
+    }
+    let p = Params { strength: v[0], natural: v[1], chords: v[2] == 1.0 };
+    let cs: Vec<ChordSpan> = if n_chords == 0 { Vec::new() } else {
+        let c = std::slice::from_raw_parts(chords, n_chords * 3);
+        let mut out = Vec::with_capacity(n_chords);
+        for k in 0..n_chords {
+            let (a, b, m) = (c[k * 3], c[k * 3 + 1], c[k * 3 + 2]);
+            if !(a >= 0.0 && b >= a && a.fract() == 0.0 && b.fract() == 0.0 && m.fract() == 0.0 && (0.0..4096.0).contains(&m)) {
+                return -1;
+            }
+            out.push(ChordSpan { from: a as usize, to: b as usize, mask: m as u16 });
+        }
+        out
+    };
+    let ms: Vec<Manual> = if n_manual == 0 { Vec::new() } else {
+        let c = std::slice::from_raw_parts(manual, n_manual * 2);
+        let mut out = Vec::with_capacity(n_manual);
+        for k in 0..n_manual {
+            let (a, x) = (c[k * 2], c[k * 2 + 1]);
+            if !(a >= 0.0 && a.fract() == 0.0) || !(x.is_nan() || (0.0..=12_800.0).contains(&x)) {
+                return -1;
+            }
+            out.push(Manual { at: a as usize, cents: if x.is_nan() { None } else { Some(x) } });
+        }
+        out
+    };
+    let lv = std::slice::from_raw_parts_mut(l, n);
+    // The analysis runs on the mono sum.
+    let fr = if r.is_null() {
+        modules::pitch::analyse(lv, rate)
+    } else {
+        let rv = std::slice::from_raw_parts(r, n);
+        let mono: Vec<f32> = lv.iter().zip(rv.iter()).map(|(a, b)| (a + b) * 0.5).collect();
+        modules::pitch::analyse(&mono, rate)
+    };
+    let ns = modules::pitch::notes(&fr, rate, &p, &cs, &ms);
+    let sh = modules::pitch::shifts(&fr, &ns, rate, &p);
+    if r.is_null() {
+        modules::pitch::render(&mut [lv], &fr, &sh, rate);
+    } else {
+        let rv = std::slice::from_raw_parts_mut(r, n);
+        modules::pitch::render(&mut [lv, rv], &fr, &sh, rate);
+    }
+    let fo = std::slice::from_raw_parts_mut(frames, fr.len() * 3);
+    for (k, f) in fr.iter().enumerate() {
+        fo[k * 3] = f.raw;
+        fo[k * 3 + 1] = f.avg;
+        fo[k * 3 + 2] = if f.voiced { 1.0 } else { 0.0 };
+    }
+    let count = ns.len().min(note_cap);
+    let no = std::slice::from_raw_parts_mut(notes, count * 5);
+    for (k, nt) in ns.iter().take(count).enumerate() {
+        no[k * 5] = nt.start as f64;
+        no[k * 5 + 1] = nt.end as f64;
+        no[k * 5 + 2] = nt.pitch;
+        no[k * 5 + 3] = nt.target;
+        no[k * 5 + 4] = match nt.source { Source::Tet => 0.0, Source::Chord => 1.0, Source::Manual => 2.0, Source::Left => 3.0 };
+    }
+    count as i32
+}

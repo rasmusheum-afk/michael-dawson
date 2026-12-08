@@ -38,6 +38,20 @@ export interface NoiseView {
   readonly rate: number;
 }
 
+/** What Pitch found on its host's last render, with the clip's span of its source. Pitches are
+ *  MIDI cents (6900 = A4); times are source samples; one trace value per `hop` from `origin`. */
+export interface PitchView {
+  readonly clipFrom: number;
+  readonly clipTo: number;
+  readonly rate: number;
+  readonly hop: number;
+  readonly origin: number;
+  readonly raw: Float32Array;
+  readonly avg: Float32Array;
+  readonly voiced: Uint8Array;
+  readonly notes: readonly { readonly start: number; readonly end: number; readonly pitch: number; readonly target: number; readonly source: "tet" | "chord" | "manual" | "left" }[];
+}
+
 /** What the Noise editor measured on its last render (the engine's report). */
 export interface NoiseStats {
   readonly reductionDb: number;
@@ -152,6 +166,8 @@ export interface DeskProps {
   noiseAudition?: NoiseAudition;
   onNoiseAudition?(hostId: string, moduleId: string, mode: NoiseAudition["mode"]): void;
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
+  /** Pitch's traces and notes for a clip or set (its first clip); null until it has rendered. */
+  pitchView?(hostId: string, moduleId: string): PitchView | null;
   riderView?(stripId: string): RiderView | null;
   riderAudition?: RiderAudition;
   panView?(stripId: string): PanView | null;
@@ -175,6 +191,7 @@ const ICON = {
   plus: <path d="M12 5v14M5 12h14" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
+  pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
   rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
 };
 
@@ -191,6 +208,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
   noise: { h: 188, s: 40, p: "grid", name: MODULE_NAMES.noise },
   rider: { h: 148, s: 56, p: "dots", name: MODULE_NAMES.rider },
+  pitch: { h: 290, s: 46, p: "steps", name: MODULE_NAMES.pitch },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

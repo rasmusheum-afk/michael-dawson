@@ -513,6 +513,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             renderState={s.renderState}
             noiseView={s.noiseView}
             noiseStats={s.noiseStats}
+            pitchView={s.pitchView}
             onNoiseSeek={s.onNoiseSeek}
             {...(s.noiseAudition ? { noiseAudition: s.noiseAudition } : {})}
             onNoiseAudition={s.onNoiseAudition}

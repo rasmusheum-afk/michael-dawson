@@ -139,7 +139,7 @@ describe("effects on a clip (the clip layer)", () => {
   it("refuses effects a clip cannot take yet, in words", () => {
     const { p, a } = setup();
     const r = addEffect(p, a, "comp");
-    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, EQ or Reverb.");
+    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, Pitch, EQ or Reverb.");
   });
 });
 
@@ -198,5 +198,72 @@ describe("the Noise editor on a clip", () => {
     const moved = ok(moveClip(p, id, 48_000));
     const tr = moved.tracks[0]!;
     expect(clipFxKey(moved, tr, tr.clips[0]!, 1)).toBe(clipFxKey(p, p.tracks[0]!, p.tracks[0]!.clips[0]!, 1));
+  });
+});
+
+describe("Pitch on a clip", () => {
+  /** A 1.2 s voice-like tone (five harmonics) 30 cents sharp of A3, in a 2 s source. */
+  async function voice() {
+    let p = createProject(RATE);
+    const n = RATE * 2;
+    const s = addSource(p, { name: "Voice", fingerprint: "pv", length: n as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Voice");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 12_000);
+    p = ok(c);
+    const f = 220 * 2 ** (30 / 1200);
+    const x = new Float32Array(n);
+    for (let i = 24_000; i < 24_000 + 57_600; i++) {
+      let v = 0;
+      for (let h = 1; h <= 5; h++) v += engine.sine(i, f * h, RATE) / h;
+      x[i] = 0.2 * v;
+    }
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    const e = addEffect(p, c.ok ? c.id! : "", "pitch");
+    p = ok(e);
+    return { p, id: c.ok ? c.id! : "", mid: e.ok ? e.id! : "", sources };
+  }
+  /** The middle note's average pitch in cents, measured by Pitch itself at Strength 0. */
+  function measure(y: Float32Array<ArrayBuffer>): number {
+    const b = engine.load(y);
+    const st = engine.pitchRender([b], RATE, { strength: 0, natural: 0, chords: false }, [], []);
+    engine.free(b);
+    const longest = [...st.notes].sort((a, b) => b.end - b.start - (a.end - a.start))[0]!;
+    return longest.pitch;
+  }
+
+  it("corrects the drift to the nearest note, keeps the cache when moved, and reports in source time", async () => {
+    const { setPitch } = await import("@md/project");
+    const { p, id, mid, sources } = await voice();
+    const t = p.tracks[0]!;
+    const stats = new Map();
+    const out = renderClipFx(engine, p, t, t.clips[0]!, sources, stats)![0]!;
+    expect(Math.abs(measure(out) - 5700)).toBeLessThanOrEqual(5);
+    const st = stats.get(mid);
+    expect(st.kind).toBe("pitch");
+    // The note sits from 0.5 s in the source (sample 24 000), whatever the clip's place.
+    expect(Math.abs(st.notes[0].start - 24_000)).toBeLessThan(RATE * 0.05);
+    expect(Math.abs(st.notes[0].pitch - 5730)).toBeLessThanOrEqual(5);
+    expect(st.notes[0].target).toBe(5700);
+    // A note set by hand, in source time, moves with the clip.
+    const q = ok(setPitch(p, id, mid, { manual: [{ at: 48_000, cents: 5900 }] }));
+    const up = renderClipFx(engine, q, q.tracks[0]!, q.tracks[0]!.clips[0]!, sources)![0]!;
+    expect(Math.abs(measure(up) - 5900)).toBeLessThanOrEqual(5);
+    const moved = ok(moveClip(q, id, 60_000));
+    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).toBe(clipFxKey(q, q.tracks[0]!, q.tracks[0]!.clips[0]!, 1));
+    // Left alone (M), the note keeps its own pitch.
+    const left = ok(setPitch(p, id, mid, { manual: [{ at: 48_000, cents: null }] }));
+    const same = renderClipFx(engine, left, left.tracks[0]!, left.tracks[0]!.clips[0]!, sources)![0]!;
+    expect(Math.abs(measure(same) - 5730)).toBeLessThanOrEqual(5);
+  });
+
+  it("refuses values out of range in words and changes nothing", async () => {
+    const { setPitch } = await import("@md/project");
+    const { p, id, mid } = await voice();
+    const r = setPitch(p, id, mid, { strength: 1.5 });
+    expect(r.ok ? "" : r.reason).toBe("Strength goes from 0 to 100%.");
+    const m = setPitch(p, id, mid, { manual: [{ at: 10, cents: 20_000 }] });
+    expect(m.ok ? "" : m.reason).toBe("A target goes from C−1 to G9.");
   });
 });
