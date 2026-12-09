@@ -262,6 +262,17 @@ export function SatBody(p: WinProps & { m: SatModule }) {
             ))}
           </span>
           <button className="md-wb" role="switch" aria-checked={m.autoGain} data-testid="sat-autogain" onClick={() => set(m.autoGain ? "Saturation auto-gain off" : "Saturation auto-gain on", { autoGain: !m.autoGain })}>Auto-gain {m.autoGain ? "on" : "off"}</button>
+          {p.host && (
+            <label data-guide="sat-match" style={m.autoGain ? undefined : { opacity: 0.6 }}>Match loudness over{" "}
+              <select aria-label="Match loudness over" aria-describedby={m.autoGain ? undefined : "sat-match-why"} data-testid="sat-match" style={{ width: "auto" }} disabled={!m.autoGain} title={m.autoGain ? undefined : "Turn auto-gain on to match loudness"} value={m.match ?? ""}
+                onChange={(e) => set("Saturation loudness match", { match: e.target.value === "" ? undefined : (e.target.value as "short-term" | "whole") })}>
+                <option value="short-term">Each 3 s (short-term)</option>
+                <option value="whole">The whole clip</option>
+                <option value="">Reference tone only</option>
+              </select>
+              {!m.autoGain && <small className="md-dim" id="sat-match-why" data-testid="sat-match-why"> Turn auto-gain on to match loudness.</small>}
+            </label>
+          )}
           <NumberField label="Calibration level" unit="dBFS" value={m.calibrationDb} min={-24} max={0} refuse onCommit={(x) => set("Saturation calibration level", { calibrationDb: x })} />
           <button className="md-wb" data-testid="sat-reset" onClick={() => set("Reset Saturation", { ...SAT_DEFAULTS })}>Reset all</button>
         </div>

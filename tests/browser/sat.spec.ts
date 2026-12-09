@@ -117,4 +117,14 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
   // Opening Detail keeps the window inside the page.
   await win.getByText("Detail").click();
   await expect.poll(async () => (await win.boundingBox())!.y + (await win.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  // On a clip the render is matched to the clip's loudness (chat pp. 24–25): 3 s windows by
+  // default, or the whole clip; off with auto-gain.
+  const match = win.getByRole("combobox", { name: "Match loudness over" });
+  await expect(match).toHaveValue("short-term");
+  await match.selectOption("whole");
+  await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Saturation loudness match · Bass");
+  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 15_000 });
+  await win.getByTestId("sat-autogain").click();
+  await expect(match).toBeDisabled();
+  await expect(win.getByTestId("sat-match-why")).toHaveText("Turn auto-gain on to match loudness.");
 });

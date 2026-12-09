@@ -102,6 +102,7 @@ interface Exports {
   md_quad_tail(h: number): number;
   md_quad_render(h: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number): number;
   md_quad_free(h: number): void;
+  md_loud_match(inL: number, inR: number, outL: number, outR: number, n: number, rate: number, whole: number): number;
 }
 
 /** What the magic crossfade heard on either side of a join (pp. 28–29). */
@@ -1149,6 +1150,13 @@ export class Engine {
 
   quadFree(h: QuadHandle): void {
     this.#x.md_quad_free(h);
+  }
+
+  /** Make `out` as loud as `input` (BS.1770): every short-term (3 s) window, or the whole clip
+   *  as one gain. The right channels are both given or both null. */
+  loudMatch(inL: EngineBuffer, inR: EngineBuffer | null, outL: EngineBuffer, outR: EngineBuffer | null, rate: number, over: "short-term" | "whole"): void {
+    const n = Math.min(inL.length, outL.length, inR?.length ?? Infinity, outR?.length ?? Infinity);
+    if (this.#x.md_loud_match(inL.ptr, inR?.ptr ?? 0, outL.ptr, outR?.ptr ?? 0, n, rate, over === "whole" ? 1 : 0) !== 0) throw new RangeError("Loudness matching needs both sides stereo or both mono, at a project's rate.");
   }
 
   sine(i: number, freq: number, rate: number): number {

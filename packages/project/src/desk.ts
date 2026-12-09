@@ -256,9 +256,9 @@ export function setBloom(p: Project, hostId: string, moduleId: string, patch: Pa
   });
 }
 
-/** Saturation's defaults (the saturator demo: Amount 35, auto-gain on, Mix 100%; Standard
- *  quality and a −12 dBFS calibration, docs/spec/gaps.md). */
-export const SAT_DEFAULTS = { amount: 35, color: 0, balance: 0, mix: 1, outDb: 0, hardness: 0, quality: "standard", autoGain: true, calibrationDb: -12 } as const;
+/** Saturation's defaults (the saturator demo: Amount 35, auto-gain on, Mix 100%, loudness
+ *  matched over 3 s windows; Standard quality and a −12 dBFS calibration, docs/spec/gaps.md). */
+export const SAT_DEFAULTS = { amount: 35, color: 0, balance: 0, mix: 1, outDb: 0, hardness: 0, quality: "standard", autoGain: true, calibrationDb: -12, match: "short-term" } as const;
 
 /** Saturation's qualities, with their oversampling factor. */
 export const SAT_QUALITIES = [
@@ -281,6 +281,7 @@ export function checkSat(m: SatSettings): string | null {
   if (!SAT_QUALITIES.some((q) => q.id === m.quality)) return "Quality is Eco, Standard, High or Max.";
   if (typeof m.autoGain !== "boolean") return "Auto-gain is on or off.";
   if (!(m.calibrationDb >= -24 && m.calibrationDb <= 0)) return "The calibration level goes from −24 to 0 dBFS.";
+  if (m.match !== undefined && m.match !== "short-term" && m.match !== "whole") return "Loudness is matched over each 3 s or over the whole clip.";
   return null;
 }
 

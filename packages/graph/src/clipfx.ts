@@ -318,6 +318,27 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         stats?.set(m.id, { ...st, origin: -at, notes: st.notes.map((x) => ({ ...x, start: x.start - at, end: x.end - at })) });
         continue;
       }
+      if (m.kind === "sat" && m.autoGain && m.match) {
+        // Rendered on the clip, Saturation is matched to the clip's own loudness (chat pp. 24–25):
+        // it runs alone with Output at 0 dB, the result is matched to its input, and Output then
+        // trims after the match, so 0 dB means matched.
+        flush();
+        const il = engine.alloc(l.length);
+        const ir = r ? engine.alloc(r.length) : null;
+        try {
+          engine.write(il, engine.read(l));
+          if (ir && r) engine.write(ir, engine.read(r));
+          engine.chainSat(chain, 0, false, { ...m, outDb: 0 });
+          slot = 1;
+          flush();
+          engine.loudMatch(il, ir, l, r, p.rate, m.match);
+          if (m.outDb !== 0) engine.gainLane(l, r, 0, [{ at: 0, db: m.outDb }]);
+        } finally {
+          engine.free(il);
+          if (ir) engine.free(ir);
+        }
+        continue;
+      }
       if (m.kind === "eq") {
         engine.chainEq(chain, slot, false);
         if (m.bands.length === 0) engine.chainEqBand(chain, slot, 0, 0, "peaking", 1_000, 1, 0, false);

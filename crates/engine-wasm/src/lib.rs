@@ -520,6 +520,31 @@ pub unsafe extern "C" fn md_reverb_render(
     if modules::reverb::render(&h, rate, il, ir, ol, or) { MD_OK } else { 2 }
 }
 
+// ---- Saturation's loudness match on a rendered clip (chat pp. 24–25). ----
+
+/// Make `out` as loud as `in` (n samples each; the right channels null for mono, both or
+/// neither; `out` separate from `in`): every short-term window, or the whole clip when `whole`
+/// is 1. Returns `MD_OK`, or 2 when the pointers do not fit.
+///
+/// # Safety
+/// The pointers must point to `n` f32 samples from `md_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn md_loud_match(in_l: *const f32, in_r: *const f32, out_l: *mut f32, out_r: *mut f32, n: usize, rate: f64, whole: i32) -> i32 {
+    if in_l.is_null() || out_l.is_null() || in_r.is_null() != out_r.is_null() || !(8_000.0..=384_000.0).contains(&rate) || core::ptr::eq(in_l, out_l) || (!in_r.is_null() && core::ptr::eq(in_r, out_r)) {
+        return 2;
+    }
+    let il = std::slice::from_raw_parts(in_l, n);
+    let ol = std::slice::from_raw_parts_mut(out_l, n);
+    if in_r.is_null() {
+        modules::loudmatch::match_loudness(&[il], &mut [ol], rate, whole == 1);
+    } else {
+        let ir = std::slice::from_raw_parts(in_r, n);
+        let or = std::slice::from_raw_parts_mut(out_r, n);
+        modules::loudmatch::match_loudness(&[il, ir], &mut [ol, or], rate, whole == 1);
+    }
+    MD_OK
+}
+
 // ---- Reverb, the four engines (rendered path, chat pp. 55–63). ----
 
 /// Make the blended response from `modules::quad::PARAMS` numbers (order in
@@ -529,9 +554,9 @@ pub unsafe extern "C" fn md_reverb_render(
 /// `params` must point to `n` f64 values.
 #[no_mangle]
 pub unsafe extern "C" fn md_quad_prepare(params: *const f64, n: usize, seed: u64, rate: f64) -> *mut modules::quad::Prepared {
-    // Rates from 8 to 192 kHz: the responses are sized from the rate, and one that is not finite
-    // would ask for more memory than there is.
-    if params.is_null() || !(8_000.0..=192_000.0).contains(&rate) {
+    // A project's rates, 8 to 384 kHz: the responses are sized from the rate, and one that is not
+    // finite would ask for more memory than there is.
+    if params.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
         return core::ptr::null_mut();
     }
     match modules::quad::from_params(std::slice::from_raw_parts(params, n), seed) {

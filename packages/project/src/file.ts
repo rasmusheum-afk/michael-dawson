@@ -217,6 +217,7 @@ function module(v: unknown): Module {
       id, kind, bypass,
       amount: num(o.amount, "Amount"), color: num(o.color, "Color"), balance: num(o.balance, "Balance"), mix: num(o.mix, "Saturation's mix"), outDb: num(o.outDb, "Output"),
       hardness: num(o.hardness, "Hardness"), quality: oneOf(o.quality, ["eco", "standard", "high", "max"] as const, "Quality"), autoGain: bool(o.autoGain, "Auto-gain"), calibrationDb: num(o.calibrationDb, "The calibration level"),
+      ...(o.match === undefined ? {} : { match: oneOf(o.match, ["short-term", "whole"] as const, "Match loudness over") }),
     };
     const why = checkSat(m);
     if (why) throw new Bad(why);
@@ -508,6 +509,12 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 18 lets Saturation on a clip match the clip's loudness; an older one keeps the
+ *  reference-tone auto-gain alone. */
+function from17(o: Obj): Obj {
+  return { ...o, format: 18 };
+}
+
 /** Format 17 lets a Reverb hold four engines and a puck; every older Reverb is the Hall alone. */
 function from16(o: Obj): Obj {
   return { ...o, format: 17 };
@@ -564,7 +571,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

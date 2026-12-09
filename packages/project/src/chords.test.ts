@@ -70,12 +70,12 @@ describe("the chord lane", () => {
     ]);
   });
 
-  it("is saved in format 17 and an older file opens with no chords", () => {
+  it("is saved in format 18 and an older file opens with no chords", () => {
     const p = ok(typeChords(createProject(48_000), 0, "Dm7 G7 Cmaj7"));
     const back = parseProject(JSON.parse(JSON.stringify(p)));
     expect(back.ok && back.value.chords).toEqual(p.chords);
     const old = parseProject({ ...JSON.parse(JSON.stringify(createProject(48_000))), format: 14 });
-    expect(old.ok && old.value.format).toBe(17);
+    expect(old.ok && old.value.format).toBe(18);
     expect(old.ok && old.value.chords).toBeUndefined();
     const broken = parseProject({ ...JSON.parse(JSON.stringify(p)), chords: [{ id: "x", start: 0, length: 10, symbol: "Q" }] });
     expect(broken.ok ? "" : broken.reason).toBe("The project file is damaged: The chord “Q” does not read. Nothing was opened.");
