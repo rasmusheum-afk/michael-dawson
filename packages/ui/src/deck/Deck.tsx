@@ -19,6 +19,8 @@ export interface DeckProps {
   onToggleLanes?(trackId: string): void;
   readonly project: Project;
   readonly view: DeckView;
+  /** What hovering a clip says: its library file and which use it is ("kick.wav · use 2 of 3", p. 11). */
+  clipTitle?(clipId: string): string | null;
   readonly peaks: ReadonlyMap<string, Float32Array>;
   /** Bumped when peaks arrive, so the canvas redraws. */
   readonly peaksVersion: number;
@@ -661,6 +663,7 @@ export function Deck(props: DeckProps) {
               if (pickByKey(e.key === "ArrowRight" ? 1 : -1, size)) e.preventDefault();
             }}
             aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips.${view.tier > 1 ? ` Tier ${view.tier}: ${project.sets.filter((x) => x.tier === view.tier).map((x) => `${x.name}, ${x.ids.length} clips`).join("; ") || "no sets"}.` : ""} ${hint}`}
+            title={"clip" in hover && hover.clip ? props.clipTitle?.(hover.clip) ?? undefined : undefined}
             style={{ width: "100%", height: "100%", display: "block", cursor: cursorFor(hover), touchAction: "none" }}
             onPointerDown={onDown}
             onPointerMove={onMove}

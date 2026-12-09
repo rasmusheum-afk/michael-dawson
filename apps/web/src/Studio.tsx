@@ -3,9 +3,10 @@
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
 import { Mark, Opening } from "./Opening.tsx";
+import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { anyClip, formatOf, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, ShortcutSheet, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -278,6 +279,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       // L normalizes loudness, ⇧L peak, ⌥ every channel (p. 34).
+      // I opens the Audio Library, the clip manager (pp. 10–12).
+      if (e.code === "KeyI" && !cmd && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) s.toggleLibrary();
+        return;
+      }
       if (s.room === "deck" && e.code === "KeyL") {
         e.preventDefault();
         if (!e.repeat) s.normalize(e.shiftKey, e.altKey);
@@ -401,6 +408,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
+        <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders, their uses and takes (I)">Library</button>
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Record</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <button className="md-btn" data-guide="settings" onClick={() => s.toggleSettings()} aria-pressed={s.settingsOpen}>Settings</button>
@@ -418,6 +426,23 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
+          // A file dragged from the Audio Library: one more use (p. 12). On a channel's row it
+          // lands under the pointer, on the magnet; on a channel's name at the playhead; elsewhere
+          // on a new channel.
+          const lib = e.dataTransfer.getData(LIBRARY_DRAG);
+          if (lib) {
+            const cv = document.querySelector<HTMLCanvasElement>("[data-testid='deck-canvas']");
+            const r = cv?.getBoundingClientRect();
+            const head0 = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
+            const hi = head0 ? Number(head0.getAttribute("data-testid")!.slice(8)) : NaN;
+            if (Number.isInteger(hi) && s.project.tracks[hi]) return void s.placeFromLibrary(lib, s.project.tracks[hi]!.id, s.view.playhead);
+            if (s.room === "deck" && r && e.clientX >= r.left && e.clientY >= r.top) {
+              const row = rowAt(s.project, s.view, e.clientY - r.top);
+              const t = s.project.tracks[row];
+              if (t) return void s.placeFromLibrary(lib, t.id, Math.max(0, tAt(s.project, s.view, e.clientX - r.left)));
+            }
+            return void s.placeFromLibrary(lib, null);
+          }
           // Dropped on a channel's name, the files become that channel's takes.
           const head = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
           const i = head ? Number(head.getAttribute("data-testid")!.slice(8)) : NaN;
@@ -482,6 +507,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onToggleLanes={(id) => s.toggleLanes(id)}
           project={p}
           view={s.view}
+          clipTitle={(id) => s.clipTitle(id)}
           peaks={s.peaks}
           peaksVersion={s.peaksVersion}
           onView={(v) => s.setView(v)}
@@ -513,6 +539,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "fx-take") s.chooseOriginal();
             else if (id === "split") s.split();
             else if (id === "merge") s.merge();
+            else if (id === "in-library") s.showInLibrary();
+            else if (id === "all-uses") s.selectAllUses();
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
           }}
           shake={s.shake}
@@ -604,6 +632,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         )}
         {s.inputOpen && <InputPanel s={s} />}
         {s.settingsOpen && <SettingsPanel s={s} />}
+        {s.libraryOpen && <LibraryPanel s={s} />}
         {s.saveDialog && <SaveDialog s={s} />}
         {s.projectsOpen && <ProjectsPanel s={s} />}
         {s.restoreOffer && (
@@ -655,7 +684,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
 }
 
 /** A panel takes focus when it opens and gives it back where it was when it closes. */
-function usePanelFocus<T extends HTMLElement>(): RefObject<T | null> {
+export function usePanelFocus<T extends HTMLElement>(): RefObject<T | null> {
   const ref = useRef<T>(null);
   const [back] = useState<Element | null>(() => document.activeElement);
   useEffect(() => {

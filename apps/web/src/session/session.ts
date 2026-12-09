@@ -6,8 +6,8 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
+import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -38,7 +38,7 @@ export interface ExportState {
 }
 
 const MIX_NAMES: Readonly<Record<OutFormat, string>> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
-import { decodeAt, Workspace } from "../workspace/workspace.ts";
+import { decodeAt, Workspace, type LibraryFile } from "../workspace/workspace.ts";
 import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
 import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
 
@@ -82,6 +82,9 @@ interface SyncPlanned {
   readonly area: { readonly row: number; readonly from: number; readonly to: number } | null;
   readonly selected: readonly string[];
 }
+
+/** The Audio Library panel's width on the Deck, with its margin (desk.css, .md-library). */
+const LIBRARY_W = 736;
 
 export class Session {
   readonly engine: Engine;
@@ -287,6 +290,219 @@ export class Session {
       this.edit(`Load preset ${name} · ${MODULE_NAMES[kind]} · ${at.hostName}`, (q) => applyPreset(q, hostId, moduleId, r.value));
     },
   };
+
+  // ---- The Audio Library panel (draft pp. 10–12; docs/spec/panels/audio-library.md) ----
+  libraryOpen = false;
+  /** The library as it is on disk, read when the panel opens and after each change made here. */
+  libraryTree: { folders: string[]; files: LibraryFile[] } | null = null;
+  /** The folder open in the panel: imports go into it ("" is AudioLibrary/ itself). */
+  libraryFolder = "";
+  /** The file picked in the panel (its library path), or null. */
+  libraryPick: string | null = null;
+
+  toggleLibrary(open = !this.libraryOpen): void {
+    this.libraryOpen = open;
+    if (open) void this.refreshLibrary();
+    this.#changed();
+  }
+
+  async refreshLibrary(): Promise<void> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    this.libraryTree = await w.tree();
+    if (this.libraryFolder && !this.libraryTree.folders.includes(this.libraryFolder)) this.libraryFolder = "";
+    if (this.libraryPick && !this.libraryTree.files.some((f) => f.name === this.libraryPick)) this.libraryPick = null;
+    this.#changed();
+  }
+
+  openLibraryFolder(folder: string): void {
+    this.libraryFolder = folder;
+    this.#changed();
+  }
+
+  pickLibraryFile(path: string | null): void {
+    this.libraryPick = path;
+    this.#changed();
+  }
+
+  /** Make a folder inside the open one. It is made on disk; nothing in the project changes. */
+  async newLibraryFolder(name: string): Promise<boolean> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const r = await w.makeFolder(this.libraryFolder, name);
+    if (!r.ok) {
+      this.say(r.reason, true);
+      return false;
+    }
+    this.libraryFolder = r.path;
+    this.say(`Made the folder AudioLibrary/${r.path}. Imports go into it while it is open.`);
+    await this.refreshLibrary();
+    return true;
+  }
+
+  async renameLibraryFolder(path: string, name: string): Promise<boolean> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const r = await w.renameFolder(path, name);
+    if (!r.ok) {
+      this.say(r.reason, true);
+      return false;
+    }
+    this.#relinkMoved(path, r.path);
+    if (this.libraryFolder === path || this.libraryFolder.startsWith(`${path}/`)) this.libraryFolder = r.path + this.libraryFolder.slice(path.length);
+    this.say(`Renamed the folder to AudioLibrary/${r.path}. Projects find its files by fingerprint, so nothing breaks.`);
+    await this.refreshLibrary();
+    return true;
+  }
+
+  /** Move a library file to another folder: the file moves on disk; the project's uses follow. */
+  async moveLibraryFile(path: string, folder: string): Promise<void> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const at = path.lastIndexOf("/");
+    if ((at < 0 ? "" : path.slice(0, at)) === folder) return this.say(`${path.split("/").pop()} is already in AudioLibrary/${folder}.`, true);
+    const r = await w.moveFile(path, folder);
+    if (!r.ok) return this.say(r.reason, true);
+    this.#relinkMoved(path, r.path);
+    if (this.libraryPick === path) this.libraryPick = r.path;
+    this.say(`Moved ${path.split("/").pop()} to AudioLibrary/${folder || ""}. Projects find it by fingerprint, so nothing breaks.`);
+    await this.refreshLibrary();
+  }
+
+  /** Where the session remembers a source's file, after a move or a folder rename. */
+  #relinkMoved(from: string, to: string): void {
+    for (const [id, f] of this.files) {
+      if (f === from) this.files.set(id, to);
+      else if (f.startsWith(`${from}/`)) this.files.set(id, to + f.slice(from.length));
+    }
+  }
+
+  /** Read a library file into the session's audio, once per source. */
+  async #libraryAudio(path: string): Promise<{ ok: true; frames: number; channels: readonly Float32Array[]; fingerprint: string } | { ok: false; reason: string }> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const f = (await w.files()).find((x) => x.name === path);
+    if (!f) return { ok: false, reason: `${path} is no longer in the Audio Library.` };
+    const dec = await w.decode(path, this.project.rate);
+    if (!dec.ok) return dec;
+    return { ok: true, frames: dec.audio.frames, channels: dec.audio.channels, fingerprint: f.fingerprint };
+  }
+
+  #loadSource(id: string, path: string, channels: readonly Float32Array[]): void {
+    if (this.audio.has(id)) return;
+    this.audio.set(id, { channels: channels.map((c) => this.engine.load(c)) });
+    this.#worker.postMessage({ type: "source", id, channels } satisfies MixRequest);
+    this.peaks.set(id, computePeaks(channels));
+    this.files.set(id, path);
+    this.peaksVersion++;
+  }
+
+  /** Place a library file: one more use, never a copy (p. 12). On `trackId` at `at`, or on a new
+   *  channel at the song's start when no channel is given. One step. */
+  async placeFromLibrary(path: string, trackId: string | null, at?: number): Promise<void> {
+    const a = await this.#libraryAudio(path);
+    if (!a.ok) return this.say(a.reason, true);
+    const base = path.split("/").pop()!;
+    const stem = base.replace(/\.[^.]+$/, "");
+    const target = trackId ? this.project.tracks.find((t) => t.id === trackId) : null;
+    if (trackId && !target) return this.say("That channel is no longer in the project.", true);
+    let sourceId = "";
+    let clipId = "";
+    const r = this.history.apply(target ? `Place ${base} · ${target.name}` : `Place ${base}`, (p) => {
+      const s = addSource(p, { name: stem, fingerprint: a.fingerprint, length: a.frames as never, channels: a.channels.length });
+      if (!s.ok) return s;
+      sourceId = s.id!;
+      let q = s.project;
+      let tid = target?.id ?? "";
+      if (!target) {
+        const t = addTrack(q, stem);
+        if (!t.ok) return t;
+        q = t.project;
+        tid = t.id!;
+      }
+      const anyClips = q.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
+      const c = placeClip(q, tid, sourceId, Math.max(0, Math.round(at ?? (anyClips ? projectStart(q) : barOneTime(q)))));
+      if (c.ok) clipId = c.id!;
+      return c;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#loadSource(sourceId, path, a.channels);
+    this.view = { ...this.view, selectedClips: [clipId], area: null };
+    const n = libraryUses(this.project, a.fingerprint).length;
+    this.say(`Placed ${base}: use ${n} of ${n}. ⌘Z undoes.`);
+    if (this.view.pps === EMPTY_VIEW.pps) this.setView({ ...this.view, pps: -1 });
+    this.#scheduleRenders();
+    this.#changed();
+  }
+
+  /** Make a library file one of a channel's takes (pp. 30–31): lined up with its original, tried
+   *  with ↑ ↓ on a stretch of the channel. One step. */
+  async libraryAsTake(path: string, trackId: string): Promise<void> {
+    const a = await this.#libraryAudio(path);
+    if (!a.ok) return this.say(a.reason, true);
+    const base = path.split("/").pop()!;
+    const target = this.project.tracks.find((t) => t.id === trackId);
+    if (!target) return this.say("Select a channel first: click its name. The file becomes one of its takes.", true);
+    let sourceId = "";
+    const r = this.history.apply(`Take of ${target.name} · ${base}`, (p) => {
+      const s = addSource(p, { name: base.replace(/\.[^.]+$/, ""), fingerprint: a.fingerprint, length: a.frames as never, channels: a.channels.length });
+      if (!s.ok) return s;
+      sourceId = s.id!;
+      return joinFamily(s.project, s.project.tracks.findIndex((t) => t.id === trackId), sourceId);
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#loadSource(sourceId, path, a.channels);
+    this.say(`${base} is now a take of ${target.name}: select a stretch on it and press ↓. ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  /** Go →: the Deck scrolls and zooms to a use and selects it (p. 11). */
+  goToUse(clipId: string): void {
+    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId));
+    const c = t ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+    if (!t || !c) return this.say("That use is no longer in the project.", true);
+    if (this.room !== "deck") this.setRoom("deck");
+    // With the Library open on the right, the use fills the part of the Deck left of it.
+    const free = this.libraryOpen ? Math.max(200, this.width - LIBRARY_W) : this.width;
+    this.setView({ ...fillWith(this.project, this.view, c.start, c.length, free), selectedClips: [clipId], selectedTrack: t.id, area: null, tier: 1 });
+    this.say(`${t.name}: ${c.name} at bar ${barAndBeat(this.project, c.start).bar}, selected.`);
+  }
+
+  /** The library file behind a clip: its path, or null when it is not in the library. */
+  fileOfClip(clipId: string): string | null {
+    const f = findClip(this.project, clipId);
+    const c = f ? f.clip : findTake(this.project, clipId)?.take;
+    return c ? this.files.get(c.source) ?? null : null;
+  }
+
+  /** Hovering a clip: "kick.wav · use 2 of 3" (p. 11). */
+  clipTitle(clipId: string): string | null {
+    const path = this.fileOfClip(clipId);
+    const f = findClip(this.project, clipId);
+    const c = f ? f.clip : findTake(this.project, clipId)?.take;
+    const src = c ? this.project.pool.find((x) => x.id === c.source) : undefined;
+    if (!path || !src) return null;
+    const uses = libraryUses(this.project, src.fingerprint);
+    return `${path.split("/").pop()} · use ${uses.findIndex((u) => u.clip === clipId) + 1} of ${uses.length}`;
+  }
+
+  /** Show in library: opens the panel at the clip's file's folder with the file picked (p. 11). */
+  showInLibrary(clipId?: string): void {
+    const id = clipId ?? this.view.selectedClips[0];
+    const path = id ? this.fileOfClip(id) : null;
+    if (!path) return this.say(id ? "That clip's file is not in the Audio Library: it is a render or missing." : "Select a clip first: Show in library finds its file.", true);
+    const at = path.lastIndexOf("/");
+    this.libraryFolder = at < 0 ? "" : path.slice(0, at);
+    this.libraryPick = path;
+    this.toggleLibrary(true);
+  }
+
+  /** Select all uses: every clip that plays the same file (p. 11). */
+  selectAllUses(clipId?: string): void {
+    const id = clipId ?? this.view.selectedClips[0];
+    const f = id ? findClip(this.project, id) : null;
+    const c = f ? f.clip : id ? findTake(this.project, id)?.take : undefined;
+    const src = c ? this.project.pool.find((x) => x.id === c.source) : undefined;
+    if (!src) return this.say("Select a clip first: Select all uses picks every clip of its file.", true);
+    const uses = libraryUses(this.project, src.fingerprint).filter((u) => u.kind === "clip");
+    this.setView({ ...this.view, selectedClips: uses.map((u) => u.clip), area: null, tier: 1 });
+    this.say(`${countText(uses.length, "use", "uses")} of ${src.name} selected.`);
+  }
 
   settingsOpen = false;
   cache: CacheReport | null = null;
@@ -1957,7 +2173,7 @@ export class Session {
         continue;
       }
       this.say(`Reading ${file.name}…`);
-      const imp = await w.import(file);
+      const imp = await w.import(file, this.libraryFolder);
       if (!imp.ok) {
         this.say(imp.reason, true);
         continue;
@@ -1968,7 +2184,7 @@ export class Session {
         continue;
       }
       const a = dec.audio;
-      const stem = imp.file.name.replace(/\.[^.]+$/, "");
+      const stem = imp.file.name.split("/").pop()!.replace(/\.[^.]+$/, "");
       let sourceId = "";
       const target = takesOf === undefined ? null : this.project.tracks.find((t) => t.id === takesOf);
       if (takesOf !== undefined && !target) {
@@ -2002,6 +2218,7 @@ export class Session {
         this.peaksVersion++;
       }
       const converted = a.rate !== this.project.rate;
+      if (this.libraryOpen) void this.refreshLibrary();
       this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
     }
     if (this.view.pps === EMPTY_VIEW.pps) this.setView({ ...this.view, pps: -1 });

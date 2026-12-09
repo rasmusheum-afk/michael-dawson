@@ -89,5 +89,10 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);
   }
+  // The way back to the Library (p. 11): last, so the editing chips keep their places.
+  if (t.kind === "clips" && t.ids.length === 1) {
+    chips.push(["in-library", "In library", "", "Opens the Audio Library at this clip's file, picked (Show in library)."]);
+    chips.push(["all-uses", "All uses", "", "Selects every clip that plays the same file, for example to move or mute them all."]);
+  }
   return chips;
 }

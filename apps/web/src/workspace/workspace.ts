@@ -17,6 +17,18 @@ export interface LibraryFile {
   readonly name: string;
   readonly fingerprint: string;
   readonly bytes: number;
+  /** When the file last changed on disk (ms since 1970); 0 when not known. */
+  readonly modified?: number;
+}
+
+/** Why a folder name cannot be used, or null. */
+export function folderNameProblem(name: string): string | null {
+  const n = name.trim();
+  if (!n) return "Name the folder first.";
+  if (/[\\/:*?"<>|]/.test(n)) return "A folder name cannot hold / \\ : * ? \" < > or |.";
+  if (n === "." || n === ".." || n.startsWith(".")) return "A folder name cannot start with a dot.";
+  if (n.length > 80) return "Keep the folder name under 80 characters.";
+  return null;
 }
 
 export type Imported =
@@ -119,40 +131,129 @@ export class Workspace {
     return this.root.getDirectoryHandle(PROJECTS, { create: true });
   }
 
-  /** Every audio file directly in AudioLibrary/, with its fingerprint. */
+  /** Every audio file in AudioLibrary/ and its folders (the role folders aside), with its
+   *  fingerprint. `name` is the path inside the library, such as "Drums/kick.wav". */
   async files(): Promise<LibraryFile[]> {
+    return (await this.tree()).files;
+  }
+
+  /** The library as it is on disk: every folder (the role folders aside) and every audio file in
+   *  them, with its fingerprint, size and date. Folders are paths such as "Drums/Live". */
+  async tree(): Promise<{ folders: string[]; files: LibraryFile[] }> {
     const lib = await this.library();
+    const folders: string[] = [];
     const out: LibraryFile[] = [];
-    for await (const [name, h] of lib as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-      if (h.kind !== "file" || !AUDIO.test(name)) continue;
-      const file = await (h as FileSystemFileHandle).getFile();
-      const key = `${file.size}:${file.lastModified}`;
-      let known = this.#known.get(name);
-      if (!known || known.key !== key) {
-        known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };
-        this.#known.set(name, known);
+    const walk = async (dir: FileSystemDirectoryHandle, at: string): Promise<void> => {
+      for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+        const path = at ? `${at}/${name}` : name;
+        if (h.kind === "directory") {
+          if (!at && (ROLES as readonly string[]).includes(name)) continue;
+          folders.push(path);
+          await walk(h as FileSystemDirectoryHandle, path);
+          continue;
+        }
+        if (!AUDIO.test(name)) continue;
+        const file = await (h as FileSystemFileHandle).getFile();
+        const key = `${file.size}:${file.lastModified}`;
+        let known = this.#known.get(path);
+        if (!known || known.key !== key) {
+          known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };
+          this.#known.set(path, known);
+        }
+        out.push({ name: path, fingerprint: known.fingerprint, bytes: file.size, modified: file.lastModified });
       }
-      out.push({ name, fingerprint: known.fingerprint, bytes: file.size });
+    };
+    await walk(lib, "");
+    return { folders: folders.sort((a, b) => a.localeCompare(b)), files: out.sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+
+  /** The folder at a library path, made when `create`. "" is AudioLibrary/ itself. */
+  async #folder(path: string, create: boolean): Promise<FileSystemDirectoryHandle> {
+    let d = await this.library();
+    for (const part of path.split("/").filter(Boolean)) d = await d.getDirectoryHandle(part, { create });
+    return d;
+  }
+
+  /** Make a folder in the library. An existing name is refused, never merged. */
+  async makeFolder(parent: string, name: string): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
+    const bad = folderNameProblem(name);
+    if (bad) return { ok: false, reason: bad };
+    if (!parent && (ROLES as readonly string[]).includes(name.trim())) return { ok: false, reason: `${name.trim()} is one of the Library's role folders.` };
+    const dir = await this.#folder(parent, false);
+    try {
+      await dir.getDirectoryHandle(name.trim());
+      return { ok: false, reason: `There is already a folder called ${name.trim()} there.` };
+    } catch {
+      /* free */
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name));
+    await dir.getDirectoryHandle(name.trim(), { create: true });
+    return { ok: true, path: parent ? `${parent}/${name.trim()}` : name.trim() };
+  }
+
+  /** Move a library file into another folder of the library. Its bytes are not changed, so every
+   *  project still finds it by fingerprint. A name already taken there gets a number. */
+  async moveFile(path: string, folder: string): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
+    const at = path.lastIndexOf("/");
+    const from = at < 0 ? "" : path.slice(0, at);
+    const base = path.slice(at + 1);
+    if (from === folder) return { ok: true, path };
+    let src: FileSystemFileHandle;
+    try {
+      src = await (await this.#folder(from, false)).getFileHandle(base);
+    } catch {
+      return { ok: false, reason: `${path} is no longer in the Audio Library.` };
+    }
+    const dest = await this.#folder(folder, false);
+    const name = await this.#freeName(dest, base);
+    const bytes = await (await src.getFile()).arrayBuffer();
+    const h = await dest.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(bytes);
+    await w.close();
+    await (await this.#folder(from, false)).removeEntry(base);
+    const to = folder ? `${folder}/${name}` : name;
+    const known = this.#known.get(path);
+    this.#known.delete(path);
+    const f = await h.getFile();
+    if (known) this.#known.set(to, { key: `${f.size}:${f.lastModified}`, fingerprint: known.fingerprint });
+    return { ok: true, path: to };
+  }
+
+  /** Rename a folder: its files move with it (the File System Access API has no folder rename). */
+  async renameFolder(path: string, name: string): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
+    const at = path.lastIndexOf("/");
+    const parent = at < 0 ? "" : path.slice(0, at);
+    const made = await this.makeFolder(parent, name);
+    if (!made.ok) return made;
+    const { folders, files } = await this.tree();
+    for (const f of folders.filter((x) => x.startsWith(`${path}/`))) await this.#folder(made.path + f.slice(path.length), true);
+    for (const f of files.filter((x) => x.name.startsWith(`${path}/`))) {
+      const rel = f.name.slice(path.length + 1);
+      const sub = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      const r = await this.moveFile(f.name, sub ? `${made.path}/${sub}` : made.path);
+      if (!r.ok) return r;
+    }
+    await (await this.#folder(parent, false)).removeEntry(path.slice(at + 1), { recursive: true });
+    return made;
   }
 
   /** Copy a file into AudioLibrary/ once. The same audio already there is reused, not copied. */
-  async import(file: File): Promise<Imported> {
+  async import(file: File, folder = ""): Promise<Imported> {
     if (!AUDIO.test(file.name)) return { ok: false, reason: `${file.name} is not an audio file this version reads.` };
     const bytes = await file.arrayBuffer();
     const fingerprint = await fingerprintOf(bytes);
     const same = (await this.files()).find((f) => f.fingerprint === fingerprint);
     if (same) return { ok: true, file: same, reused: true };
-    const lib = await this.library();
-    const name = await this.#freeName(lib, file.name);
-    const h = await lib.getFileHandle(name, { create: true });
+    const dir = await this.#folder(folder, true);
+    const base = await this.#freeName(dir, file.name);
+    const h = await dir.getFileHandle(base, { create: true });
     const w = await h.createWritable();
     await w.write(bytes);
     await w.close();
     const f = await h.getFile();
+    const name = folder ? `${folder}/${base}` : base;
     this.#known.set(name, { key: `${f.size}:${f.lastModified}`, fingerprint });
-    return { ok: true, file: { name, fingerprint, bytes: bytes.byteLength }, reused: false };
+    return { ok: true, file: { name, fingerprint, bytes: bytes.byteLength, modified: f.lastModified }, reused: false };
   }
 
   /** "kick.wav", then "kick 2.wav", "kick 3.wav": never overwrite a file in the library. */
@@ -179,7 +280,9 @@ export class Workspace {
   async decode(name: string, rate: number): Promise<{ ok: true; audio: WavAudio } | { ok: false; reason: string }> {
     let bytes: ArrayBuffer;
     try {
-      bytes = await (await (await (await this.library()).getFileHandle(name)).getFile()).arrayBuffer();
+      const at = name.lastIndexOf("/");
+      const dir = await this.#folder(at < 0 ? "" : name.slice(0, at), false);
+      bytes = await (await (await dir.getFileHandle(name.slice(at + 1))).getFile()).arrayBuffer();
     } catch {
       return { ok: false, reason: `${name} is missing from the Audio Library.` };
     }

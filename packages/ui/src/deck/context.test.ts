@@ -31,7 +31,7 @@ describe("the context strip (p. 22)", () => {
     expect(ctxTarget(p, EMPTY_VIEW).kind).toBe("none");
     const v = { ...EMPTY_VIEW, selectedClips: c };
     expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["fx", "split", "snap", "quantize", "sync", "normalize", "set"]);
-    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual(["fx", "split", "snap", "quantize", "sync", "normalize"]);
+    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual(["fx", "split", "snap", "quantize", "sync", "normalize", "in-library", "all-uses"]);
   });
   it("offers the set's name and Break set in its tier, and a jump from another tier", () => {
     const { p: base, ids: c } = setup();
