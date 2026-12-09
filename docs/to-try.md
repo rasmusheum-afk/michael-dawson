@@ -2,6 +2,18 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Revision list, the Library.** Press I. Make a folder, import a few files, drag one onto a channel and another onto a clip as a take. **Try:** Move to, renaming a folder, Go → on a file used twice, the filters. **Check:** nothing is lost when a file moves (its clips still play). **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Revision list, the EQ graph.** On a vocal channel: + EQ, open it while playing. **Check:** the spectrum behind the curve matches what you hear, the ±6/12/18/36 range, the region strip, ‹ Peak and Peak › landing on real resonances. **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Revision list, the Saturation scope.** + Saturation on a bass or a drum bus, play, open it. **Look for:** the wave staying still (triggered) and flattening as Amount goes up; try Subtle, Warm, Edgy and Crunchy. **Listen for:** each starting point against its name. **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Revision list, compressor detectors.** On a drum channel, switch Measure between Momentary, RMS 10/50/300 ms and Peak 1/10/100 ms at the same threshold. **Listen for:** Peak catching transients, RMS 300 ms riding the body, no clicks when switching. **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Revision list, the Desk's look.** Open the Desk (@) on a busy session. **Judge:** the #141413 strips, the glass windows over them, the larger tiles, the pill top bar; is text readable everywhere. **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Revision list, the set Noise editor.** Group noisy clips into a T2 set, select it, press F, Noise. **Check:** the spectrogram shows the whole set and plays on opening; selecting another clip with the card open moves it there. **Listen for:** joins between clips after the render. **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Grid to beat.** Import a drum stem or a full mix with a clear beat (one at a steady tempo, one played live that drifts), press ⌥K. **Try:** the tempo readout at the playhead in different places (it should follow a live band's drift), the click against the hits, Bar 1 landing on the first downbeat, bars −1 and 0 before it; type a tempo, a metre (3/4, 6/8), a key and a swing; Bar 1 here. **Listen for:** the click staying on the hits all the way through, and N taking you to the doubtful beats. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Design chat revision, Saturation loudness.** On a clip of real music: Effects, + Saturation, then turn Amount from 0 to 100, Color and Balance to their ends. **Listen for:** the level staying put while only the character changes (the clip renders again after each change); in Detail, The whole clip against Each 3 s on a song with loud and quiet parts (whole keeps the shaper's squashing, 3 s restores the original's ups and downs); any pumping where the level jumps. Output +3 dB should be 3 dB louder than matched. **How to report:** Notes window (⌥⌘N) or a message here.

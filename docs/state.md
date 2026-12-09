@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09 (design chat revision).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09 (owner's revision list, second build).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -134,6 +134,19 @@ Read at the start of every session; update at the end. Keep it short.
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md.
   Build: `builds/michael-dawson-revision.zip`.
 
+- Owner's revision list (second build): export Mono, Stereo and Binaural with the null test;
+  @ cycles the rooms, S and M on the Deck, the segno icon and 2 s opening card; one F bracket
+  applies FX to the selection, with Reverse and the original kept as a take; Grid to beat follows
+  the band's tempo beat by beat, with bars before Bar 1; the Clip Desk smart tool (split, merge,
+  clip magnet, ⌘ for precision, crossfade zone); a whole T2 set in the Noise editor, playing on
+  opening and following the selection; the Audio Library panel (I) with folders on disk, uses and
+  files as takes; the channel EQ after the Graph EQ demo; Saturation's real-signal oscilloscope
+  and dials; the compressor reading RMS or peak over 10 to 300 ms beside loudness; the Desk in
+  Flat 2.0 with glass layers and larger tiles. Project format 22. Unit 412 pass; e2e fails only
+  the two known tests (send compensation, the Spectral Attenuator edge). Damage report on faked
+  or shortcut processing in the project's docs. Reviewed by dsp-reviewer and browser-verifier.
+  Build: `builds/michael-dawson-revision-v2.zip`.
+
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
@@ -167,6 +180,8 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
   PAN+ stand-in gap (measured in docs/spec/gaps.md).
 - Design chat revision checks in docs/to-try.md: Saturation loudness, Reverb, the EQ, PAN+ riding.
+- Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
+  detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
   crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md).
