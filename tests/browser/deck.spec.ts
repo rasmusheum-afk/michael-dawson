@@ -4,6 +4,9 @@ import { sineWav } from "./support/wav.ts";
 // Phase 3, the Deck core (docs/spec/rooms/deck.md): import, waveforms, the smart tool's drags
 // through real pointer events, one named undo step per drag, and refusals that change nothing.
 
+/** New projects start with two bars of pre-roll; imports land on bar 1: 4.8 s at 100 bpm. */
+const BAR1 = 230_400;
+
 type Clip = { id: string; name: string; start: number; length: number; sourceStart: number; gain: number; fadeIn: number | null; fadeOut: number | null; fadeInOffset: number; fadeOutOffset: number };
 
 async function clips(page: Page): Promise<Clip[][]> {
@@ -44,7 +47,7 @@ test.beforeEach(async ({ page }) => {
 test("imports audio into the Library once and draws each file on its own channel", async ({ page }) => {
   await importTwo(page);
   const c = await clips(page);
-  expect(c.map((t) => t.map((x) => [x.name, x.start, x.length]))).toEqual([[["Bass", 0, 192_000]], [["Keys", 0, 144_000]]]);
+  expect(c.map((t) => t.map((x) => [x.name, x.start, x.length]))).toEqual([[["Bass", BAR1, 192_000]], [["Keys", BAR1, 144_000]]]);
   // The same file again is recognised by its fingerprint: one Library file, a second use.
   await page.getByTestId("import-input").setInputFiles([{ name: "Bass copy.wav", mimeType: "audio/wav", buffer: sineWav(4, 110) }]);
   await expect(page.getByTestId("status")).toHaveText(/Already in the Audio Library: Bass.wav/);
@@ -75,10 +78,10 @@ test("moves a clip with the magnet, as one named step that undo reverses", async
   const moved = (await clips(page))[0]![0]!;
   // The magnet puts the clip's start on an eighth: 0.3 s at 100 bpm = 14 400 samples.
   expect(moved.start % 14_400).toBe(0);
-  expect(moved.start).toBeGreaterThan(0);
+  expect(moved.start).toBeGreaterThan(BAR1);
   await expect(page.getByTestId("status")).toHaveText("Move · Bass. ⌘Z undoes.");
   await page.keyboard.press("ControlOrMeta+z");
-  expect((await clips(page))[0]![0]!.start).toBe(0);
+  expect((await clips(page))[0]![0]!.start).toBe(BAR1);
   await expect(page.getByTestId("status")).toHaveText("Undid Move · Bass.");
   await page.keyboard.press("ControlOrMeta+Shift+z");
   expect((await clips(page))[0]![0]!.start).toBe(moved.start);
@@ -101,7 +104,7 @@ test("trims with the audio in time, sets a fade, changes clip gain, and highligh
   await page.keyboard.up("Control");
   let c = (await clips(page))[0]![0]!;
   expect(c.length).toBeLessThan(192_000);
-  expect([c.start, c.sourceStart]).toEqual([0, 0]);
+  expect([c.start, c.sourceStart]).toEqual([BAR1, 0]);
   await expect(page.getByTestId("status")).toHaveText("Trim · Bass. ⌘Z undoes.");
 
   // A fade-in from the top corner.
@@ -312,7 +315,7 @@ test("History (Y) lists edits, switches one off without undoing later ones, and 
   await expect(rows.first()).toContainText("Move · Keys");
   await page.getByRole("switch", { name: "Switch off: Move · Bass" }).click();
   const now = await clips(page);
-  expect(now[0]![0]!.start).toBe(0);
+  expect(now[0]![0]!.start).toBe(BAR1);
   expect(now[1]![0]!.start).toBe(movedKeys);
   await expect(page.getByTestId("history-note")).toHaveText(/Switched off: Move · Bass/);
   await expect(page.getByRole("switch", { name: "Switch on: Move · Bass" })).not.toBeChecked();
@@ -322,10 +325,10 @@ test("History (Y) lists edits, switches one off without undoing later ones, and 
   await page.screenshot({ path: "test-results/deck-history.png" });
   // The switch is itself a step for ⌘Z.
   await page.keyboard.press("ControlOrMeta+z");
-  expect((await clips(page))[0]![0]!.start).toBeGreaterThan(0);
+  expect((await clips(page))[0]![0]!.start).toBeGreaterThan(BAR1);
   await page.getByRole("button", { name: "In order" }).click();
   await rows.nth(1).hover();
   await page.getByRole("button", { name: "Go back to just before Move · Bass" }).click();
   const back = await clips(page);
-  expect([back[0]![0]!.start, back[1]![0]!.start]).toEqual([0, 0]);
+  expect([back[0]![0]!.start, back[1]![0]!.start]).toEqual([BAR1, BAR1]);
 });

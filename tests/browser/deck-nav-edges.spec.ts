@@ -1,9 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clipX } from "./support/deck.ts";
 import { sineWav } from "./support/wav.ts";
 
 // Edge cases for navigation (p. 17), copy/cut/paste/duplicate (p. 32) and import as takes, with
 // real pointer and key events. The store is only read, never driven.
 
+/** Imports land on bar 1 after two bars of pre-roll: 4.8 s at 100 bpm. */
+const BAR1 = 230_400;
 const R = 48_000;
 type V = { t0: number; pps: number; playhead: number; selectedTrack: string | null; area: { from: number; to: number; first: number; last: number } | null; selectedClips: string[] };
 type W = { mdSession: { view: V; width: number; history: { undoLabel: string; entries: unknown[] }; project: { pool: { id: string; name: string; family: string | null }[]; tracks: { id: string; name: string; family: string | null; clips: { id: string; start: number; length: number }[]; takes: { start: number; length: number; source: string; fence: { from: number; to: number } }[] }[] } } };
@@ -145,7 +148,8 @@ test("clipboard: refusals change nothing; copy across channels refused off the l
   const status = page.getByTestId("status");
   const v = await view(page);
   console.log(`selectedTrack after import=${v.selectedTrack}`);
-  const x = (t: number) => ((t - v.t0) / R) * v.pps;
+  // Times from the clips' start: imports land on bar 1, after the pre-roll.
+  const x = (t: number) => ((t + BAR1 - v.t0) / R) * v.pps;
   // Nothing copied yet: ⌘V refuses.
   let s0 = await snap(page);
   await page.keyboard.press("Control+KeyV");
@@ -194,7 +198,8 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   const canvas = page.getByTestId("deck-canvas");
   const status = page.getByTestId("status");
   const v = await view(page);
-  const x = (t: number) => ((t - v.t0) / R) * v.pps;
+  // Times from the clips' start: imports land on bar 1, after the pre-roll.
+  const x = (t: number) => ((t + BAR1 - v.t0) / R) * v.pps;
   const b = (await canvas.boundingBox())!;
   const n0 = (await snap(page)).n;
   await page.mouse.move(b.x + x(R), b.y + 58 + 10);
@@ -266,7 +271,7 @@ test("import as takes: refusal without a channel, drop on a name, the original a
   console.log(`original as take: status=${await status.textContent()} takes=${await page.getByTestId("takes-0").textContent()}`);
   // ↓ ↓ ↑ on the clip.
   const canvas = page.getByTestId("deck-canvas");
-  await canvas.click({ position: { x: 60, y: 58 + 15 } });
+  await canvas.click({ position: { x: await clipX(page), y: 58 + 15 } });
   const seen: string[] = [];
   for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) {
     await page.keyboard.press(k);

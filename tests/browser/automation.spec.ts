@@ -82,18 +82,19 @@ test("the keyboard route: Return adds at the playhead, arrows pick and move, Del
   await lane.focus();
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await pts(page)).points.length).toBe(1);
-  expect((await pts(page)).points[0]).toEqual({ at: 0, db: 0 });
+  // The playhead waits on bar 1 (4.8 s, after the pre-roll).
+  expect((await pts(page)).points[0]).toEqual({ at: 230_400, db: 0 });
   // Pick it with →, raise it 3 dB with ⇧↑, lower it 0.5 dB with ↓, move it an eighth later.
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Shift+ArrowUp");
   await page.keyboard.press("ArrowDown");
   await expect.poll(async () => (await pts(page)).points[0]!.db).toBe(2.5);
   await page.keyboard.press("Alt+ArrowRight");
-  await expect.poll(async () => (await pts(page)).points[0]!.at).toBe(Math.round(0.3 * rate));
+  await expect.poll(async () => (await pts(page)).points[0]!.at).toBe(230_400 + Math.round(0.3 * rate));
   expect((await pts(page)).undo).toBe("Move point · Fader · Hits");
   // Undo ends the pick, so Delete then does nothing to the lane.
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await pts(page)).points[0]!.at).toBe(0);
+  await expect.poll(async () => (await pts(page)).points[0]!.at).toBe(230_400);
   await lane.focus();
   await page.keyboard.press("Delete");
   await page.waitForTimeout(100);

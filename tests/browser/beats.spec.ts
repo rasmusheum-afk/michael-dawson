@@ -16,8 +16,8 @@ test("dragging a beat tick moves the beat, pins it, and ⌘Z puts the grid back"
   await page.waitForTimeout(300);
   const v = await page.evaluate(() => { const s = (window as unknown as W).mdSession; return { t0: s.view.t0, pps: s.view.pps, rate: s.project.rate }; });
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
-  // Beat 4 (bar 2, beat 1) on the straight 100 bpm grid is at 2.4 s.
-  const x = box.x + ((2.4 * v.rate - v.t0) / v.rate) * v.pps;
+  // Beat 12 (bar 2, beat 1, after the two pre-roll bars) on the straight 100 bpm grid is at 7.2 s.
+  const x = box.x + ((7.2 * v.rate - v.t0) / v.rate) * v.pps;
   const y = box.y + RULER_H + 26;
   await page.mouse.move(x, y);
   await expect(page.getByTestId("deck-hint")).toHaveText(/Drag the beat's tick/);
@@ -27,12 +27,12 @@ test("dragging a beat tick moves the beat, pins it, and ⌘Z puts the grid back"
   await page.mouse.up();
   const g = await page.evaluate(() => { const s = (window as unknown as W).mdSession; return { grid: s.project.grid, undo: s.history.undoLabel }; });
   expect(g.undo).toBe("Move beat 2.1");
-  expect(g.grid.pins).toEqual([4]);
-  const by = (g.grid.beats![4]! - 2.4 * v.rate) / v.rate * v.pps;
+  expect(g.grid.pins).toEqual([12]);
+  const by = (g.grid.beats![12]! - 7.2 * v.rate) / v.rate * v.pps;
   expect(Math.abs(by - 30)).toBeLessThan(2);
   // Its neighbours followed a little, beats far away did not.
-  expect(g.grid.beats![5]!).toBeGreaterThan(Math.round(3.0 * v.rate));
-  expect(g.grid.beats![20]!).toBe(Math.round(12 * v.rate));
+  expect(g.grid.beats![13]!).toBeGreaterThan(Math.round(7.8 * v.rate));
+  expect(g.grid.beats![2]!).toBe(Math.round(1.2 * v.rate));
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.project.grid.beats)).toBeNull();
 });

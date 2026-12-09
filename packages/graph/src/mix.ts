@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, beatAt, beatTime, effectsOf, fxSourceId, GRID_BEATS_PER_BAR, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
@@ -129,7 +129,7 @@ export function clickBeats(project: Project, from: number, length: number): { at
     const t = Math.round(beatTime(project, k));
     if (t >= from + length) break;
     if (t < 0 || t + reach <= from) continue;
-    out.push({ at: t, accent: ((k % GRID_BEATS_PER_BAR) + GRID_BEATS_PER_BAR) % GRID_BEATS_PER_BAR === 0 });
+    out.push({ at: t, accent: barOfBeat(project, k).beat === 1 });
   }
   return out;
 }

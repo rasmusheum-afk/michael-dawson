@@ -3,7 +3,8 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { anyClip, chordsOf, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { KEYS } from "@md/features";
+import { anyClip, barOfBeat, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
@@ -41,10 +42,12 @@ export interface DeckProps {
   /** The set whose name the strip asks for after ⌘G, and the answer: a name, or null to keep it. */
   readonly naming?: { readonly id: string; readonly name: string } | null;
   onName?(name: string | null): void;
-  /** Whether the click is on, and the grid bar's buttons (p. 24): Follow the music (⇧ follows
+  /** Whether the click is on, and the grid bar's buttons (p. 24): Grid to beat (⇧ follows
    *  the selected channel), the next doubtful beat, Reset grid and Click. */
   readonly click?: boolean;
   onGrid?(action: GridAction): void;
+  /** The grid's typed settings: tempo, metre, key, swing, bar 1 at the playhead. */
+  onGridEdit?(change: GridEdit): void;
   /** Sync by tapping (p. 28): which pass is playing and the taps so far. */
   readonly tapping?: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null;
   onTapping?(action: "virtual" | "cancel"): void;
@@ -80,6 +83,57 @@ function TapStrip(props: DeckProps) {
 }
 
 export type GridAction = "follow" | "follow-selected" | "doubt" | "reset" | "click";
+export type GridEdit = { readonly bpm?: number; readonly meter?: { readonly beats: number; readonly unit: number }; readonly key?: string | null; readonly swing?: number; readonly barOne?: boolean };
+
+/** One number typed into the grid's readout: committed on Return or when focus leaves. */
+function GridNumber({ value, label, width, step, onCommit, testid }: { value: number; label: string; width: number; step: number; onCommit(v: number): void; testid: string }) {
+  return (
+    <input key={value} type="number" className="md-grid-num" data-testid={testid} aria-label={label} title={label} step={step} defaultValue={value} style={{ width }}
+      onBlur={(e) => {
+        const v = e.currentTarget.value.trim() === "" ? NaN : Number(e.currentTarget.value);
+        if (Number.isFinite(v) && v !== value) onCommit(v);
+        e.currentTarget.value = String(value);
+      }}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = String(value); e.currentTarget.blur(); } }} />
+  );
+}
+
+/** The grid's readout at the left of the tempo lane (owner's notes, 2026-12-09): what the grid
+ *  follows, its tempo at the playhead, the metre, the key and the swing, each typed by hand, and
+ *  Bar 1 here. */
+function GridInfo(props: DeckProps) {
+  const p = props.project;
+  const g = p.grid;
+  const e = (c: GridEdit) => props.onGridEdit?.(c);
+  const bpm = Math.round(tempoAround(p, props.view.playhead) * 10) / 10;
+  const m = g.meter ?? { beats: 4, unit: 4 };
+  return (
+    <div role="toolbar" aria-label="Grid settings" data-testid="grid-info" data-guide="grid-info" className="md-grid-info" style={{ position: "absolute", left: 6, top: RULER_H + 2, height: 18, display: "flex", gap: 6, alignItems: "center", zIndex: 4, fontSize: 11, color: "var(--md-text-2)" }}>
+      <span data-testid="grid-follows" role="note" aria-label={`Grid: ${g.beats !== null ? (g.follows ? `beat of ${g.follows}` : "set by hand") : "straight"}`}>{g.beats !== null ? (g.follows ? `beat of ${g.follows}` : "set by hand") : "straight"}</span>
+      <span className="md-grid-sep" aria-hidden="true" />
+      <label style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>
+        <GridNumber value={bpm} label={g.beats !== null ? "Tempo at the playhead in bpm; typing one makes the grid straight" : "Tempo in bpm"} width={44} step={0.1} testid="grid-bpm" onCommit={(v) => e({ bpm: v })} />bpm
+      </label>
+      <span className="md-grid-sep" aria-hidden="true" />
+      <span style={{ display: "inline-flex", gap: 1, alignItems: "center" }}>
+        <GridNumber value={m.beats} label="Beats in a bar" width={24} step={1} testid="grid-beats" onCommit={(v) => e({ meter: { beats: v, unit: m.unit } })} />/
+        <select className="md-grid-num" aria-label="The note that is one beat" data-testid="grid-unit" value={m.unit} onChange={(x) => e({ meter: { beats: m.beats, unit: Number(x.currentTarget.value) } })}>
+          {[2, 4, 8].map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+      </span>
+      <span className="md-grid-sep" aria-hidden="true" />
+      <select className="md-grid-num" aria-label="Key" data-testid="grid-key" value={g.key ?? ""} onChange={(x) => e({ key: x.currentTarget.value || null })}>
+        <option value="">No key</option>
+        {KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
+      </select>
+      <span className="md-grid-sep" aria-hidden="true" />
+      <label style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>swing
+        <GridNumber value={Math.round(g.swing * 1000) / 10} label="Swing in %, 50 straight to 75" width={36} step={0.5} testid="grid-swing" onCommit={(v) => e({ swing: v })} />%
+      </label>
+      <button className="md-mini" data-testid="bar-one" style={{ ...GRID_BTN }} title="Bar 1 starts on the beat nearest the playhead; the bars before it are the pre-roll (0, −1, −2…)" onClick={() => e({ barOne: true })}>Bar 1 here</button>
+    </div>
+  );
+}
 
 /** Grid-bar buttons size to their words, on one line, and leave the tempo lane's ticks below. */
 const GRID_BTN = { width: "auto", height: 18, whiteSpace: "nowrap", padding: "0 8px" } as const;
@@ -91,8 +145,8 @@ function GridBar(props: DeckProps) {
   const n = g.doubt.length;
   return (
     <div role="toolbar" aria-label="Grid" data-testid="grid-bar" data-guide="grid-bar" style={{ position: "absolute", right: 6, top: RULER_H + 2, height: 18, display: "flex", gap: 4, zIndex: 4 }}>
-      <button className="md-mini" data-testid="follow" aria-keyshortcuts="Alt+K" title={`Listen to ${props.project.tracks[0]?.name ?? "channel 1"} and let the grid follow its beats (⌥K). Shift: follow the selected channel.`} onClick={(e) => act(e.shiftKey ? "follow-selected" : "follow")} style={{ ...GRID_BTN }}>
-        {g.conformed ? "Follow music again" : "Follow the music"} <span style={{ color: "var(--md-text-3)" }}>⌥K</span>
+      <button className="md-mini" data-testid="follow" aria-keyshortcuts="Alt+K" title={`Listen to the selected channel (or ${props.project.tracks[0]?.name ?? "channel 1"}) and move the grid so its lines fall on the hits, its tempo following the band beat by beat (⌥K).`} onClick={(e) => act(e.shiftKey ? "follow-selected" : "follow")} style={{ ...GRID_BTN }}>
+        {g.conformed ? "Grid to beat again" : "Grid to beat"} <span style={{ color: "var(--md-text-3)" }}>⌥K</span>
       </button>
       {n > 0 && (
         <button className="md-mini" data-testid="doubts" aria-keyshortcuts="N" aria-label={`${n} doubtful ${n === 1 ? "beat" : "beats"}: show the next (N)`} title="Show the next doubtful beat (N)" onClick={() => act("doubt")} style={{ ...GRID_BTN, color: "var(--md-amber)", borderColor: "var(--md-amber)" }}>
@@ -350,8 +404,8 @@ export function Deck(props: DeckProps) {
       // Correcting a beat by hand (p. 25): the tick follows the pointer, free of the magnet.
       const from = beatTime(p, z.index);
       const how = e.shiftKey ? "later" : e.altKey ? "only" : "follow";
-      const k = z.index % BEATS_PER_BAR;
-      d.label = `Move beat ${Math.floor(z.index / BEATS_PER_BAR) + 1}.${k + 1}`;
+      const bb = barOfBeat(p, z.index);
+      d.label = `Move beat ${bb.bar}.${bb.beat}`;
       d.edit = (q) => moveBeat(q, z.index, Math.round(from + dt), how);
       const r = d.edit(p);
       if (r.ok) {
@@ -591,6 +645,7 @@ export function Deck(props: DeckProps) {
             }}
           />
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
+          {props.onGridEdit && !props.tapping && <GridInfo {...props} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
           {props.tapping && <TapStrip {...props} />}
           {props.overlay}

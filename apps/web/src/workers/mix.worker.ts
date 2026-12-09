@@ -7,7 +7,7 @@
 import { Engine } from "@md/engine-wasm";
 import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
-import { formatOf, fxSourceId } from "@md/project";
+import { formatOf, fxSourceId, projectStart } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
 import type { LanePoint, OutFormat, Project, RideEvent } from "@md/project";
@@ -187,8 +187,18 @@ async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, Au
   if (had?.key === key) return had.audio;
   const end = exportEnd(p, auxes, sources);
   if (end <= 0) return null;
-  const pre = await renderRange(e, p, sources, auxes, 0, end, undefined, rides, binaural, compensation, { premaster: true });
-  const audio = applyMasterChain(e, p, pre!.l, pre!.r);
+  // The chain runs over the song from its first clip, so the empty pre-roll before bar 1 does
+  // not count in its readings (active %, loudness); the pre-roll stays silent.
+  const start = Math.min(projectStart(p), end - 1);
+  const pre = await renderRange(e, p, sources, auxes, start, end, undefined, rides, binaural, compensation, { premaster: true });
+  const song = applyMasterChain(e, p, pre!.l, pre!.r);
+  const pad = (x: Float32Array<ArrayBuffer>) => {
+    if (start === 0) return x;
+    const out = new Float32Array(end);
+    out.set(x, start);
+    return out;
+  };
+  const audio = { ...song, l: pad(song.l), r: pad(song.r) };
   masterCache.set(f, { key, audio });
   return audio;
 }

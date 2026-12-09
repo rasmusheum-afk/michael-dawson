@@ -59,7 +59,7 @@ test("A four-input interface: every input is listed and metered, and Inputs 3 + 
   await panel.getByRole("button", { name: "Close Record" }).click();
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession;
-    s.setView({ ...s.view, area: { from: 144_000, to: 192_000, first: 0, last: 0 }, selectedClips: [] });
+    s.setView({ ...s.view, area: { from: 230_400 + 144_000, to: 230_400 + 192_000, first: 0, last: 0 }, selectedClips: [] }); // bar 1 is at 4.8 s
   });
   await page.keyboard.press("Shift+R");
   await expect(page.getByTestId("status")).toHaveText(/^Take 1 \(punch 2\.2\) placed on Guide/, { timeout: 20_000 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { drumsWav, sineWav } from "./support/wav.ts";
 
-// Phase 4, Follow the music (docs/spec/rooms/deck.md; draft pp. 24–25), with real key events and
+// Phase 4, Grid to beat (was Follow the music) (docs/spec/rooms/deck.md; draft pp. 24–25), with real key events and
 // the engine running in the page. The gate: 90 % of beats within 15 ms; the dropout doubtful.
 
 type S = { project: { rate: number; grid: { beats: number[] | null; doubt: number[]; swing: number; follows: string | null } }; history: { undoLabel: string | null }; click: boolean; view: { playhead: number } };
@@ -15,7 +15,7 @@ test("⌥K makes the grid follow the drums in one step; N visits the doubts; ⌘
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Drums.wav", mimeType: "audio/wav", buffer: wav }]);
   await expect.poll(async () => (await state(page)).undo).toBe("Import · Drums.wav");
-  await expect(page.getByTestId("follow")).toHaveText(/^Follow the music/);
+  await expect(page.getByTestId("follow")).toHaveText(/^Grid to beat/);
   await expect(page.getByTestId("reset-grid")).toHaveCount(0);
 
   // The grid bar sits in the tempo lane, its buttons on one line (24 px ruler, 34 px lane).
@@ -26,17 +26,21 @@ test("⌥K makes the grid follow the drums in one step; N visits the doubts; ⌘
   expect((await page.getByTestId("follow").boundingBox())!.height).toBeLessThanOrEqual(18);
 
   await page.keyboard.press("Alt+k");
-  await expect(page.getByTestId("status")).toHaveText(/^Grid follows Drums\. Click is on\. \d+ beats? (is|are) doubtful: press N to look at (it|them)\.$/);
+  await expect(page.getByTestId("status")).toHaveText(/^Grid to beat: the grid follows Drums.*\. Click is on\. \d+ beats? (is|are) doubtful: press N to look at (it|them)\.$/);
   const s = await state(page);
-  expect(s.undo).toBe("Conform grid to Drums");
+  expect(s.undo).toBe("Grid to beat · Drums");
   expect(s.click).toBe(true);
   const found = s.grid.beats!;
-  const close = beats.slice(0, 32).filter((t, i) => Math.abs(found[i]! / s.rate - t) <= 0.015).length;
+  // The drums sit on bar 1, 4.8 s in (after the pre-roll); bar 1 moves to their first hit.
+  const off = (await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { clips: { start: number }[] }[] } } }).mdSession.project.tracks[0]!.clips[0]!.start)) / s.rate;
+  const err = beats.slice(0, 32).map((t, i) => Math.round((found[i]! / s.rate - off - t) * 1000));
+  console.log(`beat errors in ms: ${err.join(" ")}`);
+  const close = err.filter((e) => Math.abs(e) <= 15).length;
   expect(close).toBeGreaterThanOrEqual(29); // 90 % of 32
   expect(s.grid.doubt.some((i) => i >= 22 && i <= 24)).toBe(true);
   expect(s.grid.swing).toBeGreaterThanOrEqual(0.55);
   expect(s.grid.swing).toBeLessThanOrEqual(0.61);
-  await expect(page.getByTestId("follow")).toHaveText(/^Follow music again/);
+  await expect(page.getByTestId("follow")).toHaveText(/^Grid to beat again/);
   await expect(page.getByTestId("doubts")).toHaveText(`? ${s.grid.doubt.length}`);
 
   // The music has stopped playing by itself after six seconds at most; stop it now.
@@ -50,7 +54,7 @@ test("⌥K makes the grid follow the drums in one step; N visits the doubts; ⌘
   const back = await state(page);
   expect(back.grid.beats).toBeNull();
   await expect(page.getByTestId("doubts")).toHaveCount(0);
-  await expect(page.getByTestId("follow")).toHaveText(/^Follow the music/);
+  await expect(page.getByTestId("follow")).toHaveText(/^Grid to beat/);
 
   // Redo, then Reset grid with its button: one more step.
   await page.keyboard.press("ControlOrMeta+Shift+z");
@@ -71,7 +75,7 @@ for (const late of [30, 46, 180]) test(`T lines a part played ${late} ms late up
   await page.getByTestId("import-input").setInputFiles([{ name: "Drums.wav", mimeType: "audio/wav", buffer: drumsWav(48_000, 0.5).wav }]);
   await expect.poll(async () => (await clips(page)).length).toBe(1);
   await page.keyboard.press("Alt+k");
-  await expect(page.getByTestId("status")).toHaveText(/^Grid follows Drums/);
+  await expect(page.getByTestId("status")).toHaveText(/^Grid to beat: the grid follows Drums/);
   await page.keyboard.press("Escape");
   // The same part played late, on its own channel.
   await page.getByTestId("import-input").setInputFiles([{ name: "Perc.wav", mimeType: "audio/wav", buffer: drumsWav(48_000, 0.5 + late / 1000).wav }]);

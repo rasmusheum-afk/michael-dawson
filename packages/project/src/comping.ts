@@ -226,5 +226,9 @@ export function joinFamily(p: Project, ti: number, sourceId: string): Edit {
     return refuse(`${s.name} is already a take of ${owner?.name ?? "another channel"}.`);
   }
   const q = replaceTrack(p, ti, { ...t, family });
-  return done(bump({ ...q, pool: q.pool.map((x) => (x.id === s.id ? { ...x, family } : x)) }), s.id);
+  // The take lines up with the channel's original: its first sample where the original's is
+  // (imports start on bar 1, after the pre-roll; owner's notes, 2026-12-09).
+  const c = t.clips[0];
+  const origin = c ? c.start - c.sourceStart : s.origin;
+  return done(bump({ ...q, pool: q.pool.map((x) => (x.id === s.id ? { ...x, family, origin } : x)) }), s.id);
 }

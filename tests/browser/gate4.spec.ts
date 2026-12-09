@@ -29,7 +29,7 @@ test("undo and redo are exact round trips over Follow, Sync and Quantize; an edi
   await band(page, 46);
   const steps: Record<string, unknown>[] = [await project(page)];
   await page.keyboard.press("Alt+k");
-  await expect.poll(() => undoLabel(page)).toBe("Conform grid to Drums");
+  await expect.poll(() => undoLabel(page)).toBe("Grid to beat · Drums");
   await page.keyboard.press("Escape");
   steps.push(await project(page));
   await select(page, (await tracks(page))[1]![0]!);

@@ -15,7 +15,8 @@ const state = (page: Page) => page.evaluate(() => {
 const A_CHORD = [110, 165, 220, 277.18];
 const B_CHORD = [123.47, 155.56, 185, 246.94];
 
-/** Two takes on the first channel meeting at 1.5 s: Take 1's first 1.5 s, then Take 2 from 1.5 s. */
+/** Two takes on the first channel meeting 1.5 s into the song (bar 1 is at 4.8 s): Take 1's first
+ *  1.5 s, then Take 2 from 1.5 s. Times below are from bar 1. */
 async function twoTakes(page: Page, second: readonly number[], cents: number) {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Take 1.wav", mimeType: "audio/wav", buffer: chordWav(3, A_CHORD) }]);
@@ -28,7 +29,7 @@ async function twoTakes(page: Page, second: readonly number[], cents: number) {
     s.edit("Lay out the takes", (p) => {
       const half = p.rate * 1.5;
       const a = { ...p.tracks[0].clips[0], length: half };
-      const b = { ...p.tracks[1].clips[0], start: half, sourceStart: half, length: half };
+      const b = { ...p.tracks[1].clips[0], start: a.start + half, sourceStart: half, length: half };
       return { ok: true, project: { ...p, tracks: [{ ...p.tracks[0], clips: [a, b] }, { ...p.tracks[1], clips: [] }] } };
     });
   });
@@ -39,7 +40,7 @@ async function twoTakes(page: Page, second: readonly number[], cents: number) {
 async function highlight(page: Page, from: number, to: number) {
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const { view, rate } = await state(page);
-  const x = (t: number) => box.x + ((t * rate - view.t0) / rate) * view.pps;
+  const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
   const y = box.y + 24 + 34 + 14; // ruler, tempo lane, then the upper half of the first channel
   await page.mouse.move(x(from), y);
   await page.mouse.down();

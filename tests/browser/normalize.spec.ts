@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clipX } from "./support/deck.ts";
 import { sineWav } from "./support/wav.ts";
 
 // Normalize on the Deck (p. 34): L to −23 LUFS, ⇧L to −3 dBFS peak, by clip gain, one step.
@@ -20,7 +21,7 @@ test("L and ⇧L set a clip's gain to the target, as one undo step; again says A
   await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(3, 440) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Tone");
   const before = (await gains(page))[0]![0]!;
-  await canvas.click({ position: { x: 80, y: 58 + 15 } });
+  await canvas.click({ position: { x: await clipX(page, 0, 0.15), y: 58 + 15 } });
   await page.keyboard.press("KeyL");
   await expect(page.getByTestId("status")).toContainText("now −23 LUFS");
   const after = (await gains(page))[0]![0]!;

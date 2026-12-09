@@ -3,7 +3,7 @@
 // Chords come in typed as symbols or from a MIDI file. A symbol is read by stacking thirds up to
 // the 13th (p. 55: Dm13 gives D E F G A B C). Every change is one named step; a symbol that does
 // not read is refused in words and changes nothing.
-import { beatAt, beatTime } from "./grid.ts";
+import { beatAt, beatTime, beatsPerBar } from "./grid.ts";
 import { bump, done, refuse, takeId, type ChordBlock, type Edit, type Project } from "./model.ts";
 
 const LETTERS: Readonly<Record<string, number>> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -181,10 +181,12 @@ function place(p: Project, add: readonly ChordBlock[]): readonly ChordBlock[] {
 }
 
 /** The bar that holds sample `t`, as the grid has it: its start and its length. */
-export function barAt(p: Project, t: number, beatsPerBar = 4): { start: number; length: number } {
-  const b = Math.floor(beatAt(p, t) / beatsPerBar) * beatsPerBar;
+export function barAt(p: Project, t: number, perBar = beatsPerBar(p)): { start: number; length: number } {
+  // Bars count from bar 1's beat, so the pre-roll's bars line up with it (owner's notes, 2026-12-09).
+  const one = p.grid.bar1 ?? 0;
+  const b = one + Math.floor((beatAt(p, t) - one) / perBar) * perBar;
   const start = Math.max(0, Math.round(beatTime(p, b)));
-  return { start, length: Math.max(1, Math.round(beatTime(p, b + beatsPerBar)) - start) };
+  return { start, length: Math.max(1, Math.round(beatTime(p, b + perBar)) - start) };
 }
 
 /** Type chords from the bar that holds `at`: symbols split by spaces or bars ("C Am | F G7"), one

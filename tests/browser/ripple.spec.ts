@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BAR1 } from "./support/deck.ts";
 import { sineWav } from "./support/wav.ts";
 
 // ⇧⌘X ripple cut on the Deck (p. 32), with real keys.
@@ -22,15 +23,15 @@ test("⇧⌘X takes the highlighted beats out of every channel and ⌘Z puts the
   await expect(page.getByTestId("channel-1")).toContainText("B");
   const clips = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { clips: { start: number; length: number; sourceStart: number }[] }[] } } }).mdSession.project.tracks.map((t) => t.clips.map((c) => [c.start, c.sourceStart, c.length])));
   const before = await clips();
-  // Highlight roughly beats 2 to 4 on A (the straight grid is 0.6 s a beat at 48 kHz).
-  await page.evaluate(() => {
+  // Highlight roughly beats 2 to 4 of A's clip (on bar 1) (the straight grid is 0.6 s a beat at 48 kHz).
+  await page.evaluate((o) => {
     const s = (window as unknown as { mdSession: { setView(v: unknown): void; view: object } }).mdSession;
-    s.setView({ ...s.view, area: { from: 2 * 28_800 + 500, to: 4 * 28_800 - 700, first: 0, last: 0 } });
-  });
+    s.setView({ ...s.view, area: { from: o + 2 * 28_800 + 500, to: o + 4 * 28_800 - 700, first: 0, last: 0 } });
+  }, BAR1);
   await page.keyboard.press("Control+Shift+KeyX");
   await expect(page.getByTestId("status")).toContainText("Ripple cut");
   const after = await clips();
-  for (const t of after) expect(t).toEqual([[0, 0, 57_600], [57_600, 115_200, 288_000 - 115_200]]);
+  for (const t of after) expect(t).toEqual([[BAR1, 0, 57_600], [BAR1 + 57_600, 115_200, 288_000 - 115_200]]);
   await page.keyboard.press("Control+KeyZ");
   expect(await clips()).toEqual(before);
 });

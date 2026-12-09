@@ -1,19 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { barBeat, beatAt, beatTime, eighthLine, STRAIGHT_GRID, subdivisions, tempoAt, type Grid } from "./grid.ts";
+import { barBeat, barOneTime, beatAt, tempoAround, beatTime, eighthLine, STRAIGHT_GRID, subdivisions, tempoAt, type Grid } from "./grid.ts";
 import { createProject } from "./model.ts";
 import { parseProject } from "./file.ts";
 
 const RATE = 48_000;
 const straight = { rate: RATE, grid: STRAIGHT_GRID };
 // A followed grid: 0.6 s, then 0.5 s, then 0.75 s beats, starting at 0.06 s, swinging at 60 %.
-const followed: Grid = { ...STRAIGHT_GRID, beats: [2_880, 31_680, 55_680, 91_680], swing: 0.6, conformed: true, follows: "Drums" };
+const followed: Grid = { ...STRAIGHT_GRID, beats: [2_880, 31_680, 55_680, 91_680], swing: 0.6, conformed: true, follows: "Drums", bar1: 0 };
 const f = { rate: RATE, grid: followed };
 
 describe("the grid", () => {
   it("is straight at 100 bpm until it follows the music", () => {
     expect(beatTime(straight, 3)).toBe(86_400);
     expect(eighthLine(straight, 15_000)).toBe(14_400);
-    expect(barBeat(straight, 4 * 28_800 + 10)).toBe("2.1");
+    // Two bars of pre-roll: bar 1 starts on beat 8; the bars before it are 0 and −1.
+    expect(barBeat(straight, 8 * 28_800 + 10)).toBe("1.1");
+    expect(barBeat(straight, 4 * 28_800 + 10)).toBe("0.1");
+    expect(barBeat(straight, 10)).toBe("−1.1");
+    expect(barOneTime(straight)).toBe(8 * 28_800);
+  });
+
+  it("takes a typed tempo, a metre and where bar 1 starts", () => {
+    const g = { rate: RATE, grid: { ...STRAIGHT_GRID, bpm: 120, meter: { beats: 3, unit: 4 as const }, bar1: 3 } };
+    expect(beatTime(g, 1)).toBe(24_000);
+    expect(barBeat(g, 3 * 24_000)).toBe("1.1");
+    expect(barBeat(g, 7 * 24_000)).toBe("2.2");
+    expect(barBeat(g, 0)).toBe("0.1");
+    expect(tempoAround(g, 50_000)).toBe(120);
   });
 
   it("maps time linearly inside each beat and extends the last interval outside", () => {

@@ -155,7 +155,7 @@ test("From the keyboard alone: pick clips on the timeline, open Effects, add and
   await expect(canvas).toBeFocused();
   await page.keyboard.press("ArrowRight");
   expect(await sel()).toEqual([(await clips())[0]]);
-  await expect(page.getByTestId("status")).toContainText("Snare, clip 1 of 1 on Snare, 0.00 s to 2.00 s");
+  await expect(page.getByTestId("status")).toContainText("Snare, clip 1 of 1 on Snare, 4.80 s to 6.80 s");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("status")).toHaveText("That is the last clip on Snare.");
 

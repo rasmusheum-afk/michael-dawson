@@ -1,12 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
+import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -139,6 +139,8 @@ export class Session {
     this.engine = engine;
     this.module = module;
     this.history = new History(project);
+    // The playhead waits on bar 1, as the song starts there after the pre-roll.
+    this.view = { ...EMPTY_VIEW, playhead: barOneTime(project) };
     this.graph = new ProjectGraph(engine.version);
     this.graph.sync(project);
     this.#worker = new MixWorker();
@@ -428,7 +430,8 @@ export class Session {
     const a = this.view.area;
     const id = ++this.#job;
     this.exportState = { ...st, job: { id, mix, done: 0, total: 1, started: performance.now(), queue: rest } };
-    const from = st.range === "selection" && a ? a.from : 0;
+    // The whole project starts at its first clip: the empty pre-roll is not exported as silence.
+    const from = st.range === "selection" && a ? a.from : projectStart(this.project);
     const to = st.range === "selection" && a ? a.to : null;
     const fp: Project = { ...this.project, outFormat: mix };
     this.#worker.postMessage({ type: "export", id, project: fp, compensation: [...this.compFor(fp)], from, to, bits: st.bits, seed: 1, format: st.format } satisfies MixRequest);
@@ -1821,7 +1824,7 @@ export class Session {
     this.#autosaved = null;
     this.autosavedAt = null;
     this.#watched = p;
-    this.view = { ...EMPTY_VIEW, pps: p.tracks.length ? fitPps(p.rate, projectLength(p), this.width) : EMPTY_VIEW.pps };
+    this.view = { ...EMPTY_VIEW, playhead: barOneTime(p), pps: p.tracks.length ? fitPps(p.rate, projectLength(p), this.width) : EMPTY_VIEW.pps };
     this.windows = [];
     this.deskSelected = null;
     this.recArmed = null;
@@ -1857,12 +1860,14 @@ export class Session {
 
   /** Import files: each is copied into the Audio Library once and placed on a new channel, or,
    *  with `takesOf`, joins that channel's takes without being placed (↑ ↓ tries it). */
-  /** A MIDI file fills the chord lane (build prompt §13): its chords from the song's start, with
+  /** A MIDI file fills the chord lane (build prompt §13): its chords from bar 1, with
    *  the file's own tempo. It replaces the lane in one step; the file is not kept. */
   async importChords(file: File): Promise<void> {
     const r = readMidi(new Uint8Array(await file.arrayBuffer()));
     if (!r.ok) return this.say(r.reason, true);
-    const blocks = chordsFromNotes(r.notes, this.project.rate);
+    // The song starts on bar 1, after the pre-roll (owner's notes, 2026-12-09).
+    const one = barOneTime(this.project);
+    const blocks = chordsFromNotes(r.notes, this.project.rate).map((b) => ({ ...b, start: b.start + one }));
     if (blocks.length === 0 && r.notes.length === 0 && r.drums > 0) return this.say(`${file.name} holds only drums (MIDI channel 10), which give no chords. Nothing changed.`, true);
     if (blocks.length === 0) return this.say(`${file.name} has no chords: no stretch where two or more notes sound together. Nothing changed.`, true);
     const had = chordsOf(this.project).length;
@@ -1909,7 +1914,10 @@ export class Session {
         }
         const t = addTrack(s.project, stem);
         if (!t.ok) return t;
-        return placeClip(t.project, t.id!, s.id!, 0);
+        // A new channel's audio starts with the song's other audio, so stems bounced from one
+        // session stay lined up; in an empty song it starts at bar 1, after the pre-roll.
+        const anyClips = t.project.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
+        return placeClip(t.project, t.id!, s.id!, anyClips ? projectStart(t.project) : barOneTime(t.project));
       }, now());
       if (!r.ok) {
         this.say(r.reason, true);
@@ -2705,7 +2713,7 @@ export class Session {
     }
   }
 
-  /** ⌥K: Follow the music (pp. 24–25). Listens to channel 0, or with ⇧ to the selected channel;
+  /** ⌥K: Grid to beat (pp. 24–25, "Follow the music"). Listens to channel 0, or with ⇧ to the selected channel;
    *  the grid takes the beats found in one step, the click comes on and six seconds from just
    *  before the playhead play. */
   followMusic(useSelected = false): void {
@@ -2723,17 +2731,56 @@ export class Session {
     } finally {
       freeTrack(this.engine, t);
     }
-    const label = `Conform grid to ${track.name}`;
+    const label = `Grid to beat · ${track.name}`;
     const r = this.history.apply(label, (q) => conformGrid(q, ti, found), now());
     if (!r.ok) return this.say(r.reason, true);
     this.#doubtAt = null;
     this.click = true;
     const g = this.project.grid;
     const n = g.doubt.length;
-    this.say(`Grid follows ${track.name}. Click is on.${n ? ` ${n} ${n === 1 ? "beat is" : "beats are"} doubtful: press N to look at ${n === 1 ? "it" : "them"}.` : " ⌘Z undoes."}`);
+    const a = tempoAround(this.project, g.beats![Math.min(g.beats!.length - 1, 4)]!);
+    const b = tempoAround(this.project, g.beats![Math.max(0, Math.min(g.beats!.length - 1, Math.floor(length / (60 / a * p.rate)) - 5))]!);
+    const drift = Math.abs(a - b) >= 0.5 ? `, moving from ${a.toFixed(1)} to ${b.toFixed(1)} bpm along the way` : ` at ${a.toFixed(1)} bpm`;
+    this.say(`Grid to beat: the grid follows ${track.name}${drift}; bar 1 is its first hit. Click is on.${n ? ` ${n} ${n === 1 ? "beat is" : "beats are"} doubtful: press N to look at ${n === 1 ? "it" : "them"}.` : " ⌘Z undoes."}`);
     const from = Math.max(0, this.view.playhead - Math.round(0.1 * p.rate));
     if (this.playing) this.stop();
     void this.#play(from, Math.min(length, from + 6 * p.rate));
+  }
+
+  /** The grid's typed settings (owner's notes, 2026-12-09): tempo, metre, key, swing and bar 1.
+   *  Each is one step. */
+  gridEdit(change: { readonly bpm?: number; readonly meter?: { readonly beats: number; readonly unit: number }; readonly key?: string | null; readonly swing?: number; readonly barOne?: boolean }): void {
+    const p = this.project;
+    let label = "";
+    let edit: (q: Project) => Edit;
+    if (change.bpm !== undefined) {
+      const v = change.bpm;
+      label = `Tempo ${v} bpm`;
+      edit = (q) => setTempo(q, v);
+    } else if (change.meter) {
+      const m = change.meter;
+      label = `Metre ${m.beats}/${m.unit}`;
+      edit = (q) => setMeter(q, m.beats, m.unit);
+    } else if (change.key !== undefined) {
+      const k = change.key;
+      label = k ? `Key ${k}` : "No key";
+      edit = (q) => setKey(q, k);
+    } else if (change.swing !== undefined) {
+      const w = change.swing;
+      label = `Swing ${w} %`;
+      edit = (q) => setSwing(q, w);
+    } else if (change.barOne) {
+      const at = this.view.playhead;
+      label = "Bar 1 here";
+      edit = (q) => setBarOne(q, at);
+    } else return;
+    const followed = p.grid.beats !== null;
+    const r = this.history.apply(label, edit, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#changed();
+    if (change.bpm !== undefined) this.say(`The grid is straight at ${change.bpm} bpm${followed ? "; the beats Grid to beat found are replaced (⌘Z brings them back)" : ""}. Bar 1 stays where it was.`);
+    else if (change.barOne) this.say(`Bar 1 starts at ${(barOneTime(this.project) / p.rate).toFixed(2)} s; the bars before it are the pre-roll: 0, −1, −2…`);
+    else this.say(`${label}. ⌘Z undoes.`);
   }
 
   /** Reset grid (p. 25): the straight 100 bpm grid, one step. */
@@ -2755,7 +2802,7 @@ export class Session {
     const at = Math.round(beatTime(p, i));
     const span = (this.width / Math.max(1, this.view.pps)) * p.rate;
     this.view = { ...this.view, playhead: at, t0: Math.max(0, Math.round(at - span / 2)) };
-    this.say(`Beat ${barBeat(p, at)} is doubtful: the drums thin out here. Listen with the click, and if the line is off, Follow the music again from another channel or Reset grid.`);
+    this.say(`Beat ${barBeat(p, at)} is doubtful: the drums thin out here. Listen with the click, and if the line is off, run Grid to beat again from another channel, or Reset grid.`);
     this.#changed();
   }
 
@@ -3094,8 +3141,9 @@ export class Session {
       const ti = Math.max(0, p.tracks.findIndex((t) => t.id === this.view.selectedTrack));
       const t = p.tracks[ti];
       if (!t) return this.say("Import audio first: the punch-in step needs a channel.", true);
-      const bar = beatSamples(p.rate) * BEATS_PER_BAR;
-      this.view = { ...this.view, selectedTrack: t.id, selectedClips: [], area: { from: 2 * bar, to: 4 * bar, first: ti, last: ti } };
+      const b3 = Math.round(beatTime(p, (p.grid.bar1 ?? 0) + 2 * beatsPerBar(p)));
+      const b5 = Math.round(beatTime(p, (p.grid.bar1 ?? 0) + 4 * beatsPerBar(p)));
+      this.view = { ...this.view, selectedTrack: t.id, selectedClips: [], area: { from: b3, to: b5, first: ti, last: ti } };
       if (this.recArmed !== t.id) await this.armRecord(t.id);
       if (this.recArmed === t.id) this.say(`${t.name} is armed and bars 3–4 are highlighted. Press ⇧R to punch in.`);
       return;
@@ -3210,10 +3258,7 @@ export class Session {
     const at = a ? a.from : this.view.playhead;
     const from = a ? Math.max(0, a.from - 2 * rate) : at; // 2 s pre-roll for a punch
     const end = a ? a.to + rate : at + CONTINUOUS_LIMIT_S * rate; // 1 s post-roll for a punch
-    const beat = beatSamples(rate);
-    const beats = Math.floor(at / beat);
-    const bar = Math.floor(beats / BEATS_PER_BAR) + 1;
-    const beatInBar = (beats % BEATS_PER_BAR) + 1;
+    const { bar, beat: beatInBar } = barAndBeat(p, at);
     const n = p.pool.filter((s) => /^Take \d+ \(punch /.test(s.name)).length + 1;
     const name = `${takeName(n, bar, beatInBar)}.wav`;
     let started: string;

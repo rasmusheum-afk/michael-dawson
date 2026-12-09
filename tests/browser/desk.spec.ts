@@ -282,14 +282,14 @@ test("rides the fader: hold A and click arms its lane, a pass while playing beco
   const pts = lane.passes[0]!;
   expect(pts.length).toBeGreaterThan(3);
   expect(Math.min(...pts.map((q) => q.db))).toBeLessThan(-3);
-  // The ride sits where it was heard: after the start, inside the first two seconds.
-  expect(pts[1]!.at).toBeGreaterThan(0);
-  expect(pts[pts.length - 1]!.at).toBeLessThan(48_000 * 2.5);
+  // The ride sits where it was heard: after bar 1 (4.8 s, where play began), inside two seconds.
+  expect(pts[1]!.at).toBeGreaterThan(230_400);
+  expect(pts[pts.length - 1]!.at).toBeLessThan(230_400 + 48_000 * 2.5);
 
-  // Replaying from the start, the automated fader moves by itself.
+  // Replaying from bar 1, the automated fader moves by itself.
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: { view: object; setView(v: object): void } }).mdSession;
-    s.setView({ ...s.view, playhead: 0 });
+    s.setView({ ...s.view, playhead: 230_400 });
   });
   await page.getByRole("button", { name: "Play" }).click();
   const seen = new Set<string>();

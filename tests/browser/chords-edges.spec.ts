@@ -1,3 +1,4 @@
+import { BAR1, clipX, timeX } from "./support/deck.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { sineWav } from "./support/wav.ts";
 
@@ -60,8 +61,9 @@ async function importWavs(page: Page, n: number, seconds = 20) {
 }
 
 async function typeChords(page: Page, text: string) {
+  // Just after bar 1, past the two pre-roll bars.
   const lane = (await page.getByRole("group", { name: /Chord lane/ }).boundingBox())!;
-  await page.mouse.click(lane.x + 4, lane.y + lane.height / 2);
+  await page.mouse.click(lane.x + (await timeX(page, BAR1)) + 4, lane.y + lane.height / 2);
   await expect(page.getByTestId("chord-input")).toBeFocused();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
@@ -97,7 +99,7 @@ test("keys typed in the chord field never reach the Deck's shortcuts", async ({ 
   await importWavs(page, 1);
   // Pick the clip with a real click.
   const cv = (await page.getByTestId("deck-canvas").boundingBox())!;
-  await page.mouse.click(cv.x + 60, cv.y + 58 + 40);
+  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 58 + 40);
   await expect.poll(async () => (await state(page)).selected.length).toBe(1);
   await page.getByTestId("chords-toggle").click();
   const before = await state(page);
@@ -137,7 +139,7 @@ test("Delete on a picked chord does not delete the selected clip, even pressed t
   await typeChords(page, "C Am F G7");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "F", "G7"]);
   const cv = (await page.getByTestId("deck-canvas").boundingBox())!;
-  await page.mouse.click(cv.x + 60, cv.y + 58 + 40);
+  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 58 + 40);
   await expect.poll(async () => (await state(page)).selected.length).toBe(1);
   const clips = (await state(page)).clips;
   await page.getByTestId("chord-1").click();

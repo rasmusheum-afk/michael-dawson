@@ -150,10 +150,317 @@ pub fn estimate_bpm_from(times: &[f64], strengths: &[f64], rate: f64) -> Option<
     }
 }
 
-fn estimate_bpm(st: &[Event], rate: f64) -> Option<f64> {
-    let t: Vec<f64> = st.iter().map(|e| e.t).collect();
-    let s: Vec<f64> = st.iter().map(|e| e.s).collect();
-    estimate_bpm_from(&t, &s, rate)
+
+
+/// The onset curve's frame: 5 ms, rescaled from the rate.
+const HOP_S: f64 = 0.005;
+/// How strictly the beat chain keeps to the local tempo (Ellis's tightness, for a curve
+/// normalised to unit spread).
+const TIGHTNESS: f64 = 60.0;
+
+/// Energy of one band over the 20 ms ending with each frame, so a tremolo or two notes beating
+/// against each other does not read as a string of hits.
+fn frame_energy(x: &[f32], hop: usize) -> Vec<f64> {
+    let frames = x.len() / hop;
+    let mut e = Vec::with_capacity(frames);
+    for k in 0..frames {
+        let mut s = 0.0;
+        for v in &x[k * hop..(k + 1) * hop] {
+            let v = *v as f64;
+            s += v * v;
+        }
+        e.push(s);
+    }
+    let mut w = alloc::vec![0.0f64; frames];
+    for k in 0..frames {
+        let a = k.saturating_sub(3);
+        let mut s = 0.0;
+        for v in &e[a..=k] {
+            s += *v;
+        }
+        w[k] = s;
+    }
+    w
+}
+
+/// How much a band's compressed energy rises each frame, scaled to unit spread.
+fn band_flux(e: &[f64]) -> Vec<f64> {
+    let n = e.len();
+    let mut mean = 0.0;
+    for v in e {
+        mean += *v;
+    }
+    mean /= if n > 0 { n as f64 } else { 1.0 };
+    let reference = if mean > 1e-20 { mean } else { 1e-20 };
+    let c: Vec<f64> = e.iter().map(|v| libm::log(1.0 + 100.0 * v / reference)).collect();
+    let mut f = alloc::vec![0.0f64; n];
+    // Before the channel there is silence, so a hit on its very first sample still rises.
+    if n > 0 {
+        f[0] = c[0];
+    }
+    for k in 1..n {
+        let d = c[k] - c[k - 1];
+        f[k] = if d > 0.0 { d } else { 0.0 };
+    }
+    let mut m = 0.0;
+    let mut q = 0.0;
+    for v in &f {
+        m += *v;
+        q += *v * *v;
+    }
+    let nn = if n > 0 { n as f64 } else { 1.0 };
+    m /= nn;
+    let sd = libm::sqrt((q / nn - m * m).max(0.0));
+    if sd > 1e-12 {
+        for v in f.iter_mut() {
+            *v /= sd;
+        }
+    }
+    f
+}
+
+/// The onset curve: low, mid, high and full-band flux summed, less its local mean over 0.4 s,
+/// never below zero, scaled to unit spread.
+fn onset_curve(l: &[f32], r: Option<&[f32]>, n: usize, rate: f64, hop: usize) -> Vec<f64> {
+    let mut buf: Vec<f32> = Vec::with_capacity(n);
+    let mut sum: Vec<f64> = Vec::new();
+    let bands: [(&[(Kind, f64)], f64); 4] = [
+        (&[(Kind::LowPass, 150.0), (Kind::LowPass, 150.0)], 1.0),
+        (&[(Kind::HighPass, 250.0), (Kind::LowPass, 3500.0)], 1.0),
+        (&[(Kind::HighPass, 6000.0), (Kind::HighPass, 6000.0)], 0.5),
+        (&[], 0.5),
+    ];
+    for (filters, w) in bands {
+        band(l, r, n, rate, filters, &mut buf);
+        let f = band_flux(&frame_energy(&buf, hop));
+        if sum.is_empty() {
+            sum = alloc::vec![0.0; f.len()];
+        }
+        for (s, v) in sum.iter_mut().zip(f.iter()) {
+            *s += w * v;
+        }
+    }
+    let frames = sum.len();
+    let half = core::cmp::max(1, libm::round(0.2 / HOP_S) as usize);
+    let mut prefix = alloc::vec![0.0f64; frames + 1];
+    for k in 0..frames {
+        prefix[k + 1] = prefix[k] + sum[k];
+    }
+    let mut o = alloc::vec![0.0f64; frames];
+    for k in 0..frames {
+        let a = k.saturating_sub(half);
+        let b = core::cmp::min(frames, k + half + 1);
+        let local = (prefix[b] - prefix[a]) / (b - a) as f64;
+        let d = sum[k] - local;
+        o[k] = if d > 0.0 { d } else { 0.0 };
+    }
+    let mut m = 0.0;
+    let mut q = 0.0;
+    for v in &o {
+        m += *v;
+        q += *v * *v;
+    }
+    let nn = if frames > 0 { frames as f64 } else { 1.0 };
+    m /= nn;
+    let sd = libm::sqrt((q / nn - m * m).max(0.0));
+    if sd > 1e-12 {
+        for v in o.iter_mut() {
+            *v /= sd;
+        }
+    }
+    o
+}
+
+/// Autocorrelation of the curve over frames [a, b) at whole lags up to `max_lag`.
+fn autocorr(o: &[f64], a: usize, b: usize, max_lag: usize) -> Vec<f64> {
+    let mut ac = alloc::vec![0.0f64; max_lag + 2];
+    for lag in 1..=max_lag + 1 {
+        let mut s = 0.0;
+        let mut k = a;
+        while k + lag < b {
+            s += o[k] * o[k + lag];
+            k += 1;
+        }
+        ac[lag] = s;
+    }
+    ac
+}
+
+fn read_lin(ac: &[f64], lag: f64) -> f64 {
+    let i = libm::floor(lag) as usize;
+    if i + 1 >= ac.len() {
+        return 0.0;
+    }
+    let f = lag - i as f64;
+    ac[i] * (1.0 - f) + ac[i + 1] * f
+}
+
+/// The beat period, in frames, the whole curve repeats at: each tempo from 60 to 200 bpm scored
+/// by the autocorrelation at its period and three multiples, with the gentle preference for
+/// 120 bpm between a tempo and its half or double.
+fn global_period(o: &[f64], frame_s: f64) -> Option<f64> {
+    let max_lag = libm::ceil(4.0 * 60.0 / TEMPO_MIN_BPM / frame_s) as usize + 2;
+    let ac = autocorr(o, 0, o.len(), max_lag);
+    let mut best = 0.0;
+    let mut best_bpm = 0.0;
+    let mut bpm = TEMPO_MIN_BPM;
+    while bpm <= TEMPO_MAX_BPM + 1e-9 {
+        let lag = 60.0 / bpm / frame_s;
+        let mut sc = 0.0;
+        for m in 1..=4 {
+            sc += read_lin(&ac, lag * m as f64) / m as f64;
+        }
+        let oct = libm::log2(bpm / TEMPO_PRIOR_BPM) / TEMPO_PRIOR_OCT;
+        sc *= libm::exp(-0.5 * oct * oct);
+        if sc > best {
+            best = sc;
+            best_bpm = bpm;
+        }
+        bpm += 0.1;
+    }
+    if best > 0.0 {
+        Some(60.0 / best_bpm / frame_s)
+    } else {
+        None
+    }
+}
+
+/// The beat period at every frame: each 4 s window's own period within 30 % of the whole
+/// channel's, refined to a twentieth of a frame, steadied by a median of five windows and
+/// joined linearly between window centres.
+fn local_periods(o: &[f64], global: f64) -> Vec<f64> {
+    let frames = o.len();
+    let win = libm::round(4.0 / HOP_S) as usize;
+    let step = libm::round(0.5 / HOP_S) as usize;
+    let lo = global * 0.7;
+    let hi = global * 1.3;
+    let max_lag = libm::ceil(2.0 * hi) as usize + 2;
+    let mut centres: Vec<f64> = Vec::new();
+    let mut periods: Vec<f64> = Vec::new();
+    let mut a = 0usize;
+    loop {
+        let b = core::cmp::min(frames, a + win);
+        if b - a > libm::ceil(2.5 * hi) as usize {
+            let ac = autocorr(o, a, b, max_lag);
+            let mut best = 0.0;
+            let mut bl = global;
+            let mut lag = lo;
+            while lag <= hi {
+                let dev = libm::log(lag / global);
+                let sc = (read_lin(&ac, lag) + 0.5 * read_lin(&ac, 2.0 * lag)) * libm::exp(-dev * dev / (2.0 * 0.15 * 0.15));
+                if sc > best {
+                    best = sc;
+                    bl = lag;
+                }
+                lag += 0.05;
+            }
+            centres.push((a + b) as f64 / 2.0);
+            periods.push(if best > 0.0 { bl } else { global });
+        }
+        if b >= frames {
+            break;
+        }
+        a += step;
+    }
+    if periods.is_empty() {
+        return alloc::vec![global; frames];
+    }
+    let m = periods.len();
+    let steady: Vec<f64> = (0..m)
+        .map(|i| {
+            let a = i.saturating_sub(2);
+            let b = core::cmp::min(m, i + 3);
+            let mut v: Vec<f64> = periods[a..b].to_vec();
+            v.sort_by(|x, y| x.total_cmp(y));
+            v[v.len() / 2]
+        })
+        .collect();
+    let mut tau = alloc::vec![global; frames];
+    let mut j = 0usize;
+    for (k, t) in tau.iter_mut().enumerate() {
+        let x = k as f64;
+        while j + 1 < m && centres[j + 1] <= x {
+            j += 1;
+        }
+        *t = if x <= centres[0] {
+            steady[0]
+        } else if j + 1 >= m {
+            steady[m - 1]
+        } else {
+            let f = (x - centres[j]) / (centres[j + 1] - centres[j]);
+            steady[j] + f * (steady[j + 1] - steady[j])
+        };
+    }
+    tau
+}
+
+/// The chain of beat frames that best fits the onset curve and the local period (dynamic
+/// programming: each beat adds its onset strength and pays for straying from the period).
+fn beat_chain(o: &[f64], tau: &[f64]) -> Vec<usize> {
+    let frames = o.len();
+    let mut score = alloc::vec![0.0f64; frames];
+    let mut back = alloc::vec![usize::MAX; frames];
+    for t in 0..frames {
+        let p = tau[t];
+        let a = libm::round(t as f64 - 1.5 * p);
+        let b = libm::round(t as f64 - 0.67 * p);
+        let mut best = 0.0;
+        let mut bi = usize::MAX;
+        if b >= 0.0 {
+            let a = if a < 0.0 { 0usize } else { a as usize };
+            let b = b as usize;
+            for q in a..=b {
+                let d = libm::log((t - q) as f64 / p);
+                let sc = score[q] - TIGHTNESS * d * d;
+                if sc > best {
+                    best = sc;
+                    bi = q;
+                }
+            }
+        }
+        score[t] = o[t] + best;
+        back[t] = bi;
+    }
+    // End on the best score in the last period of the curve that has sound.
+    let mut last = frames;
+    while last > 0 && o[last - 1] <= 0.0 {
+        last -= 1;
+    }
+    if last == 0 {
+        return Vec::new();
+    }
+    let span = libm::ceil(tau[last - 1] * 1.2) as usize;
+    let from = last.saturating_sub(span);
+    let mut end = from;
+    for k in from..last {
+        if score[k] > score[end] {
+            end = k;
+        }
+    }
+    let mut chain = Vec::new();
+    let mut k = end;
+    loop {
+        chain.push(k);
+        if back[k] == usize::MAX {
+            break;
+        }
+        k = back[k];
+    }
+    chain.reverse();
+    chain
+}
+
+/// The curve's highest value within `w` frames of k.
+fn peak_near(o: &[f64], k: usize, w: usize) -> f64 {
+    let a = k.saturating_sub(w);
+    let b = core::cmp::min(o.len(), k + w + 1);
+    let mut m = 0.0;
+    for v in &o[a..b] {
+        if *v > m {
+            m = *v;
+        }
+    }
+    m
 }
 
 /// Follow the beats of a channel (pp. 24–25, steps 2 to 9). `bpm0` is the starting tempo;
@@ -179,7 +486,8 @@ pub fn follow(l: &[f32], r: Option<&[f32]>, rate: f64, bpm0: f64, hint: Option<&
     drop(buf);
 
     // Step 4: low and mid, each scaled by its strongest, merged; closer than 30 ms keeps the
-    // stronger. The sort is stable, so low comes before mid at the same sample.
+    // stronger. The sort is stable, so low comes before mid at the same sample. These exact
+    // onsets are where the beats settle in the end.
     let mut all = scaled(&low);
     all.extend(scaled(&mid));
     all.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -199,104 +507,78 @@ pub fn follow(l: &[f32], r: Option<&[f32]>, rate: f64, bpm0: f64, hint: Option<&
         return None;
     }
 
-    // Step 5: track, from the tempo the hits themselves repeat at (the draft starts from the
-    // grid's tempo, which loses a band far from it; docs/spec/gaps.md). A second run with a
-    // hint keeps the starting tempo it was given.
-    let start_bpm = match hint {
-        Some(_) => bpm0,
-        None => estimate_bpm(&st, rate).unwrap_or(bpm0),
+    // Step 5 (owner's notes, 2026-12-09: the draft's predict-and-match tracker lost a full mix):
+    // an onset curve every 5 ms from four bands, the tempo it repeats at over the whole channel
+    // and over each few seconds, then the chain of beats that best fits both, found by dynamic
+    // programming. The tempo may move from beat to beat, so a band that drifts from 83 to 85 bpm
+    // is followed along the way.
+    let hop = core::cmp::max(1, libm::round(HOP_S * rate) as usize);
+    let o = onset_curve(l, r, n, rate, hop);
+    let frames = o.len();
+    if frames < 8 || o.iter().all(|v| *v <= 0.0) {
+        return None;
+    }
+    let hint_bpm = hint.and_then(|h| if h.len() >= 3 { Some(60.0 * rate * (h.len() - 1) as f64 / (h[h.len() - 1] - h[0])) } else { None });
+    // A frame is a whole number of samples, so its length in seconds depends on the rate.
+    let frame_s = hop as f64 / rate;
+    // A hint outside the tempos the tracker reads is ignored, not followed.
+    let global = match hint_bpm {
+        Some(b) if b.is_finite() && (TEMPO_MIN_BPM..=TEMPO_MAX_BPM).contains(&b) => 60.0 / b / frame_s,
+        _ => global_period(&o, frame_s).unwrap_or(60.0 / bpm0 / frame_s),
     };
-    let per0 = secs(60.0 / start_bpm, rate);
-    let t_end = n as f64;
-    let mut t = st[0].t;
-    let mut p = per0;
-    let mut beats: Vec<f64> = Vec::from([t]);
-    let mut conf: Vec<f64> = Vec::from([1.0]);
-    let mut raw: Vec<f64> = Vec::from([t]);
-    while t < t_end + per0 {
-        let i = beats.len();
-        let ratio = match hint {
-            Some(h) if i + 1 < h.len() => {
-                let (a, b) = (h[i + 1] - h[i], h[i] - h[i - 1]);
-                if b > 0.0 {
-                    clamp(a / b, 0.85, 1.18)
-                } else {
-                    1.0
-                }
-            }
-            _ => 1.0,
-        };
-        let pred = t + p * ratio;
-        let w = 0.3 * p;
-        let from = st.partition_point(|c| c.t < pred - w);
-        let mut best: Option<Event> = None;
-        let mut bs = 0.0;
+    let tau = local_periods(&o, global);
+    let mut chain = beat_chain(&o, &tau);
+    // The chain may coast through a quiet intro; the grid starts at the first real hit.
+    {
+        let mut v: Vec<f64> = chain.iter().map(|&k| peak_near(&o, k, 2)).collect();
+        let med = median(&mut v).max(1e-9);
+        let first = chain.iter().position(|&k| peak_near(&o, k, 2) >= 0.5 * med).unwrap_or(0);
+        chain.drain(..first);
+    }
+    if chain.len() < 2 {
+        return None;
+    }
+    let per0 = global * hop as f64;
+    // Each beat settles on an exact onset within 25 ms, or sits at its frame.
+    let reach = secs(0.025, rate);
+    let mut vals: Vec<f64> = chain.iter().map(|&k| peak_near(&o, k, 2)).collect();
+    let mut sorted = vals.clone();
+    let med = median(&mut sorted).max(1e-9);
+    let mut sm: Vec<f64> = Vec::with_capacity(chain.len());
+    let mut conf: Vec<f64> = Vec::with_capacity(chain.len());
+    for (i, &k) in chain.iter().enumerate() {
+        let at = (k * hop) as f64;
+        let from = st.partition_point(|c| c.t < at - reach);
+        let mut best: Option<f64> = None;
+        let mut bd = reach;
         for c in &st[from..] {
-            if c.t > pred + w {
+            if c.t > at + reach {
                 break;
             }
-            let z = (c.t - pred) / (0.4 * w);
-            let sc = c.s * libm::exp(-(z * z));
-            if sc > bs {
-                bs = sc;
-                best = Some(*c);
+            let d = libm::fabs(c.t - at);
+            if c.s > 0.05 && d <= bd {
+                bd = d;
+                best = Some(c.t);
             }
         }
-        let (nt, cf, found) = match best {
-            Some(b) if bs > 0.12 => (pred + 0.7 * (b.t - pred), if bs * 1.4 < 1.0 { bs * 1.4 } else { 1.0 }, b.t),
-            _ => (pred, 0.05, pred),
+        let t = best.unwrap_or(at);
+        // Never out of order: a settled beat keeps at least a third of a period after the last.
+        let t = match sm.last() {
+            Some(&prev) if t <= prev + per0 / 3.0 => at.max(prev + per0 / 3.0),
+            _ => t,
         };
-        p = clamp(0.55 * p + 0.45 * (nt - t), per0 * 0.6, per0 * 1.7);
-        t = nt;
-        beats.push(t);
-        conf.push(cf);
-        raw.push(found);
+        sm.push(t);
+        vals[i] /= med;
+        conf.push(if vals[i] > 1.0 { 1.0 } else { vals[i] });
     }
-
-    // Step 6: settle on a strong hit within 45 ms, then smooth.
-    let reach = secs(0.045, rate);
-    let sn: Vec<f64> = beats
-        .iter()
-        .map(|&b| {
-            let mut bd = reach;
-            let mut bt: Option<f64> = None;
-            for c in &st {
-                let d = libm::fabs(c.t - b);
-                if c.s > 0.25 && d < bd {
-                    bd = d;
-                    bt = Some(c.t);
-                }
-            }
-            match bt {
-                Some(h) => b + 0.85 * (h - b),
-                None => b,
-            }
-        })
-        .collect();
-    let len = sn.len();
-    let mut sm: Vec<f64> = Vec::with_capacity(len);
-    for i in 0..len {
-        let v = if i < 2 || i + 3 > len {
-            if i > 0 && i + 1 < len {
-                (sn[i - 1] + 2.0 * sn[i] + sn[i + 1]) / 4.0
-            } else {
-                sn[i]
-            }
-        } else {
-            (-3.0 * sn[i - 2] + 12.0 * sn[i - 1] + 17.0 * sn[i] + 12.0 * sn[i + 1] - 3.0 * sn[i + 2]) / 35.0
-        };
-        sm.push(v);
-    }
-    // The first beat is held on the first hit (p. 25, step 6).
-    sm[0] = beats[0];
+    let len = sm.len();
 
     // Step 7: doubts, up to 0.3 s before the channel's sound ends (the coasting tail after the
     // band stops is not a doubt).
     let end = audible_end(l, r, rate) as f64 - secs(0.3, rate);
-    let moved = secs(0.022, rate);
     let mut doubt = Vec::new();
     for i in 0..len {
-        if (conf[i] < 0.3 || libm::fabs(sm[i] - raw[i]) > moved) && sm[i] < end {
+        if conf[i] < 0.3 && sm[i] < end {
             doubt.push(i);
         }
     }

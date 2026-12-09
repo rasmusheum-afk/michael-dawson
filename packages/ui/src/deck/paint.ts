@@ -139,15 +139,17 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   const beatText = g.measureText(`${lastBar}.4`).width + 10;
   for (const l of lines) {
     const x = xOf(p, v, l.t);
-    if (l.kind === "bar" && (l.bar - 1) % every !== 0) continue;
+    if (l.kind === "bar" && (((l.bar - 1) % every) + every) % every !== 0) continue;
     if (l.kind === "bar") {
       g.fillStyle = c.text;
       g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
-      g.fillText(String(l.bar), x + 3, RULER_H / 2);
+      // Bars before bar 1 (the pre-roll) read 0, −1, −2…, dimmer.
+      if (l.bar < 1) g.fillStyle = c.text3;
+      g.fillText(l.bar < 0 ? `−${-l.bar}` : String(l.bar), x + 3, RULER_H / 2);
       g.font = "11px ui-monospace, 'DM Mono', monospace";
     } else if (l.kind === "beat" && beatPx >= beatText) {
       g.fillStyle = c.text3;
-      g.fillText(`${l.bar}.${l.beat}`, x + 3, RULER_H / 2);
+      g.fillText(`${l.bar < 0 ? `−${-l.bar}` : l.bar}.${l.beat}`, x + 3, RULER_H / 2);
     }
   }
   // The tempo lane (p. 25): a tick on every beat of a grid that follows the music, amber "?"
@@ -178,7 +180,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     }
   }
   g.fillStyle = c.text3;
-  g.fillText(followed ? `${p.grid.follows ? `follows ${p.grid.follows}` : "grid set by hand"} · ${Math.round(tempoAt(p, v.playhead))} bpm${p.grid.swing > 0.5 ? ` · swing ${(p.grid.swing * 100).toFixed(1)}%` : ""}` : "fixed grid · 100 bpm", 6, RULER_H + TEMPO_H / 2 - 4);
+  // What the grid follows and its tempo are typed in the grid readout over this lane.
 
   // Pointing at a member of a set outlines its mates in blue (p. 33).
   const hoverClip = "clip" in d.hover && typeof d.hover.clip === "string" ? d.hover.clip : null;

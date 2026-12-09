@@ -55,10 +55,10 @@ test("Smart-rider finds the clicks and the loud phrase; N, Return and Delete pin
   await win.getByTestId("rider-chip-click").click();
   await win.getByTestId("rider-events").focus();
   await page.keyboard.press("n");
-  await expect(win.getByRole("option", { selected: true })).toContainText("0:01.10");
+  await expect(win.getByRole("option", { selected: true })).toContainText("0:05.90");
   await page.keyboard.press("Enter");
   expect(await pins(page)).toBe(1);
-  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Accept ride · Click at 0:01.10 · Smart-rider · Vox");
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Accept ride · Click at 0:05.90 · Smart-rider · Vox");
   await expect(win.getByRole("option", { selected: true })).toContainText("pinned");
   // N to the second, Delete dismisses it (pinned flat).
   await page.keyboard.press("n");

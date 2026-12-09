@@ -3,7 +3,7 @@
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
-import { STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid } from "./grid.ts";
+import { GRID_BPM_MAX, GRID_BPM_MIN, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type Meter } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
@@ -458,7 +458,25 @@ function grid(v: unknown): Grid {
     doubt: indices(o.doubt, "Doubtful beats"),
     conf: arr(o.conf, "Confidences").map((c) => num(c, "A confidence")),
     pins: indices(o.pins, "Pinned beats"),
+    ...(o.bpm === undefined ? {} : { bpm: checked(num(o.bpm, "The tempo"), (x) => x >= GRID_BPM_MIN && x <= GRID_BPM_MAX, `The tempo must be ${GRID_BPM_MIN} to ${GRID_BPM_MAX} bpm.`) }),
+    ...(o.meter === undefined ? {} : { meter: meter(o.meter) }),
+    ...(o.bar1 === undefined ? {} : { bar1: int(o.bar1, "Bar 1") }),
+    ...(o.origin === undefined ? {} : { origin: int(o.origin, "The grid's origin") }),
+    ...(o.key === undefined ? {} : { key: o.key === null ? null : str(o.key, "The key") }),
   };
+}
+
+function checked(x: number, ok: (x: number) => boolean, why: string): number {
+  if (!ok(x)) throw new Bad(why);
+  return x;
+}
+
+function meter(v: unknown): Meter {
+  const o = obj(v, "The metre");
+  const beats = int(o.beats, "Beats in a bar");
+  const unit = int(o.unit, "The beat's note");
+  if (beats < 1 || beats > METER_BEATS_MAX || (unit !== 2 && unit !== 4 && unit !== 8)) throw new Bad(`The metre ${beats}/${unit} is not one the grid takes.`);
+  return { beats, unit };
 }
 
 /** Format 1 → 2: strips gain Utility, modules, sends and lanes; the project gains auxes. */
@@ -509,6 +527,12 @@ function from5(o: Obj): Obj {
     return { ...x, clips: arr(x.clips, "Clips").map(fx), takes: arr(x.takes, "Takes").map(fx) };
   };
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
+}
+
+/** Format 20 lets the grid hold a typed tempo, a metre, where bar 1 starts and the key. An older
+ *  grid keeps bar 1 at its first beat, as it was shown. */
+function from19(o: Obj): Obj {
+  return { ...o, format: 20 };
 }
 
 /** Format 19 adds Reverse on clips and sets; an older file has none. */
@@ -578,7 +602,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

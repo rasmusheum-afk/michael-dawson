@@ -65,3 +65,12 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-opening { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; justify-items: center; gap: 22px; pointer-events: none; transition: opacity 0.4s ease; }
 .md-opening[data-phase="fading"] { opacity: 0; }
 .md-opening-name { color: #fff; font-family: "Didot", "Bodoni 72", "Bodoni MT", "Iowan Old Style", "Libre Caslon Text", Georgia, "Times New Roman", serif; font-weight: 500; font-stretch: condensed; font-size: 34px; letter-spacing: 0.04em; transform: scaleX(0.84); }
+
+/* The grid readout in the tempo lane: small fields that read as text until touched. */
+.md-grid-info { background: color-mix(in srgb, var(--md-bg) 92%, transparent); border-radius: 9px; padding: 0 6px; }
+.md-grid-sep { width: 1px; height: 10px; background: var(--md-line); margin: 0 2px; }
+.md-grid-num { font: 11px var(--md-mono); color: var(--md-text); background: transparent; border: 1px solid transparent; border-radius: 4px; height: 16px; padding: 0 2px; }
+.md-grid-num:hover, .md-grid-num:focus { border-color: var(--md-outline); background: var(--md-surface-1); outline: none; }
+.md-grid-num:focus-visible { box-shadow: 0 0 0 2px var(--md-blue); }
+select.md-grid-num { height: 18px; }
+select.md-grid-num option { background: var(--md-surface-1); }

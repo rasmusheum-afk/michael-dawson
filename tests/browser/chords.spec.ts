@@ -1,3 +1,4 @@
+import { BAR1, setPlayhead, timeX } from "./support/deck.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { monoWav } from "./support/wav.ts";
 
@@ -36,14 +37,14 @@ test("type chords on the lane, retype and remove one, each one step; a MIDI file
   await page.getByTestId("chords-toggle").click();
   await expect(page.getByTestId("chord-lane")).toBeVisible();
   await expect(page.getByTestId("chords-toggle")).toHaveAttribute("aria-pressed", "true");
-  // Click near the start of the lane and type four chords.
+  // Click just after bar 1 on the lane (after the two pre-roll bars) and type four chords.
   const lane = (await page.getByRole("group", { name: /Chord lane/ }).boundingBox())!;
-  await page.mouse.click(lane.x + 5, lane.y + lane.height / 2);
+  await page.mouse.click(lane.x + (await timeX(page, BAR1)) + 5, lane.y + lane.height / 2);
   await page.getByTestId("chord-input").fill("C Am | F G7");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "F", "G7"]);
   expect((await state(page)).undo).toBe("Type chords · C Am | F G7");
-  expect((await state(page)).starts[0]).toBe(0);
+  expect((await state(page)).starts[0]).toBe(BAR1);
   await expect(page.getByTestId("chord-1")).toHaveAccessibleName(/^Chord Am, bar 2.*: A C E$/);
   // A chord that does not read is refused in words and nothing changes.
   await page.getByTestId("chord-type").click();
@@ -75,12 +76,12 @@ test("type chords on the lane, retype and remove one, each one step; a MIDI file
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am9", "F", "G7"]);
 
-  // A MIDI file replaces the lane, one step, from the song's start with its own tempo.
+  // A MIDI file replaces the lane, one step, from bar 1 with its own tempo.
   await page.getByTestId("import-input").setInputFiles([{ name: "Changes.mid", mimeType: "audio/midi", buffer: midi() }]);
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am7", "G7"]);
   expect((await state(page)).undo).toBe("Import chords · Changes.mid");
   await expect(page.getByTestId("status")).toHaveText("3 chords from Changes.mid, in place of the 4 on the lane. ⌘Z undoes.");
-  expect((await state(page)).starts).toEqual([0, 96_000, 192_000]);
+  expect((await state(page)).starts).toEqual([BAR1, BAR1 + 96_000, BAR1 + 192_000]);
   // Not a MIDI file: refused in words.
   await page.getByTestId("import-input").setInputFiles([{ name: "Broken.mid", mimeType: "audio/midi", buffer: Buffer.from("not midi at all") }]);
   await expect(page.getByTestId("status")).toHaveText("This is not a MIDI file this app reads: it has no MIDI header.");
@@ -99,6 +100,7 @@ test("Pitch on Chords follows the chord lane", async ({ page }) => {
   await page.getByTestId("import-input").setInputFiles([{ name: "Voice.wav", mimeType: "audio/wav", buffer: monoWav(x, RATE) }]);
   await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]?.clips[0]?.id ?? "")).not.toBe("");
   await page.getByTestId("chords-toggle").click();
+  await setPlayhead(page, BAR1); // the clip's bar, after the pre-roll
   await page.getByTestId("chord-type").click();
   await page.getByTestId("chord-input").fill("C");
   await page.keyboard.press("Enter");

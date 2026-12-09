@@ -1,7 +1,7 @@
 // Deck geometry (draft pp. 16–19; docs/spec/rooms/deck.md). Every y comes from rowH and rowY;
 // no code counts rows by multiplication. Time maps to x with X(t) = (t − t0) × pps, here with t
 // in samples: x = (t − t0) / rate × pps.
-import { barAndBeat, beatAt, beatTime, eighthLine, projectLength, subdivisions, type Project, type Timed } from "@md/project";
+import { barAndBeat, barName, barOfBeat, beatAt, beatTime, eighthLine, projectLength, subdivisions, type Project, type Timed } from "@md/project";
 
 export const RULER_H = 24;
 export const TEMPO_H = 34;
@@ -12,7 +12,7 @@ export const ROW_MAX = 420;
 export const COLUMN_W = 118;
 export const MAX_PPS = 900;
 export const CLIP_INSET = 3;
-/** The default grid until Follow the music (Phase 4): 100 bpm in 4/4 (p. 23, bpm0 and ts). */
+/** The default grid until Grid to beat (Phase 4): 100 bpm in 4/4 (p. 23, bpm0 and ts). */
 export const DEFAULT_BPM = 100;
 export const BEATS_PER_BAR = 4;
 
@@ -105,8 +105,8 @@ export function gridLines(p: Timed, pps: number, from: number, to: number): Grid
   const k0 = Math.floor(beatAt(p, Math.max(0, from)));
   for (let k = k0; ; k++) {
     if (beatTime(p, k) > to) break;
-    const inBar = ((k % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
-    const bar = Math.floor(k / BEATS_PER_BAR) + 1;
+    const { bar, beat } = barOfBeat(p, k);
+    const inBar = beat - 1;
     for (let j = 0; j < fr.length; j++) {
       const t = Math.round(beatTime(p, k + fr[j]!));
       if (t < 0 || t < from || t > to) continue;
@@ -125,7 +125,7 @@ export function snapToEighth(p: Timed, t: number): number {
 /** "2.3 · 3.60 s": bar.beat (with + past the beat) and seconds, for the time readout (p. 15). */
 export function timeLabel(p: Timed, t: number): string {
   const { bar, beat, past } = barAndBeat(p, t);
-  return `${bar}.${beat}${past ? "+" : ""} · ${(t / p.rate).toFixed(2)} s`;
+  return `${barName(bar)}.${beat}${past ? "+" : ""} · ${(t / p.rate).toFixed(2)} s`;
 }
 
 /** pps that fits the whole session in `width` pixels, within the allowed range. */

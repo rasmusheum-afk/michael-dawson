@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { BAR1 } from "./support/deck.ts";
 import { hitsWav } from "./support/wav.ts";
 
 // Phase 4, Snap and Quantize (docs/spec/rooms/deck.md; draft pp. 25–26), with real key events.
@@ -18,7 +19,7 @@ async function load(page: Page, starts: number[], seconds = 3) {
 }
 
 test("hold G shows where the hit lands, releasing snaps the hit (not the edge) onto the line, one step", async ({ page }) => {
-  // The first hit is 0.12 s into the file: the clip at 0 has its hit 0.12 s late of bar 1.
+  // The first hit is 0.12 s into the file: the clip on bar 1 has its hit 0.12 s late of bar 1.
   await load(page, [0.12, 1.0]);
   const [c] = (await session(page)).clips;
   await page.evaluate((id) => {
@@ -35,14 +36,14 @@ test("hold G shows where the hit lands, releasing snaps the hit (not the edge) o
   await page.keyboard.down("Alt");
   await page.keyboard.down("g");
   await expect(page.getByTestId("status")).toHaveText(/^Snap later to 1\.1: \+18\d ms\. Release G to apply, Esc cancels\.$/);
-  expect((await session(page)).clips[0]!.start).toBe(0);
+  expect((await session(page)).clips[0]!.start).toBe(BAR1);
   await page.keyboard.up("g");
   await page.keyboard.up("Alt");
   const after = await session(page);
   expect(after.undo).toBe("Snap · Stabs");
   // The hit (about 0.12 s into the audio) now sits on 14 400, within a millisecond.
   const hitAt = after.clips[0]!.start + Math.round(0.12 * 48_000);
-  expect(Math.abs(hitAt - 14_400)).toBeLessThanOrEqual(48);
+  expect(Math.abs(hitAt - (BAR1 + 14_400))).toBeLessThanOrEqual(48);
   // Snapping again says it is already there, and makes no step.
   await page.keyboard.press("g");
   await expect(page.getByTestId("status")).toHaveText("Stabs's hit is already on the line.");
@@ -64,7 +65,7 @@ test("Q cuts the clip into its notes in the gaps, moves each onto the grid, and 
   expect(sets).toEqual([{ id: expect.any(String), name: "Stabs", tier: 2, ids: clips.map((x) => x.id), effects: [] }]);
   // Each note's hit is on its eighth within a millisecond; nothing was stretched.
   const hits = [1.18, 1.76, 2.425].map((t) => Math.round(t * 48_000));
-  const lines = [57_600, 86_400, 115_200];
+  const lines = [57_600, 86_400, 115_200].map((l) => BAR1 + l);
   clips.forEach((x, k) => {
     const at = x.start + (hits[k]! - x.sourceStart);
     expect(Math.abs(at - lines[k]!), `note ${k + 1}`).toBeLessThanOrEqual(48);

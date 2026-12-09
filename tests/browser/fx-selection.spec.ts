@@ -1,3 +1,4 @@
+import { clipX } from "./support/deck.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { monoWav } from "./support/wav.ts";
 
@@ -6,7 +7,7 @@ import { monoWav } from "./support/wav.ts";
 // the processed audio; the original stays as a take; several clips become a set first.
 
 type M = { kind: string };
-type C = { id: string; start: number; length: number; effects: M[]; original?: boolean };
+type C = { id: string; start: number; length: number; sourceStart: number; effects: M[]; original?: boolean };
 type S = { mdSession: { project: { sets: { id: string; ids: string[]; effects: M[]; original?: boolean }[]; tracks: { clips: C[] }[] }; view: { tier: number; selectedClips: string[] }; setView(v: unknown): void; history: { undoLabel: string | null }; peaks: Map<string, unknown>; fxHost: string | null } };
 const R = 48_000;
 
@@ -36,16 +37,16 @@ test("F on an area inside one clip cuts it out; + Reverse renders into it; the o
   const box = (await canvas.boundingBox())!;
   // Highlight the middle of Gtr's clip by dragging across its upper half (the area zone).
   const y = box.y + 58 + 14;
-  await page.mouse.move(box.x + box.width * 0.1, y);
+  await page.mouse.move(box.x + (await clipX(page, 0, 0.2)), y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.3, y, { steps: 6 });
+  await page.mouse.move(box.x + (await clipX(page, 0, 0.6)), y, { steps: 6 });
   await page.mouse.up();
   await page.keyboard.press("f");
   await expect(page.getByTestId("fx-card")).toBeVisible();
   expect(await undo(page)).toBe("Cut for FX");
   const cs = await clips(page);
   expect(cs.length).toBe(3);
-  const mid = cs.find((c) => c.start > 0 && c.start + c.length < R * 2)!;
+  const mid = cs.find((c) => c.sourceStart > 0 && c.sourceStart + c.length < R * 2)!;
   expect(await page.evaluate(() => (window as unknown as S).mdSession.fxHost)).toBe(mid.id);
 
   await page.getByTestId("fx-add-reverse").click();

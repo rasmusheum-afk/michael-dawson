@@ -158,3 +158,11 @@ export function projectLength(p: Project): number {
   for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) end = Math.max(end, c.start + c.length);
   return end;
 }
+
+/** The first sample any clip reaches; 0 with no clips. The whole-project export starts here, so
+ *  the empty pre-roll before bar 1 is not written as silence (owner's notes, 2026-12-09). */
+export function projectStart(p: Project): number {
+  let start = Infinity;
+  for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) start = Math.min(start, c.start);
+  return start === Infinity ? 0 : start;
+}

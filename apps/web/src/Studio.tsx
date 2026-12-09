@@ -520,6 +520,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           click={s.click}
           tapping={s.tapping}
           onTapping={(a) => (a === "virtual" ? s.virtualTaps() : s.cancelTapping())}
+          onGridEdit={(c) => s.gridEdit(c)}
           onGrid={(a) => {
             if (a === "follow" || a === "follow-selected") s.followMusic(a === "follow-selected");
             else if (a === "doubt") s.nextDoubt();

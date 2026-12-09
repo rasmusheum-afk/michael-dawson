@@ -1,3 +1,4 @@
+import { clipX } from "./support/deck.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { sineWav } from "./support/wav.ts";
 
@@ -37,11 +38,12 @@ test("H shows what the pointer is on, by zone on the timeline, and never covers 
   const box = (await canvas.boundingBox())!;
   const rowTop = await page.getByTestId("channel-0").boundingBox();
   const y0 = rowTop!.y + rowTop!.height * 0.75;
-  await page.mouse.move(box.x + 200, y0);
+  const cx = await clipX(page, 0, 0.5); // the clip sits on bar 1, after the pre-roll
+  await page.mouse.move(box.x + cx, y0);
   await expect(card.getByRole("heading")).toHaveText("Lower half of a clip");
-  await page.mouse.move(box.x + 200, rowTop!.y + rowTop!.height * 0.25);
+  await page.mouse.move(box.x + cx, rowTop!.y + rowTop!.height * 0.25);
   await expect(card.getByRole("heading")).toHaveText("Upper half of a clip");
-  await page.mouse.move(box.x + 200, box.y + 8);
+  await page.mouse.move(box.x + cx, box.y + 8);
   await expect(card.getByRole("heading")).toHaveText("Ruler and tempo lane");
   // Pointing changes nothing.
   expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { entries: unknown[] } } }).mdSession.history.entries.length)).toBe(1);

@@ -141,7 +141,8 @@ describe("importing a file as a take (owner, Phase 4 notes)", () => {
     p = a.ok ? a.project : p;
     const t = addTrack(p, "Vox");
     p = t.ok ? t.project : p;
-    const c = placeClip(p, p.tracks[0]!.id, a.ok ? a.id! : "", 0);
+    // The original sits on bar 1 after the pre-roll: the take lines up with it there.
+    const c = placeClip(p, p.tracks[0]!.id, a.ok ? a.id! : "", 230_400);
     p = c.ok ? c.project : p;
     const b = addSource(p, { name: "Vox 2", fingerprint: "b", length: 96_000 as never, channels: 1 });
     p = b.ok ? b.project : p;
@@ -150,8 +151,9 @@ describe("importing a file as a take (owner, Phase 4 notes)", () => {
     expect(j.project.tracks[0]!.family).toBe(p.tracks[0]!.id);
     expect(j.project.tracks[0]!.takes).toEqual([]);
     expect(joinFamily(j.project, 0, b.ok ? b.id! : "")).toEqual({ ok: false, reason: "Vox 2 is already one of Vox's takes." });
-    const s = stepTake(j.project, 0, 0, 48_000, 1);
+    expect(j.project.pool.at(-1)!.origin).toBe(230_400);
+    const s = stepTake(j.project, 0, 230_400, 230_400 + 48_000, 1);
     if (!s.edit.ok) throw new Error(s.edit.reason);
-    expect(s.edit.project.tracks[0]!.takes[0]).toMatchObject({ source: b.ok ? b.id : "", start: 0, length: 48_000 });
+    expect(s.edit.project.tracks[0]!.takes[0]).toMatchObject({ source: b.ok ? b.id : "", start: 230_400, sourceStart: 0, length: 48_000 });
   });
 });

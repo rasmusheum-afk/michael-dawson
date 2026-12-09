@@ -59,7 +59,7 @@ test("the pan rides a lane: arm with A, ride while playing, keep with Return; it
   await page.getByRole("button", { name: "Close Pan+" }).click();
   await page.evaluate(() => {
     const x = (window as unknown as { mdSession: { view: object; setView(v: object): void } }).mdSession;
-    x.setView({ ...x.view, playhead: 0 });
+    x.setView({ ...x.view, playhead: 230_400 }); // bar 1, where the ride began
   });
   await expect(page.getByRole("button", { name: /^Pan\+, centre, automated, armed, Tone/ })).toHaveClass(/md-automated/);
   await page.getByRole("button", { name: "Play" }).click();
