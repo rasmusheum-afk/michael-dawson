@@ -109,10 +109,25 @@ Read at the start of every session; update at the end. Keep it short.
   Chorus, the Spectral Attenuator and Delay, and the send host for Delay, are open (gaps.md).
   Build: `builds/michael-dawson-phase9.zip`.
 
+- Phase 10 (hardening): Opus export beside WAV (the browser's encoder, an Ogg file the app
+  writes); Settings with the cache size and Clear cache, and only the current render of each
+  part kept on the page and in the worker; the Library's role folders and module presets saved
+  to and loaded from `Presets/<Module>/`; recording from more than two inputs proved with a
+  four-input stand-in; a keyboard and screen-reader pass (every control named and reachable, ← →
+  pick clips on the timeline). Proofs: an Opus file decodes back to its length; 24 add, render
+  and undo cycles return renders to 0 bytes with memory and storage flat; a preset round trip as
+  one step that never overwrites; Inputs 3 + 4 record exactly those inputs; the accessibility tree
+  of every room, panel and window has no unnamed or unreachable control. Unit 351, e2e 126.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Impulses and References wait
+  for the modules that read them; AAC, MP3 and FLAC are not promised (gaps.md). Build:
+  `builds/michael-dawson-phase10.zip`.
+
 ## Next
-- Phase 10, hardening: Opus and the other export formats, Library roles, cache budgets, more
-  than two inputs, a keyboard and screen-reader pass, a long scripted session inside memory and
-  storage ceilings.
+- The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
+  and approvals, and whatever the owner's notes ask for.
+- Phase 10 leftovers (gaps.md): the Reverb's impulse engine reading `Impulses/`, reference tracks
+  from `References/` (Master EQ, Metering), a per-channel cache budget with eviction, renders kept
+  in OPFS between sessions, focus on drawn controls inside windows.
 - Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
   sends); Delta and A/B in Saturation and the Spectral Attenuator; the Chorus timeline lanes.
 - Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
@@ -124,6 +139,9 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
+  workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
+  reader (VoiceOver or NVDA).
 - Phase 9 check in docs/to-try.md: listen module by module (Saturation, Chorus, the Spectral
   Attenuator, Delay, tape stop and start, polarity, dither).
 - Phase 8 check in docs/to-try.md: judge Pitch and Bloom by ear; try the chord lane and a MIDI file.
