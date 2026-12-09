@@ -332,3 +332,9 @@
 .md-lib-foot { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--md-line); flex-wrap: wrap; }
 .md-lib-mark { color: var(--md-gold); margin-right: 4px; }
 .md-lib-row .md-lib-count { text-align: right; }
+
+/* The EQ's regions under the graph (the Graph EQ demo): click one to give it more room. */
+.md-eq-regions { display: flex; margin: 2px 0 8px; border-radius: 0 0 6px 6px; overflow: hidden; }
+.md-eq-region { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; border: 0; border-bottom: 3px solid var(--rc); background: color-mix(in srgb, var(--rc) 16%, transparent); color: var(--md-text-2); font: 600 10.5px var(--md-sans); padding: 3px 0; cursor: pointer; }
+.md-eq-region:hover { background: color-mix(in srgb, var(--rc) 28%, transparent); color: var(--md-text); }
+.md-eq-region[aria-pressed="true"] { background: color-mix(in srgb, var(--rc) 40%, transparent); color: var(--md-text); text-decoration: underline; }

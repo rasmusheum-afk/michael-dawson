@@ -490,6 +490,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
             presets={s.presets}
             riderView={s.riderView}
+            eqSpectrum={s.eqSpectrum}
             panView={s.panView}
             sendCompView={s.sendCompView}
             onMotion={s.onMotion}

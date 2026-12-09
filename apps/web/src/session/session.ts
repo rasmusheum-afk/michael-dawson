@@ -7,7 +7,7 @@ import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
 import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1274,6 +1274,41 @@ export class Session {
       rate: this.project.rate,
       reads: before.length ? MODULE_NAMES[before[before.length - 1]!.kind] : "the clips",
     };
+  };
+
+  /** A channel's long-term spectrum as its clips play, before its modules: the grey behind the
+   *  EQ's curve (the Graph EQ demo). Display only; kept until the channel's clips change. */
+  #eqSpectra = new Map<string, { key: string; v: EqSpectrum }>();
+  eqSpectrum = (stripId: string): EqSpectrum | null => {
+    const t = this.project.tracks.find((x) => x.id === stripId);
+    if (!t || (t.clips.length === 0 && t.takes.length === 0)) return null;
+    const key = `${this.peaksVersion}|${JSON.stringify([...t.clips, ...t.takes].map((c) => [c.id, c.source, c.start, c.length, c.sourceStart, c.gain]))}`;
+    const had = this.#eqSpectra.get(stripId);
+    if (had?.key === key) return had.v;
+    const from = projectStart(this.project);
+    const n = Math.max(0, projectLength(this.project) - from);
+    if (n < 4096) return null;
+    const r = renderTrack(this.engine, this.project, t, this.audio, from, n);
+    const ROWS = 240;
+    const COLS = 96;
+    let bytes: Uint8Array;
+    try {
+      bytes = this.engine.noiseSpectrogram(r.stereo ? [r.l, r.r] : [r.l], this.project.rate, COLS, ROWS, 20, 20_000);
+    } catch {
+      return null;
+    } finally {
+      freeTrack(this.engine, r);
+    }
+    // Each row's mean power over the song, back in dB (bytes are −120..0 dB as 0..255).
+    const db = new Float32Array(ROWS);
+    for (let row = 0; row < ROWS; row++) {
+      let sum = 0;
+      for (let c = 0; c < COLS; c++) sum += 10 ** (((bytes[row * COLS + c]! / 255) * 120 - 120) / 10);
+      db[row] = 10 * Math.log10(sum / COLS + 1e-12);
+    }
+    const v: EqSpectrum = { fmin: 20, fmax: 20_000, db };
+    this.#eqSpectra.set(stripId, { key, v });
+    return v;
   };
 
   /** Move the playhead (the Reading and the events list); playing goes on from there. */

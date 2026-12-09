@@ -9,6 +9,7 @@ import {
   type BandKind, type EqBand, type EqModule, type EqPlace, type EqSweep,
 } from "@md/project";
 import type { WinProps } from "./windows.tsx";
+import type { EqSpectrum } from "./Desk.tsx";
 import { NumberField, paintSetup } from "./windows.tsx";
 import { rove } from "./BloomBody.tsx";
 import { bandDb, fmtDb } from "./taper.ts";
@@ -22,6 +23,59 @@ const EDGES = [EQ_MIN_HZ, 60, 250, 500, 2_000, 4_000, 6_000, 12_000, EQ_MAX_HZ] 
 const ROOM = 0.6;
 
 const PLACES: readonly EqPlace[] = ["stereo", "mid", "side", "left", "right"];
+/** The graph's dB ranges (the demo's ±6 to ±36). */
+const RANGES = [6, 12, 18, 36] as const;
+/** Each region's colour in the strip under the graph, low to high, as the demo's. */
+const REGION_COLOUR = ["--md-red", "--md-orange", "--md-amber", "--md-green", "--md-teal", "--md-blue", "--md-purple", "--md-pink"] as const;
+const NOTE = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"] as const;
+
+/** A frequency's nearest note, such as "D♯7". */
+export function noteOf(f: number): string {
+  const m = Math.round(69 + 12 * Math.log2(f / 440));
+  return `${NOTE[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+}
+
+/** How far a row stands out from the third of an octave around it, in dB (its own row and the
+ *  next on each side left out of the surroundings). */
+function prominence(s: EqSpectrum, row: number): number {
+  const n = s.db.length;
+  const per = n / Math.log2(s.fmax / s.fmin);
+  const half = Math.max(3, Math.round(per / 3));
+  let sum = 0;
+  let k = 0;
+  for (let r = row - half; r <= row + half; r++) {
+    if (r < 0 || r >= n || Math.abs(r - row) <= 1) continue;
+    sum += s.db[r]!;
+    k++;
+  }
+  return k ? s.db[row]! - sum / k : 0;
+}
+
+const rowOf = (s: EqSpectrum, f: number) => Math.min(s.db.length - 1, Math.max(0, Math.floor((Math.log(f / s.fmin) / Math.log(s.fmax / s.fmin)) * s.db.length)));
+const freqOf = (s: EqSpectrum, row: number) => s.fmin * (s.fmax / s.fmin) ** ((row + 0.5) / s.db.length);
+
+/** The resonances the Sweep's ‹ Peak and Peak › step to: rows louder than both neighbours, within
+ *  40 dB of the loudest row, that stand out by 3 dB or more from their surroundings, low to high. */
+export function peaksOf(s: EqSpectrum): { freq: number; db: number }[] {
+  const out: { freq: number; db: number }[] = [];
+  let top = -Infinity;
+  for (const d of s.db) top = Math.max(top, d);
+  for (let r = 1; r < s.db.length - 1; r++) {
+    if (s.db[r]! < s.db[r - 1]! || s.db[r]! < s.db[r + 1]! || s.db[r]! < top - 40) continue;
+    const d = prominence(s, r);
+    if (d >= 3) out.push({ freq: freqOf(s, r), db: d });
+  }
+  return out;
+}
+
+/** The Sweep's reading: "2.5 kHz D♯7 · stands out by +10.2 dB from its surroundings". */
+function standsOut(s: EqSpectrum, f: number): string {
+  const r = rowOf(s, f);
+  let best = r;
+  for (let k = r - 1; k <= r + 1; k++) if (k >= 0 && k < s.db.length && s.db[k]! > s.db[best]!) best = k;
+  const d = prominence(s, best);
+  return `${fmtHz(f)} ${noteOf(f)} · ${d >= 1 ? `stands out by ${fmtDb(d)} dB from its surroundings` : "nothing stands out here"}`;
+}
 const LETTER: Record<EqPlace, string> = { stereo: "", mid: "M", side: "S", left: "L", right: "R" };
 const PARTNER: Record<EqPlace, EqPlace> = { stereo: "stereo", mid: "side", side: "mid", left: "right", right: "left" };
 const VIEW_NAMES: Record<EqPlace, string> = { stereo: "All", mid: "Mid", side: "Side", left: "Left", right: "Right" };
@@ -57,8 +111,13 @@ export function EqBody(p: WinProps & { m: EqModule }) {
   const drag = useRef<{ i: number; sign: 1 | -1; fx: number; gy: number; x0: number; y0: number; moved: boolean } | null>(null);
   const wheelTimer = useRef(0);
   const bands = draft ?? p.m.bands;
-  const W = 420;
-  const H = 210;
+  // The Graph EQ demo's large graph, as wide as the screen allows (owner's notes, 2026-12-09).
+  // A clip's or set's EQ sits beside the FX card on the Deck, so it stays narrower.
+  const [W] = useState(() => Math.round(Math.min(p.host ? 420 : 860, Math.max(420, (typeof window === "undefined" ? 1440 : window.innerWidth) - 220))));
+  const H = p.host ? 200 : 300;
+  /** The graph's dB range (view only, like the demo's ±6 to ±36): never part of the recipe. */
+  const [range, setRange] = useState<number>(EQ_MAX_DB);
+  const spectrum = p.aux || p.host ? null : p.eqSpectrum?.(t.id) ?? null;
 
   // The frequency axis: log, with one region given ROOM of the width when asked (chat p. 110).
   const span = (k: number) => Math.log(EDGES[k + 1]! / EDGES[k]!);
@@ -83,8 +142,8 @@ export function EqBody(p: WinProps & { m: EqModule }) {
     }
     return EQ_MAX_HZ;
   };
-  const gy = (db: number) => H / 2 - (db / EQ_MAX_DB) * (H / 2 - 8);
-  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 8)) * EQ_MAX_DB;
+  const gy = (db: number) => H / 2 - (db / range) * (H / 2 - 8);
+  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 8)) * range;
   const images: EqPlace[] = (() => {
     const out: EqPlace[] = [];
     if (bands.some((b) => b.place === "mid" || b.place === "side")) out.push("mid", "side");
@@ -98,7 +157,8 @@ export function EqBody(p: WinProps & { m: EqModule }) {
   }, 0);
   const sweep = p.eqSweep && p.eqSweep.strip === t.id && p.eqSweep.module === p.m.id ? p.eqSweep : null;
   const canSweep = !!p.onEqSweep && !p.host;
-  const dotY = (b: EqBand, sign: 1 | -1) => (hasGain(b) ? gy(b.gainDb * sign) : gy(0));
+  const dotY = (b: EqBand, sign: 1 | -1) => Math.min(H - 6, Math.max(6, hasGain(b) ? gy(b.gainDb * sign) : gy(0)));
+  const peaks = spectrum ? peaksOf(spectrum) : [];
   const label = (b: EqBand) => `${KINDS.find((k) => k[0] === b.kind)?.[1]} at ${fmtHz(b.freq)}${hasGain(b) ? `, ${fmtDb(b.gainDb)} dB` : ""}, Q ${b.q.toFixed(2)}${placeOf(b) === "stereo" ? "" : `, ${placeName(b)}`}${b.dynamic ? `, dynamic: ${b.dynamic.dir} than ${b.dynamic.thresholdDb} dB moves ${fmtDb(b.dynamic.rangeDb)} dB` : ""}`;
 
   useEffect(() => {
@@ -106,23 +166,55 @@ export function EqBody(p: WinProps & { m: EqModule }) {
     const s = c && paintSetup(c);
     if (!s) return;
     const { g, v } = s;
+    // The song's spectrum before the EQ, in grey behind everything (the demo): its loudest row
+    // sits a little above 0 dB on the graph and 60 dB below it at the bottom.
+    if (spectrum) {
+      const n = spectrum.db.length;
+      let top = -Infinity;
+      for (const d of spectrum.db) top = Math.max(top, d);
+      const y0 = gy(range * 0.55);
+      g.beginPath();
+      g.moveTo(0, H);
+      for (let row = 0; row < n; row++) {
+        const f = spectrum.fmin * (spectrum.fmax / spectrum.fmin) ** ((row + 0.5) / n);
+        g.lineTo(lx(f), Math.min(H, y0 + ((top - spectrum.db[row]!) / 60) * (H - y0)));
+      }
+      g.lineTo(W, H);
+      g.closePath();
+      g.fillStyle = v("--md-text-3");
+      g.globalAlpha = 0.24;
+      g.fill();
+      g.globalAlpha = 1;
+    }
     g.strokeStyle = v("--md-line");
     g.lineWidth = 1;
-    for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+    for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) {
+      g.globalAlpha = [20, 100, 1000, 10000].includes(f) ? 1 : 0.45;
       g.beginPath();
       g.moveTo(Math.round(lx(f)) + 0.5, 0);
       g.lineTo(Math.round(lx(f)) + 0.5, H);
       g.stroke();
     }
-    for (const d of [-12, -6, 0, 6, 12]) {
+    const step = range <= 6 ? 2 : range <= 12 ? 4 : range <= 18 ? 6 : 12;
+    for (let d = -range; d <= range; d += step) {
+      g.globalAlpha = d === 0 ? 1 : 0.6;
       g.beginPath();
-      g.moveTo(0, gy(d) + 0.5);
-      g.lineTo(W, gy(d) + 0.5);
+      g.moveTo(0, Math.round(gy(d)) + 0.5);
+      g.lineTo(W, Math.round(gy(d)) + 0.5);
       g.stroke();
     }
+    g.globalAlpha = 1;
     g.fillStyle = v("--md-text-3");
     g.font = `10px ${v("--md-mono")}`;
-    for (const [f, l] of [[100, "100"], [1000, "1k"], [10000, "10k"]] as const) g.fillText(l, lx(f) + 3, H - 4);
+    for (let d = -range + step; d < range; d += step) g.fillText(d > 0 ? `+${d}` : String(d), 4, gy(d) - 3);
+    let lastX = -99;
+    for (const [f, l] of [[20, "20"], [30, "30"], [50, "50"], [70, "70"], [100, "100"], [200, "200"], [300, "300"], [500, "500"], [700, "700"], [1000, "1k"], [2000, "2k"], [3000, "3k"], [5000, "5k"], [7000, "7k"], [10000, "10k"], [20000, "20k"]] as const) {
+      const x = lx(f);
+      const tw = g.measureText(l).width;
+      if (x - tw / 2 < lastX + 6 || x + tw / 2 > W) continue;
+      g.fillText(l, Math.max(2, x - tw / 2), H - 4);
+      lastX = x + tw / 2;
+    }
     if (room !== null) {
       // The region with room is named along the top, so the squeeze never reads as a scale.
       g.fillStyle = v("--md-blue");
@@ -173,7 +265,13 @@ export function EqBody(p: WinProps & { m: EqModule }) {
     const DASH: Record<EqPlace, number[]> = { stereo: [], mid: [], side: [6, 4], left: [12, 3], right: [2, 3] };
     const ends: { im: EqPlace; y: number; colour: string }[] = [];
     for (const im of images) {
-      g.strokeStyle = p.m.bypass ? v("--md-text-3") : im === "left" || im === "right" ? v("--md-teal") : v("--md-orange");
+      if (p.m.bypass) g.strokeStyle = v("--md-text-3");
+      else if (im === "stereo") {
+        // The demo's curve runs through the regions' colours, low to high.
+        const grad = g.createLinearGradient(0, 0, W, 0);
+        ["--md-red", "--md-orange", "--md-amber", "--md-green", "--md-teal", "--md-blue", "--md-purple"].forEach((c, k, all) => grad.addColorStop(k / (all.length - 1), v(c)));
+        g.strokeStyle = grad;
+      } else g.strokeStyle = im === "left" || im === "right" ? v("--md-teal") : v("--md-orange");
       g.lineWidth = 2;
       g.setLineDash(p.m.bypass ? [4, 4] : DASH[im]);
       g.beginPath();
@@ -186,7 +284,7 @@ export function EqBody(p: WinProps & { m: EqModule }) {
       }
       g.stroke();
       g.setLineDash([]);
-      if (im !== "stereo") ends.push({ im, y: Math.min(H - 14, Math.max(10, last - 4)), colour: g.strokeStyle as string });
+      if (im !== "stereo") ends.push({ im, y: Math.min(H - 14, Math.max(10, last - 4)), colour: typeof g.strokeStyle === "string" ? g.strokeStyle : v("--md-orange") });
     }
     // The names at the right end, stacked at least 11 px apart so none hides another.
     ends.sort((a, b) => a.y - b.y);
@@ -402,6 +500,12 @@ export function EqBody(p: WinProps & { m: EqModule }) {
               onKeyDown={(e) => rove(e, all, i, setView)} onClick={() => setView(v)}>{VIEW_NAMES[v]}</button>
           ))}
         </span>
+        <span role="radiogroup" aria-label="Graph range" data-guide="eq-range" style={{ display: "inline-flex", gap: 2, marginLeft: "auto" }}>
+          {RANGES.map((r, i, all) => (
+            <button key={r} role="radio" aria-checked={range === r} tabIndex={range === r ? 0 : -1} className="md-wb" data-testid={`eq-range-${r}`}
+              onKeyDown={(e) => rove(e, all, i, setRange)} onClick={() => setRange(r)}>±{r}</button>
+          ))}
+        </span>
         <label>Room for{" "}
           <select data-testid="eq-room" data-guide="eq-room" value={room === null ? "" : String(room)} onChange={(e) => setRoom(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">Equal for all</option>
@@ -425,6 +529,14 @@ export function EqBody(p: WinProps & { m: EqModule }) {
         onWheel={wheel}
         onKeyDown={keys}
       />
+      <div className="md-eq-regions" role="group" aria-label="Room for a region: click one to give it more room" data-guide="eq-room" style={{ width: W }}>
+        {REGIONS.map((r, k) => (
+          <button key={r} className="md-eq-region" data-testid={`eq-region-${k}`} aria-pressed={room === k}
+            title={`${r}, ${fmtHz(EDGES[k]!)} to ${fmtHz(EDGES[k + 1]!)}: ${room === k ? "back to equal room" : "give it more room"}`}
+            style={{ width: widthOf(k) * W, ["--rc" as string]: `var(${REGION_COLOUR[k]})` }}
+            onClick={() => setRoom(room === k ? null : k)}>{widthOf(k) * W > 46 ? r : r.slice(0, 4)}</button>
+        ))}
+      </div>
       <div className="md-panel">
         {!b ? (
           <span className="md-hint" aria-live="polite">{bands.length === 0 ? `Double-click the graph, or press Return on it, to add a point${view === "stereo" ? "" : ` (a ${VIEW_NAMES[view]} pair)`}.` : "Drag a point to move it, scroll over it to change its width. Either dot of a pair moves both."}</span>
@@ -463,6 +575,13 @@ export function EqBody(p: WinProps & { m: EqModule }) {
               ))}
             </span>
           </div>
+          {spectrum && (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button className="md-wb" data-testid="eq-peak-prev" disabled={!sweep || !peaks.some((k) => k.freq < sw.freq * 0.995)} title="The nearest resonance below" onClick={() => { const k = [...peaks].reverse().find((x) => x.freq < sw.freq * 0.995); if (k) setSweep({ freq: Math.round(k.freq) }); }}>‹ Peak</button>
+              <button className="md-wb" data-testid="eq-peak-next" disabled={!sweep || !peaks.some((k) => k.freq > sw.freq * 1.005)} title="The nearest resonance above" onClick={() => { const k = peaks.find((x) => x.freq > sw.freq * 1.005); if (k) setSweep({ freq: Math.round(k.freq) }); }}>Peak ›</button>
+              <output data-testid="eq-sweep-reading" aria-live="polite" className="md-hint">{standsOut(spectrum, sw.freq)}</output>
+            </div>
+          )}
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ minWidth: 70 }}>{fmtHz(sw.freq)}</span>
             <input type="range" min={0} max={1000} step={1} value={sweepPos(sw.freq)} data-testid="eq-sweep-freq" style={{ flex: 1 }}

@@ -121,6 +121,14 @@ export interface NoiseAudition {
 
 /** What Smart-rider's window shows (pp. 68–69): its analysis state, the events (null until the
  *  analysis of the present input arrives), the ride the fader lane plays and the net change. */
+/** A channel's long-term spectrum before its modules, for the EQ's graph: power in dB per row,
+ *  rows on a log axis from fmin to fmax (row 0 lowest). Display only. */
+export interface EqSpectrum {
+  readonly fmin: number;
+  readonly fmax: number;
+  readonly db: Float32Array;
+}
+
 export interface RiderView {
   readonly state: RenderState;
   readonly events: readonly RideEvent[] | null;
@@ -227,6 +235,8 @@ export interface DeskProps {
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   riderView?(stripId: string): RiderView | null;
+  /** The channel's spectrum before its modules, behind the EQ's curve; null for an aux or master. */
+  eqSpectrum?(stripId: string): EqSpectrum | null;
   riderAudition?: RiderAudition;
   /** The EQ's Sweep (design chat p. 110): view state, heard while on. */
   eqSweep?: EqSweep;
