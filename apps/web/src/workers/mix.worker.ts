@@ -9,6 +9,7 @@ import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompK
 import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId } from "@md/project";
 import { wavFile } from "@md/audio";
+import { encodeOpus } from "./opus.ts";
 import type { LanePoint, OutFormat, Project, RideEvent } from "@md/project";
 
 export type MixRequest =
@@ -25,7 +26,7 @@ export type MixRequest =
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
   | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
-  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number }
+  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   | { readonly type: "cancel"; readonly id: number };
@@ -234,9 +235,9 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     const r = e.load(out.r);
     try {
       const inter = interleave(out.l, out.r);
-      const data = m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, r, m.bits, m.seed);
+      const file = m.format === "opus" ? await encodeOpus(out.l, out.r, m.project.rate) : wavFile(m.project.rate, 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, r, m.bits, m.seed));
       const result: ExportResult = {
-        file: wavFile(m.project.rate, 2, m.bits, data),
+        file,
         frames: out.l.length,
         lufs: e.integratedLoudness(l, r, m.project.rate),
         truePeak: Math.max(e.truePeak(l), e.truePeak(r)),

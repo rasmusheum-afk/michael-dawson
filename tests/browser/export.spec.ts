@@ -67,3 +67,31 @@ test("a cancelled export writes nothing; a 16-bit export is dithered PCM", async
   expect(bytes.readUInt16LE(34)).toBe(16);
   expect(bytes.length).toBe(44 + 60 * 48_000 * 2 * 2);
 });
+
+test("exports the Mix as Opus in an Ogg file that decodes to the rendered length and level", async ({ page }) => {
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(3, 440) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("button", { name: "Export" }).click();
+  const dlg = page.getByRole("dialog", { name: "Export" });
+  await dlg.getByLabel("Opus").check();
+  await expect(dlg.getByLabel("16-bit")).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Render" }).click();
+  await expect(page.getByTestId("export-readings")).toBeVisible({ timeout: 15_000 });
+  const [download] = await Promise.all([page.waitForEvent("download"), dlg.getByRole("button", { name: "Save…" }).click()]);
+  expect(download.suggestedFilename()).toBe("Mix.opus");
+  const bytes = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c));
+  expect(bytes.subarray(0, 4).toString()).toBe("OggS");
+  expect(bytes.subarray(28, 36).toString()).toBe("OpusHead");
+  // The browser's own decoder reads it back: 3 s long, the tone at about the rendered level.
+  const back = await page.evaluate(async (data) => {
+    const ctx = new OfflineAudioContext(2, 48_000, 48_000);
+    const buf = await ctx.decodeAudioData(new Uint8Array(data).buffer);
+    const x = buf.getChannelData(0);
+    let s = 0;
+    for (let i = 24_000; i < 120_000; i++) s += x[i]! * x[i]!;
+    return { length: buf.length, rate: buf.sampleRate, rms: Math.sqrt(s / 96_000) };
+  }, [...bytes]);
+  expect(Math.abs(back.length / back.rate - 3)).toBeLessThan(0.01);
+  expect(back.rms).toBeGreaterThan(0.05);
+  await expect(dlg.getByRole("status")).toHaveText("Saved Mix.opus through the browser's downloads.");
+});

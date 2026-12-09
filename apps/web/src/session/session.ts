@@ -25,6 +25,7 @@ import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/note
 export interface ExportState {
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
+  readonly format: "wav" | "opus";
   /** Rendering: how far, and when it started (for time left). */
   readonly job: { readonly id: number; readonly done: number; readonly total: number; readonly started: number } | null;
   readonly result: (ExportResult & { readonly range: string }) | null;
@@ -196,7 +197,7 @@ export class Session {
   }
 
   exportOpen = false;
-  exportState: ExportState = { range: "whole", bits: 24, job: null, result: null, note: "", saving: false };
+  exportState: ExportState = { range: "whole", bits: 24, format: "wav", job: null, result: null, note: "", saving: false };
 
   toggleExport(): void {
     this.exportOpen = !this.exportOpen;
@@ -204,7 +205,7 @@ export class Session {
     this.#changed();
   }
 
-  setExport(patch: Partial<Pick<ExportState, "range" | "bits">>): void {
+  setExport(patch: Partial<Pick<ExportState, "range" | "bits" | "format">>): void {
     // A new choice needs a new render: the old readings no longer apply.
     this.exportState = { ...this.exportState, ...patch, result: null, note: "" };
     this.#changed();
@@ -226,7 +227,7 @@ export class Session {
     this.exportState = { ...st, job: { id, done: 0, total: 1, started: performance.now() }, result: null, note: "" };
     const from = st.range === "selection" && a ? a.from : 0;
     const to = st.range === "selection" && a ? a.to : null;
-    this.#worker.postMessage({ type: "export", id, project: this.project, compensation: [...this.compFor(this.project)], from, to, bits: st.bits, seed: 1 } satisfies MixRequest);
+    this.#worker.postMessage({ type: "export", id, project: this.project, compensation: [...this.compFor(this.project)], from, to, bits: st.bits, seed: 1, format: st.format } satisfies MixRequest);
     this.#changed();
   }
 
@@ -256,8 +257,9 @@ export class Session {
   async saveExport(): Promise<void> {
     const res = this.exportState.result;
     if (!res) return;
-    const name = `Mix ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
-    const blob = new Blob([res.file], { type: "audio/wav" });
+    const opus = this.exportState.format === "opus";
+    const name = opus ? "Mix.opus" : `Mix ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
+    const blob = new Blob([res.file], { type: opus ? "audio/ogg" : "audio/wav" });
     const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
     this.exportState = { ...this.exportState, saving: true };
     this.#changed();
@@ -275,7 +277,7 @@ export class Session {
       }
       let startIn: FileSystemDirectoryHandle | "music" = "music";
       if (this.workspace?.kind === "folder") startIn = await this.workspace.root.getDirectoryHandle("Renders", { create: true }).catch(() => "music" as const);
-      const handle = await picker({ suggestedName: name, startIn, types: [{ description: "WAV audio", accept: { "audio/wav": [".wav"] } }] });
+      const handle = await picker({ suggestedName: name, startIn, types: [opus ? { description: "Opus audio", accept: { "audio/ogg": [".opus"] } } : { description: "WAV audio", accept: { "audio/wav": [".wav"] } }] });
       const w = await handle.createWritable();
       try {
         await w.write(blob);

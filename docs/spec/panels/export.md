@@ -1,6 +1,6 @@
 # Export panel
 
-**Status:** Phase 3, Mix WAV built: offline render in a worker with progress, time left and cancel; loudness and true peak before writing; the file's audio hash equals the render's; 16 and 24 bit are dithered (cargo, vitest `export.test.ts`, Playwright `export.spec.ts`). Stems, bundle and formats are later.
+**Status:** Phase 3, Mix WAV built: offline render in a worker with progress, time left and cancel; loudness and true peak before writing; the file's audio hash equals the render's; 16 and 24 bit are dithered (cargo, vitest `export.test.ts`, Playwright `export.spec.ts`). Phase 10: Opus through the browser's WebCodecs AudioEncoder, packed into Ogg Opus by the app (`packages/audio/src/ogg.ts`; Playwright `export.spec.ts` decodes it back to the rendered length). Stems, bundle and the other formats are later.
 **Sources:** draft p. 3; build prompt §11 ("One format and one Export"); revision plan, "One format, one export".
 
 ## Purpose
