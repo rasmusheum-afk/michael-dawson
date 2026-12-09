@@ -1,6 +1,6 @@
 # Delay (new)
 
-**Status:** Not started. Phase P9.
+**Status:** Built (version one) in Phase 9: rendered path on clips and sets. Proof: `cargo test -p modules delay`, `packages/graph/src/delay.test.ts` (first echo on the set sample, decay by the feedback at 44.1 and 48 kHz, ping-pong, Mix 0, a tempo note following a tempo-map change, two identical renders, refusals, the file), `tests/browser/delay.spec.ts`. Open items in `docs/spec/gaps.md`.
 **Sources:** draft: none (the draft has delay only inside Chorus and as Reverb pre-delay, pp. 61, 63); build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: none.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 
@@ -36,14 +36,14 @@ Filled in when the module is built; a card that runs long means the module is no
 | --- | --- |
 | Reads / Feeds | tempo map; after Chorus, before Reverb |
 | Context class | Tailed |
-| Runs on | Clip, set, channel and send |
+| Runs on | Clip and set (channel and send not yet) |
 | Controls and Detail | see Controls |
 | Context strip | to fill |
 | Lanes | every control |
-| Render behaviour | Rendered (to decide) path |
+| Render behaviour | Rendered path, tailed to −60 dB |
 | Format behaviour | to fill |
 | Library roles | Presets/ |
 | States | all four |
 | Keys and exceptions | none assigned |
-| Guide and tour | to fill |
+| Guide and tour | tile:delay, delay-mode, -mix, -view, -time, -feedback |
 | Demo versus build | see below |

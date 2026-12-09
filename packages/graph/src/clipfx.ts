@@ -4,7 +4,7 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
 export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | SpectralStats;
@@ -12,7 +12,7 @@ export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | Spe
 /** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
-import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type Track, SPECTRAL_SENSITIVITY } from "@md/project";
+import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -49,10 +49,11 @@ export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
 }
 
 /** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
-export function fxTail(engine: Engine, fx: readonly Module[], rate: number): number {
+export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: Project, at: number): number {
   let n = 0;
   for (const m of fx) {
-    if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
+    if (m.kind === "delay") n += engine.delayTail(rate, delayParams(m, p, at, rate));
+    else if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
     else if (m.kind === "bloom") n += engine.bloomTail(m.decayS, rate);
     else if (m.kind === "chorus") n += engine.chorusTail(rate, m);
   }
@@ -101,6 +102,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
     ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && m.sweep.syncBeats > 0) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round(CHORUS_KEY_REACH_S * p.rate)) } : {}) } : {}),
+    // Delay's tempo notes are resolved at the clip's start: the samples each side waits.
+    ...(fx.some((m) => m.kind === "delay") ? { dl: fx.flatMap((m) => (m.kind === "delay" ? [[delaySamples(m.left, p, at, p.rate), delaySamples(m.right, p, at, p.rate)]] : [])) } : {}),
     // Bloom reads the chords through its ring too: root, tones and extensions.
     ...(fx.some((m) => m.kind === "bloom") ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
   });
@@ -112,7 +115,7 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip)
   const pieces = clipPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
   const { from, end } = bounds(pieces);
-  return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate) };
+  return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate, p, from) };
 }
 
 /** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
@@ -247,6 +250,25 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         r = or;
         continue;
       }
+      if (m.kind === "delay") {
+        flush();
+        const dp = delayParams(m, p, from, p.rate);
+        const len = l.length + engine.delayTail(p.rate, dp);
+        const ol = engine.alloc(len);
+        const or = engine.alloc(len);
+        try {
+          engine.delayRender(r ? [l, r] : [l], p.rate, dp, [ol, or]);
+        } catch (e) {
+          engine.free(ol);
+          engine.free(or);
+          throw e;
+        }
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
       if (m.kind === "spectral") {
         // As long as the clip: the window is centred, so nothing comes late and nothing rings on.
         flush();
@@ -312,4 +334,18 @@ export function spectralParams(m: SpectralModule): SpectralParams {
     mix: m.mix,
     trimDb: m.trimDb,
   };
+}
+
+/** The samples one side of a Delay waits: its time in ms, or its tempo note at `at` on the tempo
+ *  map (so a tempo change moves it), held to 1 sample and to `DELAY_MAX_MS`. The limit is the same
+ *  expression as the engine's (`ceil(MAX_MS × rate / 1000)` in crates/modules/src/delay.rs). */
+export function delaySamples(t: DelayTime, p: Project | undefined, at: number, rate: number): number {
+  const most = Math.ceil((DELAY_MAX_MS * rate) / 1000);
+  const n = t.beats > 0 && p ? Math.round(beatTime(p, beatAt(p, at) + t.beats)) - at : Math.round((t.ms * rate) / 1000);
+  return Math.min(most, Math.max(1, n));
+}
+
+/** The project's Delay settings in engine units, resolved at `at`. */
+export function delayParams(m: DelayModule, p: Project | undefined, at: number, rate: number): DelayParams {
+  return { mode: m.mode, left: delaySamples(m.left, p, at, rate), right: delaySamples(m.right, p, at, rate), feedback: m.feedback, lowCutHz: m.lowCutHz, highCutHz: m.highCutHz, mix: m.mix };
 }

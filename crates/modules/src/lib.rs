@@ -15,6 +15,7 @@ pub mod reverb;
 pub mod rider;
 pub mod saturation;
 pub mod chorus;
+pub mod delay;
 pub mod spectral;
 pub mod sendcomp;
 pub mod test_node;

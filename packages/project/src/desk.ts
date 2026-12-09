@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
  *  auxes. */
@@ -35,7 +35,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay";
 }
 
 export function dbToGain(db: number): number {
@@ -217,6 +217,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
+  if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
   if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
@@ -419,6 +420,60 @@ export function setSpectral(p: Project, hostId: string, moduleId: string, patch:
     if (m.kind !== "spectral") return "That module is not the Spectral Attenuator.";
     const next = { ...m, ...patch };
     return checkSpectral(next) ?? next;
+  });
+}
+
+/** Delay's defaults (docs/spec/gaps.md: the sources give none): a quarter note each side, in
+ *  stereo, 35% feedback cut below 150 Hz and above 6 kHz, Mix 30%. */
+export const DELAY_DEFAULTS = {
+  mode: "stereo",
+  left: { ms: 500, beats: 1 },
+  right: { ms: 500, beats: 1 },
+  feedback: 0.35,
+  lowCutHz: 150,
+  highCutHz: 6_000,
+  mix: 0.3,
+} as const;
+
+/** Delay's tempo notes, in beats. */
+export const DELAY_NOTES = [
+  { name: "1/16", beats: 0.25 },
+  { name: "1/8 triplet", beats: 1 / 3 },
+  { name: "1/8", beats: 0.5 },
+  { name: "1/8 dotted", beats: 0.75 },
+  { name: "1/4 triplet", beats: 2 / 3 },
+  { name: "1/4", beats: 1 },
+  { name: "1/4 dotted", beats: 1.5 },
+  { name: "1/2", beats: 2 },
+  { name: "1 bar", beats: 4 },
+] as const;
+
+/** Delay's longest time, ms (a tempo note longer than this at the clip's tempo is held to it). */
+export const DELAY_MAX_MS = 2_000;
+
+type DelaySettings = Omit<DelayModule, "id" | "kind" | "bypass">;
+
+/** Why Delay's settings cannot be kept, or null. */
+export function checkDelay(m: DelaySettings): string | null {
+  const within = (v: number, a: number, b: number) => typeof v === "number" && v >= a && v <= b;
+  if (!["mono", "stereo", "pingpong"].includes(m.mode)) return "Delay is Mono, Stereo or Ping-pong.";
+  for (const [side, t] of [["left", m.left], ["right", m.right]] as const) {
+    if (!t || !within(t.ms, 1, DELAY_MAX_MS)) return `The ${side} time goes from 1 to 2 000 ms.`;
+    if (t.beats !== 0 && !DELAY_NOTES.some((x) => x.beats === t.beats)) return `The ${side} time follows the tempo at a note from 1/16 to 1 bar, or is set in ms.`;
+  }
+  if (!within(m.feedback, 0, 0.9)) return "Feedback goes from 0 to 90%.";
+  if (!(m.lowCutHz === 0 || within(m.lowCutHz, 20, 2_000))) return "The low cut goes from 20 to 2 000 Hz, or off.";
+  if (!(m.highCutHz === 0 || within(m.highCutHz, 1_000, 20_000))) return "The high cut goes from 1 to 20 kHz, or off.";
+  if (!within(m.mix, 0, 1)) return "Mix goes from 0 to 100%.";
+  return null;
+}
+
+/** Change Delay's settings: one step. A side's time merges into that side. */
+export function setDelay(p: Project, hostId: string, moduleId: string, patch: Partial<Omit<DelaySettings, "left" | "right">> & { readonly left?: Partial<DelayModule["left"]>; readonly right?: Partial<DelayModule["right"]> }): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "delay") return "That module is not Delay.";
+    const next: DelayModule = { ...m, ...patch, left: { ...m.left, ...patch.left }, right: { ...m.right, ...patch.right } };
+    return checkDelay(next) ?? next;
   });
 }
 

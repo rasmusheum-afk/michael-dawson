@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
 import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBloom, checkChorus, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBloom, checkChorus, checkDelay, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -149,7 +149,21 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay"] as const, "A module kind");
+  if (kind === "delay") {
+    const side = (v: unknown, what: string) => {
+      const x = obj(v, what);
+      return { ms: num(x.ms, `${what}'s time`), beats: num(x.beats, `${what}'s tempo note`) };
+    };
+    const m = {
+      id, kind, bypass,
+      mode: oneOf(o.mode, ["mono", "stereo", "pingpong"] as const, "Delay's mode"), left: side(o.left, "The left side"), right: side(o.right, "The right side"),
+      feedback: num(o.feedback, "Feedback"), lowCutHz: num(o.lowCutHz, "The low cut"), highCutHz: num(o.highCutHz, "The high cut"), mix: num(o.mix, "Delay's mix"),
+    };
+    const why = checkDelay(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
   if (kind === "spectral") {
     const m = {
       id, kind, bypass,

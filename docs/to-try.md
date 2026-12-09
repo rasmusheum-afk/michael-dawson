@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 9, Delay.** On a vocal or a snare hit: click the clip, **Effects**, **+ Delay**. **Listen for:** echoes in time with the song at 1/4 and 1/8 dotted, each repeat darker and thinner than the last with the cuts on, no click where the echoes end. **Try:** Ping-pong on headphones, Feedback 80%, the left time in ms against a tempo note, and Follow the music on a live recording to check the echoes follow its tempo. **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Phase 9, Spectral Attenuator.** On a bright vocal, cymbals or an acoustic guitar: click the clip, **Effects**, **+ Spectral Attenuator**. **Listen for:** harsh, ringing frequencies above about 2 kHz turned down while the rest stays open; no dullness at Depth 50; no clicks or pumping; Depth 0 sounding exactly like the clip. **Try:** Sensitivity Low against High, Speed Smooth against Quick on a sibilant line, dragging the range edges on the display, Sharpness Narrow against Broad and Stereo Independent under **Detail**. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Phase 9, Chorus.** On a sung line, a guitar or organ chords: click the clip, **Effects**, **+ Chorus**. **Listen for:** the Doubler alone (switch the others off) as a second take, the Choir as a group of singers, the Chorus engine's shimmer and the Leslie's swirl, no clicks at the clip's start or end, the tail fading cleanly. **Try:** the Blend puck in each corner, Mix 0 (should be the clip exactly), the Chorus following the tempo at 1/4, Leslie Slow against Fast, R for new singers, Feedback under Detail. **How to report:** Notes window (⌥⌘N) or a message here.

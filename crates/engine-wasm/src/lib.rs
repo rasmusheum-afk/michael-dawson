@@ -1456,3 +1456,51 @@ pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usi
     }
     1
 }
+
+/// Delay's parameters from 7 values (mode 0 mono 1 stereo 2 ping-pong, left and right in whole
+/// samples, feedback, low cut Hz, high cut Hz, mix), or None when one is out of range.
+fn delay_params(v: &[f64], rate: f64) -> Option<modules::delay::Params> {
+    use modules::delay::{Mode, Params, MAX_FEEDBACK, MAX_MS};
+    let most = libm::ceil(MAX_MS * rate / 1000.0);
+    let side = |x: f64| x.fract() == 0.0 && (1.0..=most).contains(&x);
+    let cut = |x: f64| x == 0.0 || (20.0..=20_000.0).contains(&x);
+    if !(v[0] == 0.0 || v[0] == 1.0 || v[0] == 2.0) || !side(v[1]) || !side(v[2]) || !(0.0..=MAX_FEEDBACK).contains(&v[3]) || !cut(v[4]) || !cut(v[5]) || !(0.0..=1.0).contains(&v[6]) {
+        return None;
+    }
+    Some(Params { mode: [Mode::Mono, Mode::Stereo, Mode::PingPong][v[0] as usize], left: v[1] as usize, right: v[2] as usize, feedback: v[3], low_cut: v[4], high_cut: v[5], mix: v[6] })
+}
+
+/// Samples Delay rings on after its input, or 0 when a value is out of range.
+///
+/// # Safety
+/// `params` must point to 7 f64 (as for `md_delay_render`).
+#[no_mangle]
+pub unsafe extern "C" fn md_delay_tail(params: *const f64, rate: f64) -> usize {
+    if params.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    delay_params(std::slice::from_raw_parts(params, 7), rate).map_or(0, |p| modules::delay::tail(&p))
+}
+
+/// Delay (docs/spec/modules/delay.md) over one or two channels. `params`: 7 values as for
+/// `delay_params`. The outputs are stereo and `n + md_delay_tail` long. Returns 1, 0 when a value
+/// is out of range, −2 when the clip and its tail are longer than Delay takes.
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; `out_l` and `out_r` to `n + md_delay_tail`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_delay_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, out_l: *mut f32, out_r: *mut f32) -> i32 {
+    if l.is_null() || params.is_null() || out_l.is_null() || out_r.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let Some(p) = delay_params(std::slice::from_raw_parts(params, 7), rate) else { return 0 };
+    let Some(total) = n.checked_add(modules::delay::tail(&p)) else { return -2 };
+    if n > modules::delay::MAX_SAMPLES || total > modules::delay::MAX_SAMPLES {
+        return -2;
+    }
+    let lv = std::slice::from_raw_parts(l, n);
+    let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    modules::delay::render(lv, rv, rate, &p, std::slice::from_raw_parts_mut(out_l, total), std::slice::from_raw_parts_mut(out_r, total));
+    1
+}

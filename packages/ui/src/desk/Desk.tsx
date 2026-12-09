@@ -75,6 +75,13 @@ export interface SpectralView {
   readonly stats: { readonly peakDb: number; readonly meanDb: number; readonly marks: readonly { readonly hz: number; readonly db: number }[]; readonly cols: number; readonly cut: Uint8Array };
 }
 
+/** Delay's window: each side's time in samples as the clip's position on the tempo map resolves it. */
+export interface DelayView {
+  readonly rate: number;
+  readonly left: number;
+  readonly right: number;
+}
+
 /** Saturation's settings resolved, for its window (the engine's `satView`), with its latency. */
 export interface SatView {
   readonly comp: number;
@@ -207,6 +214,7 @@ export interface DeskProps {
   bloomView?(hostId: string, moduleId: string): BloomView | null;
   chorusView?(hostId: string, moduleId: string): ChorusView | null;
   spectralView?(hostId: string, moduleId: string): SpectralView | null;
+  delayView?(hostId: string, moduleId: string): DelayView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   riderView?(stripId: string): RiderView | null;
@@ -235,6 +243,7 @@ const ICON = {
   pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
   bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
   chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
+  delay: <><path d="M4 18V6" /><path d="M10 18v-8" opacity=".75" /><path d="M15 18v-5" opacity=".55" /><path d="M19 18v-3" opacity=".4" /><path d="M3 18h18" opacity=".35" /></>,
   spectral: <><path d="M3 6h18" opacity=".35" /><path d="M3 6h5c1.2 0 1.5 5 3 5s1.6-3 2.6-3 1.4 9 2.8 9 1.6-11 4.6-11" /></>,
   sat: <><path d="M3 12h18" opacity=".3" /><path d="M3 19h3c4.5 0 4.5-14 9-14h6" /></>,
   rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
@@ -258,6 +267,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   sat: { h: 356, s: 68, p: "lattice", name: MODULE_NAMES.sat },
   chorus: { h: 236, s: 56, p: "wave", name: MODULE_NAMES.chorus },
   spectral: { h: 46, s: 70, p: "bars", name: MODULE_NAMES.spectral },
+  delay: { h: 262, s: 50, p: "dots", name: MODULE_NAMES.delay },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

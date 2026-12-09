@@ -73,6 +73,8 @@ interface Exports {
   md_bloom_tail(decayS: number, rate: number): number;
   md_bloom_pedal(pedal: number, chords: number, nChords: number, n: number, rate: number, out: number, cap: number): number;
   md_spectral_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number, report: number, cut: number, cols: number): number;
+  md_delay_tail(params: number, rate: number): number;
+  md_delay_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
@@ -925,6 +927,36 @@ export class Engine {
     }
   }
 
+  /** Samples Delay rings on after its input at these settings (each repeat down to −60 dB). */
+  delayTail(rate: number, p: DelayParams): number {
+    const x = this.#x;
+    const pp = x.md_alloc_f64(7);
+    try {
+      new Float64Array(x.memory.buffer, pp, 7).set(delayValues(p));
+      return x.md_delay_tail(pp, rate);
+    } finally {
+      x.md_free_f64(pp, 7);
+    }
+  }
+
+  /** Delay over one or two channels. The outputs are stereo and `delayTail` longer than the input. */
+  delayRender(input: readonly EngineBuffer[], rate: number, p: DelayParams, out: readonly [EngineBuffer, EngineBuffer]): void {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const total = l.length + this.delayTail(rate, p);
+    if ((r && r.length !== l.length) || out[0].length !== total || out[1].length !== total) throw new RangeError("Delay's output is the input plus its tail, in stereo.");
+    const pp = x.md_alloc_f64(7);
+    try {
+      new Float64Array(x.memory.buffer, pp, 7).set(delayValues(p));
+      const ok = x.md_delay_render(l.ptr, r ? r.ptr : 0, l.length, rate, pp, out[0].ptr, out[1].ptr);
+      if (ok === -2) throw new RangeError("Delay takes a clip and its echoes up to ten minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("Delay's settings are out of range.");
+    } finally {
+      x.md_free_f64(pp, 7);
+    }
+  }
+
   /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
   noiseSpectrogram(input: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): Uint8Array<ArrayBuffer> {
     const x = this.#x;
@@ -1077,6 +1109,22 @@ export interface ChorusParams {
 }
 
 /** What a Chorus render reports: each engine's mean delay and the wet's level against the dry. */
+/** Delay's settings in engine units: each side's time in whole samples. */
+export interface DelayParams {
+  readonly mode: "mono" | "stereo" | "pingpong";
+  readonly left: number;
+  readonly right: number;
+  readonly feedback: number;
+  /** Hz; 0 is off. */
+  readonly lowCutHz: number;
+  readonly highCutHz: number;
+  readonly mix: number;
+}
+
+function delayValues(p: DelayParams): number[] {
+  return [["mono", "stereo", "pingpong"].indexOf(p.mode), p.left, p.right, p.feedback, p.lowCutHz, p.highCutHz, p.mix];
+}
+
 /** Rows of the Spectral Attenuator's cut picture: log frequency, 1 to 20 kHz. */
 export const SPECTRAL_ROWS = 96;
 

@@ -339,7 +339,33 @@ export interface SpectralModule {
   readonly trimDb: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule;
+/** One side of a Delay: a time in ms, or a tempo note in beats (0 = the time in ms). */
+export interface DelayTime {
+  readonly ms: number;
+  readonly beats: number;
+}
+
+/** Delay (build prompt §13; the draft has none): a general delay, rendered on a clip or a set.
+ *  Feedback runs through a low cut and a high cut inside the loop. */
+export interface DelayModule {
+  readonly id: string;
+  readonly kind: "delay";
+  readonly bypass: boolean;
+  readonly mode: "mono" | "stereo" | "pingpong";
+  /** Mono uses the left time only. */
+  readonly left: DelayTime;
+  readonly right: DelayTime;
+  /** 0 to 0.9. */
+  readonly feedback: number;
+  /** Hz, 0 off (20 to 2 000). */
+  readonly lowCutHz: number;
+  /** Hz, 0 off (1 000 to 20 000). */
+  readonly highCutHz: number;
+  /** 0 dry to 1 wet, equal power. */
+  readonly mix: number;
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */
