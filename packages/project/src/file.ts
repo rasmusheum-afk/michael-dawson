@@ -8,9 +8,9 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBand, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -286,7 +286,27 @@ function module(v: unknown): Module {
   if (kind === "comp") {
     return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, ["momentary", "short-term"] as const, "The measure") };
   }
-  return { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
+  const reverb: ReverbModule = { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
+  if (o.quad === undefined) return reverb;
+  const q = obj(o.quad, "Reverb's engines");
+  const flags = (v: unknown, what: string) => {
+    const a = arr(v, what).map((b) => bool(b, what));
+    if (a.length !== 4) throw new Bad("Each of the four engines has one mute and one solo.");
+    return a as unknown as readonly [boolean, boolean, boolean, boolean];
+  };
+  const room = obj(q.room, "The Room engine");
+  const plate = obj(q.plate, "The Plate engine");
+  const space = obj(q.space, "The Space engine");
+  const quad: ReverbQuad = {
+    x: num(q.x, "The puck"), y: num(q.y, "The puck"), size: num(q.size, "Size"), tone: num(q.tone, "Tone"),
+    mute: flags(q.mute, "Engine mutes"), solo: flags(q.solo, "Engine solos"),
+    room: { size: num(room.size, "Room size"), absorb: num(room.absorb, "Absorb"), spread: num(room.spread, "Spread"), sx: num(room.sx, "The source"), sy: num(room.sy, "The source"), lx: num(room.lx, "The listener"), ly: num(room.ly, "The listener") },
+    plate: { spring: bool(plate.spring, "Plate or spring"), decayS: num(plate.decayS, "Plate decay"), tone: num(plate.tone, "Plate tone"), splash: num(plate.splash, "Splash"), colour: num(plate.colour, "Colour"), dx: num(plate.dx, "The drive"), dy: num(plate.dy, "The drive"), px: num(plate.px, "The pickup"), py: num(plate.py, "The pickup") },
+    space: { lib: oneOf(space.lib, QUAD_SPACES, "The captured space"), stretch: num(space.stretch, "Stretch"), tone: num(space.tone, "Space tone"), swell: num(space.swell, "Swell") },
+  };
+  const why = checkQuad(quad);
+  if (why) throw new Bad(why);
+  return { ...reverb, quad };
 }
 
 function place(v: unknown, what: string): Place {
@@ -488,6 +508,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 17 lets a Reverb hold four engines and a puck; every older Reverb is the Hall alone. */
+function from16(o: Obj): Obj {
+  return { ...o, format: 17 };
+}
+
 /** Format 15 adds the chord lane; nothing older changes. */
 /** Format 16 lets channel EQ points act as Mid/Side or Left/Right pairs and move dynamically;
  *  every older point is a stereo, static one. */
@@ -539,7 +564,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

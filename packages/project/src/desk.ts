@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -210,7 +210,7 @@ export function setUtility(p: Project, trackId: string, patch: { db?: number; by
 }
 
 export function freshModule(id: string, kind: Module["kind"], seed: number): Module {
-  if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed } satisfies ReverbModule;
+  if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed, quad: QUAD_DEFAULT } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
@@ -734,9 +734,65 @@ export function setCompTiming(p: Project, trackId: string, moduleId: string, pat
 export function setReverb(p: Project, trackId: string, moduleId: string, patch: Partial<Pick<ReverbModule, "decayS" | "density" | "predelayMs" | "mix">>): Edit {
   if (patch.decayS !== undefined && !(patch.decayS >= 0.3 && patch.decayS <= 20)) return refuse("Decay goes from 0.3 to 20 s.");
   if (patch.density !== undefined && !(patch.density >= 0 && patch.density <= 1)) return refuse("Density goes from 0 to 100 %.");
-  if (patch.predelayMs !== undefined && !(patch.predelayMs >= 0 && patch.predelayMs <= 500)) return refuse("Pre-delay goes from 0 to 500 ms.");
   if (patch.mix !== undefined && !(patch.mix >= 0 && patch.mix <= 1)) return refuse("Mix goes from 0 to 100 %.");
-  return withModule(p, trackId, moduleId, (m) => (m.kind === "reverb" ? { ...m, ...patch } : "That module is not a reverb."));
+  return withModule(p, trackId, moduleId, (m) => {
+    if (m.kind !== "reverb") return "That module is not a reverb.";
+    const lo = m.quad ? QUAD_PREDELAY_MIN : 0;
+    if (patch.predelayMs !== undefined && !(patch.predelayMs >= lo && patch.predelayMs <= 500)) return `Pre-delay goes from ${lo === 0 ? "0" : "−200"} to 500 ms.`;
+    return { ...m, ...patch };
+  });
+}
+
+/** A new Reverb's four engines: the demo's starting settings, the puck in the centre. */
+export const QUAD_DEFAULT: ReverbQuad = {
+  x: 0.5,
+  y: 0.5,
+  size: 0,
+  tone: 0,
+  mute: [false, false, false, false],
+  solo: [false, false, false, false],
+  room: { size: 0.5, absorb: 45, spread: 50, sx: 0.25, sy: 0.5, lx: 0.72, ly: 0.5 },
+  plate: { spring: false, decayS: 1.7, tone: 0.2, splash: 0.3, colour: 0.4, dx: 0.3, dy: 0.35, px: 0.7, py: 0.65 },
+  space: { lib: "church", stretch: 1, tone: 0, swell: 0 },
+};
+/** Reverb's engines, in the puck's corner order. */
+export const QUAD_ENGINES = ["Room", "Hall", "Plate", "Space"] as const;
+export const QUAD_SPACES: readonly ReverbSpace[] = ["stairwell", "church", "tunnel", "tiled", "cave"];
+export const QUAD_PREDELAY_MIN = -200;
+
+const inRange = (v: unknown, lo: number, hi: number): boolean => typeof v === "number" && v >= lo && v <= hi;
+
+/** Why the four engines' settings cannot be held, or null. */
+export function checkQuad(q: ReverbQuad): string | null {
+  if (!inRange(q.x, 0, 1) || !inRange(q.y, 0, 1)) return "The puck stays inside its square.";
+  if (!inRange(q.size, -1, 1)) return "Size goes from −100 to +100 %.";
+  if (!inRange(q.tone, -1, 1)) return "Tone goes from −100 to +100 %.";
+  if (q.mute.length !== 4 || q.solo.length !== 4 || ![...q.mute, ...q.solo].every((b) => typeof b === "boolean")) return "Each of the four engines has one mute and one solo.";
+  const r = q.room;
+  if (!inRange(r.size, 0, 1)) return "Room size goes from 0 to 100 %.";
+  if (!inRange(r.absorb, 0, 100)) return "Absorb goes from 0 to 100 %.";
+  if (!inRange(r.spread, 0, 100)) return "Spread goes from 0 to 100 %.";
+  if (![r.sx, r.sy, r.lx, r.ly].every((v) => inRange(v, 0, 1))) return "The source and the listener stay inside the room.";
+  const pl = q.plate;
+  if (typeof pl.spring !== "boolean") return "The plate is a plate or a spring.";
+  if (!inRange(pl.decayS, 0.3, 8)) return "Plate decay goes from 0.3 to 8 s.";
+  if (!inRange(pl.tone, -1, 1)) return "Plate tone goes from −100 to +100 %.";
+  if (!inRange(pl.splash, 0, 1) || !inRange(pl.colour, 0, 1)) return "Splash and Colour go from 0 to 100 %.";
+  if (![pl.dx, pl.dy, pl.px, pl.py].every((v) => inRange(v, 0, 1))) return "The drive and the pickup stay on the plate.";
+  const sp = q.space;
+  if (!QUAD_SPACES.includes(sp.lib)) return "That captured space is not in the library.";
+  if (!inRange(sp.stretch, 0.5, 2)) return "Stretch goes from 0.5 to 2 times.";
+  if (!inRange(sp.tone, -1, 1)) return "Space tone goes from −100 to +100 %.";
+  if (!inRange(sp.swell, 0, 1)) return "Swell goes from 0 to 100 %.";
+  return null;
+}
+
+/** Change the four engines' settings: one undo step. Refused, and nothing changed, when a value
+ *  is out of range or the module is the plain Hall. */
+export function setReverbQuad(p: Project, trackId: string, moduleId: string, quad: ReverbQuad): Edit {
+  const why = checkQuad(quad);
+  if (why) return refuse(why);
+  return withModule(p, trackId, moduleId, (m) => (m.kind !== "reverb" ? "That module is not a reverb." : !m.quad ? "This reverb is the Hall alone, from an older project." : { ...m, quad }));
 }
 
 /** The window length of the compressor's loudness input (BS.1770: 400 ms and 3 s). */

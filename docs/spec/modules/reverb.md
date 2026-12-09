@@ -1,6 +1,6 @@
 # Reverb (R)
 
-**Status:** Phase 3, the Hall engine built (rendered path, `crates/modules/src/reverb.rs`), on an aux; the tail decays at the set rate at 44.1 and 48 kHz, never passes 20 s and ends on a fade; same recipe, same bits; the seed decorrelates. Room, Plate, Space and the negotiation are later (gaps).
+**Status:** Revised from the design chat (pp. 55–63): four engines, Room, Hall, Plate or Spring and Space, blended by a puck, with Size, Tone and Pre-delay from −200 ms (`crates/modules/src/quad.rs`), on an aux or a clip, rendered. Proved: unit-energy responses at 44.1 and 48 kHz, the same bits twice, convolution matching direct, the puck moving the tail, a swell heard before the note, an older Reverb rendering as the Hall did bit for bit (`packages/graph/src/quad.test.ts`, `tests/browser/reverb-quad.spec.ts`). Territory, Carve, Align, Clarity and the rest are in gaps.
 **Sources:** draft pp. 63–67; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/quad-reverb.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

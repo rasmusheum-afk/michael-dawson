@@ -14,3 +14,4 @@ export * from "./binaural.ts";
 export * from "./sendcomp.ts";
 export * from "./normalize.ts";
 export * from "./master.ts";
+export * from "./reverb.ts";

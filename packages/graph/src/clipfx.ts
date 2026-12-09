@@ -14,6 +14,7 @@ export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
 import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
+import { renderReverb, reverbTail } from "./reverb.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
 function bounds(pieces: readonly Piece[]): { from: number; end: number } {
@@ -53,7 +54,7 @@ export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: P
   let n = 0;
   for (const m of fx) {
     if (m.kind === "delay") n += engine.delayTail(rate, delayParams(m, p, at, rate));
-    else if (m.kind === "reverb") n += engine.reverbTail(m.decayS, m.predelayMs, rate);
+    else if (m.kind === "reverb") n += reverbTail(engine, m, rate);
     else if (m.kind === "bloom") n += engine.bloomTail(m.decayS, rate);
     else if (m.kind === "chorus") n += engine.chorusTail(rate, m);
   }
@@ -168,11 +169,7 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
     for (const m of fx) {
       if (m.kind === "reverb") {
         flush();
-        const v = m as ReverbModule;
-        const len = l.length + engine.reverbTail(v.decayS, v.predelayMs, p.rate);
-        const ol = engine.alloc(len);
-        const or = engine.alloc(len);
-        engine.reverbRender(l, r ?? l, ol, or, p.rate, { decayS: v.decayS, density: v.density, predelayMs: v.predelayMs, mix: v.mix, seed: v.seed });
+        const [ol, or] = renderReverb(engine, m as ReverbModule, l, r ?? l, p.rate);
         engine.free(l);
         if (r) engine.free(r);
         l = ol;

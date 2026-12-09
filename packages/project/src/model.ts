@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 16;
+export const PROJECT_FORMAT = 17;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -151,7 +151,33 @@ export interface CompModule {
   readonly measure: "momentary" | "short-term";
 }
 
-/** Reverb, the Hall engine (pp. 63–67). Runs on the rendered path. */
+/** The Space engine's captured spaces (the demo's library). */
+export type ReverbSpace = "stairwell" | "church" | "tunnel" | "tiled" | "cave";
+
+/** Reverb's four engines and the puck that blends them (chat pp. 55–63; demo
+ *  `reference/demos/quad-reverb.html`). Hall's Decay and Density are the module's own. */
+export interface ReverbQuad {
+  /** The puck: x from Room and Plate (0) to Hall and Space (1); y from Room and Hall (0) to
+   *  Plate and Space (1). */
+  readonly x: number;
+  readonly y: number;
+  /** The Size and Tone macros over all four, −1 to 1. */
+  readonly size: number;
+  readonly tone: number;
+  /** Per engine, in the order Room, Hall, Plate, Space. */
+  readonly mute: readonly [boolean, boolean, boolean, boolean];
+  readonly solo: readonly [boolean, boolean, boolean, boolean];
+  /** Room: size 0 to 1 (5 to 40 m), absorb and spread 0 to 100, source and listener 0 to 1. */
+  readonly room: { readonly size: number; readonly absorb: number; readonly spread: number; readonly sx: number; readonly sy: number; readonly lx: number; readonly ly: number };
+  /** Plate, or Spring: decay 0.3 to 8 s, tone −1 to 1, splash and colour 0 to 1, drive and
+   *  pickup points 0 to 1. */
+  readonly plate: { readonly spring: boolean; readonly decayS: number; readonly tone: number; readonly splash: number; readonly colour: number; readonly dx: number; readonly dy: number; readonly px: number; readonly py: number };
+  /** Space: a captured space, stretched 0.5 to 2, tilted −1 to 1, swelled 0 to 1. */
+  readonly space: { readonly lib: ReverbSpace; readonly stretch: number; readonly tone: number; readonly swell: number };
+}
+
+/** Reverb (pp. 63–67). Runs on the rendered path. Without `quad` it is the Hall alone, as
+ *  projects before format 17 were. */
 export interface ReverbModule {
   readonly id: string;
   readonly kind: "reverb";
@@ -160,12 +186,13 @@ export interface ReverbModule {
   readonly decayS: number;
   /** Echo density, 0 to 1. */
   readonly density: number;
-  /** 0 to 500 ms. */
+  /** 0 to 500 ms; with `quad`, −200 to 500 ms (a negative one puts the reverb ahead of the note). */
   readonly predelayMs: number;
   /** Wet share, 0 to 1 (p. 63, Mix). */
   readonly mix: number;
   /** The decorrelation seed, kept in the recipe (p. 67; engine rule 4). */
   readonly seed: number;
+  readonly quad?: ReverbQuad;
 }
 
 /** One area drawn in the Noise editor (p. 40): a Noise sample the model is learnt from, or a

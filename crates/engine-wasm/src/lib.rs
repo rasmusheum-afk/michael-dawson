@@ -520,6 +520,69 @@ pub unsafe extern "C" fn md_reverb_render(
     if modules::reverb::render(&h, rate, il, ir, ol, or) { MD_OK } else { 2 }
 }
 
+// ---- Reverb, the four engines (rendered path, chat pp. 55–63). ----
+
+/// Make the blended response from `modules::quad::PARAMS` numbers (order in
+/// `modules::quad::from_params`). Null when the numbers do not read; free with `md_quad_free`.
+///
+/// # Safety
+/// `params` must point to `n` f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_quad_prepare(params: *const f64, n: usize, seed: u64, rate: f64) -> *mut modules::quad::Prepared {
+    // Rates from 8 to 192 kHz: the responses are sized from the rate, and one that is not finite
+    // would ask for more memory than there is.
+    if params.is_null() || !(8_000.0..=192_000.0).contains(&rate) {
+        return core::ptr::null_mut();
+    }
+    match modules::quad::from_params(std::slice::from_raw_parts(params, n), seed) {
+        Some(q) => Box::into_raw(Box::new(modules::quad::prepare(&q, rate))),
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// Samples the prepared reverb adds after its input.
+///
+/// # Safety
+/// `h` must come from `md_quad_prepare` and not be freed.
+#[no_mangle]
+pub unsafe extern "C" fn md_quad_tail(h: *const modules::quad::Prepared) -> f64 {
+    if h.is_null() { 0.0 } else { (*h).tail as f64 }
+}
+
+/// Render through the prepared reverb, as `md_reverb_render`. Returns `MD_OK`, or 2 when the
+/// lengths do not fit (nothing written).
+///
+/// # Safety
+/// `h` from `md_quad_prepare`; the pointers to that many f32 samples from `md_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn md_quad_render(
+    h: *const modules::quad::Prepared,
+    in_l: *const f32,
+    in_r: *const f32,
+    n_in: usize,
+    out_l: *mut f32,
+    out_r: *mut f32,
+    n_out: usize,
+) -> i32 {
+    if h.is_null() || in_l.is_null() || out_l.is_null() || n_in == 0 {
+        return 2;
+    }
+    let il = std::slice::from_raw_parts(in_l, n_in);
+    let ir = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n_in)) };
+    let ol = std::slice::from_raw_parts_mut(out_l, n_out);
+    let or = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n_out)) };
+    if modules::quad::render_prepared(&*h, il, ir, ol, or) { MD_OK } else { 2 }
+}
+
+/// # Safety
+/// `h` from `md_quad_prepare`, freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_quad_free(h: *mut modules::quad::Prepared) {
+    if !h.is_null() {
+        drop(Box::from_raw(h));
+    }
+}
+
 /// dB to a gain multiplier in the engine's own maths (engine rule 4); −80 dB and below is off.
 #[no_mangle]
 pub extern "C" fn md_db_to_gain(db: f64) -> f64 {

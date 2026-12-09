@@ -2,7 +2,7 @@
 // their caps, and a shared aux marks every feeder out of date"; draft pp. 69–71).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addAux, addModule, addSource, addTrack, createProject, lockSendComp, placeClip, setReverb, setSend, setSendComp, type Edit, type Project } from "@md/project";
+import { addAux, addModule, addSource, addTrack, createProject, lockSendComp, placeClip, setReverb, setReverbQuad, QUAD_DEFAULT, setSend, setSendComp, type Edit, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { renderAux } from "./aux.ts";
 import { sendCompKey, solveSendComp } from "./sendcomp.ts";
@@ -49,6 +49,8 @@ function setup(rate: number) {
     const r = addModule(p, idOf(a), "reverb");
     p = ok(r);
     p = ok(setReverb(p, idOf(a), idOf(r), { decayS: decay, mix: 1 }));
+    // The puck in the Hall's corner, so Decay sets the tail as these tests were written for.
+    p = ok(setReverbQuad(p, idOf(a), idOf(r), { ...QUAD_DEFAULT, x: 1, y: 0 }));
   }
   // Keys sends to both auxes, Pad only to the second (a shared aux).
   p = ok(setSend(p, ids[0]!, auxes[0]!, -12));

@@ -8,6 +8,7 @@ import { isRendered, lanePoints, PAN, projectLength, type Project, type ReverbMo
 import { LiveChains } from "./chains.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 import { fxEnd } from "./clipfx.ts";
+import { renderReverb } from "./reverb.ts";
 
 export interface AuxAudio {
   readonly l: Float32Array<ArrayBuffer>;
@@ -48,11 +49,7 @@ export function renderAux(engine: Engine, project: Project, auxId: string, sourc
     }
     for (const m of aux.modules) {
       if (!isRendered(m) || m.bypass) continue;
-      const v = m as ReverbModule;
-      const n = l.length + engine.reverbTail(v.decayS, v.predelayMs, project.rate);
-      const ol = engine.alloc(n);
-      const or = engine.alloc(n);
-      engine.reverbRender(l, r, ol, or, project.rate, { decayS: v.decayS, density: v.density, predelayMs: v.predelayMs, mix: v.mix, seed: v.seed });
+      const [ol, or] = renderReverb(engine, m as ReverbModule, l, r, project.rate);
       engine.free(l);
       engine.free(r);
       l = ol;

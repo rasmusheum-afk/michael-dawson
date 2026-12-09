@@ -98,6 +98,10 @@ interface Exports {
   md_gain_lane(l: number, r: number, n: number, from: number, pts: number, count: number): void;
   md_reverb_tail(decayS: number, predelayMs: number, rate: number): number;
   md_reverb_render(inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, rate: number, decayS: number, density: number, predelayMs: number, mix: number, seed: bigint): number;
+  md_quad_prepare(params: number, n: number, seed: bigint, rate: number): number;
+  md_quad_tail(h: number): number;
+  md_quad_render(h: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number): number;
+  md_quad_free(h: number): void;
 }
 
 /** What the magic crossfade heard on either side of a join (pp. 28–29). */
@@ -1116,10 +1120,46 @@ export class Engine {
     if (status !== 0) throw new RangeError("The reverb's output must be its input plus the tail long.");
   }
 
+  /** Make Reverb's blended four-engine response from `QUAD_PARAMS` numbers (the order of
+   *  `modules::quad::from_params`). Free it with `quadFree`. */
+  quadPrepare(values: readonly number[], seed: number, rate: number): QuadHandle {
+    if (values.length !== QUAD_PARAMS) throw new RangeError(`Reverb's engines take ${QUAD_PARAMS} numbers, got ${values.length}.`);
+    if (!Number.isSafeInteger(seed) || seed < 0) throw new RangeError(`The seed must be a whole number from 0 to 2^53 − 1, got ${seed}.`);
+    const x = this.#x;
+    const pp = x.md_alloc_f64(QUAD_PARAMS);
+    try {
+      new Float64Array(x.memory.buffer, pp, QUAD_PARAMS).set(values);
+      const h = x.md_quad_prepare(pp, QUAD_PARAMS, BigInt(seed), rate);
+      if (h === 0) throw new RangeError("Reverb's engine settings do not read.");
+      return h as QuadHandle;
+    } finally {
+      x.md_free_f64(pp, QUAD_PARAMS);
+    }
+  }
+
+  /** Samples the prepared reverb adds after its input. */
+  quadTail(h: QuadHandle): number {
+    return this.#x.md_quad_tail(h);
+  }
+
+  /** Render through the prepared reverb; the outputs are the input plus the tail long. */
+  quadRender(h: QuadHandle, inL: EngineBuffer, inR: EngineBuffer, outL: EngineBuffer, outR: EngineBuffer): void {
+    if (this.#x.md_quad_render(h, inL.ptr, inR.ptr, inL.length, outL.ptr, outR.ptr, outL.length) !== 0) throw new RangeError("The reverb's output must be its input plus the tail long.");
+  }
+
+  quadFree(h: QuadHandle): void {
+    this.#x.md_quad_free(h);
+  }
+
   sine(i: number, freq: number, rate: number): number {
     return this.#x.md_sine(i, freq, rate);
   }
 }
+
+/** A prepared four-engine Reverb response in the engine's memory. */
+export type QuadHandle = number & { readonly __quad: unique symbol };
+/** How many numbers Reverb's four engines take. */
+export const QUAD_PARAMS = 36;
 
 /** Smart-rider's detector switches and Sensitivities (0 to 1). */
 export interface RiderDetectors {

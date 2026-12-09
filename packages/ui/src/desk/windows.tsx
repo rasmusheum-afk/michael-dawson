@@ -25,6 +25,7 @@ import { DelayBody } from "./DelayBody.tsx";
 import { DitherBody, TapeBody } from "./ToolBodies.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { EqBody } from "./EqBody.tsx";
+import { ReverbBody } from "./ReverbBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
@@ -141,7 +142,7 @@ export function ModuleWindow(p: WinProps) {
         )}
         <button className="md-wb" aria-label={`Close ${name}`} title="Close (Esc)" onClick={close}>×</button>
       </header>
-      <div className="md-wbody" style={{ maxHeight: `max(120px, calc(100vh - ${Math.round(pos.y) + 60}px))` }}>
+      <div className="md-wbody" style={{ maxHeight: `max(120px, calc(100vh - ${Math.round(pos.y) + 130}px))` }}>
         {p.win.key === "utility" && <UtilityBody {...p} />}
         {p.win.key === "pan" && <PanPlusBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} />}
@@ -628,23 +629,3 @@ function CompCard(p: WinProps) {
   );
 }
 
-/** Reverb, the Hall engine (pp. 63–67): Decay, Density, Pre-delay and Mix, rendered. */
-function ReverbBody(p: WinProps & { m: ReverbModule }) {
-  const t = p.track;
-  const st = p.renderState(auxNode(t.id));
-  const field = (label: string, key: "decayS" | "density" | "predelayMs" | "mix", unit: string, min: number, max: number, scale = 1) => (
-    <NumberField label={label} unit={unit} value={p.m[key] * scale} min={min * scale} max={max * scale} onCommit={(v) => p.onEdit(`Reverb ${label.toLowerCase()} · ${t.name}`, (q) => setReverb(q, t.id, p.m.id, { [key]: v / scale }))} />
-  );
-  return (
-    <div className="md-reverb">
-      <div className="md-panel">
-        {field("Decay", "decayS", "s", 0.3, 20)}
-        {field("Density", "density", "%", 0, 1, 100)}
-        {field("Pre-delay", "predelayMs", "ms", 0, 500)}
-        {field("Mix", "mix", "%", 0, 1, 100)}
-      </div>
-      <p className={`md-state-line md-${st}`} role="status" data-testid="reverb-state">{STATE_TEXT[st]}</p>
-      <p className="md-hint">Hall engine. Room, Plate and Space follow in a later phase.</p>
-    </div>
-  );
-}

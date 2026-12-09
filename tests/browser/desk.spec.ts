@@ -225,10 +225,11 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await expect(page.getByRole("button", { name: "Send, 1 send, Bass" })).toBeVisible();
 
   await page.getByRole("button", { name: "Reverb, Aux 1" }).click();
-  const decay = page.getByRole("spinbutton", { name: "Decay in s" });
+  await page.getByText("Detail", { exact: true }).click();
+  const decay = page.getByRole("spinbutton", { name: "Hall decay in s" });
   await decay.fill("3.5");
   await decay.press("Enter");
-  expect(await undoLabel(page)).toBe("Reverb decay · Aux 1");
+  expect(await undoLabel(page)).toBe("Hall decay · Aux 1");
   // Both channels that feed the aux are now out of date, then render again.
   await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Bass" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Keys" })).toBeVisible();

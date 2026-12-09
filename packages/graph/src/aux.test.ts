@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addAux, addModule, removeChannel, addSource, addTrack, createProject, placeClip, setEqBands, setReverb, setSend, type Edit, type Project } from "@md/project";
+import { addAux, addModule, removeChannel, addSource, addTrack, createProject, placeClip, setEqBands, setReverb, setSend, type Edit, type Project, type ReverbModule } from "@md/project";
 import { renderAux } from "./aux.ts";
+import { reverbTail } from "./reverb.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { auxNode, ProjectGraph, sendNode } from "./project-graph.ts";
 
@@ -74,7 +75,9 @@ describe("auxes", () => {
     const a = renderAux(engine, p, aux, sources);
     const b = renderAux(engine, p, aux, sources);
     expect(engine.hash(a.l)).toBe(engine.hash(b.l));
-    expect(a.l.length).toBe(RATE / 2 + engine.reverbTail(2, 20, RATE));
+    const rev = p.auxes[0]!.modules[0]! as ReverbModule;
+    expect(rev.quad).toBeDefined();
+    expect(a.l.length).toBe(RATE / 2 + reverbTail(engine, rev, RATE));
     expect(Math.abs(a.l[a.l.length - 1]!)).toBe(0);
     expect(a.l.some((x) => Math.abs(x) > 1e-4)).toBe(true);
   });
