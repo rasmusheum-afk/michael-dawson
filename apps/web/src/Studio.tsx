@@ -391,7 +391,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   return (
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
       <Opening />
-      <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
+      <header className="md-topbar" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }} aria-label="Top bar">
         <Mark size={18} />
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
         <button className="md-btn md-project" title={`${s.projectName ?? "Untitled"}${s.versionFile ? ` (${s.versionFile})` : ""}`} data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
@@ -415,10 +415,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.mid,.midi" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f, takesOf.current); takesOf.current = undefined; }} />
         {s.pendingFolder ? (
           <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
-        ) : <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>}
+        ) : <button className="md-btn" data-guide="workspace" style={{ maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} aria-label={s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"} onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title={`${s.workspace ? `Folder: ${s.workspace.name}. ` : ""}Choose the workspace folder where the Audio Library and projects live`}>{s.workspace ? s.workspace.kind === "private" ? "Folder: this browser" : `Folder: ${s.workspace.name}` : "Choose folder"}</button>}
         <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
         <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
-        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", flex: "1 1 240px", minWidth: 0, maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
+        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
         ref={deckBox}

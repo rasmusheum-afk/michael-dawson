@@ -14,7 +14,7 @@
 .md-chain::before { content: ""; position: absolute; left: 50%; top: 0; bottom: -8px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--md-wire); pointer-events: none; }
 .md-chain > * { position: relative; z-index: 1; }
 /* The add-module menu sits above the neighbouring strips' tiles (R, Phase 3 notes). */
-.md-chain > *:has(.md-menu) { z-index: 25; }
+.md-chain > *:has(.md-menu) { z-index: 35; }
 .md-grow { flex: 1 1 10px; min-height: 10px; z-index: 0; }
 .md-lv { --a: hsl(var(--h) calc(var(--s) * 1%) 72%); --a-lo: hsl(var(--h) calc(var(--s) * 1%) 72% / 0.2); --plate: hsl(var(--h) calc(var(--s) * 0.5%) 20%); --edge: hsl(var(--h) calc(var(--s) * 0.4%) 31%); }
 .md-p-grid { background-image: linear-gradient(var(--a-lo) 1px, transparent 1px), linear-gradient(90deg, var(--a-lo) 1px, transparent 1px); background-size: 8px 8px; }
@@ -344,3 +344,40 @@
 .md-knob b { font-size: 12.5px; }
 .md-knob small { font: 11px var(--md-mono); }
 .md-knob svg:focus-visible { outline: 2px solid var(--md-gold); border-radius: 50%; }
+
+/* ---- Flat 2.0 with glass (owner's notes, 2026-12-09) ----
+   Flat surfaces with a whisper of depth: one light edge on top, one soft shadow below, no
+   gradients that imitate materials. Glass stays on the floating layers only (windows, menus, the
+   context strip), with a 92 % plum tint under text, a brighter rim and a deeper blur. */
+.md-topbar { padding-bottom: 8px; border-bottom: 1px solid rgba(245, 238, 244, 0.06); }
+.md-topbar .md-btn { font-size: 12.5px; padding: 5px 11px; border-radius: 999px; border-color: rgba(245, 238, 244, 0.14); background: rgba(245, 238, 244, 0.04); }
+.md-topbar .md-btn:hover:not(:disabled) { background: rgba(245, 238, 244, 0.1); }
+.md-topbar .md-btn[aria-pressed="true"] { background: rgba(224, 192, 80, 0.16); border-color: var(--md-gold); color: var(--md-text); }
+.md-topbar .md-primary { background: var(--md-gold); border-color: var(--md-gold); color: #1b0d1a; }
+.md-topbar .md-primary:hover:not(:disabled) { background: #ecd27a; }
+.md-topbar [data-testid="isolation"], .md-topbar [data-testid="build"] { font-size: 10.5px !important; letter-spacing: 0.02em; }
+
+.md-desk { padding: 14px 6px 10px; gap: 18px; background: radial-gradient(1200px 600px at 30% -10%, rgba(224, 192, 80, 0.05), transparent 60%); }
+.md-desk-chans, .md-desk-side { gap: 10px; }
+.md-strip { width: 132px; padding: 6px 10px 10px; border-radius: 14px; border: 1px solid rgba(245, 238, 244, 0.07); border-top: 3px solid var(--hue); background: var(--md-surface-1); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.05), 0 10px 26px rgba(0, 0, 0, 0.28); }
+.md-strip.md-sel { border-color: rgba(245, 238, 244, 0.32); border-top-color: var(--hue); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.08), 0 0 0 1px rgba(245, 238, 244, 0.32), 0 12px 30px rgba(0, 0, 0, 0.34); }
+.md-head { font: 600 11px var(--md-mono); letter-spacing: 0.06em; }
+.md-chain { gap: 8px; }
+/* Larger module tiles: their logo and pattern read at a glance. */
+.md-mod { height: 54px; border-radius: 11px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.md-mod svg { width: 30px; height: 30px; }
+.md-mod::after { top: 7px; right: 8px; width: 5px; height: 5px; }
+.md-mod:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 14px rgba(0, 0, 0, 0.35); transform: translateY(-1px); }
+.md-mod { transition: box-shadow 0.14s, transform 0.14s; }
+.md-slot { height: 36px; border-radius: 11px; background: transparent; }
+.md-read { border-radius: 8px; padding: 4px 0; font-size: 11.5px; }
+.md-cap { width: 42px; margin-left: -21px; border-radius: 7px; border: 0; background: #f4eff3; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 3px 8px rgba(0, 0, 0, 0.45); }
+.md-ms button { height: 28px; border-radius: 8px; border-color: rgba(245, 238, 244, 0.1); }
+.md-name { height: 30px; border-radius: 8px; font: 600 12.5px var(--md-sans); letter-spacing: 0.01em; border-color: rgba(245, 238, 244, 0.08); }
+.md-ghost { width: 60px; border-radius: 14px; border-color: rgba(245, 238, 244, 0.12); }
+
+.md-win { border-radius: 16px; border: 1px solid rgba(245, 238, 244, 0.14); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.1), 0 24px 60px rgba(0, 0, 0, 0.55); }
+.md-win.md-glass, .md-menu.md-glass, .md-glass { -webkit-backdrop-filter: blur(26px) saturate(140%); backdrop-filter: blur(26px) saturate(140%); }
+.md-win header { height: 44px; padding: 0 10px 0 16px; }
+.md-win header b { font: 600 15px var(--md-sans); letter-spacing: 0.01em; }
+.md-menu { border-radius: 14px; border-color: rgba(245, 238, 244, 0.14); }

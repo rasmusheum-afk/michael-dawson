@@ -460,3 +460,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Choices where the sources are silent.** The windows (RMS 10, 50, 300 ms; peak 1, 10, 100 ms). Loudness renders are bit-identical to before, so the engine version stays.
 - **Not built yet.** Golden hashes for the RMS and peak paths (they wait on the owner's approval with the rest); the Master Compressor keeps loudness only.
 - **Saturation's oscilloscope, from the review.** Modules on the rendered path above Saturation on a strip (Smart-rider) are not in its "in" signal; clip effects are.
+
+### Flat 2.0 with glass on the Desk, larger modules (owner's notes, 2026-12-09)
+- **Built.** Strips are wider (132 px) flat cards with one light top edge and one soft shadow; module tiles are 54 px tall with 30 px logos; the fader cap is flat white; names, M and S are calmer. Glass stays on floating layers only (windows, menus, the context strip) with the 92 % plum tint, a brighter rim, a deeper blur and more space in window headers. The top bar's buttons are pills; Play is gold; the workspace button is shorter ("Folder: this browser") with its full name in its tooltip and screen-reader name. An add-module menu now opens above an open window. Proof: the whole browser suite (142 of 145 pass; the three that fail are the known send-compensation and Spectral tests and none touches layout).
+- **Choices where the sources are silent.** "Flat 2.0" read as flat colour with minimal depth cues (one highlight, one shadow); glass kept to floating layers as the interface rules require.
+- **Owner check.** Whether this reads as the high-fashion look the draft describes; the top bar still takes two rows below about 1500 px.
