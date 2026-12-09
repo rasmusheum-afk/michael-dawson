@@ -467,6 +467,36 @@ export function Deck(props: DeckProps) {
     }
   }
 
+  /** ← → on the timeline pick the previous or next clip of the selected channel, from the
+   *  keyboard (p. 47): the same selection a click makes, with its set at this tier, said aloud,
+   *  and scrolled into view. The context strip then offers every action on it. */
+  function pickByKey(dir: 1 | -1, size: { w: number }): boolean {
+    const p = committed;
+    const at = view.selectedClips[0];
+    const owner = at ? p.tracks.find((t) => t.clips.some((c) => c.id === at)) : undefined;
+    const track = owner ?? p.tracks.find((t) => t.id === view.selectedTrack) ?? p.tracks[0];
+    if (!track) return false;
+    const clips = [...track.clips].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    if (clips.length === 0) {
+      props.onSay(`${track.name} has no clips. Tab to another channel's name and press Enter to choose it.`, true);
+      return true;
+    }
+    const i = at ? clips.findIndex((c) => c.id === at) : -1;
+    const next = i < 0 ? (dir === 1 ? 0 : clips.length - 1) : i + dir;
+    if (next < 0 || next >= clips.length) {
+      props.onSay(`${dir === 1 ? "That is the last" : "That is the first"} clip on ${track.name}.`);
+      return true;
+    }
+    const c = clips[next]!;
+    const sel = withMates(p, [c.id], view.tier);
+    const secs = (n: number) => (n / p.rate).toFixed(2);
+    const span = (Math.max(1, size.w) / view.pps) * p.rate;
+    const t0 = c.start < view.t0 || c.start > view.t0 + span * 0.9 ? Math.max(0, Math.round(c.start - span * 0.1)) : view.t0;
+    props.onView({ ...view, t0, selectedClips: sel, selectedTrack: track.id, area: null });
+    props.onSay(`${c.name}, clip ${next + 1} of ${clips.length} on ${track.name}, ${secs(c.start)} s to ${secs(clipEnd(c))} s${sel.length > 1 ? `, with its set of ${sel.length}` : ""}. The context strip has its actions.`);
+    return true;
+  }
+
   const hint = readout ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
   const rowsBottom = rowY(project, shown, project.tracks.length);
   const chordLane = view.chords ?? chordsOf(project).length > 0;
@@ -533,6 +563,12 @@ export function Deck(props: DeckProps) {
             data-testid="deck-canvas"
             data-guide="timeline"
             role="application"
+            tabIndex={0}
+            aria-keyshortcuts="ArrowLeft ArrowRight"
+            onKeyDown={(e) => {
+              if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+              if (pickByKey(e.key === "ArrowRight" ? 1 : -1, size)) e.preventDefault();
+            }}
             aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips.${view.tier > 1 ? ` Tier ${view.tier}: ${project.sets.filter((x) => x.tier === view.tier).map((x) => `${x.name}, ${x.ids.length} clips`).join("; ") || "no sets"}.` : ""} ${hint}`}
             style={{ width: "100%", height: "100%", display: "block", cursor: CURSORS[hover.kind], touchAction: "none" }}
             onPointerDown={onDown}

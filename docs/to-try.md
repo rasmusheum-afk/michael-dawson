@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 10, keyboard and screen reader.** Put the mouse away: Tab to the timeline, ← → to pick clips, Tab to the context strip, open Effects and a module, change it, Esc, ⌘Z. Then turn on VoiceOver (⌘F5) or NVDA and do the same. **Check:** every control is read with a sensible name and the status line is announced. **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Phase 10, more than two inputs.** **Hardware:** arm a channel with the Scarlett (and any interface with more inputs) in Chrome and Edge on macOS and Windows, open **Audio input** and note the Inputs line ("N opened"). If more than two open, record from Inputs 3 + 4 and check the take holds those two. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Phase 10, presets.** Choose your workspace folder, put Saturation on a channel, set it, then **Save as preset…** at the bottom of its window. **Check:** the file appears in your folder under `AudioLibrary/Presets/Saturation/`; Load it on a clip's Saturation; copy the file to another workspace and load it there. **How to report:** Notes window (⌥⌘N) or a message here.

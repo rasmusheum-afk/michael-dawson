@@ -32,7 +32,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "mute": { name: "Mute", does: "Silences the channel. Its plug-ins keep running, so unmuting is seamless.", keys: ["M on the Desk"] },
   "solo": { name: "Solo", does: "Plays only the soloed channels. Auxes stay heard so reverb is not lost.", keys: ["S on the Desk"] },
   "record-arm": { name: "Arm for recording", does: "Arms the channel for punch-in recording. The first arm asks for the input, with the speech processing switched off.", keys: ["⇧R punches in over the highlighted area"] },
-  "timeline": { name: "Timeline", does: "The clips on their channels. The zone under the pointer decides what a drag does; the line under the timeline says so too.", keys: ["+ − zoom", "0 fit", "⌘A highlight all", "Delete removes"] },
+  "timeline": { name: "Timeline", does: "The clips on their channels. The zone under the pointer decides what a drag does; the line under the timeline says so too.", keys: ["← → pick the previous or next clip of the channel", "+ − zoom", "0 fit", "⌘A highlight all", "Delete removes"] },
   "zone:none": { name: "Timeline", does: "Empty space below the channels." },
   "zone:ruler": { name: "Ruler and tempo lane", does: "Click to place the playhead. Double-click fits the session. The tempo lane under the ruler says what the grid follows and its tempo at the playhead; once it follows the music, a tick marks each beat and an amber ? marks a beat the grid was unsure of.", keys: ["0 fit", "N next doubtful beat"] },
   "zone:area-edge": { name: "Edge of the area", does: "Drag to move the highlighted area's edge.", keys: ["⌘ magnet off while dragging"] },
