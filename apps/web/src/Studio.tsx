@@ -695,7 +695,7 @@ function InputPanel({ s }: { s: Session }) {
             <dl className="md-input-facts">
               <dt>Device</dt><dd data-testid="input-device">{r.input.label || "Unnamed input"}</dd>
               <dt>Inputs</dt><dd data-testid="input-count">{r.inputCount} opened. Browsers number an interface's inputs but do not pass on their names.</dd>
-              <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 2 ? "inputs 1 and 2" : "input 1"} at {(r.input.sampleRate ?? r.context.sampleRate) / 1000} kHz</dd>
+              <dt>Opened</dt><dd data-testid="input-opened">{r.inputCount === 1 ? "input 1" : r.inputCount === 2 ? "inputs 1 and 2" : `inputs 1 to ${r.inputCount}`} at {(r.input.sampleRate ?? r.context.sampleRate) / 1000} kHz</dd>
               <dt>Processing</dt><dd>echo cancellation {onOff(r.input.echoCancellation)}, noise suppression {onOff(r.input.noiseSuppression)}, automatic gain {onOff(r.input.autoGainControl)}</dd>
               <dt>Output</dt><dd>{r.output}</dd>
             </dl>

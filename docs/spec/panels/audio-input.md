@@ -1,6 +1,6 @@
 # Audio input panel
 
-**Status:** Spike only (Phase 2): input choice, processing off, raw meter, calibration and the round-trip field live on a temporary panel. The real panel is Phase 3.
+**Status:** Phase 10: more than two inputs proved with a four-input stand-in (`tests/browser/inputs.spec.ts`): listed, metered, and Inputs 3 + 4 record a stereo take of exactly those inputs. Spike only (Phase 2): input choice, processing off, raw meter, calibration and the round-trip field live on a temporary panel. The real panel is Phase 3.
 **Sources:** build prompt §13 ("Recording from an audio interface"); revision plan, recording; game plan, P2. The draft has no audio-input page; punch-in is pp. 31–32.
 
 ## Purpose
@@ -21,5 +21,5 @@ The handshake in `../systems/recording-clips-notes.md`, steps 1–6. Permission 
 - Owner: the Scarlett tests (build prompt §13).
 
 ## Gaps
-- More than two inputs untested (build prompt §16).
+- More than two inputs: proved in the app past the browser (four-input stand-in); a real interface with more than two inputs is for the owner to check (`../gaps.md`).
 - The diagnostics file is a game-plan addition, not in the draft or build prompt.
