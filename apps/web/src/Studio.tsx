@@ -386,7 +386,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         ) : <button className="md-btn" data-guide="workspace" onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title="Choose the workspace folder where the Audio Library and projects live">{s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"}</button>}
         <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
         <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
-        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
+        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", flex: "1 1 240px", minWidth: 0, maxWidth: 520, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
         ref={deckBox}
@@ -439,6 +439,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onWindows={(w) => s.setWindows(w)}
             onTrack={(id, patch) => s.setTrack(id, patch)}
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
+            presets={s.presets}
             riderView={s.riderView}
             panView={s.panView}
             sendCompView={s.sendCompView}
@@ -532,6 +533,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onEdit={(label, edit) => s.edit(label, edit)}
             onPreview={(q) => s.preview(q)}
             onWindows={(w) => s.setWindows(w)}
+            presets={s.presets}
           />
         )}
         {s.historyOpen && (

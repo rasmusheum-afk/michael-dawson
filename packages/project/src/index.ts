@@ -16,6 +16,7 @@ export * from "./desk.ts";
 export * from "./effects.ts";
 export * from "./lanes.ts";
 export * from "./file.ts";
+export * from "./presets.ts";
 export * from "./rider.ts";
 export * from "./panplus.ts";
 export * from "./sendcomp.ts";

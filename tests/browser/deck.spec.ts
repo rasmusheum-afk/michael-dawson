@@ -51,7 +51,7 @@ test("imports audio into the Library once and draws each file on its own channel
   const files = await page.evaluate(async () => {
     const lib = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("md-workspace")).getDirectoryHandle("AudioLibrary");
     const names: string[] = [];
-    for await (const [n] of lib as unknown as AsyncIterable<[string]>) names.push(n);
+    for await (const [n, h] of lib as unknown as AsyncIterable<[string, FileSystemHandle]>) if (h.kind === "file") names.push(n);
     return names.sort();
   });
   expect(files).toEqual(["Bass.wav", "Keys.wav"]);

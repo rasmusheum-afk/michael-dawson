@@ -168,6 +168,13 @@ export interface DeskWindow {
   readonly y: number;
 }
 
+export interface PresetsApi {
+  /** The presets saved for a module kind, by name; null while they are read. */
+  names(kind: Module["kind"]): readonly string[] | null;
+  save(hostId: string, moduleId: string, name: string): Promise<boolean>;
+  load(hostId: string, moduleId: string, name: string): Promise<void>;
+}
+
 export interface DeskProps {
   readonly project: Project;
   /** The master render's state and the Maximizer's readouts (Phase 7). Absent: no master strip. */
@@ -196,6 +203,8 @@ export interface DeskProps {
   onEdit(label: string, edit: (p: Project) => Edit): void;
   /** A drag in progress: the project as it would be, so playback follows; null ends it. */
   onPreview(p: Project | null): void;
+  /** The Library's Presets/ role: saved settings per module (absent: no preset row). */
+  readonly presets?: PresetsApi;
   onWindows(next: readonly DeskWindow[]): void;
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
   /** The Noise editor's spectrogram of a clip or set (its first clip), and what its last render

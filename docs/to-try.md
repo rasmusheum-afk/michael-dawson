@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 10, presets.** Choose your workspace folder, put Saturation on a channel, set it, then **Save as preset…** at the bottom of its window. **Check:** the file appears in your folder under `AudioLibrary/Presets/Saturation/`; Load it on a clip's Saturation; copy the file to another workspace and load it there. **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Phase 10, cache.** Open a real session with several processed clips, a reverb aux and Binaural on, then **Settings** (top bar). **Check:** the figures look sensible for your session; **Clear cache** while playing stops, says how much was freed, and everything comes back (hatched, then up to date) with nothing sounding different. **Long session:** work for an hour, then note the Settings figures and whether the browser grew slow. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Phase 9, tape stop and start, polarity, dither.** Select a clip: the context strip has **Tape start**, **Tape stop** and **Ø Polarity**. **Listen for:** a tape stop that sounds like a machine winding down (pitch and level falling together, no click at the end) and a start that spins up and then sits in time. **Try:** lengths from 200 ms to 2 s in its window (Effects, Tape stop and start); Polarity on a snare-bottom or second mic against the first; Dither at 8 bit on a quiet tail (hiss, not crunch). **How to report:** Notes window (⌥⌘N) or a message here.

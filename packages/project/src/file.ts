@@ -574,6 +574,16 @@ export function projectFile(name: string, number: number, note: string, saved: n
   return { kind: FILE_KIND, name, number, note, saved, project };
 }
 
+/** One module, checked as in a project file (presets read it). */
+export function parseModule(v: unknown): Parsed<Module> {
+  try {
+    return { ok: true, value: module(v), migrated: [] };
+  } catch (err) {
+    if (err instanceof Bad) return { ok: false, reason: err.message };
+    throw err;
+  }
+}
+
 export function parseProjectFile(text: string): Parsed<ProjectFile> {
   let v: unknown;
   try {

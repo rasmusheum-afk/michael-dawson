@@ -67,7 +67,7 @@
 .md-wb:hover { color: var(--md-text); border-color: var(--md-text-2); }
 .md-wb[aria-pressed="true"], .md-wb[aria-checked="true"] { color: var(--md-amber); border-color: var(--md-amber); box-shadow: inset 0 -2px 0 var(--md-amber); font-weight: 700; }
 .md-win.md-off .md-wbody { filter: grayscale(1); opacity: 0.65; }
-.md-wbody { padding: 12px; }
+.md-wbody { padding: 12px; max-height: calc(100vh - 100px); overflow-y: auto; }
 .md-row { display: flex; align-items: center; gap: 10px; }
 .md-lbl { font: 600 11px var(--md-mono); color: var(--md-text-2); text-transform: uppercase; letter-spacing: 0.06em; }
 .md-val { font: 500 12px var(--md-mono); min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }

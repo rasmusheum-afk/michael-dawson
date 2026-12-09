@@ -1,6 +1,6 @@
 # Audio Library panel
 
-**Status:** Phase 3 in progress: import copies a file into `AudioLibrary/` once and reuses it by fingerprint (`apps/web/src/workspace/workspace.ts`; proof in `tests/browser/deck.spec.ts`). The panel itself, use counts and relink follow. Phase 10 (roles).
+**Status:** Phase 10: role folders `References/`, `Impulses/`, `Presets/` made; module presets save to and load from `Presets/<Module>/` (`tests/browser/presets.spec.ts`); impulses and references wait for their modules (`../gaps.md`). Phase 3 in progress: import copies a file into `AudioLibrary/` once and reuses it by fingerprint (`apps/web/src/workspace/workspace.ts`; proof in `tests/browser/deck.spec.ts`). The panel itself, use counts and relink follow. Phase 10 (roles).
 **Sources:** draft pp. 9–12; build prompt §6 (Audio Library rules), §12 (Library roles); revision plan, "Library roles".
 
 ## Purpose

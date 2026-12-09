@@ -7,6 +7,7 @@ import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
   lockSendComp, setSendComp, SEND_COMP_MODES, SEND_COMP_STRENGTH_MAX,
+  MASTER_ID, PRESET_KINDS, type Module,
   removeModule, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
@@ -156,7 +157,67 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "tape" && <TapeBody {...p} m={m} />}
         {m?.kind === "dither" && <DitherBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
+        {m && p.presets && t.id !== MASTER_ID && PRESET_KINDS.includes(m.kind) && <PresetRow presets={p.presets} hostId={t.id} moduleId={m.id} kind={m.kind} name={name} />}
       </div>
+    </div>
+  );
+}
+
+/** Presets from the Library's Presets/<Module> folder: pick one and Load (one step), or save
+ *  the settings as a new one under a name. */
+function PresetRow(p: { presets: NonNullable<WinProps["presets"]>; hostId: string; moduleId: string; kind: Module["kind"]; name: string }) {
+  const names = p.presets.names(p.kind);
+  const [pick, setPick] = useState("");
+  const [naming, setNaming] = useState<string | null>(null);
+  // Leaving the name field hands focus back to Save as preset…, so the keyboard stays in the window.
+  const saveBtn = useRef<HTMLButtonElement>(null);
+  const wasNaming = useRef(false);
+  useEffect(() => {
+    if (naming === null && wasNaming.current) saveBtn.current?.focus();
+    wasNaming.current = naming !== null;
+  }, [naming]);
+  const chosen = names?.includes(pick) ? pick : "";
+  const save = async () => {
+    if (naming === null) return;
+    if (await p.presets.save(p.hostId, p.moduleId, naming)) {
+      setPick(naming.trim());
+      setNaming(null);
+    }
+  };
+  return (
+    <div className="md-row" data-guide="presets" style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--md-line)", flexWrap: "wrap" }}>
+      <span className="md-lbl">Preset</span>
+      {naming === null ? (
+        <>
+          <select aria-label={`${p.name} presets`} data-testid="preset-pick" value={chosen} disabled={!names?.length} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{names === null ? "Reading…" : names.length ? "Choose a preset" : "None saved yet"}</option>
+            {names?.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <button className="md-btn" data-testid="preset-load" disabled={!chosen} onClick={() => void p.presets.load(p.hostId, p.moduleId, chosen)}>Load</button>
+          <button ref={saveBtn} className="md-btn" data-testid="preset-save" onClick={() => setNaming("")}>Save as preset…</button>
+        </>
+      ) : (
+        <>
+          <input
+            autoFocus
+            aria-label={`Name of the new ${p.name} preset`}
+            data-testid="preset-name"
+            value={naming}
+            maxLength={60}
+            placeholder="Preset name"
+            onChange={(e) => setNaming(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setNaming(null);
+              }
+            }}
+          />
+          <button className="md-btn" onClick={() => void save()}>Save</button>
+          <button className="md-btn" onClick={() => setNaming(null)}>Cancel</button>
+        </>
+      )}
     </div>
   );
 }

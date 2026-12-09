@@ -10,6 +10,8 @@ import { readWav, type WavAudio } from "@md/audio";
 
 export const LIBRARY = "AudioLibrary";
 export const PROJECTS = "Projects";
+/** The Library's role folders: they replace every per-module file picker (build prompt §6, §12). */
+export const ROLES = ["References", "Impulses", "Presets"] as const;
 
 export interface LibraryFile {
   readonly name: string;
@@ -60,8 +62,57 @@ export class Workspace {
     return this.kind === "private" ? "Private storage in this browser" : this.root.name;
   }
 
+  #rolesMade = false;
+
+  /** AudioLibrary/, with its role folders made the first time. */
   async library(): Promise<FileSystemDirectoryHandle> {
-    return this.root.getDirectoryHandle(LIBRARY, { create: true });
+    const lib = await this.root.getDirectoryHandle(LIBRARY, { create: true });
+    if (!this.#rolesMade) {
+      for (const r of ROLES) await lib.getDirectoryHandle(r, { create: true });
+      this.#rolesMade = true;
+    }
+    return lib;
+  }
+
+  async #presetDir(folder: string, create: boolean): Promise<FileSystemDirectoryHandle | null> {
+    const presets = await (await this.library()).getDirectoryHandle("Presets", { create: true });
+    try {
+      return await presets.getDirectoryHandle(folder, { create });
+    } catch {
+      return null;
+    }
+  }
+
+  /** The presets saved for one module (its folder under Presets/), by name. */
+  async presetNames(folder: string): Promise<string[]> {
+    const dir = await this.#presetDir(folder, false);
+    if (!dir) return [];
+    const out: string[] = [];
+    for await (const [name, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+      if (h.kind === "file" && name.toLowerCase().endsWith(".json")) out.push(name.slice(0, -5));
+    }
+    return out.sort((a, b) => a.localeCompare(b));
+  }
+
+  async readPreset(folder: string, name: string): Promise<string> {
+    const dir = await this.#presetDir(folder, false);
+    if (!dir) throw new Error(`there is no Presets/${folder} folder`);
+    return (await (await dir.getFileHandle(`${name}.json`)).getFile()).text();
+  }
+
+  /** Write a new preset. An existing one is never overwritten: "exists" says so. */
+  async writePreset(folder: string, name: string, text: string): Promise<"written" | "exists"> {
+    const dir = (await this.#presetDir(folder, true))!;
+    try {
+      await dir.getFileHandle(`${name}.json`);
+      return "exists";
+    } catch {
+      /* not there yet */
+    }
+    const w = await (await dir.getFileHandle(`${name}.json`, { create: true })).createWritable();
+    await w.write(text);
+    await w.close();
+    return "written";
   }
 
   async projects(): Promise<FileSystemDirectoryHandle> {
