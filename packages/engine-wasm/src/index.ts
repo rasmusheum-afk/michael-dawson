@@ -83,8 +83,10 @@ interface Exports {
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
   md_binaural_render(input: number, n: number, rate: number, path: number, count: number, outL: number, outR: number): number;
-  md_standin_pan(az: number): number;
-  md_standin_pan_at(path: number, count: number, at: number): number;
+  md_standin_new(rate: number): number;
+  md_standin_free(s: number): void;
+  md_standin_reset(s: number): void;
+  md_standin_add(s: number, mixL: number, mixR: number, x: number, n: number, gain: number, from: number, path: number, count: number): void;
   md_mono_fold(l: number, r: number, n: number): void;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
@@ -115,6 +117,7 @@ export interface FollowResult {
 
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
 export type ChainHandle = number & { readonly __chain: true };
+export type StandinHandle = number & { readonly __standin: true };
 
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
@@ -1051,23 +1054,34 @@ export class Engine {
     }
   }
 
-  /** The binaural stand-in's pan for an azimuth (a plain azimuth pan, −1 to +1). */
-  standinPan(az: number): number {
-    return this.#x.md_standin_pan(az);
+  /** The binaural stand-in's state for one channel (its delay line and head-shadow filters). */
+  standinNew(rate: number): StandinHandle {
+    return this.#x.md_standin_new(rate) as StandinHandle;
   }
 
-  /** The stand-in's pan at a time on a path (the engine reads the angle there). */
-  standinPanAt(path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[], at: number): number {
-    const x = this.#x;
+  standinFree(s: StandinHandle): void {
+    this.#x.md_standin_free(s);
+  }
+
+  standinReset(s: StandinHandle): void {
+    this.#x.md_standin_reset(s);
+  }
+
+  /** Add a mono channel into the mix through the stand-in (time and level differences between
+   *  the ears with head shadow, design chat p. 80), its place read from the path. */
+  standinAdd(s: StandinHandle, mixL: EngineBuffer, mixR: EngineBuffer, x: EngineBuffer, gain: number, from: number, path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[]): void {
+    const e = this.#x;
+    const n = Math.min(mixL.length, mixR.length, x.length);
     const count = path.length;
-    if (count === 0) return 0;
-    const pp = x.md_alloc_f64(count * 4);
+    const pp = count ? e.md_alloc_f64(count * 4) : 0;
     try {
-      const v = new Float64Array(x.memory.buffer, pp, count * 4);
-      path.forEach((q, i) => v.set([q.at, q.az, q.el, q.dist], i * 4));
-      return x.md_standin_pan_at(pp, count, at);
+      if (count) {
+        const v = new Float64Array(e.memory.buffer, pp, count * 4);
+        path.forEach((q, i) => v.set([q.at, q.az, q.el, q.dist], i * 4));
+      }
+      e.md_standin_add(s, mixL.ptr, mixR.ptr, x.ptr, n, gain, from, pp, count);
     } finally {
-      x.md_free_f64(pp, count * 4);
+      if (count) e.md_free_f64(pp, count * 4);
     }
   }
 

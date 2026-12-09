@@ -3,7 +3,7 @@
 // headphones on the rendered path: its clips through its live chain (before the fader), summed to
 // mono, placed along its position path. The fader, its lane and Smart-rider's ride are gains, so
 // they are applied to the render at playback and never re-render it. Until a channel's render is
-// ready it plays a stand-in, a plain azimuth pan, and the status line says so.
+// ready it plays a stand-in (time and level differences with head shadow), and the status line says so.
 import type { Engine } from "@md/engine-wasm";
 import { formatOf, pathOf, placeAt, projectLength, resolveTrack, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";

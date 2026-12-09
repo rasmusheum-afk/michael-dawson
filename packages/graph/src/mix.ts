@@ -227,14 +227,20 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
             }
             continue;
           }
-          // The stand-in: a plain azimuth pan of the channel, read at the block's start.
+          // The stand-in: the time and level differences between the ears with head shadow
+          // (design chat p. 80), following the path sample by sample.
           options.standins?.add(track.id);
           if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
           if (t.stereo) engine.monoFold(t.l, t.r);
-          engine.addChannel(mixL, mixR, t.l, t.l, gain, engine.standinPanAt(pathOf(track), from), false);
-          if (options.peaks) {
-            const pl = peakOf(engine, t.l, gain);
-            options.peaks.set(track.id, [pl, pl]);
+          const sl = engine.alloc(length);
+          const sr = engine.alloc(length);
+          try {
+            engine.standinAdd(chains.standin(track.id, from, length), sl, sr, t.l, gain, from, pathOf(track));
+            engine.addChannel(mixL, mixR, sl, sr, 1, 0, true);
+            if (options.peaks) options.peaks.set(track.id, [peakOf(engine, sl, 1), peakOf(engine, sr, 1)]);
+          } finally {
+            engine.free(sl);
+            engine.free(sr);
           }
           continue;
         }

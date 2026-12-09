@@ -444,10 +444,133 @@ fn add_ir(tgt: &mut [f64], ir: &[f64], delay: f64, gain: f64) {
     }
 }
 
-/// The stand-in heard while a binaural render is not ready (build prompt §11, p. 78): a plain
-/// azimuth pan, −1 (left) to +1 (right), read from the angle; behind the head mirrors the front.
-pub fn standin_pan(az: f64) -> f64 {
-    clamp(libm::sin(az * PI / 180.0), -1.0, 1.0)
+/// The stand-in heard while a binaural render is not ready or while the puck is being ridden
+/// (design chat p. 80: "a lightweight preview applies only the time and level differences
+/// between the ears, with simple head-shadow filtering"). A spherical head (radius 8.75 cm,
+/// sound at 343 m/s): the far ear is delayed by Woodworth's interaural delay for the lateral
+/// angle, and each ear goes through Brown and Duda's one-pole, one-zero head-shadow filter for
+/// its angle to the source (α from 2 facing the ear to 0.1 at 150° away). Height only narrows
+/// the lateral angle; front and back are alike. Level follows 1 / distance (from 0.3 m), as the
+/// final render does; the pair keeps one energy in every direction, scaled so a source ahead
+/// matches the final render.
+/// It keeps its delay line and filter state across blocks; parameters are read every 0.667 ms
+/// on the project's clock and glide in between, so block size never changes the result.
+pub struct Standin {
+    rate: f64,
+    step: f64,
+    ring: [f64; STANDIN_RING],
+    w: usize,
+    /// Each ear's head-shadow filter: last input and last output.
+    zl: (f64, f64),
+    zr: (f64, f64),
+}
+
+const STANDIN_RING: usize = 512;
+const HEAD_RADIUS: f64 = 0.0875;
+const SOUND_SPEED: f64 = 343.0;
+const SHADOW_MIN: f64 = 0.1;
+const SHADOW_MIN_DEG: f64 = 150.0;
+/// Calibrated against the final render: ahead at 1.2 m, broad signal, same total level.
+const STANDIN_SCALE: f64 = 1.175;
+/// How often the place is read (0.667 ms: 32 samples at 48 kHz); the settings glide in between.
+const STANDIN_STEP_MS: f64 = 32.0 / 48.0;
+
+/// The stand-in's settings for a place: each ear's delay in samples, each ear's shadow α, and the
+/// level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StandinParams {
+    pub delay_l: f64,
+    pub delay_r: f64,
+    pub alpha_l: f64,
+    pub alpha_r: f64,
+    pub gain: f64,
+}
+
+pub fn standin_params(p: Place, rate: f64) -> StandinParams {
+    let x = clamp(libm::sin(p.az * PI / 180.0) * libm::cos(p.el * PI / 180.0), -1.0, 1.0);
+    let lat = libm::fabs(libm::asin(x));
+    let tau = clamp(HEAD_RADIUS / SOUND_SPEED * (lat + libm::sin(lat)) * rate, 0.0, (STANDIN_RING - 2) as f64);
+    let alpha = |cos_to_ear: f64| {
+        let theta = libm::acos(clamp(cos_to_ear, -1.0, 1.0)) * 180.0 / PI;
+        (1.0 + SHADOW_MIN / 2.0) + (1.0 - SHADOW_MIN / 2.0) * libm::cos(theta / SHADOW_MIN_DEG * PI)
+    };
+    let dist = if p.dist.is_finite() { libm::fmax(p.dist, 0.3) } else { 1.0 };
+    let (alpha_l, alpha_r) = (alpha(-x), alpha(x));
+    // The pair keeps the same energy in every direction, as the final render's pair does: the
+    // shadow's power averaged over 24 frequencies spaced evenly in pitch from 100 Hz to 12 kHz.
+    let mut e = 0.0;
+    for k in 0..24 {
+        let wt = 2.0 * PI * 100.0 * libm::pow(120.0, k as f64 / 23.0) * HEAD_RADIUS / (2.0 * SOUND_SPEED);
+        for a in [alpha_l, alpha_r] {
+            e += (1.0 + a * a * wt * wt) / (1.0 + wt * wt);
+        }
+    }
+    let norm = 1.0 / libm::sqrt(e / 24.0);
+    StandinParams {
+        delay_l: if x > 0.0 { tau } else { 0.0 },
+        delay_r: if x < 0.0 { tau } else { 0.0 },
+        alpha_l,
+        alpha_r,
+        gain: STANDIN_SCALE * norm / dist,
+    }
+}
+
+impl Standin {
+    pub fn new(rate: f64) -> Self {
+        let rate = if rate.is_finite() && rate > 0.0 { rate } else { 48_000.0 };
+        Standin { rate, step: libm::fmax(libm::round(STANDIN_STEP_MS * rate / 1000.0), 1.0), ring: [0.0; STANDIN_RING], w: 0, zl: (0.0, 0.0), zr: (0.0, 0.0) }
+    }
+
+    /// Clear the state, as after a jump.
+    pub fn reset(&mut self) {
+        self.ring = [0.0; STANDIN_RING];
+        self.w = 0;
+        self.zl = (0.0, 0.0);
+        self.zr = (0.0, 0.0);
+    }
+
+    /// Add the mono `x`, which starts at sample `from` of the project, into both ears at `gain`.
+    pub fn add(&mut self, x: &[f32], out_l: &mut [f32], out_r: &mut [f32], gain: f64, path: &[Point], from: f64) {
+        let n = x.len().min(out_l.len()).min(out_r.len());
+        let tk = HEAD_RADIUS * self.rate / SOUND_SPEED;
+        let at = |t: f64| standin_params(place_at(path, t), self.rate);
+        let step = self.step;
+        let mut seg = libm::floor(from / step) * step;
+        let (mut a, mut b) = (at(seg), at(seg + step));
+        for i in 0..n {
+            let t = from + i as f64;
+            if t >= seg + step {
+                seg = libm::floor(t / step) * step;
+                a = at(seg);
+                b = at(seg + step);
+            }
+            let u = (t - seg) / step;
+            let lerp = |p: f64, q: f64| p + (q - p) * u;
+            self.ring[self.w] = x[i] as f64;
+            let ear = |ring: &[f64; STANDIN_RING], w: usize, d: f64| {
+                let id = libm::floor(d);
+                let f = d - id;
+                let k = id as usize;
+                let s0 = ring[(w + STANDIN_RING - k) % STANDIN_RING];
+                let s1 = ring[(w + STANDIN_RING - k - 1) % STANDIN_RING];
+                s0 + (s1 - s0) * f
+            };
+            let el = ear(&self.ring, self.w, lerp(a.delay_l, b.delay_l));
+            let er = ear(&self.ring, self.w, lerp(a.delay_r, b.delay_r));
+            let shadow = |z: &mut (f64, f64), v: f64, alpha: f64| {
+                let d = 1.0 + tk;
+                let y = ((1.0 + alpha * tk) * v + (1.0 - alpha * tk) * z.0 - (1.0 - tk) * z.1) / d;
+                *z = (v, y);
+                y
+            };
+            let yl = shadow(&mut self.zl, el, lerp(a.alpha_l, b.alpha_l));
+            let yr = shadow(&mut self.zr, er, lerp(a.alpha_r, b.alpha_r));
+            let g = gain * lerp(a.gain, b.gain);
+            out_l[i] = (out_l[i] as f64 + yl * g) as f32;
+            out_r[i] = (out_r[i] as f64 + yr * g) as f32;
+            self.w = (self.w + 1) % STANDIN_RING;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -517,6 +640,62 @@ mod tests {
         let path = [Point { at: 0.0, place: Place { az: 350.0, el: 0.0, dist: 1.0 } }, Point { at: 100.0, place: Place { az: 10.0, el: 0.0, dist: 1.0 } }];
         let mid = place_at(&path, 50.0);
         assert!(mid.az.abs() < 1e-9, "350° to 10° passes through 0°: {}", mid.az);
-        assert!((standin_pan(90.0) - 1.0).abs() < 1e-12 && (standin_pan(-90.0) + 1.0).abs() < 1e-12);
+    }
+
+    fn standin(x: &[f32], path: &[Point], rate: f64, blocks: &[usize]) -> (Vec<f32>, Vec<f32>) {
+        let mut s = Standin::new(rate);
+        let (mut l, mut r) = (vec![0f32; x.len()], vec![0f32; x.len()]);
+        let mut at = 0;
+        let mut k = 0;
+        while at < x.len() {
+            let n = blocks[k % blocks.len()].min(x.len() - at);
+            s.add(&x[at..at + n], &mut l[at..at + n], &mut r[at..at + n], 1.0, path, at as f64);
+            at += n;
+            k += 1;
+        }
+        (l, r)
+    }
+
+    #[test]
+    fn the_stand_in_delays_and_shadows_the_far_ear_at_both_rates() {
+        for rate in [44_100.0, 48_000.0] {
+            let mut click = vec![0f32; (rate * 0.1) as usize];
+            click[2000] = 1.0;
+            let path = [Point { at: 0.0, place: Place { az: 90.0, el: 0.0, dist: 1.2 } }];
+            let (l, r) = standin(&click, &path, rate, &[128]);
+            let (tl, tr) = (onset(&l), onset(&r));
+            assert_eq!(tr, 2000, "the near ear is not delayed");
+            let itd_ms = (tl - tr) as f64 * 1000.0 / rate;
+            assert!(itd_ms > 0.6 && itd_ms < 0.7, "Woodworth's delay at 90°: {itd_ms} ms at {rate}");
+            assert!(energy(&r) > 4.0 * energy(&l), "the far ear is shadowed: {} vs {}", energy(&r), energy(&l));
+            // Ahead: no delay, the same shadow either side.
+            let ahead = [Point { at: 0.0, place: Place { az: 0.0, el: 0.0, dist: 1.2 } }];
+            let (l, r) = standin(&click, &ahead, rate, &[128]);
+            assert_eq!(l, r);
+            assert_eq!(onset(&l), 2000);
+        }
+    }
+
+    #[test]
+    fn the_stand_in_shadows_the_top_not_the_bottom() {
+        let rate = 48_000.0;
+        let path = [Point { at: 0.0, place: Place { az: -90.0, el: 0.0, dist: 1.2 } }];
+        let tone = |f: f64| (0..48_000).map(|i| (0.25 * libm::sin(2.0 * PI * f * i as f64 / rate)) as f32).collect::<Vec<_>>();
+        let ild = |f: f64| {
+            let (l, r) = standin(&tone(f), &path, rate, &[128]);
+            10.0 * libm::log10(energy(&l[4800..]) / energy(&r[4800..]))
+        };
+        let (low, high) = (ild(100.0), ild(8_000.0));
+        assert!(low.abs() < 1.0, "little level difference at 100 Hz: {low} dB");
+        assert!(high > 10.0, "a clear level difference at 8 kHz: {high} dB");
+    }
+
+    #[test]
+    fn the_stand_in_does_not_depend_on_the_block_size() {
+        let x = noise(20_000, 5);
+        let path = [Point { at: 0.0, place: Place { az: -60.0, el: 0.0, dist: 1.0 } }, Point { at: 15_000.0, place: Place { az: 120.0, el: 30.0, dist: 3.0 } }];
+        let a = standin(&x, &path, 48_000.0, &[128]);
+        let b = standin(&x, &path, 48_000.0, &[2400, 7, 1000]);
+        assert_eq!(a, b);
     }
 }

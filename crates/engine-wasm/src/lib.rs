@@ -956,23 +956,45 @@ unsafe fn read_path(path: *const f64, count: usize) -> Option<Vec<modules::binau
     Some(raw.chunks(4).map(|p| modules::binaural::Point { at: p[0], place: modules::binaural::Place { az: p[1], el: p[2], dist: p[3] } }).collect())
 }
 
-/// The binaural stand-in's pan (−1 to +1) at a time on a path: a plain azimuth pan of the
-/// path's angle there.
-///
-/// # Safety
-/// `path` must point to `count` × 4 f64 values.
+/// Create the binaural stand-in's state for one channel. JavaScript owns the handle until
+/// `md_standin_free`.
 #[no_mangle]
-pub unsafe extern "C" fn md_standin_pan_at(path: *const f64, count: usize, at: f64) -> f64 {
-    match read_path(path, count) {
-        Some(pts) if at.is_finite() => modules::binaural::standin_pan(modules::binaural::place_at(&pts, at).az),
-        _ => 0.0,
+pub extern "C" fn md_standin_new(rate: f64) -> *mut modules::binaural::Standin {
+    Box::into_raw(Box::new(modules::binaural::Standin::new(rate)))
+}
+
+/// # Safety
+/// `s` must come from `md_standin_new` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_standin_free(s: *mut modules::binaural::Standin) {
+    if !s.is_null() {
+        drop(Box::from_raw(s));
     }
 }
 
-/// The binaural stand-in's pan (−1 to +1) for an azimuth in degrees: a plain azimuth pan.
+/// # Safety
+/// `s` must come from `md_standin_new`.
 #[no_mangle]
-pub extern "C" fn md_standin_pan(az: f64) -> f64 {
-    if az.is_finite() { modules::binaural::standin_pan(az) } else { 0.0 }
+pub unsafe extern "C" fn md_standin_reset(s: *mut modules::binaural::Standin) {
+    if let Some(s) = s.as_mut() {
+        s.reset();
+    }
+}
+
+/// Add the mono `x` (starting at project sample `from`) into the mix through the stand-in, with
+/// the place read from `path` (`count` × 4 f64: time, azimuth, height, distance).
+///
+/// # Safety
+/// The buffers must hold `n` f32 each, `path` `count` × 4 f64, and `s` come from `md_standin_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_standin_add(s: *mut modules::binaural::Standin, mix_l: *mut f32, mix_r: *mut f32, x: *const f32, n: usize, gain: f32, from: f64, path: *const f64, count: usize) {
+    let Some(s) = s.as_mut() else { return };
+    if n == 0 || mix_l.is_null() || mix_r.is_null() || x.is_null() || !from.is_finite() || !gain.is_finite() {
+        return;
+    }
+    // A path that cannot be read plays from ahead, as an empty one does (`place_at`).
+    let pts = if count == 0 { Vec::new() } else { read_path(path, count).unwrap_or_default() };
+    s.add(std::slice::from_raw_parts(x, n), std::slice::from_raw_parts_mut(mix_l, n), std::slice::from_raw_parts_mut(mix_r, n), gain as f64, &pts, from);
 }
 
 /// Fold a stereo pair to mono in place: both sides become their mean (the Mono format).

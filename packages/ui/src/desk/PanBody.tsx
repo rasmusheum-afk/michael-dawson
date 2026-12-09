@@ -5,7 +5,7 @@
 // for angle and distance), the height strip beside it, and Motion: while playing, the puck follows
 // the hand and writes a path, thinned into breakpoints when the hand lets go. The path shows a dot
 // at every beat. Until the channel's binaural render is ready it plays a stand-in, a plain
-// azimuth pan, and the window says so.
+// ear-difference preview with head shadow, and the window says so.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
   beatAt, beatTime, DEFAULT_DIST, formatOf, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked, PAN,
@@ -22,7 +22,7 @@ const FORMATS: readonly { key: OutFormat; name: string; what: string }[] = [
 ];
 
 const STATE_TEXT = {
-  hatched: "Out of date: this channel plays the stand-in, a plain azimuth pan, until its render is ready.",
+  hatched: "Out of date: this channel plays the stand-in, a preview of the time and level differences between the ears, until its render is ready.",
   progress: "Rendering binaural… the stand-in plays meanwhile.",
   outlined: "Draft binaural render playing; the final is on its way.",
   solid: "Binaural render ready.",
@@ -368,7 +368,7 @@ function Binaural(p: WinProps & { view: ReturnType<NonNullable<WinProps["panView
       </div>
       {motion && !v?.playing && <p className="md-note">Play, then drag the puck to record. Letting go glides back to the path over half a second.</p>}
       {state && (live || rec) ? (
-        <p className="md-note" role="status" data-testid="pan-state" data-state="hatched">While you move the puck the stand-in plays, a plain azimuth pan; the binaural render follows when you let go.</p>
+        <p className="md-note" role="status" data-testid="pan-state" data-state="hatched">While you move the puck the stand-in plays, a preview of the time and level differences between the ears; the binaural render follows when you let go.</p>
       ) : state ? (
         <p className="md-note" role="status" data-testid="pan-state" data-state={state}>{STATE_TEXT[state]}</p>
       ) : null}

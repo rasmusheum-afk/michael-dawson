@@ -1924,7 +1924,7 @@ export class Session {
     const said = names.join(", ");
     if (said === this.#standinsSaid) return;
     this.#standinsSaid = said;
-    if (names.length) this.say(`Stand-in: ${said} ${names.length === 1 ? "plays" : "play"} a plain azimuth pan until the binaural render is ready.`);
+    if (names.length) this.say(`Stand-in: ${said} ${names.length === 1 ? "plays" : "play"} a head-shadow preview until the binaural render is ready.`);
   }
 
   stop(): void {

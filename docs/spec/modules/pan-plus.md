@@ -1,6 +1,6 @@
 # PAN+
 
-**Status:** Built, version-one depth (Phase P6): format tabs (global), Link and Reset, binaural scene with angle, distance and height, Motion recording thinned to breakpoints, background binaural render with a named stand-in. Proofs: `packages/project/src/panplus.test.ts`, `packages/graph/src/binaural.test.ts`, `tests/browser/pan.spec.ts`. Stand-in gap measured and logged in `docs/spec/gaps.md` for the owner.
+**Status:** Built, version-one depth (Phase P6): format tabs (global), Link and Reset, binaural scene with angle, distance and height, Motion recording thinned to breakpoints, background binaural render with a named stand-in (time and level differences with head shadow, design chat p. 80, revised 2026-12-09). Proofs: `packages/project/src/panplus.test.ts`, `packages/graph/src/binaural.test.ts`, `tests/browser/pan.spec.ts`. Stand-in gap measured and logged in `docs/spec/gaps.md` for the owner.
 **Sources:** draft pp. 71–72; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/pan-channel-panner.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

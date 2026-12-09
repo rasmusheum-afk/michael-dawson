@@ -3,7 +3,7 @@
 // from one block to the next, so playback in chunks sounds the same as one long render. The
 // settings are pushed again only when the project changed; a module that stays the same kind in
 // the same place keeps its state.
-import { SEND_COMP_BANDS, type ChainHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
+import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { isRendered, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
 export class LiveChains {
@@ -20,6 +20,10 @@ export class LiveChains {
   readonly #primed = new Set<string>();
   /** Each chain's latency when it was last set, so a change starts it over. */
   readonly #latency = new Map<string, number>();
+  /** Each channel's binaural stand-in state, made the first time it plays the stand-in. */
+  readonly #standins = new Map<string, StandinHandle>();
+  /** The sample each stand-in expects next; any other start clears it first. */
+  readonly #standinNext = new Map<string, number>();
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
@@ -42,6 +46,13 @@ export class LiveChains {
         this.#layerAt.delete(id);
         this.#primed.delete(id);
         this.#latency.delete(id);
+      }
+    }
+    for (const [id, h] of this.#standins) {
+      if (!strips.some((t) => t.id === id)) {
+        e.standinFree(h);
+        this.#standins.delete(id);
+        this.#standinNext.delete(id);
       }
     }
     for (const t of strips) {
@@ -99,7 +110,25 @@ export class LiveChains {
   /** Clear every chain's state, as at the start of a render or after a jump. */
   reset(): void {
     for (const c of this.#chains.values()) this.#engine.chainReset(c);
+    for (const h of this.#standins.values()) this.#engine.standinReset(h);
+    this.#standinNext.clear();
     this.#primed.clear();
+  }
+
+  /** A channel's binaural stand-in state for the block [from, from + length), kept across
+   *  blocks like its chain. A block that does not follow the last one it played (a jump, or the
+   *  channel muted, auditioned or rendered in between) starts from silence, so no stale tail is
+   *  heard. */
+  standin(trackId: string, from: number, length: number): StandinHandle {
+    let h = this.#standins.get(trackId);
+    if (h === undefined) {
+      h = this.#engine.standinNew(this.#rate);
+      this.#standins.set(trackId, h);
+    } else if (this.#standinNext.get(trackId) !== from) {
+      this.#engine.standinReset(h);
+    }
+    this.#standinNext.set(trackId, from + length);
+    return h;
   }
 
   /** Samples a strip's chain output is late by (Saturation's oversampling). */
@@ -129,6 +158,9 @@ export class LiveChains {
 
   dispose(): void {
     for (const c of this.#chains.values()) this.#engine.chainFree(c);
+    for (const h of this.#standins.values()) this.#engine.standinFree(h);
+    this.#standins.clear();
+    this.#standinNext.clear();
     this.#chains.clear();
     this.#from.clear();
     this.#comp.clear();

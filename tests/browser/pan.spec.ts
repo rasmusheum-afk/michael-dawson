@@ -80,7 +80,7 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
     await page.waitForTimeout(30);
   }
   // While the hand moves the channel plays the stand-in, and the status line names it.
-  await expect(page.getByTestId("status")).toContainText("Stand-in: Vox plays a plain azimuth pan");
+  await expect(page.getByTestId("status")).toContainText("Stand-in: Vox plays a head-shadow preview");
   await page.mouse.up();
   s = await session(page);
   expect(s.undo).toBe("Motion · Pan+ · Vox");

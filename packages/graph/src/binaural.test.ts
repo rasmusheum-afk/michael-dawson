@@ -7,6 +7,7 @@ import { setPan, addSource, addTrack, createProject, placeClip, setFormat, setPl
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { binauralKey, renderBinaural } from "./binaural.ts";
 import { binNode, ProjectGraph } from "./project-graph.ts";
+import { LiveChains } from "./chains.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -91,6 +92,27 @@ describe("PAN+ on the graph", () => {
     expect(g.state(binNode(strip))).toBe("hatched");
   });
 
+  it("carries the stand-in across blocks, and starts it from silence after a jump", () => {
+    const { p, sources } = setup(48_000, "binaural", 70);
+    const run = (blocks: [number, number][]) => {
+      const chains = new LiveChains(engine, p.rate);
+      try {
+        return blocks.map(([from, n]) => renderMix(engine, p, sources, from, n, { chains }));
+      } finally {
+        chains.dispose();
+      }
+    };
+    const whole = run([[1000, 4000]])[0]!;
+    const parts = run([[1000, 1500], [2500, 2500]]);
+    expect([...parts[0]!.l, ...parts[1]!.l]).toEqual([...whole.l]);
+    expect([...parts[0]!.r, ...parts[1]!.r]).toEqual([...whole.r]);
+    // After a jump the delay line and filters hold nothing from before.
+    const jumped = run([[1000, 1500], [20_000, 2000]])[1]!;
+    const fresh = run([[20_000, 2000]])[0]!;
+    expect([...jumped.l]).toEqual([...fresh.l]);
+    expect([...jumped.r]).toEqual([...fresh.r]);
+  });
+
   it("measures the gap between the stand-in and the final render", () => {
     const rate = 48_000;
     const rows: string[] = [];
@@ -105,8 +127,11 @@ describe("PAN+ on the graph", () => {
       const ild = (m: { l: Float32Array; r: Float32Array }) => db(power(m.r, 0, n) / power(m.l, 0, n));
       const lvl = (m: { l: Float32Array; r: Float32Array }) => db(power(m.l, 0, n) + power(m.r, 0, n));
       const row = { az, ildFinal: ild(fin), ildStandin: ild(sub), levelGap: lvl(sub) - lvl(fin) };
-      // A plain pan at ±90° silences one side, so its level difference can be infinite.
-      for (const v of [row.ildFinal, row.levelGap]) expect(Number.isFinite(v), JSON.stringify(row)).toBe(true);
+      for (const v of [row.ildFinal, row.ildStandin, row.levelGap]) expect(Number.isFinite(v), JSON.stringify(row)).toBe(true);
+      // The head-shadow stand-in (chat p. 80) stays within 1.5 dB of the final render's level
+      // difference between the ears, and within 2.5 dB of its level.
+      expect(Math.abs(row.ildStandin - row.ildFinal), JSON.stringify(row)).toBeLessThan(1.5);
+      expect(Math.abs(row.levelGap), JSON.stringify(row)).toBeLessThan(2.5);
       rows.push(`${az}°: ILD final ${row.ildFinal.toFixed(1)} dB, stand-in ${Number.isFinite(row.ildStandin) ? row.ildStandin.toFixed(1) : (row.ildStandin > 0 ? "+∞" : "−∞")} dB; stand-in level ${row.levelGap >= 0 ? "+" : ""}${row.levelGap.toFixed(1)} dB against final`);
     }
     console.log(`PAN+ stand-in gap (broad signal, 1.2 m, level):\n${rows.join("\n")}`);
