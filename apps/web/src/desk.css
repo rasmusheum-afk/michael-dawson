@@ -78,8 +78,8 @@
 .md-graph { display: block; background: var(--md-well); border-radius: 8px; cursor: crosshair; touch-action: none; }
 .md-panel { min-height: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; }
 .md-panel.md-col { min-height: 52px; }
-.md-panel input, .md-comp input, .md-panel select, .md-axis select { font: 12px var(--md-mono); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 5px; padding: 2px 4px; width: 70px; }
-.md-axis select { width: auto; }
+.md-panel input, .md-comp input, .md-panel select, .md-row select, .md-axis select { font: 12px var(--md-mono); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 5px; padding: 2px 4px; width: 70px; }
+.md-axis select, .md-row select { width: auto; }
 .md-hint { color: var(--md-text-3); }
 .md-comp { display: flex; gap: 14px; }
 .md-comp label { display: block; font-size: 12px; margin-bottom: 6px; }

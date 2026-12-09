@@ -235,6 +235,42 @@ pub unsafe extern "C" fn md_chain_set_eq_band(c: *mut Chain, i: usize, b: usize,
     MD_OK
 }
 
+/// Where band `b` of the EQ in slot `i` acts (0 stereo, 1 mid, 2 side, 3 left, 4 right) and
+/// whether it moves (0 static, 1 louder, 2 quieter), with its threshold and range in dB.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_eq_band_more(c: *mut Chain, i: usize, b: usize, place: u32, dynamic: u32, threshold_db: f64, range_db: f64) {
+    use modules::chain::{Dynamic, Place};
+    let place = match place {
+        1 => Place::Mid,
+        2 => Place::Side,
+        3 => Place::Left,
+        4 => Place::Right,
+        _ => Place::Stereo,
+    };
+    let dynamic = match dynamic {
+        1 => Dynamic::Louder,
+        2 => Dynamic::Quieter,
+        _ => Dynamic::Static,
+    };
+    // The project refuses anything outside −90..0 dB and ±18 dB; the engine holds the same bounds.
+    let (t, r) = if threshold_db.is_finite() && range_db.is_finite() { (threshold_db.clamp(-90.0, 0.0), range_db.clamp(-18.0, 18.0)) } else { (-30.0, 0.0) };
+    if let Some(c) = c.as_mut() {
+        c.set_eq_band_more(i, b, place, dynamic, t, r);
+    }
+}
+
+/// How far band `b` of the EQ in slot `i` has moved now, in dB (0 for a static band).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_eq_moved(c: *const Chain, i: usize, b: usize) -> f64 {
+    c.as_ref().map_or(0.0, |c| c.eq_moved(i, b))
+}
+
 /// # Safety
 /// `c` must be a live handle from `md_chain_new`.
 #[no_mangle]

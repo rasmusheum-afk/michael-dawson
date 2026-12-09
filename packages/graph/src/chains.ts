@@ -80,7 +80,10 @@ export class LiveChains {
       const slot = 1 + live.length;
       if (layer) {
         e.chainEq(c, slot, false);
-        SEND_COMP_BANDS.forEach((b, k) => e.chainEqBand(c, slot, k, 3, "peaking", b.freq, b.q, layer.gains[k]!, true));
+        SEND_COMP_BANDS.forEach((b, k) => {
+          e.chainEqBand(c, slot, k, 3, "peaking", b.freq, b.q, layer.gains[k]!, true);
+          e.chainEqBandMore(c, slot, k);
+        });
         e.chainUtility(c, slot + 1, layer.offset, false);
         // Whatever sat in these slots before (a module, or the layer one place over) leaves no state.
         if (was !== slot) {
@@ -150,6 +153,15 @@ export class LiveChains {
     if (c !== undefined) this.#engine.chainProcess(c, l, r);
   }
 
+  /** How far point `band` of a strip's EQ has moved now, in dB (a dynamic point; 0 otherwise). */
+  eqMoved(project: Project, trackId: string, moduleId: string, band: number): number {
+    const c = this.#chains.get(trackId);
+    const t = [...project.tracks, ...project.auxes].find((x) => x.id === trackId);
+    if (c === undefined || !t) return 0;
+    const slot = 1 + t.modules.filter((m) => !isRendered(m)).findIndex((m) => m.id === moduleId);
+    return slot >= 1 ? this.#engine.chainEqMoved(c, slot, band) : 0;
+  }
+
   /** The last gain change of the compressor at module position `i` on a strip, in dB. */
   compGain(trackId: string, i: number): number {
     const c = this.#chains.get(trackId);
@@ -176,7 +188,10 @@ function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
     e.chainEq(c, slot, m.bypass);
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.
     if (m.bands.length === 0) e.chainEqBand(c, slot, 0, 0, "peaking", 1_000, 1, 0, false);
-    m.bands.forEach((b, k) => e.chainEqBand(c, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on));
+    m.bands.forEach((b, k) => {
+      e.chainEqBand(c, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
+      e.chainEqBandMore(c, slot, k, b.place, b.dynamic ?? null);
+    });
     return;
   }
   if (m.kind === "sat") {

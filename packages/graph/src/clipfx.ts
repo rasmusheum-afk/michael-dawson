@@ -324,7 +324,10 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
       if (m.kind === "eq") {
         engine.chainEq(chain, slot, false);
         if (m.bands.length === 0) engine.chainEqBand(chain, slot, 0, 0, "peaking", 1_000, 1, 0, false);
-        m.bands.forEach((b, k) => engine.chainEqBand(chain, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on));
+        m.bands.forEach((b, k) => {
+          engine.chainEqBand(chain, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
+          engine.chainEqBandMore(chain, slot, k, b.place, b.dynamic ?? null);
+        });
       } else if (m.kind === "comp") {
         engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, m.measure === "momentary" ? 400 : 3_000);
         m.nodes.forEach((nd, k) => engine.chainCompNode(chain, slot, k, m.nodes.length, nd.in, nd.out));

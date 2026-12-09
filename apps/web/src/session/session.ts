@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, toggleTapeEdge, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, toggleTapeEdge, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -987,6 +987,36 @@ export class Session {
     this.#changed();
   };
 
+  /** The EQ's Sweep (design chat p. 110): while on, playback plays what a narrow cut at its
+   *  frequency would remove (or the sound with the cut). View state, never an undo step. */
+  eqSweep: EqSweep | undefined = undefined;
+  onEqSweep = (s: EqSweep | null): void => {
+    const was = this.eqSweep;
+    this.eqSweep = s ?? undefined;
+    if (!was && s) this.say(`Sweep on: playback plays ${s.mode === "difference" ? "only what a narrow cut would remove" : "the sound with a narrow cut"}. Nothing is added to the EQ.`);
+    else if (was && !s) this.say("Sweep off: playback plays the mix again.");
+    this.#changed();
+  };
+
+  /** Make the swept cut a point on its EQ (one step); the sweep stays on. */
+  commitEqSweep = (kind: "static" | "dynamic"): void => {
+    const s = this.eqSweep;
+    if (!s) return;
+    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === s.strip);
+    const f = s.freq < 1000 ? `${Math.round(s.freq)} Hz` : `${(s.freq / 1000).toFixed(2)} kHz`;
+    this.edit(`EQ ${kind} cut at ${f} · ${t?.name ?? "strip"}`, (p) => commitSweep(p, s, kind));
+  };
+
+  #sweepIn(p: Project): EqSweep | undefined {
+    const s = this.eqSweep;
+    if (!s) return undefined;
+    const t = [...p.tracks, ...p.auxes].find((x) => x.id === s.strip);
+    return t?.modules.some((m) => m.id === s.module && m.kind === "eq") ? s : undefined;
+  }
+
+  /** How far a dynamic EQ point has moved now, in dB (its live chain's reading). */
+  eqMoved = (trackId: string, moduleId: string, band: number): number => this.#chains?.eqMoved(this.heard, trackId, moduleId, band) ?? 0;
+
   /** What playback lets you hear of a Noise editor (view state). */
   noiseAudition: NoiseAudition | undefined = undefined;
   onNoiseAudition = (host: string, module: string, mode: NoiseAudition["mode"]): void => {
@@ -1824,6 +1854,9 @@ export class Session {
     // out (as it was minus processed, 6 dB louder), with its own live chains so neither disturbs
     // the other's state.
     let dryChains: LiveChains | null = new LiveChains(this.engine, this.project.rate);
+    // The EQ's Sweep, heard as the difference: the mix without the imagined cut runs through its
+    // own live chains, so the two never share filter state.
+    let sweepChains: LiveChains | null = null;
     let dryFor: [Project, NoiseAudition] | null = null;
     let dryProject: Project | null = null;
     const dry = (heard: Project, a: NoiseAudition): Project => {
@@ -1871,6 +1904,43 @@ export class Session {
       if (!master && activeMaster(heard).length && !this.#masterSaid) {
         this.#masterSaid = true;
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
+      }
+      const sw = mix ? undefined : this.#sweepIn(heard);
+      if (sw) {
+        // The master's render is of the mix without the cut, so the sweep is heard on the sum.
+        const opts = { auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard) };
+        const cut = renderMix(this.engine, withSweep(heard, sw), this.audio, from + at, n, { chains, peaks, ...opts });
+        let l = cut.l;
+        let r = cut.r;
+        if (sw.mode === "difference") {
+          if (!sweepChains) {
+            // Both sides of the difference start from silence at the same sample, so it holds
+            // only what the cut removes, never a mismatch of filter or envelope state.
+            sweepChains = new LiveChains(this.engine, this.project.rate);
+            chains.reset();
+          }
+          const d = renderMix(this.engine, heard, this.audio, from + at, n, { chains: sweepChains, ...opts });
+          l = new Float32Array(n);
+          r = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            l[i] = d.l[i]! - cut.l[i]!;
+            r[i] = d.r[i]! - cut.r[i]!;
+          }
+        } else if (sweepChains) {
+          sweepChains.dispose();
+          sweepChains = null;
+        }
+        this.#meterQueue.push({ at: from + at, peaks });
+        const out = new Float32Array(n * 2);
+        for (let i = 0; i < n; i++) {
+          out[i * 2] = l[i]!;
+          out[i * 2 + 1] = r[i]!;
+        }
+        return out;
+      }
+      if (sweepChains) {
+        sweepChains.dispose();
+        sweepChains = null;
       }
       const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}) });
       let m = proc;

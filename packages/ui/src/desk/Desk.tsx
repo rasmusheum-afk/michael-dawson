@@ -11,7 +11,7 @@ import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -228,6 +228,13 @@ export interface DeskProps {
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   riderView?(stripId: string): RiderView | null;
   riderAudition?: RiderAudition;
+  /** The EQ's Sweep (design chat p. 110): view state, heard while on. */
+  eqSweep?: EqSweep;
+  onEqSweep?(s: EqSweep | null): void;
+  /** Make the swept cut a point on its EQ, static or dynamic (one step). */
+  onEqSweepCommit?(kind: "static" | "dynamic"): void;
+  /** How far a dynamic EQ point has moved now, in dB. */
+  eqMoved?(trackId: string, moduleId: string, band: number): number;
   panView?(stripId: string): PanView | null;
   sendCompView?(stripId: string): SendCompView | null;
   /** Motion (p. 72): the puck's place while recording; null when the hand lets go. */

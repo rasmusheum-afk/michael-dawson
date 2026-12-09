@@ -2,6 +2,10 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Design chat revision, the EQ.** On a stereo mix bus or a wide keys channel: + EQ, click its tile. Press **Mid** under New points and double-click the graph: a Mid point and its hollow Side dot appear. **Listen for:** a Mid boost making the centre fuller and the sides narrower by the same amount, no click while dragging either dot; Side only on a Low-pass cut (Acts on) tightening the low end without touching the centre. **Try:** Left and Right pairs; **Dynamic** on a bell over a harsh band (Louder, Threshold, Range) and watch "now x dB" while playing; **Room for** Low-mid. **Sweep:** Listen to the sweep, play, move the slider: you hear only what a narrow cut there would remove (about 0.4 s behind the slider); find a ringing frequency, then **Make it a static cut** or **Make it a dynamic cut**. **How to report:** Notes window (⌥⌘N) or a message here.
+
+- **Design chat revision, PAN+ while riding.** In Binaural, arm Motion on a vocal and drag the puck around while playing, on headphones. **Listen for:** the voice moving with a real sense of left and right (an earlier, brighter near ear) instead of a plain pan, no zipper or clicks, and how much the final render (after you let go) differs from what you heard while dragging. Very fast moves can wobble in pitch, as the chat warns. **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Phase 10, keyboard and screen reader.** Put the mouse away: Tab to the timeline, ← → to pick clips, Tab to the context strip, open Effects and a module, change it, Esc, ⌘Z. Then turn on VoiceOver (⌘F5) or NVDA and do the same. **Check:** every control is read with a sensible name and the status line is announced. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Phase 10, more than two inputs.** **Hardware:** arm a channel with the Scarlett (and any interface with more inputs) in Chrome and Edge on macOS and Windows, open **Audio input** and note the Inputs line ("N opened"). If more than two open, record from Inputs 3 + 4 and check the take holds those two. **How to report:** Notes window (⌥⌘N) or a message here.

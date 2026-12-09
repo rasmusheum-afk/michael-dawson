@@ -8,27 +8,88 @@
 extern crate alloc;
 use alloc::vec::Vec;
 
-use dsp_core::biquad::{Coeffs, Kind, Params, State};
+use dsp_core::biquad::{Coeffs, Kind, Params, Shape, State};
 use dsp_core::gain::db_to_lin;
 use dsp_core::loudness::{k_filters, lufs, KState};
 
 use crate::saturation::{Params as SatParams, Saturation};
 
-pub const MAX_BANDS: usize = 8;
+/// The EQ's eight points, plus one for the Sweep's imagined cut (design chat p. 110).
+pub const MAX_BANDS: usize = 9;
 pub const MAX_NODES: usize = 8;
 /// How long a gain change takes to arrive, so it never clicks (rescaled by rate).
 pub const RAMP_MS: f64 = 10.0;
+
+/// Where an EQ point acts (design chat p. 109, owner): on both sides alike, or as a strictly
+/// complementary pair. A Mid point moves the Mid by its gain and the Side by the opposite gain,
+/// with the same shape, frequency and width; Side, Left and Right likewise. A low or high cut
+/// has no gain to mirror, so it acts on its one image only.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Stereo,
+    Mid,
+    Side,
+    Left,
+    Right,
+}
+
+/// A dynamic point (chat p. 109): it moves from its resting gain by its Range while the sound
+/// of its own band, in its own image, is louder (or quieter) than its Threshold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dynamic {
+    Static,
+    Louder,
+    Quieter,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Band {
     pub on: bool,
     pub coeffs: Coeffs,
+    /// The opposite gain, for the other half of a pair.
+    pub comp: Coeffs,
+    pub shape: Shape,
+    pub kind: Kind,
+    pub gain_db: f64,
+    pub place: Place,
+    pub dynamic: Dynamic,
+    pub threshold_db: f64,
+    pub range_db: f64,
+    det: Coeffs,
+    det_st: State,
+    env: f64,
+    glide: f64,
+    /// The gain the band runs at now (its resting gain plus the dynamic move).
+    pub gain_now: f64,
+}
+
+impl Band {
+    fn flat(rate: f64) -> Band {
+        let shape = Shape::new(Kind::Peaking, 1_000.0, 1.0, rate);
+        let flat = Coeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
+        Band { on: false, coeffs: flat, comp: flat, shape, kind: Kind::Peaking, gain_db: 0.0, place: Place::Stereo, dynamic: Dynamic::Static, threshold_db: -30.0, range_db: 0.0, det: flat, det_st: State::default(), env: 0.0, glide: 0.0, gain_now: 0.0 }
+    }
+
+    fn has_gain(&self) -> bool {
+        matches!(self.kind, Kind::Peaking | Kind::LowShelf | Kind::HighShelf)
+    }
+
+    fn moves(&self) -> bool {
+        self.dynamic != Dynamic::Static && self.has_gain()
+    }
 }
 
 pub struct Eq {
     pub bands: [Band; MAX_BANDS],
     pub n: usize,
     states: [[State; MAX_BANDS]; 2],
+    /// Detector timing (10 ms attack and 120 ms release, the Graph EQ demo's; a 20 ms glide) and how often
+    /// a moving band's coefficients are worked out again (about 0.33 ms), at the chain's rate.
+    att: f64,
+    rel: f64,
+    glide: f64,
+    step: usize,
+    tick: usize,
 }
 
 /// The compressor (draft pp. 48–50): one curve of nodes (input level → output level, in dB
@@ -172,11 +233,33 @@ impl Comp {
 
 impl Eq {
     pub fn new() -> Eq {
-        let flat = Coeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
-        Eq { bands: [Band { on: false, coeffs: flat }; MAX_BANDS], n: 0, states: [[State::default(); MAX_BANDS]; 2] }
+        Eq::at_rate(48_000.0)
+    }
+
+    pub fn at_rate(rate: f64) -> Eq {
+        Eq {
+            bands: [Band::flat(rate); MAX_BANDS],
+            n: 0,
+            states: [[State::default(); MAX_BANDS]; 2],
+            att: 1.0 - libm::exp(-1.0 / (0.010 * rate)),
+            rel: 1.0 - libm::exp(-1.0 / (0.120 * rate)),
+            glide: 1.0 - libm::exp(-1.0 / (0.020 * rate)),
+            step: (libm::round(0.000_333 * rate) as usize).max(1),
+            tick: 0,
+        }
+    }
+
+    /// The dynamic move of band `b` now, in dB (0 for a static band).
+    pub fn moved(&self, b: usize) -> f64 {
+        self.bands.get(b).map_or(0.0, |x| if x.moves() { x.gain_now - x.gain_db } else { 0.0 })
     }
 
     fn process(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
+        let plain = self.bands[..self.n].iter().all(|b| !b.on || (b.place == Place::Stereo && !b.moves()));
+        if !plain {
+            self.process_pairs(l, r);
+            return;
+        }
         for b in 0..self.n {
             if !self.bands[b].on {
                 continue;
@@ -191,6 +274,101 @@ impl Eq {
                 }
                 let c = self.bands[b].coeffs;
                 self.states[1][b].process(&c, r);
+            }
+        }
+    }
+}
+
+impl Eq {
+    /// Sample by sample, each point in its own image: a Mid or Side point splits the signal into
+    /// Mid = (L + R) / 2 and Side = (L − R) / 2 and puts it back, exactly, so pairs of both kinds
+    /// can be mixed in any order. A mono signal is all Mid: a Side point gives it the Mid half of
+    /// its pair, and Left, Right and Side cuts leave it alone.
+    fn process_pairs(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
+        let stereo = r.is_some();
+        for i in 0..l.len() {
+            let mut a = l[i] as f64;
+            let mut b = r.as_deref().map_or(a, |rr| rr[i] as f64);
+            let (in_a, in_b) = (a, b);
+            let update = self.tick % self.step == 0;
+            self.tick = self.tick.wrapping_add(1);
+            for k in 0..self.n {
+                let band = &mut self.bands[k];
+                if !band.on {
+                    continue;
+                }
+                if band.moves() {
+                    let src = match band.place {
+                        // Mono is all Mid: a Side point's own image is silent there, as it is
+                        // for the same sound as dual-mono stereo.
+                        Place::Side if !stereo => 0.0,
+                        _ if !stereo => in_a,
+                        Place::Stereo | Place::Mid => (in_a + in_b) * 0.5,
+                        Place::Side => (in_a - in_b) * 0.5,
+                        Place::Left => in_a,
+                        Place::Right => in_b,
+                    };
+                    let y = band.det_st.step(&band.det, src);
+                    let p = y * y;
+                    band.env += (if p > band.env { self.att } else { self.rel }) * (p - band.env);
+                    if band.env < 1e-20 {
+                        band.env = 0.0; // never left to fall into denormals in silence
+                    }
+                    let lvl = if band.env > 1e-20 { 10.0 * libm::log10(band.env) } else { -200.0 };
+                    let on = if band.dynamic == Dynamic::Louder { lvl > band.threshold_db } else { lvl < band.threshold_db };
+                    band.glide += self.glide * ((if on { 1.0 } else { 0.0 }) - band.glide);
+                    if band.glide < 1e-9 {
+                        band.glide = 0.0;
+                    } else if band.glide > 1.0 - 1e-9 {
+                        band.glide = 1.0;
+                    }
+                    if update {
+                        let g = band.gain_db + band.range_db * band.glide;
+                        if libm::fabs(g - band.gain_now) > 1e-3 {
+                            band.gain_now = g;
+                            band.coeffs = band.shape.coeffs(g);
+                            band.comp = band.shape.coeffs(-g);
+                        }
+                    }
+                }
+                let pair = band.has_gain();
+                let [s0, s1] = &mut self.states;
+                let (st0, st1) = (&mut s0[k], &mut s1[k]);
+                if !stereo {
+                    match band.place {
+                        Place::Stereo | Place::Mid => a = st0.step(&band.coeffs, a),
+                        Place::Side if pair => a = st0.step(&band.comp, a),
+                        _ => {}
+                    }
+                    continue;
+                }
+                match band.place {
+                    Place::Stereo => {
+                        a = st0.step(&band.coeffs, a);
+                        b = st1.step(&band.coeffs, b);
+                    }
+                    Place::Mid | Place::Side => {
+                        let (mut m, mut s) = ((a + b) * 0.5, (a - b) * 0.5);
+                        let (lead, other) = if band.place == Place::Mid { (&mut m, &mut s) } else { (&mut s, &mut m) };
+                        *lead = st0.step(&band.coeffs, *lead);
+                        if pair {
+                            *other = st1.step(&band.comp, *other);
+                        }
+                        a = m + s;
+                        b = m - s;
+                    }
+                    Place::Left | Place::Right => {
+                        let (lead, other) = if band.place == Place::Left { (&mut a, &mut b) } else { (&mut b, &mut a) };
+                        *lead = st0.step(&band.coeffs, *lead);
+                        if pair {
+                            *other = st1.step(&band.comp, *other);
+                        }
+                    }
+                }
+            }
+            l[i] = a as f32;
+            if let Some(rr) = r.as_deref_mut() {
+                rr[i] = b as f32;
             }
         }
     }
@@ -232,17 +410,81 @@ impl Chain {
             *b = bypass;
             return;
         }
-        self.place(i, Slot::Eq { eq: Eq::new(), bypass });
+        self.place(i, Slot::Eq { eq: Eq::at_rate(self.rate), bypass });
     }
 
-    /// Set band `b` of the EQ in slot `i`; bands from `n` on are switched off.
+    /// Set band `b` of the EQ in slot `i`; bands from `n` on are switched off. The band stays
+    /// where it acts and keeps its detector; `set_eq_band_more` sets those.
     pub fn set_eq_band(&mut self, i: usize, b: usize, n: usize, kind: Kind, freq: f64, q: f64, gain_db: f64, on: bool) {
         let rate = self.rate;
         if let Some(Slot::Eq { eq, .. }) = self.slots.get_mut(i) {
             if b < MAX_BANDS {
-                eq.bands[b] = Band { on, coeffs: Coeffs::new(Params { kind, freq, q, gain_db }, rate) };
+                // A band coming back (the Sweep's, or a point after a removal) starts from silence.
+                if b >= eq.n {
+                    eq.states[0][b] = State::default();
+                    eq.states[1][b] = State::default();
+                    let x = &mut eq.bands[b];
+                    x.det_st = State::default();
+                    x.env = 0.0;
+                    x.glide = 0.0;
+                }
+                let x = &mut eq.bands[b];
+                x.on = on;
+                x.kind = kind;
+                x.gain_db = gain_db;
+                x.shape = Shape::new(kind, freq, q, rate);
+                x.coeffs = Coeffs::new(Params { kind, freq, q, gain_db }, rate);
+                x.comp = Coeffs::new(Params { kind, freq, q, gain_db: -gain_db }, rate);
+                x.gain_now = gain_db;
+                let det_kind = match kind {
+                    Kind::LowShelf => Kind::LowPass,
+                    Kind::HighShelf => Kind::HighPass,
+                    _ => Kind::BandPass,
+                };
+                let det_q = if det_kind == Kind::BandPass { q } else { core::f64::consts::FRAC_1_SQRT_2 };
+                x.det = Shape::new(det_kind, freq, det_q, rate).coeffs(0.0);
+                // A moving band starts its move again from where its glide stands.
+                if x.moves() {
+                    x.gain_now = gain_db + x.range_db * x.glide;
+                    x.coeffs = x.shape.coeffs(x.gain_now);
+                    x.comp = x.shape.coeffs(-x.gain_now);
+                }
             }
             eq.n = n.min(MAX_BANDS);
+        }
+    }
+
+    /// Where band `b` of the EQ in slot `i` acts, and whether it moves. A new place starts the
+    /// band's filters from silence (their state belonged to another image).
+    pub fn set_eq_band_more(&mut self, i: usize, b: usize, place: Place, dynamic: Dynamic, threshold_db: f64, range_db: f64) {
+        if let Some(Slot::Eq { eq, .. }) = self.slots.get_mut(i) {
+            if b < MAX_BANDS {
+                let x = &mut eq.bands[b];
+                if x.place != place {
+                    eq.states[0][b] = State::default();
+                    eq.states[1][b] = State::default();
+                }
+                x.place = place;
+                x.dynamic = dynamic;
+                x.threshold_db = threshold_db;
+                x.range_db = range_db;
+                if !x.moves() {
+                    x.glide = 0.0;
+                    x.env = 0.0;
+                    x.det_st = State::default();
+                }
+                x.gain_now = x.gain_db + if x.moves() { x.range_db * x.glide } else { 0.0 };
+                x.coeffs = x.shape.coeffs(x.gain_now);
+                x.comp = x.shape.coeffs(-x.gain_now);
+            }
+        }
+    }
+
+    /// The dynamic move of band `b` of the EQ in slot `i` now, in dB.
+    pub fn eq_moved(&self, i: usize, b: usize) -> f64 {
+        match self.slots.get(i) {
+            Some(Slot::Eq { eq, .. }) => eq.moved(b),
+            _ => 0.0,
         }
     }
 
@@ -329,7 +571,18 @@ impl Chain {
                     *now = *gain;
                     *left = 0;
                 }
-                Slot::Eq { eq, .. } => eq.states = [[State::default(); MAX_BANDS]; 2],
+                Slot::Eq { eq, .. } => {
+                    eq.states = [[State::default(); MAX_BANDS]; 2];
+                    eq.tick = 0;
+                    for b in eq.bands.iter_mut() {
+                        b.det_st = State::default();
+                        b.env = 0.0;
+                        b.glide = 0.0;
+                        b.gain_now = b.gain_db;
+                        b.coeffs = b.shape.coeffs(b.gain_db);
+                        b.comp = b.shape.coeffs(-b.gain_db);
+                    }
+                }
                 Slot::Comp { comp, .. } => {
                     comp.kstate = [KState::default(); 2];
                     for w in comp.window.iter_mut() {
@@ -538,5 +791,146 @@ mod tests {
         let joined: V<f32> = a.iter().chain(b.iter()).copied().collect();
         let worst = joined[1_000..].windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
         assert!(worst < 0.05, "step of {worst}");
+    }
+
+    fn rms(x: &[f32]) -> f64 {
+        libm::sqrt(x.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / x.len() as f64)
+    }
+
+    fn db(a: f64, b: f64) -> f64 {
+        20.0 * libm::log10(a / b)
+    }
+
+    /// A chain holding one EQ with one bell at 1 kHz, Q 1.
+    fn eq_chain(rate: f64, place: Place, gain: f64, kind: Kind) -> Chain {
+        let mut c = Chain::new(rate);
+        c.set_eq(0, false);
+        c.set_eq_band(0, 0, 1, kind, 1_000.0, 1.0, gain, true);
+        c.set_eq_band_more(0, 0, place, Dynamic::Static, -30.0, 0.0);
+        c
+    }
+
+    fn mid_side(l: &[f32], r: &[f32]) -> (V<f32>, V<f32>) {
+        (l.iter().zip(r).map(|(a, b)| (a + b) * 0.5).collect(), l.iter().zip(r).map(|(a, b)| (a - b) * 0.5).collect())
+    }
+
+    #[test]
+    fn a_mid_point_is_a_strictly_complementary_pair_and_so_is_left() {
+        for rate in [44_100.0, 48_000.0] {
+            let n = rate as usize;
+            let tone = |amp: f64| (0..n).map(|i| (amp * libm::sin(2.0 * core::f64::consts::PI * 1_000.0 * i as f64 / rate)) as f32).collect::<V<f32>>();
+            let (mid, side) = (tone(0.3), tone(0.1));
+            let l0: V<f32> = mid.iter().zip(&side).map(|(m, s)| m + s).collect();
+            let r0: V<f32> = mid.iter().zip(&side).map(|(m, s)| m - s).collect();
+            let tail = n / 2..n;
+            // Mid +6 dB: the Side gets −6 dB at the same frequency and width.
+            let (mut l, mut r) = (l0.clone(), r0.clone());
+            eq_chain(rate, Place::Mid, 6.0, Kind::Peaking).process(&mut l, Some(&mut r));
+            let (m1, s1) = mid_side(&l, &r);
+            assert!((db(rms(&m1[tail.clone()]), rms(&mid[tail.clone()])) - 6.0).abs() < 0.05);
+            assert!((db(rms(&s1[tail.clone()]), rms(&side[tail.clone()])) + 6.0).abs() < 0.05);
+            // Side +4 dB: Mid −4 dB.
+            let (mut l, mut r) = (l0.clone(), r0.clone());
+            eq_chain(rate, Place::Side, 4.0, Kind::Peaking).process(&mut l, Some(&mut r));
+            let (m1, s1) = mid_side(&l, &r);
+            assert!((db(rms(&m1[tail.clone()]), rms(&mid[tail.clone()])) + 4.0).abs() < 0.05);
+            assert!((db(rms(&s1[tail.clone()]), rms(&side[tail.clone()])) - 4.0).abs() < 0.05);
+            // Left +6 dB: Right −6 dB.
+            let (mut l, mut r) = (l0.clone(), r0.clone());
+            eq_chain(rate, Place::Left, 6.0, Kind::Peaking).process(&mut l, Some(&mut r));
+            assert!((db(rms(&l[tail.clone()]), rms(&l0[tail.clone()])) - 6.0).abs() < 0.05);
+            assert!((db(rms(&r[tail.clone()]), rms(&r0[tail.clone()])) + 6.0).abs() < 0.05);
+        }
+    }
+
+    #[test]
+    fn a_cut_on_one_image_leaves_the_other_alone_and_mono_hears_the_mid_half() {
+        let n = 48_000;
+        let lows = sine(40.0, 0.3, n);
+        // Low end in the Side only (anti-phase), and in the Mid.
+        let l0: V<f32> = lows.iter().map(|x| x * 1.5).collect();
+        let r0: V<f32> = lows.iter().map(|x| x * 0.5).collect();
+        let (m0, s0) = mid_side(&l0, &r0);
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        c.set_eq_band(0, 0, 1, Kind::HighPass, 120.0, core::f64::consts::FRAC_1_SQRT_2, 0.0, true);
+        c.set_eq_band_more(0, 0, Place::Side, Dynamic::Static, -30.0, 0.0);
+        let (mut l, mut r) = (l0.clone(), r0.clone());
+        c.process(&mut l, Some(&mut r));
+        let (m1, s1) = mid_side(&l, &r);
+        let tail = n / 2..n;
+        assert!(db(rms(&m1[tail.clone()]), rms(&m0[tail.clone()])).abs() < 1e-4, "the Mid is untouched");
+        assert!(db(rms(&s1[tail.clone()]), rms(&s0[tail.clone()])) < -12.0, "the Side's low end is cut");
+        // On a mono channel a Side bell gives the Mid half of its pair; a Left bell does nothing.
+        let x = sine(1_000.0, 0.3, n);
+        let mut y = x.clone();
+        eq_chain(RATE, Place::Side, 6.0, Kind::Peaking).process(&mut y, None);
+        assert!((db(rms(&y[tail.clone()]), rms(&x[tail.clone()])) + 6.0).abs() < 0.05);
+        let mut z = x.clone();
+        eq_chain(RATE, Place::Left, 6.0, Kind::Peaking).process(&mut z, None);
+        assert_eq!(z, x);
+    }
+
+    #[test]
+    fn a_dynamic_pair_moves_only_while_its_band_is_loud_and_says_how_far() {
+        let n = 96_000;
+        let src: V<f32> = (0..n).map(|i| {
+            let amp = if i < n / 2 { 0.316 } else { 0.01 };
+            (amp * libm::sin(2.0 * core::f64::consts::PI * 1_000.0 * i as f64 / RATE)) as f32
+        }).collect();
+        let mut c = eq_chain(RATE, Place::Stereo, 0.0, Kind::Peaking);
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -25.0, -6.0);
+        let (mut l, mut r) = (src.clone(), src.clone());
+        c.process(&mut l[..n / 2], Some(&mut r[..n / 2]));
+        assert!((c.eq_moved(0, 0) + 6.0).abs() < 0.05, "moved {} dB while loud", c.eq_moved(0, 0));
+        c.process(&mut l[n / 2..], Some(&mut r[n / 2..]));
+        assert!(c.eq_moved(0, 0).abs() < 0.05, "back at rest when quiet: {}", c.eq_moved(0, 0));
+        let loud = db(rms(&l[24_000..48_000]), rms(&src[24_000..48_000]));
+        let quiet = db(rms(&l[72_000..96_000]), rms(&src[72_000..96_000]));
+        assert!((loud + 6.0).abs() < 0.1, "loud half moved {loud} dB");
+        assert!(quiet.abs() < 0.05, "quiet half moved {quiet} dB");
+    }
+
+    #[test]
+    fn pairs_and_dynamics_do_not_depend_on_the_block_size_and_render_identical_bits() {
+        let n = 30_000;
+        let a: V<f32> = (0..n).map(|i| (0.3 * libm::sin(i as f64 * 0.05) + 0.1 * libm::sin(i as f64 * 0.31)) as f32).collect();
+        let b: V<f32> = a.iter().enumerate().map(|(i, x)| x * 0.5 + (0.05 * libm::sin(i as f64 * 0.7)) as f32).collect();
+        let make = || {
+            let mut c = Chain::new(RATE);
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 3, Kind::Peaking, 800.0, 1.5, -3.0, true);
+            c.set_eq_band_more(0, 0, Place::Mid, Dynamic::Louder, -30.0, -4.0);
+            c.set_eq_band(0, 1, 3, Kind::HighShelf, 6_000.0, 0.7, 2.0, true);
+            c.set_eq_band_more(0, 1, Place::Right, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band(0, 2, 3, Kind::Peaking, 200.0, 1.0, 1.5, true);
+            c
+        };
+        let (mut l1, mut r1) = (a.clone(), b.clone());
+        make().process(&mut l1, Some(&mut r1));
+        let (mut l2, mut r2) = (a.clone(), b.clone());
+        let mut c = make();
+        let mut at = 0;
+        for (k, len) in [128usize, 7, 2400, 1000].iter().cycle().enumerate() {
+            if at >= n || k > 10_000 {
+                break;
+            }
+            let e = (at + len).min(n);
+            c.process(&mut l2[at..e], Some(&mut r2[at..e]));
+            at = e;
+        }
+        assert_eq!(l1, l2);
+        assert_eq!(r1, r2);
+    }
+
+    #[test]
+    fn stereo_static_points_keep_the_plain_path_bit_exact() {
+        let x = sine(700.0, 0.4, 10_000);
+        let mut y = x.clone();
+        let mut z = x.clone();
+        eq_chain(RATE, Place::Stereo, 4.0, Kind::Peaking).process(&mut y, None);
+        let c = Coeffs::new(Params { kind: Kind::Peaking, freq: 1_000.0, q: 1.0, gain_db: 4.0 }, RATE);
+        State::default().process(&c, &mut z);
+        assert_eq!(y, z);
     }
 }

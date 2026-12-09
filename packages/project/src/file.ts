@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
 import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -137,7 +137,14 @@ function take(v: unknown): Take {
 
 function band(v: unknown): EqBand {
   const o = obj(v, "An EQ band");
-  return { kind: oneOf(o.kind, BANDS, "A band shape"), freq: num(o.freq, "A band frequency"), q: num(o.q, "A band Q"), gainDb: num(o.gainDb, "A band gain"), on: bool(o.on, "A band switch") };
+  const b: EqBand = { kind: oneOf(o.kind, BANDS, "A band shape"), freq: num(o.freq, "A band frequency"), q: num(o.q, "A band Q"), gainDb: num(o.gainDb, "A band gain"), on: bool(o.on, "A band switch") };
+  const place = o.place === undefined ? undefined : oneOf(o.place, ["stereo", "mid", "side", "left", "right"] as const, "Where a point acts");
+  const d = o.dynamic === undefined || o.dynamic === null ? null : obj(o.dynamic, "A dynamic point");
+  return {
+    ...b,
+    ...(place && place !== "stereo" ? { place } : {}),
+    ...(d ? { dynamic: { dir: oneOf(d.dir, ["louder", "quieter"] as const, "A dynamic point's direction"), thresholdDb: num(d.thresholdDb, "A point's threshold"), rangeDb: num(d.rangeDb, "A point's range") } } : {}),
+  };
 }
 
 function node(v: unknown): CurveNode {
@@ -268,7 +275,14 @@ function module(v: unknown): Module {
     }
     return m;
   }
-  if (kind === "eq") return { id, kind, bypass, bands: arr(o.bands, "EQ bands").map(band) };
+  if (kind === "eq") {
+    const bands = arr(o.bands, "EQ bands").map(band);
+    for (const b of bands) {
+      const why = checkBand(b);
+      if (why) throw new Bad(why);
+    }
+    return { id, kind, bypass, bands };
+  }
   if (kind === "comp") {
     return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, ["momentary", "short-term"] as const, "The measure") };
   }
@@ -475,6 +489,12 @@ function from5(o: Obj): Obj {
 }
 
 /** Format 15 adds the chord lane; nothing older changes. */
+/** Format 16 lets channel EQ points act as Mid/Side or Left/Right pairs and move dynamically;
+ *  every older point is a stereo, static one. */
+function from15(o: Obj): Obj {
+  return { ...o, format: 16 };
+}
+
 function from14(o: Obj): Obj {
   return { ...o, format: 15 };
 }
@@ -519,7 +539,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

@@ -446,6 +446,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onMotion={s.onMotion}
             {...(s.riderAudition ? { riderAudition: s.riderAudition } : {})}
             onRiderAudition={s.onRiderAudition}
+            {...(s.eqSweep ? { eqSweep: s.eqSweep } : {})}
+            onEqSweep={s.onEqSweep}
+            onEqSweepCommit={s.commitEqSweep}
+            eqMoved={s.eqMoved}
             onSeek={s.onSeek}
           />
         ) : (

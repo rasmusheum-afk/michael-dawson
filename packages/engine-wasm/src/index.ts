@@ -43,6 +43,8 @@ interface Exports {
   md_chain_set_comp(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void;
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
+  md_chain_set_eq_band_more(c: number, i: number, b: number, place: number, dynamic: number, thresholdDb: number, rangeDb: number): void;
+  md_chain_eq_moved(c: number, i: number, b: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
   md_chain_set_sat(c: number, i: number, bypass: number, params: number): number;
   md_chain_latency(c: number): number;
@@ -371,6 +373,18 @@ export class Engine {
     const k = FILTER_KINDS.indexOf(kind);
     if (k < 0) throw new RangeError(`"${kind}" is not a filter kind.`);
     this.#x.md_chain_set_eq_band(c, slot, band, count, k, freq, q, gainDb, on ? 1 : 0);
+  }
+
+  /** Where an EQ band acts and whether it moves (design chat p. 109). Stereo and static when
+   *  left out. */
+  chainEqBandMore(c: ChainHandle, slot: number, band: number, place: "stereo" | "mid" | "side" | "left" | "right" = "stereo", dynamic: { readonly dir: "louder" | "quieter"; readonly thresholdDb: number; readonly rangeDb: number } | null = null): void {
+    const pl = ["stereo", "mid", "side", "left", "right"].indexOf(place);
+    this.#x.md_chain_set_eq_band_more(c, slot, band, pl < 0 ? 0 : pl, dynamic ? (dynamic.dir === "louder" ? 1 : 2) : 0, dynamic?.thresholdDb ?? -30, dynamic?.rangeDb ?? 0);
+  }
+
+  /** How far a dynamic EQ band has moved now, in dB. */
+  chainEqMoved(c: ChainHandle, slot: number, band: number): number {
+    return this.#x.md_chain_eq_moved(c, slot, band);
   }
 
   /** Samples Chorus adds after its input at these settings (feedback rings on). */

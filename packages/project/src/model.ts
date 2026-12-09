@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 15;
+export const PROJECT_FORMAT = 16;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -108,12 +108,21 @@ export function magicSourceId(clipId: string): string {
 /** The EQ's band shapes (p. 42; one band engine shared with the Master EQ). */
 export type BandKind = "lowpass" | "highpass" | "peaking" | "lowshelf" | "highshelf";
 
+/** Where a channel EQ point acts (design chat p. 109, owner): on both sides alike, or as a
+ *  strictly complementary pair, Mid against Side or Left against Right. A Mid point at +3 dB
+ *  cuts the Side by 3 dB with the same shape, frequency and width. A cut acts on its one image. */
+export type EqPlace = "stereo" | "mid" | "side" | "left" | "right";
+
 export interface EqBand {
   readonly kind: BandKind;
   readonly freq: number;
   readonly q: number;
   readonly gainDb: number;
   readonly on: boolean;
+  /** Absent: stereo. */
+  readonly place?: EqPlace;
+  /** A dynamic point (chat p. 109): absent or null is static. */
+  readonly dynamic?: BandDynamic | null;
 }
 
 export interface EqModule {

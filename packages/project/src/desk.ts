@@ -684,8 +684,20 @@ export function checkBand(b: EqBand): string | null {
   if (!(b.freq >= EQ_MIN_HZ && b.freq <= EQ_MAX_HZ)) return `A band's frequency goes from ${EQ_MIN_HZ} Hz to ${EQ_MAX_HZ / 1000} kHz.`;
   if (!(b.q >= 0.1 && b.q <= 18)) return "A band's width (Q) goes from 0.1 to 18.";
   if (!(Math.abs(b.gainDb) <= EQ_MAX_DB)) return `A band's gain goes from −${EQ_MAX_DB} to +${EQ_MAX_DB} dB.`;
+  if (b.place !== undefined && !["stereo", "mid", "side", "left", "right"].includes(b.place)) return "A point acts on Stereo, Mid, Side, Left or Right.";
+  const d = b.dynamic;
+  if (d) {
+    if (b.kind === "lowpass" || b.kind === "highpass") return "A cut has no gain to move, so it stays static.";
+    if (d.dir !== "louder" && d.dir !== "quieter") return "A dynamic point moves while its band is louder or quieter than its threshold.";
+    if (!(d.thresholdDb >= EQ_THRESHOLD[0] && d.thresholdDb <= EQ_THRESHOLD[1])) return `A threshold goes from ${EQ_THRESHOLD[0]} to ${EQ_THRESHOLD[1]} dB.`;
+    if (!(Math.abs(d.rangeDb) <= EQ_RANGE_DB)) return `A range goes from −${EQ_RANGE_DB} to +${EQ_RANGE_DB} dB.`;
+  }
   return null;
 }
+
+/** A dynamic point's threshold and range, as on the Master EQ (p. 75). */
+export const EQ_THRESHOLD: readonly [number, number] = [-90, 0];
+export const EQ_RANGE_DB = 18;
 
 /** Replace the EQ's bands (add, move, widen or delete a point). */
 export function setEqBands(p: Project, trackId: string, moduleId: string, bands: readonly EqBand[]): Edit {
@@ -764,4 +776,56 @@ export function copyTile(p: Project, fromId: string, key: TileKey, toId: string)
   const { id: _id, ...settings } = m;
   const r = withModule(added.project, toId, added.id!, (x) => ({ ...x, ...settings, id: x.id }) as Module);
   return r.ok ? done(r.project, added.id!) : r;
+}
+
+// ---- The EQ's Sweep (design chat p. 110, owner): move a narrow cut along the frequencies and
+// hear what it would remove, without setting a point; then make it a static or dynamic cut. ----
+
+/** The Graph EQ demo's sweep: width in octaves, depth in dB, and its starting place. */
+export const SWEEP_WIDTH: readonly [number, number] = [0.06, 1];
+export const SWEEP_DEPTH: readonly [number, number] = [2, 18];
+export const SWEEP_DEFAULT = { freq: 2_500, widthOct: 0.15, depthDb: 9 } as const;
+
+export interface EqSweep {
+  readonly strip: string;
+  readonly module: string;
+  readonly freq: number;
+  readonly widthOct: number;
+  readonly depthDb: number;
+  /** "difference": only what the cut removes; "cut": the sound with the cut. */
+  readonly mode: "difference" | "cut";
+}
+
+/** A bandwidth in octaves as a bell's Q (the RBJ relation the demo uses). */
+export function qOfOctaves(w: number): number {
+  return 1 / (2 * Math.sinh((Math.LN2 / 2) * w));
+}
+
+/** The point a sweep stands for: a static cut, or a dynamic one that cuts by the depth only while
+ *  its band is louder than the demo's starting threshold (−40 dB). */
+export function sweepPoint(s: Pick<EqSweep, "freq" | "widthOct" | "depthDb">, kind: "static" | "dynamic"): EqBand {
+  const q = Math.round(Math.min(18, Math.max(0.1, qOfOctaves(s.widthOct))) * 100) / 100;
+  const freq = Math.round(Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, s.freq)));
+  return kind === "static"
+    ? { kind: "peaking", freq, q, gainDb: -s.depthDb, on: true }
+    : { kind: "peaking", freq, q, gainDb: 0, on: true, dynamic: { dir: "louder", thresholdDb: -40, rangeDb: -s.depthDb } };
+}
+
+/** The project as the sweep is heard: the swept EQ with the narrow cut added last (the engine
+ *  keeps a ninth band for it). A bypassed EQ sweeps the original (the cut alone). Never kept. */
+export function withSweep(p: Project, s: EqSweep): Project {
+  const put = (t: Track): Track => ({
+    ...t,
+    modules: t.modules.map((m) => (m.id === s.module && m.kind === "eq" ? { ...m, bypass: false, bands: [...(m.bypass ? [] : m.bands), { kind: "peaking" as const, freq: s.freq, q: qOfOctaves(s.widthOct), gainDb: -s.depthDb, on: true }] } : m)),
+  });
+  return { ...p, tracks: p.tracks.map((t) => (t.id === s.strip ? put(t) : t)), auxes: p.auxes.map((t) => (t.id === s.strip ? put(t) : t)) };
+}
+
+/** Add the swept cut to the EQ as a point (one step). */
+export function commitSweep(p: Project, s: EqSweep, kind: "static" | "dynamic"): Edit {
+  const t = [...p.tracks, ...p.auxes].find((x) => x.id === s.strip);
+  const m = t?.modules.find((x) => x.id === s.module);
+  if (!t || !m || m.kind !== "eq") return refuse("That EQ is no longer on this strip.");
+  if (m.bands.length >= EQ_MAX_BANDS) return refuse(`An EQ holds at most ${EQ_MAX_BANDS} points, so the cut cannot be added. Remove a point first.`);
+  return setEqBands(p, t.id, m.id, [...m.bands, sweepPoint(s, kind)]);
 }
