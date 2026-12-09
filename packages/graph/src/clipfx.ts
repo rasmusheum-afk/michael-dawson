@@ -4,11 +4,15 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import { CHORUS_BEAT_HOP, type BloomStats, type ChorusStats, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats;
-import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type Track } from "@md/project";
+export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | SpectralStats;
+
+/** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
+export const SPECTRAL_COLS = 160;
+export { SPECTRAL_ROWS };
+import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type Track, SPECTRAL_SENSITIVITY } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -243,6 +247,26 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         r = or;
         continue;
       }
+      if (m.kind === "spectral") {
+        // As long as the clip: the window is centred, so nothing comes late and nothing rings on.
+        flush();
+        const ol = engine.alloc(l.length);
+        const or = r ? engine.alloc(l.length) : null;
+        let st: SpectralStats;
+        try {
+          st = engine.spectralRender(r ? [l, r] : [l], p.rate, spectralParams(m), or ? [ol, or] : [ol], SPECTRAL_COLS);
+        } catch (e) {
+          engine.free(ol);
+          if (or) engine.free(or);
+          throw e;
+        }
+        stats?.set(m.id, st);
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
       if (m.kind === "pitch") {
         // In place on the clip as it stands; manual targets are in source time.
         flush();
@@ -273,4 +297,19 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
     engine.free(l);
     if (r) engine.free(r);
   }
+}
+
+/** The project's Spectral Attenuator settings in engine units. */
+export function spectralParams(m: SpectralModule): SpectralParams {
+  return {
+    depth: m.depth,
+    thresholdDb: SPECTRAL_SENSITIVITY.find((x) => x.id === m.sensitivity)!.db,
+    speed: m.speed,
+    sharpness: m.sharpness,
+    lo: m.lo,
+    hi: m.hi,
+    coupled: m.stereo === "coupled",
+    mix: m.mix,
+    trimDb: m.trimDb,
+  };
 }

@@ -139,7 +139,7 @@ describe("effects on a clip (the clip layer)", () => {
   it("refuses effects a clip cannot take yet, in words", () => {
     const { p, a } = setup();
     const r = addEffect(p, a, "comp");
-    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, Pitch, EQ, Saturation, Bloom, Chorus or Reverb.");
+    expect(r.ok ? "" : r.reason).toBe("In this version a clip or set takes the Noise editor, Pitch, EQ, Spectral Attenuator, Saturation, Bloom, Chorus or Reverb.");
   });
 });
 

@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
 import { PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBloom, checkChorus, checkPitch, checkSat, NOISE_RANGES } from "./desk.ts";
+import { checkBloom, checkChorus, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -149,7 +149,17 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral"] as const, "A module kind");
+  if (kind === "spectral") {
+    const m = {
+      id, kind, bypass,
+      depth: num(o.depth, "Depth"), sensitivity: oneOf(o.sensitivity, ["low", "medium", "high"] as const, "Sensitivity"), speed: num(o.speed, "Speed"), sharpness: num(o.sharpness, "Sharpness"),
+      lo: num(o.lo, "The range's low edge"), hi: num(o.hi, "The range's high edge"), stereo: oneOf(o.stereo, ["coupled", "independent"] as const, "Stereo"), mix: num(o.mix, "The Spectral Attenuator's mix"), trimDb: num(o.trimDb, "Output trim"),
+    };
+    const why = checkSpectral(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
   if (kind === "chorus") {
     const pw = arr(o.power, "Chorus's engines").map((b) => bool(b, "An engine's power"));
     if (pw.length !== 4) throw new Bad("Chorus has four engines.");

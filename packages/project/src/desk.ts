@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
  *  auxes. */
@@ -35,7 +35,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral";
 }
 
 export function dbToGain(db: number): number {
@@ -217,6 +217,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
+  if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
   if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
   return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
 }
@@ -367,6 +368,57 @@ export function setChorus(p: Project, hostId: string, moduleId: string, patch: {
       leslie: { ...m.leslie, ...patch.leslie },
     };
     return checkChorus(next) ?? next;
+  });
+}
+
+/** The Spectral Attenuator's defaults (the High-end tamer demo: Depth 50, Medium, Speed 50,
+ *  a Medium eighth-octave width, 2.5 to 16 kHz, Coupled). */
+export const SPECTRAL_DEFAULTS = { depth: 0.5, sensitivity: "medium", speed: 0.5, sharpness: 0.125, lo: 2_500, hi: 16_000, stereo: "coupled", mix: 1, trimDb: 0 } as const;
+
+/** Sensitivity's thresholds in dB (p. 47: about 10 dB at Low to 4 dB at High). The recipe keeps
+ *  the name, not the dB, so changing a value here changes renders: bump ENGINE_VERSION with it. */
+export const SPECTRAL_SENSITIVITY = [
+  { id: "low", name: "Low", db: 10 },
+  { id: "medium", name: "Medium", db: 6.3 },
+  { id: "high", name: "High", db: 4 },
+] as const;
+
+/** Sharpness's widths (the demo's three). */
+export const SPECTRAL_SHARPNESS = [
+  { name: "Broad", octaves: 0.25, words: "a quarter octave" },
+  { name: "Medium", octaves: 0.125, words: "an eighth of an octave" },
+  { name: "Narrow", octaves: 1 / 12, words: "a twelfth of an octave" },
+] as const;
+
+/** The range's limits (the demo's): the low edge 1 to 12 kHz, the high edge 2 to 20 kHz, and the
+ *  high edge at least half as high again as the low one. */
+export const SPECTRAL_RANGE = { loMin: 1_000, loMax: 12_000, hiMin: 2_000, hiMax: 20_000, ratio: 1.5 } as const;
+
+type SpectralSettings = Omit<SpectralModule, "id" | "kind" | "bypass">;
+
+/** Why the Spectral Attenuator's settings cannot be kept, or null. */
+export function checkSpectral(m: SpectralSettings): string | null {
+  const within = (v: number, a: number, b: number) => typeof v === "number" && v >= a && v <= b;
+  const R = SPECTRAL_RANGE;
+  if (!within(m.depth, 0, 1)) return "Depth goes from 0 to 100%.";
+  if (!SPECTRAL_SENSITIVITY.some((x) => x.id === m.sensitivity)) return "Sensitivity is Low, Medium or High.";
+  if (!within(m.speed, 0, 1)) return "Speed goes from Smooth (0) to Quick (100).";
+  if (!SPECTRAL_SHARPNESS.some((x) => x.octaves === m.sharpness)) return "Sharpness is Broad, Medium or Narrow.";
+  if (!within(m.lo, R.loMin, R.loMax)) return "The range's low edge goes from 1 to 12 kHz.";
+  if (!within(m.hi, R.hiMin, R.hiMax)) return "The range's high edge goes from 2 to 20 kHz.";
+  if (!(m.hi >= m.lo * R.ratio - 1e-9)) return "The range's high edge stays at least half as high again as its low edge.";
+  if (m.stereo !== "coupled" && m.stereo !== "independent") return "Stereo is Coupled or Independent.";
+  if (!within(m.mix, 0, 1)) return "Mix goes from 0 to 100%.";
+  if (!within(m.trimDb, -6, 3)) return "Output trim goes from −6 to +3 dB.";
+  return null;
+}
+
+/** Change the Spectral Attenuator's settings: one step. */
+export function setSpectral(p: Project, hostId: string, moduleId: string, patch: Partial<SpectralSettings>): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "spectral") return "That module is not the Spectral Attenuator.";
+    const next = { ...m, ...patch };
+    return checkSpectral(next) ?? next;
   });
 }
 

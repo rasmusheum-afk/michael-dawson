@@ -69,6 +69,12 @@ export interface ChorusView {
   readonly stats: { readonly meanMs: readonly number[]; readonly wetDb: number } | null;
 }
 
+/** The Spectral Attenuator's window: what its last render on the clip (or the set's first clip)
+ *  cut. `cut` is `cols × rows` tenths of a dB, time across, row 0 at 1 kHz, log to 20 kHz. */
+export interface SpectralView {
+  readonly stats: { readonly peakDb: number; readonly meanDb: number; readonly marks: readonly { readonly hz: number; readonly db: number }[]; readonly cols: number; readonly cut: Uint8Array };
+}
+
 /** Saturation's settings resolved, for its window (the engine's `satView`), with its latency. */
 export interface SatView {
   readonly comp: number;
@@ -200,6 +206,7 @@ export interface DeskProps {
   /** Bloom's chords, pedal and report for a clip or set (its first clip). */
   bloomView?(hostId: string, moduleId: string): BloomView | null;
   chorusView?(hostId: string, moduleId: string): ChorusView | null;
+  spectralView?(hostId: string, moduleId: string): SpectralView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   riderView?(stripId: string): RiderView | null;
@@ -228,6 +235,7 @@ const ICON = {
   pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
   bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
   chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
+  spectral: <><path d="M3 6h18" opacity=".35" /><path d="M3 6h5c1.2 0 1.5 5 3 5s1.6-3 2.6-3 1.4 9 2.8 9 1.6-11 4.6-11" /></>,
   sat: <><path d="M3 12h18" opacity=".3" /><path d="M3 19h3c4.5 0 4.5-14 9-14h6" /></>,
   rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
 };
@@ -249,6 +257,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   bloom: { h: 328, s: 80, p: "rings", name: MODULE_NAMES.bloom },
   sat: { h: 356, s: 68, p: "lattice", name: MODULE_NAMES.sat },
   chorus: { h: 236, s: 56, p: "wave", name: MODULE_NAMES.chorus },
+  spectral: { h: 46, s: 70, p: "bars", name: MODULE_NAMES.spectral },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

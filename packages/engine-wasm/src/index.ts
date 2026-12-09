@@ -72,6 +72,7 @@ interface Exports {
   md_pitch_hop(rate: number): number;
   md_bloom_tail(decayS: number, rate: number): number;
   md_bloom_pedal(pedal: number, chords: number, nChords: number, n: number, rate: number, out: number, cap: number): number;
+  md_spectral_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number, report: number, cut: number, cols: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
@@ -894,6 +895,36 @@ export class Engine {
     }
   }
 
+  /** Spectral Attenuator (p. 47) over one or two channels; the outputs are as long as the input.
+   *  `cols` sets the width of the cut picture in the stats (`cols × SPECTRAL_ROWS`, tenths of a dB,
+   *  row 0 at 1 kHz). */
+  spectralRender(input: readonly EngineBuffer[], rate: number, p: SpectralParams, out: readonly EngineBuffer[], cols = 0): SpectralStats {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if ((r === null) !== (out[1] === undefined)) throw new RangeError("The Spectral Attenuator's output has as many channels as its input.");
+    if ((r && r.length !== l.length) || out.some((o) => o.length !== l.length)) throw new RangeError("The Spectral Attenuator's buffers are all as long as its input.");
+    const pp = x.md_alloc_f64(9);
+    const rp = x.md_alloc_f64(11);
+    const cn = Math.max(1, cols * SPECTRAL_ROWS);
+    const cp = x.md_alloc_bytes(cn);
+    try {
+      new Float64Array(x.memory.buffer, pp, 9).set([p.depth, p.thresholdDb, p.speed, p.sharpness, p.lo, p.hi, p.coupled ? 1 : 0, p.mix, p.trimDb]);
+      const ok = x.md_spectral_render(l.ptr, r ? r.ptr : 0, l.length, rate, pp, out[0]!.ptr, out[1]?.ptr ?? 0, rp, cp, cols);
+      if (ok === -2) throw new RangeError("The Spectral Attenuator takes clips up to five minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("The Spectral Attenuator's settings are out of range.");
+      const v = new Float64Array(x.memory.buffer, rp, 11);
+      const marks: { hz: number; db: number }[] = [];
+      for (let k = 0; k < v[2]!; k++) marks.push({ hz: v[3 + k * 2]!, db: v[4 + k * 2]! });
+      const cut = cols > 0 ? new Uint8Array(x.memory.buffer, cp, cols * SPECTRAL_ROWS).slice() : new Uint8Array(0);
+      return { kind: "spectral", peakDb: v[0]!, meanDb: v[1]!, marks, cols, cut };
+    } finally {
+      x.md_free_f64(pp, 9);
+      x.md_free_f64(rp, 11);
+      x.md_free_bytes(cp, cn);
+    }
+  }
+
   /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
   noiseSpectrogram(input: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): Uint8Array<ArrayBuffer> {
     const x = this.#x;
@@ -1046,6 +1077,35 @@ export interface ChorusParams {
 }
 
 /** What a Chorus render reports: each engine's mean delay and the wet's level against the dry. */
+/** Rows of the Spectral Attenuator's cut picture: log frequency, 1 to 20 kHz. */
+export const SPECTRAL_ROWS = 96;
+
+/** The Spectral Attenuator's settings in engine units (p. 47). */
+export interface SpectralParams {
+  /** 0 to 1. */
+  readonly depth: number;
+  /** dB a peak must stand above its neighbourhood. */
+  readonly thresholdDb: number;
+  /** 0 Smooth to 1 Quick. */
+  readonly speed: number;
+  /** Octaves, 1/16 to 1/2. */
+  readonly sharpness: number;
+  readonly lo: number;
+  readonly hi: number;
+  readonly coupled: boolean;
+  readonly mix: number;
+  readonly trimDb: number;
+}
+
+export interface SpectralStats {
+  readonly kind: "spectral";
+  readonly peakDb: number;
+  readonly meanDb: number;
+  readonly marks: readonly { readonly hz: number; readonly db: number }[];
+  readonly cols: number;
+  readonly cut: Uint8Array;
+}
+
 export interface ChorusStats {
   readonly kind: "chorus";
   readonly meanMs: readonly [number, number, number, number];

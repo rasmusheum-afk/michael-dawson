@@ -315,7 +315,31 @@ export interface ChorusModule {
   readonly leslie: { readonly speed: "stop" | "slow" | "fast"; readonly balance: number; readonly drive: number; readonly crossoverHz: number };
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule;
+/** Spectral Attenuator (pp. 47–48), also called the Spectral Tamer: finds resonances above about
+ *  2 kHz and turns them down, rendered on a clip or a set. */
+export interface SpectralModule {
+  readonly id: string;
+  readonly kind: "spectral";
+  readonly bypass: boolean;
+  /** 0 to 1: how much of each excess is removed. */
+  readonly depth: number;
+  /** How far a bump must stand out to count: Low 10 dB, Medium about 6.3 dB, High 4 dB (p. 47). */
+  readonly sensitivity: "low" | "medium" | "high";
+  /** 0 Smooth to 1 Quick. */
+  readonly speed: number;
+  /** Octaves: Broad 1/4, Medium 1/8, Narrow 1/12. */
+  readonly sharpness: number;
+  /** The range, Hz. */
+  readonly lo: number;
+  readonly hi: number;
+  readonly stereo: "coupled" | "independent";
+  /** 0 to 1: how much of the change is applied. */
+  readonly mix: number;
+  /** dB after everything. */
+  readonly trimDb: number;
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

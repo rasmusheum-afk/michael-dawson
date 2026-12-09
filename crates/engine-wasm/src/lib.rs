@@ -1407,3 +1407,52 @@ pub unsafe extern "C" fn md_bloom_render(l: *const f32, r: *const f32, n: usize,
     o[4] = rep.ring_db;
     1
 }
+
+/// Spectral Attenuator (p. 47) over one or two channels. `params`: 9 values (depth 0–1,
+/// threshold dB 2–20, speed 0–1, sharpness 1/16–1/2 octave, low Hz, high Hz, coupled 0/1,
+/// mix 0–1, trim dB −12 to 12). The outputs are `n` long. `report`: 11 values (peak cut dB,
+/// mean cut dB, mark count, then four (Hz, dB) pairs). `cut`: `cols × 96` bytes, tenths of a
+/// dB, row 0 at 1 kHz. Returns 1, 0 when a value is out of range, −2 when the input is longer
+/// than the module takes or its detector table would pass `MAX_TABLE` (nothing is written then).
+/// An empty input renders as nothing, with a zero report.
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; `out_l` (and `out_r` when `r` is not null)
+/// to `n` f32; `params` to 9 f64, `report` to 11 f64 and `cut` to `cols × 96` bytes.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, out_l: *mut f32, out_r: *mut f32, report: *mut f64, cut: *mut u8, cols: usize) -> i32 {
+    use modules::spectral::{render, table_len, Params, MAX_SAMPLES, MAX_TABLE, ROWS};
+    if l.is_null() || params.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || (cols > 0 && cut.is_null()) || cols > 4096 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(params, 9);
+    if !(0.0..=1.0).contains(&v[0]) || !(2.0..=20.0).contains(&v[1]) || !(0.0..=1.0).contains(&v[2]) || !(0.0625..=0.5).contains(&v[3]) || !(v[4] > 0.0 && v[4].is_finite()) || !(v[5] > v[4] && v[5].is_finite()) || !(v[6] == 0.0 || v[6] == 1.0) || !(0.0..=1.0).contains(&v[7]) || !(-12.0..=12.0).contains(&v[8]) {
+        return 0;
+    }
+    let p = Params { depth: v[0], threshold_db: v[1], speed: v[2], sharpness: v[3], lo: v[4], hi: v[5], coupled: v[6] == 1.0, mix: v[7], trim_db: v[8] };
+    // A range above the rate's Nyquist frequency is simply empty: the render returns its input.
+    if n > MAX_SAMPLES || table_len(n, rate, &p, !r.is_null()) > MAX_TABLE {
+        return -2;
+    }
+    let lv = std::slice::from_raw_parts(l, n);
+    let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let ol = std::slice::from_raw_parts_mut(out_l, n);
+    let or = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
+    let rep = render(lv, rv, rate, &p, ol, or, cols);
+    let o = std::slice::from_raw_parts_mut(report, 11);
+    o.fill(0.0);
+    o[0] = rep.peak_db;
+    o[1] = rep.mean_db;
+    o[2] = rep.marks.len().min(4) as f64;
+    for (k, &(f, d)) in rep.marks.iter().take(4).enumerate() {
+        o[3 + k * 2] = f;
+        o[4 + k * 2] = d;
+    }
+    if cols > 0 {
+        let c = std::slice::from_raw_parts_mut(cut, cols * ROWS);
+        let m = rep.cut.len().min(c.len());
+        c[..m].copy_from_slice(&rep.cut[..m]);
+    }
+    1
+}

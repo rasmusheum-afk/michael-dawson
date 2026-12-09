@@ -1,6 +1,6 @@
 # Spectral Attenuator (SA)
 
-**Status:** Not started. Phase P9.
+**Status:** Built (version one) in Phase 9: rendered path on clips and sets. Proof: `cargo test -p modules spectral` (7 tests), `packages/graph/src/spectral.test.ts` (8 tests), `tests/browser/spectral.spec.ts`. Open items in `docs/spec/gaps.md`.
 **Sources:** draft pp. 47–48; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/high-end-tamer.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 
@@ -35,14 +35,14 @@ Filled in when the module is built; a card that runs long means the module is no
 | --- | --- |
 | Reads / Feeds | EQ's frequency axis |
 | Context class | Tailed |
-| Runs on | Clip, set and channel |
+| Runs on | Clip and set (channel not yet) |
 | Controls and Detail | see Controls |
 | Context strip | to fill |
 | Lanes | attenuation as an analysed lane |
-| Render behaviour | Rendered (to decide) path |
+| Render behaviour | Rendered path, no tail, same length as the clip |
 | Format behaviour | to fill |
 | Library roles | Presets/ |
 | States | all four |
 | Keys and exceptions | none beyond the shared map |
-| Guide and tour | to fill |
+| Guide and tour | tile:spectral, spectral-display, -marks, -range, -knobs, -detail |
 | Demo versus build | see below |

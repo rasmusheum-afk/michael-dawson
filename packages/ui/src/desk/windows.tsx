@@ -19,6 +19,7 @@ import { PitchBody } from "./PitchBody.tsx";
 import { BloomBody } from "./BloomBody.tsx";
 import { SatBody } from "./SatBody.tsx";
 import { ChorusBody } from "./ChorusBody.tsx";
+import { SpectralBody } from "./SpectralBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -92,13 +93,19 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     // Digits belong to the window too (views, solos): they never change the Deck's set tier.
     const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea, select") !== null;
-    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^Digit[0-9]$/.test(e.code) && !typing) {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^(Digit|Numpad)[0-9]$/.test(e.code) && !typing) {
+      e.stopPropagation();
+      return;
+    }
+    // Bare letters belong to the window as well (Q would quantize the clip behind it), except the
+    // keys that work everywhere: A arms, B holds, D the difference, X compares, Y History, H the Guide.
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^Key[A-Z]$/.test(e.code) && !"ABDXYH".includes(e.code.slice(3))) {
       e.stopPropagation();
       return;
     }
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : m?.kind === "chorus" ? [236, 56] : [24, 78];
+  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : m?.kind === "chorus" ? [236, 56] : m?.kind === "spectral" ? [46, 70] : [24, 78];
   return (
     <div
       ref={box}
@@ -112,7 +119,7 @@ export function ModuleWindow(p: WinProps) {
     >
       <header
         onPointerDown={head}
-        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
+        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.min(window.innerHeight - 40, Math.max(48, e.clientY - drag.current.y)) })}
         onPointerUp={() => (drag.current = null)}
       >
         <b>{name}</b>
@@ -142,6 +149,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "bloom" && <BloomBody {...p} m={m} />}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}
         {m?.kind === "chorus" && <ChorusBody {...p} m={m} />}
+        {m?.kind === "spectral" && <SpectralBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>
@@ -420,13 +428,15 @@ export function NumberField({ label, unit, value, min, max, onCommit, name, refu
         step="any"
         aria-label={`${name ?? label}${unit ? ` in ${unit}` : ""}`}
         onBlur={(e) => {
-          const v = Number(e.currentTarget.value);
+          // An emptied field is not 0: it shows what the project holds again.
+          const v = e.currentTarget.value.trim() === "" ? NaN : Number(e.currentTarget.value);
           if (Number.isFinite(v) && v !== value) {
             onCommit(refuse ? v : Math.min(max, Math.max(min, v)));
-            // A refused value does not stay in the field: it shows what the project holds.
-            if (refuse && (v < min || v > max)) e.currentTarget.value = String(Number(value.toFixed(2)));
+            // A refused value does not stay in the field: it shows what the project holds. A kept
+            // value changes `value`, and the field is drawn again with it.
+            if (refuse) e.currentTarget.value = String(Number(value.toFixed(2)));
           }
-          else if (refuse && !Number.isFinite(v)) e.currentTarget.value = String(Number(value.toFixed(2)));
+          else if (!Number.isFinite(v)) e.currentTarget.value = String(Number(value.toFixed(2)));
         }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
       />{unit && ` ${unit}`}
