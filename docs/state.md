@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 8, musical context built (Pitch, the chord lane with typed chords and MIDI import, Bloom). **Updated:** 2026-12-08.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -93,8 +93,28 @@ Read at the start of every session; update at the end. Keep it short.
   pending region draws hatched, then solid. Unit 307, e2e 113. Reviewed by dsp-reviewer and
   browser-verifier; their fixes are in. Build: `builds/michael-dawson-phase8.zip`.
 
+- Phase 9 (the rest): Saturation live on channels, clips and sets (waveshaper with Balance,
+  Color, Hardness, oversampling Eco to Max with its latency made up on the Desk and in clip
+  renders); Chorus on clips and sets (Doubler, Choir, swept Chorus synced to the tempo map,
+  Leslie on song time, the Blend puck); the Spectral Attenuator on clips and sets (the High-end
+  tamer's detector, a cut display with draggable range edges); Delay on clips and sets (Mono,
+  Stereo, Ping-pong, tempo notes from the tempo map, cuts in the loop); tape start and stop,
+  polarity (chips on the context strip) and dither (a bounce on the Effects card). Windows now keep
+  digits, numpad digits and bare letters to themselves. Proofs: harmonics follow the curve and
+  aliasing falls with quality; bypass bit-exact and late by the latency; Chorus Mix 0 a null and
+  a synced sweep following a tempo change; a resonance cut in range and not outside, Coupled equal
+  to mono; Delay's first echo on the set sample and each repeat down by the feedback, a tempo
+  note following the tempo map; tape edges only, polarity exact, dither on the steps. Unit 346,
+  e2e 119. Reviewed by dsp-reviewer and browser-verifier; their fixes are in. Channel hosts for
+  Chorus, the Spectral Attenuator and Delay, and the send host for Delay, are open (gaps.md).
+  Build: `builds/michael-dawson-phase9.zip`.
+
 ## Next
-- Phase 9, the rest; then Phase 10, hardening.
+- Phase 10, hardening: Opus and the other export formats, Library roles, cache budgets, more
+  than two inputs, a keyboard and screen-reader pass, a long scripted session inside memory and
+  storage ceilings.
+- Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
+  sends); Delta and A/B in Saturation and the Spectral Attenuator; the Chorus timeline lanes.
 - Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
   melody source, glides, pen, slice and glue; dragging chord blocks.
 - Phase 7 leftovers (gaps.md): Original | Processed compare and "What changed", reference tracks,
@@ -104,6 +124,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- Phase 9 check in docs/to-try.md: listen module by module (Saturation, Chorus, the Spectral
+  Attenuator, Delay, tape stop and start, polarity, dither).
 - Phase 8 check in docs/to-try.md: judge Pitch and Bloom by ear; try the chord lane and a MIDI file.
 - Phase 7 check in docs/to-try.md: match loudness against reference tracks; judge the
   Maximizer, Master EQ and Master Compressor by ear.
@@ -115,7 +137,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
   PAN+ stand-in gap (measured in docs/spec/gaps.md).
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch and Bloom; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
