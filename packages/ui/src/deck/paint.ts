@@ -2,7 +2,7 @@
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
 import { laneName } from "@md/project";
 import { posOf } from "../desk/taper.ts";
-import { clipEnd, effectsOf, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Project } from "@md/project";
+import { clipEnd, effectsOf, fxSourceId, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Module, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { bandH, LANE_BAND_H, barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
@@ -44,6 +44,9 @@ export function readPalette(el: Element): Palette {
     hues: Array.from({ length: 8 }, (_, i) => v(`--md-hue-${i}`, "#77A1FF")),
   };
 }
+
+/** Each effect's badge on a processed clip. */
+const BADGES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "CO", reverb: "RV", noise: "NE", rider: "SR", pitch: "PI", bloom: "BL", sat: "SA", chorus: "CH", spectral: "SP", delay: "DL", tape: "TP", polarity: "Ø", reverse: "◂◂", dither: "DI" };
 
 export interface PaintInput {
   readonly project: Project;
@@ -209,8 +212,13 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.fillStyle = alpha(hue, 0.28);
       } else g.fillStyle = alpha(hue, 0.15);
       g.fill();
-      // Waveform: one min/max column per pixel, from the source's peaks, scaled by clip gain.
-      const peaks = d.peaks.get(clip.source);
+      // Waveform: one min/max column per pixel, from the source's peaks, scaled by clip gain. A
+      // processed clip shows its processed audio, which starts at the clip's start and already
+      // carries its gain (owner's notes, 2026-12-09: FX render into the channel view).
+      const fxPeaks = effectsOf(p, clip).length > 0 ? d.peaks.get(fxSourceId(clip.id)) : undefined;
+      const peaks = fxPeaks ?? d.peaks.get(clip.source);
+      const into = fxPeaks ? 0 : clip.sourceStart;
+      const scale = fxPeaks ? 1 : clip.gain;
       if (peaks) {
         const mid = cy + ch / 2;
         const half = ch / 2 - 8;
@@ -218,11 +226,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         const from = Math.max(0, Math.floor(x0));
         const to = Math.min(width, Math.ceil(x1));
         for (let x = from; x < to; x++) {
-          const ta = v.t0 + (x / v.pps) * p.rate - clip.start + clip.sourceStart;
+          const ta = v.t0 + (x / v.pps) * p.rate - clip.start + into;
           const tb = ta + p.rate / v.pps;
           const [lo, hi] = peakRange(peaks, Math.floor(ta / PEAK_BLOCK), Math.max(Math.floor(ta / PEAK_BLOCK) + 1, Math.ceil(tb / PEAK_BLOCK)));
-          const top = mid - Math.min(1, hi * clip.gain) * half;
-          const bottom = mid - Math.max(-1, lo * clip.gain) * half;
+          const top = mid - Math.min(1, hi * scale) * half;
+          const bottom = mid - Math.max(-1, lo * scale) * half;
           g.fillRect(x, top, 1, Math.max(1, bottom - top));
         }
       }
@@ -337,7 +345,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.textBaseline = "middle";
         let bx = x1 - 6;
         for (const m of [...fx].reverse()) {
-          const t = m.kind === "eq" ? "EQ" : m.kind === "reverb" ? "RV" : "CO";
+          const t = BADGES[m.kind];
           const w = g.measureText(t).width + 8;
           if (bx - w < x0 + 4) break;
           bx -= w;

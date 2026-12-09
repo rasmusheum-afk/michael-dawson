@@ -23,7 +23,7 @@ test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the c
   await expect.poll(async () => (await state(page)).clips.length).toBe(1);
   const clip = (await state(page)).clips[0]!;
   await select(page, [clip.id]);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await expect(page.getByTestId("fx-card")).toContainText("Clip · Hits");
   await page.getByTestId("fx-add-eq").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add EQ · Hits");
@@ -43,7 +43,7 @@ test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the c
   await decay.fill("1");
   await decay.press("Enter");
   await expect.poll(async () => (await state(page)).undo).toBe("Hall decay · Hits");
-  await expect(page.getByTestId("context-strip").getByText("Effects · 2")).toBeVisible();
+  await expect(page.getByTestId("context-strip").getByText("FX · 2")).toBeVisible();
   // Undo three times: the decay, the reverb, the EQ. The windows close with their modules.
   await page.locator("body").click({ position: { x: 5, y: 300 } });
   await select(page, [clip.id]);
@@ -75,7 +75,7 @@ test("an effect on a set runs on every member with one setting", async ({ page }
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await state(page)).sets.length).toBe(1);
   await select(page, ids, 2);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await expect(page.getByTestId("fx-card")).toContainText("Set ·");
   await page.getByTestId("fx-add-eq").click();
   await expect.poll(async () => (await state(page)).sets[0]!.effects.length).toBe(1);

@@ -1,23 +1,33 @@
-// The clip's small tools (build prompt §13): Tape stop and start, an edge treatment turned on from
-// chips on the context strip, with its two lengths here; and Dither, a bounce to a lower depth.
-// Polarity has no window: its chip flips it and flips it back.
-import { DITHER_BITS, setDither, setTape, TAPE_MAX_MS, type DitherModule, type TapeModule } from "@md/project";
+// The clip's small tools (build prompt §13; owner's notes, 2026-12-09): Tape start/stop, one
+// effect that either starts or stops, with its length here; and Dither, a bounce to a lower
+// depth. Polarity and Reverse have no window: their FX entries take them off again.
+import { DITHER_BITS, refuse, setDither, setTape, setTapeEdge, tapeEdge, TAPE_MAX_MS, type DitherModule, type TapeModule } from "@md/project";
 import { rove } from "./BloomBody.tsx";
 import { NumberField, type WinProps } from "./windows.tsx";
 
 export function TapeBody(p: WinProps & { m: TapeModule }) {
   const t = p.track;
   const m = p.m;
+  const edge = tapeEdge(m);
+  const len = edge === "start" ? m.startMs : m.stopMs;
   const set = (label: string, patch: Partial<Pick<TapeModule, "startMs" | "stopMs">>) => p.onEdit(`${label} · ${t.name}`, (q) => setTape(q, t.id, m.id, patch));
+  const pick = (e: "start" | "stop") => p.onEdit(`Tape ${e} · ${t.name}`, (q) => setTapeEdge(q, t.id, m.id, e));
+  const both = m.startMs > 0 && m.stopMs > 0;
   return (
     <div className="md-tape" data-guide="tape-lengths">
       <div className="md-panel" style={{ gap: 12, alignItems: "center" }}>
-        <NumberField label="Start" unit="ms" name="Tape start" value={m.startMs} min={0} max={TAPE_MAX_MS} refuse onCommit={(x) => set("Tape start", { startMs: x })} />
-        <NumberField label="Stop" unit="ms" name="Tape stop" value={m.stopMs} min={0} max={TAPE_MAX_MS} refuse onCommit={(x) => set("Tape stop", { stopMs: x })} />
+        <span role="radiogroup" aria-label="Tape starts or stops" style={{ display: "inline-flex", gap: 4 }}>
+          {(["start", "stop"] as const).map((e, i, all) => (
+            <button key={e} role="radio" aria-checked={!both && edge === e} tabIndex={edge === e ? 0 : -1} className="md-wb" data-testid={`tape-${e}`}
+              onKeyDown={(k) => rove(k, all, i, (y) => pick(y))}
+              onClick={() => pick(e)}>{e === "start" ? "Start" : "Stop"}</button>
+          ))}
+        </span>
+        <NumberField label="Length" unit="ms" name={`Tape ${edge} length`} value={len} min={1} max={TAPE_MAX_MS} refuse onCommit={(x) => (x < 1 ? p.onEdit(`Tape ${edge}`, () => refuse(`The tape ${edge} takes 1 to 4 000 ms. To take the effect off, use Remove in its window.`)) : set(`Tape ${edge}`, edge === "start" ? { startMs: x } : { stopMs: x }))} />
       </div>
       <p className="md-dim" data-testid="tape-words" style={{ fontSize: 12, margin: "6px 0 0" }}>
-        {m.startMs > 0 ? `The clip spins up from rest over its first ${m.startMs} ms and lands in time.` : "No tape start."}{" "}
-        {m.stopMs > 0 ? `It slows to a stop over its last ${m.stopMs} ms, pitch and level falling together.` : "No tape stop."} 0 turns an edge off.
+        {edge === "start" ? `The selection spins up from rest over its first ${m.startMs} ms, speed and pitch rising together, and lands in time.` : `The selection slows to a stop over its last ${m.stopMs} ms, speed, pitch and level falling together.`}
+        {both ? ` This older effect also has a ${m.stopMs} ms stop; picking Start or Stop keeps one.` : ""}
       </p>
     </div>
   );

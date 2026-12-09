@@ -64,6 +64,11 @@ pub fn invert(x: &mut [f32]) {
     }
 }
 
+/// Play the samples backwards, in place. Exact, and twice is the clip again.
+pub fn reverse(x: &mut [f32]) {
+    x.reverse();
+}
+
 /// One splitmix64 step: spreads a small seed and a side index into unrelated generator states.
 fn splitmix(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -131,6 +136,18 @@ mod tests {
         let mut y = vec![0f32; 1_000];
         tape(&x, 800, 800, &mut y);
         assert!(y.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn reverse_plays_backwards_and_twice_is_the_clip() {
+        let x = sine(4_097, 997.0, 44_100.0);
+        let mut y = x.clone();
+        reverse(&mut y);
+        assert!((0..x.len()).all(|i| y[i] == x[x.len() - 1 - i]));
+        reverse(&mut y);
+        assert_eq!(y, x);
+        let mut e: [f32; 0] = [];
+        reverse(&mut e);
     }
 
     #[test]

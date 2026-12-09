@@ -95,7 +95,7 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
     const s = (window as unknown as S).mdSession;
     s.setView({ ...s.view, selectedClips: [id], tier: 1, area: null });
   }, clip.id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-sat").click();
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Add Saturation · Bass");
   const win = page.getByRole("dialog", { name: "Saturation, clip Bass" });

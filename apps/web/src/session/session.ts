@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, toggleTapeEdge, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -1146,16 +1146,91 @@ export class Session {
     return set ? set.id : sel.length === 1 ? sel[0]! : null;
   }
 
-  /** The Tape start or Tape stop chip: on at 500 ms, or off. One step. */
-  toggleTape(edge: "start" | "stop"): void {
-    const id = this.#chipHost();
-    const h = id ? hostOf(this.project, id) : null;
-    if (!h) return this.say("Select one clip or a set first.", true);
-    const tape = h.modules.find((m) => m.kind === "tape");
-    const was = tape && tape.kind === "tape" ? (edge === "start" ? tape.startMs : tape.stopMs) > 0 : false;
-    const r = this.history.apply(`Tape ${edge} ${was ? "off" : "on"} · ${h.name}`, (q) => toggleTapeEdge(q, h.id, edge), now());
+  /** F or the FX chip (owner's notes, 2026-12-09): the FX card for the selection. One clip, a
+   *  take or a set in this tier opens its card; several clips, or a highlighted area, are made a
+   *  set first (one step, "Make set"), so every effect works on exactly what is selected. F again
+   *  closes the card. */
+  fxKey(): void {
+    if (this.fxHost) return this.openFx(null);
+    const v = this.view;
+    if (!v.area && v.selectedClips.length === 0) return this.say("Select clips, a set or an area first: FX works on the selection.", true);
+    const host = v.area ? null : this.#chipHost() ?? (v.selectedClips.length === 1 && findTake(this.project, v.selectedClips[0]!) ? v.selectedClips[0]! : null);
+    if (host) return this.openFx(host);
+    if (v.area) {
+      const a = v.area;
+      // An area that exactly covers one clip needs no cut, and so no undo step.
+      const probe = fxHostFromArea(this.project, a.first, a.last, a.from, a.to, v.tier);
+      if (!probe.ok && probe.reason.startsWith("NOCUT:")) {
+        const id = probe.reason.slice(6);
+        this.view = { ...this.view, area: null, selectedClips: [id] };
+        return this.openFx(id);
+      }
+      let id = "";
+      let tier = v.tier;
+      const r = this.history.apply("Cut for FX", (q) => {
+        const e = fxHostFromArea(q, a.first, a.last, a.from, a.to, v.tier);
+        if (e.ok) {
+          id = e.id ?? "";
+          tier = e.tier ?? v.tier;
+        }
+        return e;
+      }, now());
+      if (!r.ok) return this.say(r.reason, true);
+      const set = this.project.sets.find((x) => x.id === id);
+      this.view = { ...this.view, area: null, tier: set ? tier : this.view.tier, selectedClips: set ? set.ids : [id] };
+      this.#prune();
+      this.openFx(id);
+      this.say(set ? `${set.name} holds the highlighted area: its FX run on exactly that. ⌘Z undoes the cut.` : "The highlighted part is its own clip now: its FX run on exactly that. ⌘Z undoes the cut.");
+      return;
+    }
+    this.makeSet();
+    this.namingSet = null;
+    const made = this.#chipHost();
+    if (made && this.project.sets.some((s) => s.id === made)) {
+      this.openFx(made);
+      this.say(`${hostOf(this.project, made)?.name ?? "The set"} holds the selection: its FX run on exactly that. ⌘Z undoes the set.`);
+    }
+  }
+
+  /** + Tape start or + Tape stop on the FX card: one effect at the edge picked. One step. */
+  addTapeFx(edge: "start" | "stop"): void {
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    if (!h) return this.say("Select a clip or a set first.", true);
+    let id = "";
+    const r = this.history.apply(`Add Tape ${edge} · ${h.name}`, (q) => {
+      const e = addTape(q, h.id, edge);
+      if (e.ok) id = e.id!;
+      return e;
+    }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
+    this.openFxWindow(id);
+    this.say(`Tape ${edge} on ${h.kind} ${h.name}: ${edge === "start" ? "speed and pitch rise from rest" : "speed and pitch fall to rest"} over 500 ms.`);
+  }
+
+  /** The FX card's Reversed entry: plays the selection forwards again. One step. */
+  removeReverse(): void {
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    const m = h?.modules.find((x) => x.kind === "reverse");
+    if (!h || !m) return;
+    const r = this.history.apply(`Forwards again · ${h.name}`, (q) => removeModule(q, h.id, m.id), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#changed();
+    this.say(`${h.name} plays forwards again.`);
+  }
+
+  /** Choose the original take or the processed one for the FX card's host, or the selection's
+   *  host (the context strip's Take chip toggles). One step. */
+  chooseOriginal(original?: boolean): void {
+    const v = this.view;
+    const id = this.fxHost ?? this.#chipHost() ?? (v.selectedClips.length === 1 ? v.selectedClips[0]! : null);
+    const h = id ? hostOf(this.project, id) : null;
+    if (!h) return this.say("Select a processed clip or set first.", true);
+    const want = original ?? !h.original;
+    const r = this.history.apply(`${want ? "Original take" : "Take with FX"} · ${h.name}`, (q) => chooseOriginal(q, h.id, want), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#changed();
+    this.say(want ? `${h.name} plays the original; its effects are kept for when you switch back.` : `${h.name} plays with its effects again.`);
   }
 
   /** The Polarity chip: flipped, or flipped back. One step. */
@@ -1174,6 +1249,7 @@ export class Session {
   addFx(kind: Module["kind"]): void {
     const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
     if (!h) return this.say("Select a clip or a set first.", true);
+    if (kind === "tape") return this.addTapeFx("start");
     const name = MODULE_NAMES[kind];
     let id = "";
     const r = this.history.apply(`Add ${name} · ${h.name}`, (q) => {
@@ -1183,8 +1259,9 @@ export class Session {
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
-    this.openFxWindow(id);
-    this.say(`Added ${name} to ${h.kind} ${h.name}.`);
+    // Reverse has no settings, so no window.
+    if (kind !== "reverse") this.openFxWindow(id);
+    this.say(kind === "reverse" ? `${h.name} plays backwards.` : `Added ${name} to ${h.kind} ${h.name}.`);
   }
 
   /** Open an effect's window beside the Effects card. */
@@ -2483,7 +2560,10 @@ export class Session {
     if (m.channels) {
       this.audio.set(sid, { channels: m.channels.map((b) => this.engine.load(b)) });
       this.#fxKeys.set(sid, m.key);
-    }
+      // The Deck draws the processed audio in the clip (owner's notes, 2026-12-09).
+      this.peaks.set(sid, computePeaks(m.channels));
+    } else this.peaks.delete(sid);
+    this.peaksVersion++;
     this.graph.clipRendered(m.clip, m.key);
     this.#changed();
   }

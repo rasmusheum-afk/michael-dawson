@@ -364,7 +364,27 @@ export function pullFade(p: Project, clipId: string, side: "in" | "out", part: F
  * pieces inside become a new set in the first free tier (or in `tier` above 1).
  */
 export function setFromArea(p: Project, first: number, last: number, from: number, to: number, tier: number): Edit & { readonly tier?: number } {
-  if (to <= from) return refuse("The area is empty.");
+  const cut = cutArea(p, first, last, from, to);
+  if (!cut.ok) return cut;
+  if (cut.ids.length < 2) return refuse("A set needs two or more pieces; this area touches only one clip. Highlight more, or across channels.");
+  return makeSet(cut.project, cut.ids, tier);
+}
+
+/** What FX on a highlighted area work on (owner's notes, 2026-12-09): the clips are cut at the
+ *  area's edges; one piece is its own host, several become a set. One step. */
+export function fxHostFromArea(p: Project, first: number, last: number, from: number, to: number, tier: number): Edit & { readonly tier?: number } {
+  const cut = cutArea(p, first, last, from, to);
+  if (!cut.ok) return cut;
+  if (cut.ids.length === 0) return refuse("The area holds no audio to process.");
+  // One clip exactly covered needs no cut: the caller opens its FX without an undo step.
+  if (cut.ids.length === 1) return cut.project === p ? refuse(`NOCUT:${cut.ids[0]!}`) : done(bump(cut.project), cut.ids[0]!);
+  return makeSet(cut.project, cut.ids, tier);
+}
+
+/** Cut every clip an area touches at its edges; the ids of the pieces inside. */
+function cutArea(p: Project, first: number, last: number, from: number, to: number): { ok: true; project: Project; ids: string[] } | { ok: false; reason: string } {
+  const no = (reason: string) => ({ ok: false as const, reason });
+  if (to <= from) return no("The area is empty.");
   let q = p;
   const inner: string[] = [];
   for (let ti = Math.max(0, first); ti <= Math.min(last, q.tracks.length - 1); ti++) {
@@ -374,20 +394,19 @@ export function setFromArea(p: Project, first: number, last: number, from: numbe
       let id = c.id;
       if (c.start < from) {
         const r = cutClip(q, id, from);
-        if (!r.ok) return refuse(`${c.name} cannot be cut at the area's start: ${r.reason}`);
+        if (!r.ok) return no(`${c.name} cannot be cut at the area's start: ${r.reason}`);
         q = r.project;
         id = r.id!;
       }
       if (end > to) {
         const r = cutClip(q, id, to);
-        if (!r.ok) return refuse(`${c.name} cannot be cut at the area's end: ${r.reason}`);
+        if (!r.ok) return no(`${c.name} cannot be cut at the area's end: ${r.reason}`);
         q = r.project;
       }
       inner.push(id);
     }
   }
-  if (inner.length < 2) return refuse("A set needs two or more pieces; this area touches only one clip. Highlight more, or across channels.");
-  return makeSet(q, inner, tier);
+  return { ok: true, project: q, ids: inner };
 }
 
 /** Set (or clear, with null) the clip's anchor, the hit Snap places on the grid (p. 25). */

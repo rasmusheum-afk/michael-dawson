@@ -51,16 +51,11 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
       chips.push(["how", "✦ How it worked", "", "Opens the steps the magic crossfade took, each with a switch to hear what it adds."]);
       return chips;
     }
+    // The FX bracket (owner's notes, 2026-12-09): every effect, Tape start/stop, Reverse and
+    // Polarity among them, works on the selection: one clip, a set, or several clips made a set.
     const host = t.set && t.set.tier === v.tier ? t.set : t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip : null;
-    if (host) chips.push(["effects", host.effects.length ? `Effects · ${host.effects.length}` : "Effects", "", t.set && t.set.tier === v.tier ? "Effects on the set: each clip runs them with one setting." : "Effects on this clip: they run before the channel's own modules."]);
-    if (host) {
-      // The small tools (build prompt §13): tape start and stop as edge treatments, polarity as a chip.
-      const tape = host.effects.find((m) => m.kind === "tape");
-      const on = (x: number | undefined) => (x ?? 0) > 0;
-      chips.push(["tape-start", on(tape?.kind === "tape" ? tape.startMs : 0) ? "Tape start ✓" : "Tape start", "", "Speed and pitch rise from rest at the start, then the clip plays in time. Click again to take it off; set its length in Effects."]);
-      chips.push(["tape-stop", on(tape?.kind === "tape" ? tape.stopMs : 0) ? "Tape stop ✓" : "Tape stop", "", "Speed and pitch fall to rest at the end, as a tape machine stopping. Click again to take it off; set its length in Effects."]);
-      chips.push(["polarity", host.effects.some((m) => m.kind === "polarity") ? "Ø flipped" : "Ø Polarity", "", "Flips the sign of the audio, for a mic facing the other way. Click again to flip it back."]);
-    }
+    chips.push(["fx", host?.effects.length ? `FX · ${host.effects.length}` : "FX", "F", host ? (t.set && t.set.tier === v.tier ? "Effects on the set: Tape start/stop, Reverse, Polarity, EQ and the rest. Each clip of the set runs them with one setting." : "Effects on this clip: Tape start/stop, Reverse, Polarity, EQ and the rest. They run before the channel's own modules.") : "Makes these clips a set and opens its effects, so one setting runs on all of them."]);
+    if (host && host.effects.length > 0) chips.push(["fx-take", host.original ? "Take: Original" : "Take: With FX", "", "Switches between the processed take and the original, which is always kept."]);
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
@@ -76,7 +71,8 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     }
   } else if (t.kind === "take") {
     const k = findTake(p, t.id)?.take;
-    chips.push(["effects", k?.effects.length ? `Effects · ${k.effects.length}` : "Effects", "", "Effects on this take: they run before the channel's own modules."]);
+    chips.push(["fx", k?.effects.length ? `FX · ${k.effects.length}` : "FX", "F", "Effects on this take: Tape start/stop, Reverse, Polarity, EQ and the rest. They run before the channel's own modules."]);
+    if (k && k.effects.length > 0) chips.push(["fx-take", k.original ? "Take: Original" : "Take: With FX", "", "Switches between the processed take and the original, which is always kept."]);
     chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
     chips.push(["normalize", "Normalize", "L", "Sets how loud this is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
     if (hasTakes(p, t.row)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
@@ -86,6 +82,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     if (t.first === t.last && hasSeam(p, t.first, t.from, t.to)) chips.push(["magic", "Magic crossfade", "⌥X", "Joins the two takes in the area into one sound: matches pitch and phase, then blends them."]);
     if (t.first === t.last) chips.push(["normalize", "Normalize", "L", "Sets how loud each clip the area touches is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
     if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
+    chips.push(["fx", "FX", "F", "Cuts the clips at the area's edges, makes the pieces a set and opens its effects: Tape start/stop, Reverse, Polarity, EQ and the rest."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);
   }

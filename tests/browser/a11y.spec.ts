@@ -76,7 +76,7 @@ test("Every control in every room and panel is named for screen readers and reac
     const s = (window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] }; view: object; setView(v: unknown): void } }).mdSession;
     s.setView({ ...s.view, selectedClips: [s.project.tracks[0]!.clips[0]!.id], tier: 1, area: null });
   });
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await check("Effects card");
   for (const k of ["noise", "pitch", "eq", "spectral", "sat", "bloom", "chorus", "delay", "reverb", "dither"]) {
     await page.getByTestId(`fx-add-${k}`).click();
@@ -160,7 +160,7 @@ test("From the keyboard alone: pick clips on the timeline, open Effects, add and
   await expect(page.getByTestId("status")).toHaveText("That is the last clip on Snare.");
 
   // Tab into the context strip, Effects, + Delay, change its mix with the keyboard.
-  const effects = page.getByTestId("context-strip").getByRole("button", { name: /^Effects/ });
+  const effects = page.getByTestId("context-strip").getByRole("button", { name: /^FX/ });
   for (let i = 0; i < 30 && !(await effects.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(effects).toBeFocused();
   await page.keyboard.press("Enter");

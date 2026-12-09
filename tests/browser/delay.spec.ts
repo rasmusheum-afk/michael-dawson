@@ -28,7 +28,7 @@ test("Delay on a clip: mode, tempo notes, ms, feedback and cuts, each one step, 
   const mod = () => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]!.clips[0]!.effects.find((m) => m.kind === "delay")!);
   const undo = () => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel);
   const cacheLen = () => page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-delay").click();
   await expect.poll(undo).toBe("Add Delay · Snare");
   const win = page.getByRole("dialog", { name: "Delay, clip Snare" });

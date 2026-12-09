@@ -177,6 +177,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (e.code === "Space" && !cmd && !e.altKey) {
+        // Space on a focused button inside a card or window presses it, as buttons do.
+        const el = e.target instanceof HTMLElement ? e.target : null;
+        if (el && el.closest('[role="dialog"]') && (el.tagName === "BUTTON" || el.getAttribute("role") === "radio")) return;
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
         return;
@@ -237,6 +240,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.setView({ ...v, area: s.project.tracks.length && end ? { from: 0, to: end, first: 0, last: s.project.tracks.length - 1 } : null, selectedClips: [] });
         } else return;
         e.preventDefault();
+        return;
+      }
+      if (s.room === "deck" && e.code === "KeyF" && !cmd && !e.altKey && !e.shiftKey) {
+        // F: the FX card for the selection (owner's notes, 2026-12-09).
+        e.preventDefault();
+        if (!e.repeat) s.fxKey();
         return;
       }
       if ((s.room === "desk" || s.room === "deck") && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey && !e.shiftKey) {
@@ -319,7 +328,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.toggleHistory();
           break;
         case "Escape":
-          if (s.playing) s.stop();
+          if (s.fxHost) s.openFx(null);
+          else if (s.playing) s.stop();
           else s.setView({ ...v, selectedClips: [], area: null });
           break;
         case "Equal":
@@ -492,19 +502,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "original" && sel[0]) s.originalBack(sel[0]);
             else if (id === "punch") void s.punch();
             else if (id === "magic") s.magicCrossfade();
-            else if (id === "effects") {
-              const set = selectionSet(s.project, sel, s.view.tier);
-              s.openFx(set && set.tier === s.view.tier ? set.id : (sel[0] ?? null));
-            }
+            else if (id === "fx") s.fxKey();
+            else if (id === "fx-take") s.chooseOriginal();
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
-            else if (id === "tape-start") s.toggleTape("start");
-            else if (id === "tape-stop") s.toggleTape("stop");
-            else if (id === "polarity") s.togglePolarity();
           }}
           shake={s.shake}
           fxStale={s.fxStale}
           overlay={s.fxHost ? (
-            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onClose={() => s.openFx(null)} />
+            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onOriginal={(o) => s.chooseOriginal(o)} onClose={() => s.openFx(null)} />
           ) : null}
           sparkle={s.sparkle}
           magicNote={s.magicNote}

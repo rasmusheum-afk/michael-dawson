@@ -15,7 +15,7 @@ test("A Delay's settings are saved as a preset in the Library's Presets/Delay fo
     const s = (window as unknown as S).mdSession;
     s.setView({ ...s.view, selectedClips: [s.project.tracks[0]!.clips[0]!.id], tier: 1, area: null });
   });
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-delay").click();
   const win = page.getByRole("dialog", { name: "Delay, clip Snare" });
   const fb = () => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]!.clips[0]!.effects[0]!.feedback);

@@ -28,7 +28,7 @@ async function importClip(page: import("@playwright/test").Page, seconds: number
     const s = (window as unknown as S).mdSession;
     s.setView({ ...s.view, selectedClips: [id], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   return id;
 }
 

@@ -255,6 +255,12 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         if (r) engine.tape(r, ms(m.startMs), ms(m.stopMs));
         continue;
       }
+      if (m.kind === "reverse") {
+        flush();
+        engine.reverse(l);
+        if (r) engine.reverse(r);
+        continue;
+      }
       if (m.kind === "polarity") {
         flush();
         engine.invert(l);

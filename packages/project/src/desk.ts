@@ -2,7 +2,7 @@
 // function from a project to an Edit, so every change is one named undo step and a refusal says
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
-import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules } from "./effects.ts";
+import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape stop and start", polarity: "Polarity", dither: "Dither" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
  *  auxes. */
@@ -35,7 +35,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "dither";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither";
 }
 
 export function dbToGain(db: number): number {
@@ -101,7 +101,9 @@ function withHost(p: Project, hostId: string, change: (modules: readonly Module[
   const next = change(h.modules);
   if (typeof next === "string") return refuse(next);
   if (next === h.modules) return refuse("Nothing changed.");
-  return done(bump(withHostModules(p, hostId, next)));
+  // With its last effect gone a host has no processed take, so the original is simply what plays.
+  const q = withHostModules(p, hostId, next);
+  return done(bump(next.length === 0 && h.original ? withHostOriginal(q, hostId, false) : q));
 }
 
 export function withModule(p: Project, trackId: string, moduleId: string, change: (m: Module, t: Track) => Module | string): Edit {
@@ -219,6 +221,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
   if (kind === "tape") return { id, kind, bypass: false, startMs: 0, stopMs: 0 } satisfies TapeModule;
   if (kind === "polarity") return { id, kind, bypass: false };
+  if (kind === "reverse") return { id, kind, bypass: false };
   if (kind === "dither") return { id, kind, bypass: false, bits: 16, seed: seed % 1_000_000 + 1 } satisfies DitherModule;
   if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
@@ -516,6 +519,40 @@ export function toggleTapeEdge(p: Project, hostId: string, edge: "start" | "stop
   const next = { ...m, [key]: m[key] > 0 ? 0 : TAPE_DEFAULT_MS };
   if (next.startMs === 0 && next.stopMs === 0) return removeModule(p, hostId, m.id);
   return setTape(p, hostId, m.id, { [key]: next[key] });
+}
+
+/** Tape start/stop as one effect (owner's notes, 2026-12-09): added at the edge the user picks,
+ *  at `TAPE_DEFAULT_MS`. One step. */
+export function addTape(p: Project, hostId: string, edge: "start" | "stop"): Edit {
+  const a = addEffect(p, hostId, "tape");
+  if (!a.ok) return a;
+  const e = setTape(a.project, hostId, a.id!, edge === "start" ? { startMs: TAPE_DEFAULT_MS, stopMs: 0 } : { startMs: 0, stopMs: TAPE_DEFAULT_MS });
+  return e.ok ? { ...e, id: a.id! } : e;
+}
+
+/** Which edge a tape effect works on: the one with a length (start when both have one). */
+export function tapeEdge(m: TapeModule): "start" | "stop" {
+  return m.startMs > 0 || m.stopMs === 0 ? "start" : "stop";
+}
+
+/** Switch a tape effect between start and stop, keeping its length. One step. */
+export function setTapeEdge(p: Project, hostId: string, moduleId: string, edge: "start" | "stop"): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "tape") return "That module is not Tape start/stop.";
+    if (tapeEdge(m) === edge && (edge === "start" ? m.stopMs : m.startMs) === 0) return m;
+    const len = Math.max(m.startMs, m.stopMs) || TAPE_DEFAULT_MS;
+    return edge === "start" ? { ...m, startMs: len, stopMs: 0 } : { ...m, startMs: 0, stopMs: len };
+  });
+}
+
+/** Choose the original take of a processed clip or set, or the processed one (owner's notes,
+ *  2026-12-09). The effects stay in the recipe either way. One step. */
+export function chooseOriginal(p: Project, hostId: string, original: boolean): Edit {
+  const h = hostOf(p, hostId);
+  if (!h) return refuse("That clip or set is no longer in the project.");
+  if (h.modules.length === 0) return refuse(`${h.name} has no effects, so it has no processed take.`);
+  if (h.original === original) return refuse(original ? `${h.name} already plays the original.` : `${h.name} already plays with its effects.`);
+  return done(bump(withHostOriginal(p, hostId, original)));
 }
 
 /** The chip: the clip's polarity flipped, or flipped back. One step. */

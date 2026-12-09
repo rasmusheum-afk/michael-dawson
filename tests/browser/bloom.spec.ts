@@ -30,7 +30,7 @@ test("Bloom rings under the chord lane: hatched then solid, the pedal, the zone 
     const s = (window as unknown as W).mdSession;
     s.setView({ ...s.view, selectedClips: [c], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-bloom").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add Bloom · Third");
   const win = page.getByRole("dialog", { name: "Bloom, clip Third" });

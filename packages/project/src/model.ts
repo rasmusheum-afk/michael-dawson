@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 18;
+export const PROJECT_FORMAT = 19;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -59,6 +59,9 @@ export interface Clip {
   /** The clip's own effects (build prompt §13): they render into the clip's cache, before the
    *  channel chain. A set's effects apply too (see `effectsOf`). */
   readonly effects: readonly Module[];
+  /** The original take is chosen over the processed one (owner's notes, 2026-12-09): the clip's
+   *  effects stay in its recipe but are not heard. Absent is false. */
+  readonly original?: boolean;
 }
 
 /** One of the two clips a magic crossfade joined, as it was (p. 30). */
@@ -422,6 +425,13 @@ export interface PolarityModule {
   readonly bypass: boolean;
 }
 
+/** Reverse (owner's notes, 2026-12-09): the selection played backwards. No settings. */
+export interface ReverseModule {
+  readonly id: string;
+  readonly kind: "reverse";
+  readonly bypass: boolean;
+}
+
 /** Dither (build prompt §13): bounces the clip to a lower bit depth with TPDF dither. */
 export interface DitherModule {
   readonly id: string;
@@ -431,7 +441,7 @@ export interface DitherModule {
   readonly seed: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | DitherModule;
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | ReverseModule | DitherModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */
@@ -660,6 +670,8 @@ export interface ClipSet {
   readonly ids: readonly string[];
   /** Effects on the set: each member runs them with one linked setting (build prompt §13). */
   readonly effects: readonly Module[];
+  /** The original take is chosen over the set's processed one. Absent is false. */
+  readonly original?: boolean;
 }
 
 export function createProject(rate: number, engine = 1): Project {

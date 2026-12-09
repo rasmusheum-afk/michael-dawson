@@ -108,7 +108,7 @@ test("Pitch on Chords follows the chord lane", async ({ page }) => {
     const s = (window as unknown as W).mdSession;
     s.setView({ ...s.view, selectedClips: [c], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-pitch").click();
   const win = page.getByRole("dialog", { name: "Pitch, clip Voice" });
   await expect(win.getByTestId("pitch-note-0")).toHaveAttribute("data-target", "5700", { timeout: 15_000 });

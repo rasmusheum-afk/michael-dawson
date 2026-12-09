@@ -93,6 +93,7 @@ function clip(v: unknown): Clip {
     joinNext: o.joinNext === null ? null : str(o.joinNext, "A clip's tie"),
     magic: o.magic === null ? null : magic(o.magic),
     effects: arr(o.effects, "A clip's effects").map(module),
+    ...(o.original === true ? { original: true } : {}),
   };
 }
 
@@ -126,7 +127,7 @@ function clipSet(v: unknown): ClipSet {
   const o = obj(v, "A set");
   const tier = int(o.tier, "A set tier");
   if (tier < 2 || tier > 9) throw new Bad(`A set tier must be 2 to 9, got ${tier}.`);
-  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module) };
+  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module), ...(o.original === true ? { original: true } : {}) };
 }
 
 function take(v: unknown): Take {
@@ -156,8 +157,9 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "dither"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "reverse", "dither"] as const, "A module kind");
   if (kind === "polarity") return { id, kind, bypass };
+  if (kind === "reverse") return { id, kind, bypass };
   if (kind === "tape") {
     const m = { id, kind, bypass, startMs: num(o.startMs, "The tape start"), stopMs: num(o.stopMs, "The tape stop") };
     const why = checkTape(m);
@@ -509,6 +511,11 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 19 adds Reverse on clips and sets; an older file has none. */
+function from18(o: Obj): Obj {
+  return { ...o, format: 19 };
+}
+
 /** Format 18 lets Saturation on a clip match the clip's loudness; an older one keeps the
  *  reference-tone auto-gain alone. */
 function from17(o: Obj): Obj {
@@ -571,7 +578,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

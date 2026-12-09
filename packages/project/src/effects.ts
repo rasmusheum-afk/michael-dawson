@@ -10,11 +10,11 @@ import { findTake } from "./comping.ts";
 export const CLIP_EFFECTS: readonly Module["kind"][] = ["noise", "pitch", "eq", "spectral", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
 
 /** The clip's small tools picked from chips on the context strip, not from the Effects card. */
-export const CLIP_TOOLS: readonly Module["kind"][] = ["tape", "polarity"];
+export const CLIP_TOOLS: readonly Module["kind"][] = ["tape", "reverse", "polarity"];
 
 /** The fixed order of a clip chain: the Noise editor first, then the channel's order (EQ,
  *  Compressor, Reverb). */
-const ORDER: readonly Module["kind"][] = ["noise", "pitch", "tape", "polarity", "eq", "spectral", "comp", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
+const ORDER: readonly Module["kind"][] = ["noise", "pitch", "reverse", "tape", "polarity", "eq", "spectral", "comp", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
 
 /** The source id of a processed clip's audio: a cache, never in the pool. */
 export function fxSourceId(clipId: string): string {
@@ -27,13 +27,27 @@ export interface FxHost {
   readonly id: string;
   readonly name: string;
   readonly modules: readonly Module[];
+  /** The original take is chosen: the effects are kept but not heard. */
+  readonly original: boolean;
 }
 
 export function hostOf(p: Project, id: string): FxHost | null {
   const c = findClip(p, id)?.clip ?? findTake(p, id)?.take;
-  if (c) return { kind: "clip", id, name: c.name, modules: c.effects };
+  if (c) return { kind: "clip", id, name: c.name, modules: c.effects, original: c.original === true };
   const s = p.sets.find((x) => x.id === id);
-  return s ? { kind: "set", id, name: s.name, modules: s.effects } : null;
+  return s ? { kind: "set", id, name: s.name, modules: s.effects, original: s.original === true } : null;
+}
+
+/** Choose the original take (true) or the processed one (false) for a clip or set. The caller
+ *  bumps the project. */
+export function withHostOriginal(p: Project, id: string, original: boolean): Project {
+  const put = <T extends { readonly original?: boolean }>(x: T): T => {
+    const { original: _o, ...rest } = x;
+    return (original ? { ...rest, original: true } : rest) as T;
+  };
+  if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? put(s) : s)) };
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)), takes: t.takes.map((k) => (k.id === id ? put(k) : k)) } : t));
+  return { ...p, tracks };
 }
 
 /** Replace a host's effects. The caller bumps the project. */
@@ -61,7 +75,8 @@ export function effectsOf(p: Project, clip: Clip): Module[] {
   // A magic crossfade takes no effects, not even a set's: its audio is a cache of its own.
   if (clip.magic) return [];
   const sets = p.sets.filter((s) => s.ids.includes(clip.id)).sort((a, b) => a.tier - b.tier);
-  const all = [...clip.effects, ...sets.flatMap((s) => s.effects)].filter((m) => !m.bypass);
+  // A host whose original take is chosen keeps its effects but is not processed by them.
+  const all = [...(clip.original ? [] : clip.effects), ...sets.filter((s) => !s.original).flatMap((s) => s.effects)].filter((m) => !m.bypass);
   return all.map((m, i) => ({ m, i })).sort((a, b) => ORDER.indexOf(a.m.kind) - ORDER.indexOf(b.m.kind) || a.i - b.i).map((x) => x.m);
 }
 

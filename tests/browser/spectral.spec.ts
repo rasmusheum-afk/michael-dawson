@@ -32,7 +32,7 @@ test("Spectral Attenuator on a clip: the display, the range edges, the knobs and
   }, clip.id);
   const mod = () => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]!.clips[0]!.effects.find((m) => m.kind === "spectral")!);
   const undo = () => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-spectral").click();
   await expect.poll(undo).toBe("Add Spectral Attenuator · Vox");
   const win = page.getByRole("dialog", { name: "Spectral Attenuator, clip Vox" });

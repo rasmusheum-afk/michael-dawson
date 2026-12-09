@@ -27,7 +27,7 @@ test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie sp
   }, clip.id);
   const mod = () => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]!.clips[0]!.effects.find((m) => m.kind === "chorus")!);
   const undo = () => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-chorus").click();
   await expect.poll(undo).toBe("Add Chorus · Organ");
   const win = page.getByRole("dialog", { name: "Chorus, clip Organ" });

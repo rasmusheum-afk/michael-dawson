@@ -261,6 +261,7 @@ const ICON = {
   chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
   tape: <><circle cx="7" cy="12" r="4" /><circle cx="17" cy="12" r="4" /><path d="M7 16h10" /></>,
   polarity: <><circle cx="12" cy="12" r="7" /><path d="M6 18L18 6" /></>,
+  reverse: <><path d="M20 12H5" /><path d="M10 7l-5 5 5 5" /></>,
   dither: <><path d="M3 18h3v-3h3v-3h3v-3h3v-3h3" /></>,
   delay: <><path d="M4 18V6" /><path d="M10 18v-8" opacity=".75" /><path d="M15 18v-5" opacity=".55" /><path d="M19 18v-3" opacity=".4" /><path d="M3 18h18" opacity=".35" /></>,
   spectral: <><path d="M3 6h18" opacity=".35" /><path d="M3 6h5c1.2 0 1.5 5 3 5s1.6-3 2.6-3 1.4 9 2.8 9 1.6-11 4.6-11" /></>,
@@ -289,6 +290,7 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   delay: { h: 262, s: 50, p: "dots", name: MODULE_NAMES.delay },
   tape: { h: 30, s: 40, p: "stripes", name: MODULE_NAMES.tape },
   polarity: { h: 0, s: 0, p: "ticks", name: MODULE_NAMES.polarity },
+  reverse: { h: 200, s: 30, p: "ticks", name: MODULE_NAMES.reverse },
   dither: { h: 200, s: 20, p: "dots", name: MODULE_NAMES.dither },
 };
 

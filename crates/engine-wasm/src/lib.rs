@@ -1677,6 +1677,17 @@ pub unsafe extern "C" fn md_invert(x: *mut f32, n: usize) {
     }
 }
 
+/// Reverse `n` samples in place.
+///
+/// # Safety
+/// `x` must point to `n` f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverse(x: *mut f32, n: usize) {
+    if !x.is_null() {
+        modules::tools::reverse(std::slice::from_raw_parts_mut(x, n));
+    }
+}
+
 /// Bounce `n` samples in place to `bits` (8, 12, 16 or 24) with seeded TPDF dither, `side` 0 or 1
 /// giving each side its own noise. Returns 1, 0 for another depth, −1 for a bad seed or side
 /// (nothing changes).

@@ -55,7 +55,7 @@ test("a noise sample drawn on the spectrogram takes the noise out and keeps the 
     const s = (window as unknown as W).mdSession;
     s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-noise").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add Noise editor · Hum");
   const win = page.getByRole("dialog", { name: "Noise editor, clip Hum" });
@@ -111,7 +111,7 @@ test("a long clip renders in the background: the page keeps answering while it r
     const w = (window as unknown as W).mdSession;
     w.setView({ ...w.view, selectedClips: [c], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-noise").click();
   const win = page.getByRole("dialog", { name: "Noise editor, clip Long" });
   const box = (await win.getByTestId("noise-spectrogram").boundingBox())!;
@@ -137,7 +137,7 @@ test("zoom, the overview, the ruler, an edge resize and the audition choice", as
     const s = (window as unknown as W).mdSession;
     s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
   }, id);
-  await page.getByTestId("context-strip").getByText("Effects").click();
+  await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-noise").click();
   const win = page.getByRole("dialog", { name: "Noise editor, clip Hum" });
   const view = win.getByTestId("noise-view");

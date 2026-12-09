@@ -77,13 +77,15 @@ test("a copy with its polarity flipped cancels the original in the export", asyn
   const copy = q.tracks[1]!.clips.find((k) => k.length === c.length)!;
   expect(copy, "the copy landed on the second channel").toBeTruthy();
   expect(copy.start).toBe(c.start);
-  // Flip the copy's polarity from the chip.
+  // Flip the copy's polarity from FX (F, then + Ø Polarity).
   await page.evaluate((id) => {
     const m = (window as unknown as S).mdSession;
     m.setView({ ...m.view, selectedClips: [id] });
   }, copy.id);
   await page.screenshot({ path: "test-results/null-before-chip.png" });
-  await page.getByTestId("context-strip").getByText("Ø Polarity").click();
+  await page.keyboard.press("f");
+  await page.getByTestId("fx-add-polarity").click();
+  await expect(page.getByTestId("status")).toContainText("plays inverted");
   await expect.poll(() => page.evaluate((id) => (window as unknown as { mdSession: { project: { tracks: { clips: { id: string; effects: { kind: string }[] }[] }[] } } }).mdSession.project.tracks[1]!.clips.find((k) => k.id === id)!.effects.map((m) => m.kind).join(), copy.id)).toBe("polarity");
   await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 15_000 }).catch(() => undefined);
   for (const mix of ["Stereo", "Mono", "Binaural"] as const) {
@@ -92,6 +94,16 @@ test("a copy with its polarity flipped cancels the original in the export", asyn
     expect(peak, mix).toBe(0);
   }
   // And without the polarity flip the two add up: the test can fail.
-  await page.getByTestId("context-strip").getByText("Ø flipped").click();
+  // The Export panel sits over the card's corner: close it first.
+  if (await page.getByRole("dialog", { name: "Export" }).isVisible()) await page.getByRole("button", { name: "Export", exact: true }).click();
+  if (!(await page.getByTestId("fx-card").isVisible())) {
+    await page.evaluate((id) => {
+      const m = (window as unknown as S).mdSession;
+      m.setView({ ...m.view, selectedClips: [id] });
+    }, copy.id);
+    await page.getByTestId("deck-canvas").focus();
+    await page.keyboard.press("f");
+  }
+  await page.getByTestId("fx-polarity").click();
   expect(await peakOfExport(page, "Stereo")).toBeGreaterThan(0.3);
 });

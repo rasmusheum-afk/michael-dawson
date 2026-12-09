@@ -79,6 +79,7 @@ interface Exports {
   md_delay_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number): number;
   md_tape(x: number, n: number, start: number, stop: number, out: number): number;
   md_invert(x: number, n: number): void;
+  md_reverse(x: number, n: number): void;
   md_requantize(x: number, n: number, bits: number, seed: number, side: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
@@ -998,6 +999,11 @@ export class Engine {
     } finally {
       this.free(tmp);
     }
+  }
+
+  /** Play the samples backwards, in place. */
+  reverse(buf: EngineBuffer): void {
+    this.#x.md_reverse(buf.ptr, buf.length);
   }
 
   /** Flip the sign of every sample, in place. */
