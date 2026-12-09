@@ -92,10 +92,39 @@ pub struct Eq {
     tick: usize,
 }
 
+/// What the compressor's detector reads (owner's notes, 2026-12-09): loudness (K-weighted power,
+/// channel powers summed, BS.1770), RMS (plain power, the mean of the channels' powers) or peak
+/// (the largest sample of either channel), each over its sliding window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Detector {
+    Loudness,
+    Rms,
+    Peak,
+}
+
+impl Detector {
+    pub fn from_code(c: u32) -> Option<Detector> {
+        match c {
+            0 => Some(Detector::Loudness),
+            1 => Some(Detector::Rms),
+            2 => Some(Detector::Peak),
+            _ => None,
+        }
+    }
+}
+
 /// The compressor (draft pp. 48–50): one curve of nodes (input level → output level, in dB
-/// relative to full scale and read as LUFS), a loudness detector over a sliding window
-/// (momentary: 400 ms), and attack and release on the gain change.
+/// relative to full scale: LUFS for loudness, dBFS for RMS and peak), a detector over a sliding
+/// window, and attack and release on the gain change.
 pub struct Comp {
+    pub detector: Detector,
+    /// Peak: a falling run of (value, sample number) whose front is the window's largest sample,
+    /// kept in a ring as long as the window, so it never allocates while playing.
+    qv: Vec<f64>,
+    qi: Vec<u64>,
+    qhead: usize,
+    qlen: usize,
+    n: u64,
     pub nodes: [(f64, f64); MAX_NODES],
     pub n_nodes: usize,
     pub attack: f64,
@@ -139,10 +168,25 @@ fn coef(ms: f64, rate: f64) -> f64 {
 
 impl Comp {
     pub fn new(rate: f64, window_ms: f64) -> Comp {
+        Comp::with_detector(rate, window_ms, Detector::Loudness)
+    }
+
+    pub fn with_detector(rate: f64, window_ms: f64, detector: Detector) -> Comp {
         let len = libm::round(window_ms / 1000.0 * rate) as usize;
         let mut window = Vec::new();
         window.resize(len.max(1), 0.0);
+        let (mut qv, mut qi) = (Vec::new(), Vec::new());
+        if detector == Detector::Peak {
+            qv.resize(len.max(1), 0.0);
+            qi.resize(len.max(1), 0);
+        }
         Comp {
+            detector,
+            qv,
+            qi,
+            qhead: 0,
+            qlen: 0,
+            n: 0,
             nodes: [(0.0, 0.0); MAX_NODES],
             n_nodes: 0,
             attack: 0.0,
@@ -192,17 +236,67 @@ impl Comp {
         }
     }
 
+    /// The peak detector: push this sample's size, drop what left the window, read the largest.
+    fn peak(&mut self, x: f64) -> f64 {
+        let cap = self.qv.len();
+        let len = self.window.len() as u64;
+        // The front leaves the window first, so the ring never holds more than `len` entries.
+        if self.qlen > 0 && self.n >= len && self.qi[self.qhead] <= self.n - len {
+            self.qhead = (self.qhead + 1) % cap;
+            self.qlen -= 1;
+        }
+        // Smaller values behind the new one can never be the largest again.
+        while self.qlen > 0 {
+            let back = (self.qhead + self.qlen - 1) % cap;
+            if self.qv[back] > x {
+                break;
+            }
+            self.qlen -= 1;
+        }
+        let at = (self.qhead + self.qlen) % cap;
+        self.qv[at] = x;
+        self.qi[at] = self.n;
+        self.qlen += 1;
+        self.n += 1;
+        self.qv[self.qhead]
+    }
+
     fn process(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
         let len = self.window.len();
         let mut r = r;
         for i in 0..l.len() {
-            // Detector: K-weighted power, channel powers summed (BS.1770), over the window.
             let xl = l[i] as f64;
-            let kl = self.kstate[0].step(&self.k, xl);
-            let mut p = kl * kl;
-            if let Some(rr) = r.as_deref() {
-                let kr = self.kstate[1].step(&self.k, rr[i] as f64);
-                p += kr * kr;
+            if self.detector == Detector::Peak {
+                let mut a = if xl < 0.0 { -xl } else { xl };
+                if let Some(rr) = r.as_deref() {
+                    let b = rr[i] as f64;
+                    let b = if b < 0.0 { -b } else { b };
+                    if b > a {
+                        a = b;
+                    }
+                }
+                let pk = self.peak(a);
+                let level = if pk > 0.0 { 20.0 * libm::log10(pk) } else { -120.0 };
+                let level = if level < -120.0 { -120.0 } else { level };
+                self.apply(level, l, r.as_deref_mut(), i);
+                continue;
+            }
+            // Loudness: K-weighted power, channel powers summed (BS.1770). RMS: plain power, the
+            // mean of the channels' powers, so a mono sound reads the same on two channels.
+            let mut p;
+            if self.detector == Detector::Loudness {
+                let kl = self.kstate[0].step(&self.k, xl);
+                p = kl * kl;
+                if let Some(rr) = r.as_deref() {
+                    let kr = self.kstate[1].step(&self.k, rr[i] as f64);
+                    p += kr * kr;
+                }
+            } else {
+                p = xl * xl;
+                if let Some(rr) = r.as_deref() {
+                    let b = rr[i] as f64;
+                    p = (p + b * b) * 0.5;
+                }
             }
             self.sum += p - self.window[self.at];
             self.window[self.at] = p;
@@ -216,18 +310,29 @@ impl Comp {
                 self.sum = exact;
             }
             let ms = if self.sum > 0.0 { self.sum / len as f64 } else { 0.0 };
-            let level = lufs(ms);
-            let target = self.curve(level) - level;
-            let c = if target < self.gain_db { self.attack } else { self.release };
-            self.gain_db = target + (self.gain_db - target) * c;
-            let g = db_to_lin(self.gain_db + self.out_gain_db);
-            l[i] = (xl * g) as f32;
-            if let Some(rr) = r.as_deref_mut() {
-                rr[i] = (rr[i] as f64 * g) as f32;
-            }
-            self.last_in = level;
+            let level = if self.detector == Detector::Loudness {
+                lufs(ms)
+            } else if ms > 1e-12 {
+                10.0 * libm::log10(ms)
+            } else {
+                -120.0
+            };
+            self.apply(level, l, r.as_deref_mut(), i);
         }
         self.last_gain = self.gain_db;
+    }
+
+    /// The gain change for a detector reading, through attack and release, on sample `i`.
+    fn apply(&mut self, level: f64, l: &mut [f32], r: Option<&mut [f32]>, i: usize) {
+        let target = self.curve(level) - level;
+        let c = if target < self.gain_db { self.attack } else { self.release };
+        self.gain_db = target + (self.gain_db - target) * c;
+        let g = db_to_lin(self.gain_db + self.out_gain_db);
+        l[i] = (l[i] as f64 * g) as f32;
+        if let Some(rr) = r {
+            rr[i] = (rr[i] as f64 * g) as f32;
+        }
+        self.last_in = level;
     }
 }
 
@@ -489,8 +594,12 @@ impl Chain {
     }
 
     pub fn set_comp(&mut self, i: usize, bypass: bool, attack_ms: f64, release_ms: f64, out_gain_db: f64, window_ms: f64) {
+        self.set_comp_detector(i, bypass, attack_ms, release_ms, out_gain_db, window_ms, Detector::Loudness);
+    }
+
+    pub fn set_comp_detector(&mut self, i: usize, bypass: bool, attack_ms: f64, release_ms: f64, out_gain_db: f64, window_ms: f64, detector: Detector) {
         let rate = self.rate;
-        let fresh = !matches!(self.slots.get(i), Some(Slot::Comp { comp, .. }) if comp.window.len() == (libm::round(window_ms / 1000.0 * rate) as usize).max(1));
+        let fresh = !matches!(self.slots.get(i), Some(Slot::Comp { comp, .. }) if comp.detector == detector && comp.window.len() == (libm::round(window_ms / 1000.0 * rate) as usize).max(1));
         if fresh {
             // A new measure window starts empty, but the gain change carries over so the
             // level does not jump mid-play.
@@ -498,7 +607,7 @@ impl Chain {
                 Some(Slot::Comp { comp, .. }) => comp.gain_db,
                 _ => 0.0,
             };
-            let mut comp = Comp::new(rate, window_ms);
+            let mut comp = Comp::with_detector(rate, window_ms, detector);
             comp.gain_db = carried;
             self.place(i, Slot::Comp { comp, bypass });
         }
@@ -689,6 +798,82 @@ mod tests {
         c.process(&mut b, None);
         let ratio = b[1_000] / src[1_000];
         assert!((20.0f64 * libm::log10(ratio as f64) - 6.0).abs() < 1e-5);
+    }
+
+    /// The level the compressor reads at the end of a steady sine, with a flat curve.
+    fn reads(det: Detector, window_ms: f64, amp: f64) -> f64 {
+        let mut c = Chain::new(RATE);
+        c.set_comp_detector(0, false, 10.0, 100.0, 0.0, window_ms, det);
+        let mut a = sine(1_000.0, amp, 48_000);
+        c.process(&mut a, None);
+        match &c.slots[0] {
+            Slot::Comp { comp, .. } => comp.last_in,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn the_rms_and_peak_detectors_read_a_sine_as_they_should_over_each_window() {
+        // A 0.5 sine: peak −6.02 dBFS, RMS 3.01 dB below that.
+        for w in [10.0, 50.0, 300.0] {
+            assert!((reads(Detector::Rms, w, 0.5) - (-9.03)).abs() < 0.05, "rms {w} ms");
+        }
+        for w in [1.0, 10.0, 100.0] {
+            let r = reads(Detector::Peak, w, 0.5);
+            assert!((r - (-6.02)).abs() < 0.01, "peak {w} ms: {r}");
+        }
+        // Loudness keeps its reading: the K-weighting lifts 1 kHz a little (−0.691 dB offset).
+        assert!((reads(Detector::Loudness, 400.0, 0.5) - (-9.03 - 0.691 + 0.69)).abs() < 0.3);
+    }
+
+    #[test]
+    fn the_peak_detector_matches_a_plain_sliding_maximum_on_decays_and_noise() {
+        for len in [1usize, 2, 48, 480] {
+            let ms = len as f64 / RATE * 1000.0;
+            let mut c = Comp::with_detector(RATE, ms, Detector::Peak);
+            assert_eq!(c.window.len(), len);
+            // A decay, a jump, seeded noise, another decay.
+            let mut x = V::new();
+            let mut seed = 12_345u32;
+            for i in 0..3_000 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f64 / (1u32 << 24) as f64;
+                x.push(if i < 1_000 { 1.0 - i as f64 / 1_000.0 } else if i < 2_000 { noise } else { 0.9 * libm::exp(-(i as f64 - 2_000.0) / 200.0) });
+            }
+            for (i, &v) in x.iter().enumerate() {
+                let got = c.peak(v);
+                let from = (i + 1).saturating_sub(len);
+                let want = x[from..=i].iter().fold(0f64, |m, y| m.max(*y));
+                assert_eq!(got, want, "window {len}, sample {i}");
+                assert!(c.qlen <= len);
+            }
+        }
+    }
+
+    #[test]
+    fn a_peak_detector_holds_a_click_for_its_window_and_then_lets_go() {
+        let mut c = Chain::new(RATE);
+        c.set_comp_detector(0, false, 0.0, 0.0, 0.0, 10.0, Detector::Peak);
+        // −40 dB above −20 dBFS: a 2:1 slope above it, so a loud click pulls the gain down.
+        c.set_comp_node(0, 0, 3, -120.0, -120.0);
+        c.set_comp_node(0, 1, 3, -20.0, -20.0);
+        c.set_comp_node(0, 2, 3, 0.0, -10.0);
+        let mut a = vec![0.01f32; 4_800];
+        a[100] = 1.0;
+        c.process(&mut a, None);
+        // 5 ms after the click the gain is still down (−10 dB), 15 ms after it is back to unity.
+        assert!((a[100 + 240] / 0.01 - db_to_lin(-10.0) as f32).abs() < 1e-3);
+        assert!((a[100 + 720] / 0.01 - 1.0).abs() < 1e-4);
+        // A stereo pair reads its louder side.
+        let mut c2 = Chain::new(RATE);
+        c2.set_comp_detector(0, false, 10.0, 100.0, 0.0, 10.0, Detector::Peak);
+        let mut l = vec![0.1f32; 4_800];
+        let mut r = vec![0.4f32; 4_800];
+        c2.process(&mut l, Some(&mut r));
+        match &c2.slots[0] {
+            Slot::Comp { comp, .. } => assert!((comp.last_in - 20.0 * libm::log10(0.4)).abs() < 1e-6),
+            _ => unreachable!(),
+        }
     }
 
     #[test]

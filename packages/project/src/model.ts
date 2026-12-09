@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 21;
+export const PROJECT_FORMAT = 22;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -141,6 +141,9 @@ export interface CurveNode {
   readonly out: number;
 }
 
+export type CompMeasure = "momentary" | "short-term" | "rms-10" | "rms-50" | "rms-300" | "peak-1" | "peak-10" | "peak-100";
+export const COMP_MEASURES: readonly CompMeasure[] = ["momentary", "short-term", "rms-10", "rms-50", "rms-300", "peak-1", "peak-10", "peak-100"];
+
 export interface CompModule {
   readonly id: string;
   readonly kind: "comp";
@@ -150,8 +153,10 @@ export interface CompModule {
   readonly attackMs: number;
   readonly releaseMs: number;
   readonly outDb: number;
-  /** What the input axis measures (p. 49): momentary (400 ms) or short-term (3 s) loudness. */
-  readonly measure: "momentary" | "short-term";
+  /** What the input axis measures (p. 49): momentary (400 ms) or short-term (3 s) loudness;
+   *  or, by the owner's notes (2026-12-09), RMS over 10, 50 or 300 ms, or peak over 1, 10 or
+   *  100 ms, both in dBFS. */
+  readonly measure: CompMeasure;
 }
 
 /** The Space engine's captured spaces (the demo's library). */

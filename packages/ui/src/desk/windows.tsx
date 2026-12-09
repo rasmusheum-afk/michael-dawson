@@ -8,7 +8,7 @@ import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
   lockSendComp, setSendComp, SEND_COMP_MODES, SEND_COMP_STRENGTH_MAX,
   MASTER_ID, PRESET_KINDS, type Module,
-  removeModule, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
+  removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
 } from "@md/project";
@@ -358,7 +358,8 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
     g.lineTo(px(CURVE_MAX), py(CURVE_MAX));
     g.stroke();
     g.setLineDash([1, 4]);
-    for (const d of [-23, -14]) {
+    // The loudness targets mean nothing on an RMS or peak axis.
+    for (const d of compUnit(p.m) === "LUFS" ? [-23, -14] : []) {
       g.beginPath();
       g.moveTo(px(d), PAD);
       g.lineTo(px(d), S - PAD);
@@ -494,15 +495,17 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
     commit(next, "point");
   };
 
-  const describe = nodes.slice(1).map((b, i) => `${zoneOf(nodes[i]!, b).name} from ${nodes[i]!.in} to ${b.in} LUFS, ${ratio(nodes[i]!, b)}`).join("; ");
+  const unit = compUnit(p.m);
+  const describe = nodes.slice(1).map((b, i) => `${zoneOf(nodes[i]!, b).name} from ${nodes[i]!.in} to ${b.in} ${unit}, ${ratio(nodes[i]!, b)}`).join("; ");
   const n = sel !== null ? nodes[sel] : undefined;
   return (
     <div className="md-comp">
       <div>
         <label className="md-axis">Input:{" "}
           <select value={p.m.measure} aria-label="What the input axis measures" onChange={(e) => p.onEdit(`Compressor measure · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { measure: e.target.value as CompModule["measure"] }))}>
-            <option value="momentary">Loudness (momentary)</option>
-            <option value="short-term">Loudness (short-term)</option>
+            <optgroup label="Loudness (LUFS)">{COMP_MEASURES.filter((x) => !x.includes("-") || x === "short-term").map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>
+            <optgroup label="RMS (dBFS)">{COMP_MEASURES.filter((x) => x.startsWith("rms")).map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>
+            <optgroup label="Peak (dBFS)">{COMP_MEASURES.filter((x) => x.startsWith("peak")).map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>
           </select>
         </label>
         <canvas
@@ -511,7 +514,7 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
           style={{ width: S, height: S }}
           tabIndex={0}
           role="img"
-          aria-label={`Compressor curve, input against output in LUFS. ${describe}.`}
+          aria-label={`Compressor curve, input against output in ${unit}. ${describe}.`}
           data-guide="comp-curve"
           onPointerDown={down}
           onPointerMove={move}

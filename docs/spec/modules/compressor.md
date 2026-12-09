@@ -1,6 +1,6 @@
 # Compressor (C)
 
-**Status:** Phase 3, curve compressor built (live path) with momentary and short-term loudness input; a steady tone settles at the level the curve implies and a −20 dBFS 1 kHz tone reads −23 LUFS. Timing beyond attack and release, and sidechain, not built (gaps).
+**Status:** Phase 3, curve compressor built (live path) with momentary and short-term loudness input; a steady tone settles at the level the curve implies and a −20 dBFS 1 kHz tone reads −23 LUFS. Timing beyond attack and release, and sidechain, not built (gaps). Owner's notes, 2026-12-09: the detector also reads RMS over 10, 50 or 300 ms or peak over 1, 10 or 100 ms, in dBFS, beside loudness (`crates/modules/src/chain.rs` detector tests, `packages/project/src/file.test.ts` format 22, `tests/browser/comp-detectors.spec.ts`).
 **Sources:** draft pp. 48–50; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Live (`docs/decisions.md`; game plan).
 

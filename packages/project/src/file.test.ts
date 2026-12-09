@@ -5,7 +5,7 @@ import { checkProjectName, historyFile, parseHistory, parseProject, parseProject
 import { STRAIGHT_GRID } from "./grid.ts";
 import { History } from "./history.ts";
 import { createProject, PROJECT_FORMAT, type Project } from "./model.ts";
-import { setFaderDb } from "./desk.ts";
+import { addModule, measureDetector, measureWindowMs, setCompTiming, setFaderDb } from "./desk.ts";
 
 function sample(): Project {
   const s = addSource(createProject(48_000), { name: "Bass", fingerprint: "ab12", length: 192_000 as never, channels: 1 });
@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   });
 });
 
@@ -235,6 +235,28 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20]);
+    expect(r.migrated).toEqual([20, 21]);
+  });
+});
+
+describe("format 22: the compressor's RMS and peak detectors", () => {
+  it("keeps an RMS or peak measure through save and open, and refuses one it does not know", () => {
+    let p = createProject(48_000);
+    const t = addTrack(p, "Bus");
+    p = t.ok ? t.project : p;
+    const c = addModule(p, t.ok ? t.id! : "", "comp");
+    p = c.ok ? c.project : p;
+    const s = setCompTiming(p, p.tracks[0]!.id, c.ok ? c.id! : "", { measure: "peak-10" });
+    p = s.ok ? s.project : p;
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, p));
+    const r = parseProjectFile(text);
+    if (!r.ok) throw new Error(r.reason);
+    expect((r.value.project.tracks[0]!.modules[0] as { measure: string }).measure).toBe("peak-10");
+    expect(measureWindowMs({ measure: "peak-10" })).toBe(10);
+    expect(measureWindowMs({ measure: "rms-300" })).toBe(300);
+    expect(measureDetector({ measure: "rms-50" })).toBe("rms");
+    expect(measureDetector({ measure: "short-term" })).toBe("loudness");
+    const bad = parseProjectFile(text.replace('"peak-10"', '"peak-7"'));
+    expect(bad.ok).toBe(false);
   });
 });

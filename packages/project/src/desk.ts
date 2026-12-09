@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -831,9 +831,30 @@ export function setReverbQuad(p: Project, trackId: string, moduleId: string, qua
   return withModule(p, trackId, moduleId, (m) => (m.kind !== "reverb" ? "That module is not a reverb." : !m.quad ? "This reverb is the Hall alone, from an older project." : { ...m, quad }));
 }
 
-/** The window length of the compressor's loudness input (BS.1770: 400 ms and 3 s). */
-export function measureWindowMs(m: CompModule): number {
-  return m.measure === "momentary" ? 400 : 3_000;
+/** The window length of the compressor's detector: loudness over 400 ms or 3 s (BS.1770), RMS
+ *  or peak over the window its name gives. */
+export function measureWindowMs(m: Pick<CompModule, "measure">): number {
+  if (m.measure === "momentary") return 400;
+  if (m.measure === "short-term") return 3_000;
+  return Number(m.measure.slice(m.measure.indexOf("-") + 1));
+}
+
+/** What the compressor's detector reads: loudness (LUFS), RMS or peak (dBFS). */
+export function measureDetector(m: Pick<CompModule, "measure">): "loudness" | "rms" | "peak" {
+  return m.measure.startsWith("rms") ? "rms" : m.measure.startsWith("peak") ? "peak" : "loudness";
+}
+
+/** The detector's unit, for the curve's axes. */
+export function compUnit(m: Pick<CompModule, "measure">): "LUFS" | "dBFS" {
+  return measureDetector(m) === "loudness" ? "LUFS" : "dBFS";
+}
+
+/** The detector in words, for the window's menu. */
+export function measureName(x: CompMeasure): string {
+  if (x === "momentary") return "Loudness, momentary (400 ms)";
+  if (x === "short-term") return "Loudness, short-term (3 s)";
+  const ms = measureWindowMs({ measure: x });
+  return `${x.startsWith("rms") ? "RMS" : "Peak"} over ${ms} ms`;
 }
 
 /** What a tile holds when its settings are copied to another strip (owner's request, 2026-12-07;

@@ -281,6 +281,21 @@ pub unsafe extern "C" fn md_chain_set_comp(c: *mut Chain, i: usize, bypass: u32,
     }
 }
 
+/// The compressor with its detector: 0 loudness, 1 RMS, 2 peak (owner's notes, 2026-12-09).
+/// Returns 1, or 0 for an unknown detector (nothing changes).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chain_set_comp_detector(c: *mut Chain, i: usize, bypass: u32, attack_ms: f64, release_ms: f64, out_gain_db: f64, window_ms: f64, detector: u32) -> u32 {
+    let Some(d) = modules::chain::Detector::from_code(detector) else { return 0 };
+    if let Some(c) = c.as_mut() {
+        c.set_comp_detector(i, bypass != 0, attack_ms, release_ms, out_gain_db, window_ms, d);
+    }
+    1
+}
+
 /// # Safety
 /// `c` must be a live handle from `md_chain_new`.
 #[no_mangle]

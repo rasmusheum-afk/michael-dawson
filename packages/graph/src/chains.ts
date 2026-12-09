@@ -4,7 +4,7 @@
 // settings are pushed again only when the project changed; a module that stays the same kind in
 // the same place keeps its state.
 import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
-import { isRendered, measureWindowMs, type Module, type Project, type Track } from "@md/project";
+import { isRendered, measureDetector, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
 export class LiveChains {
   readonly #engine: Engine;
@@ -198,6 +198,6 @@ export function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
     e.chainSat(c, slot, m.bypass, m);
     return;
   }
-  e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m));
+  e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));
   m.nodes.forEach((n, k) => e.chainCompNode(c, slot, k, m.nodes.length, n.in, n.out));
 }

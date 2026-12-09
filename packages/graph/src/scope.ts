@@ -9,6 +9,9 @@ import { freeTrack, renderTrack, type SourceAudio } from "./mix.ts";
 /** How many samples run through the chains before the stretch shown, so their state is settled. */
 export const SCOPE_WARM = 4_096;
 
+/** Samples rendered past the stretch shown: more than any chain here looks ahead. */
+export const SCOPE_AHEAD = 1_024;
+
 export interface ScopeWindow {
   /** Into Saturation (after the modules above it), one channel or the mean of two. */
   readonly input: Float32Array;
@@ -47,7 +50,8 @@ export function satScope(engine: Engine, p: Project, track: Track, moduleId: str
   const k = track.modules.findIndex((m) => m.id === moduleId);
   if (k < 0) return null;
   const from = Math.max(0, at - SCOPE_WARM);
-  const len = at + n - from;
+  // Rendered past the stretch, so modules that look ahead see the sound and not padding.
+  const len = at + n + SCOPE_AHEAD - from;
   const t = renderTrack(engine, p, track, sources, from, len);
   const r = t.stereo ? t.r : null;
   const before = engine.chainNew(p.rate);
@@ -55,10 +59,10 @@ export function satScope(engine: Engine, p: Project, track: Track, moduleId: str
   try {
     track.modules.slice(0, k).forEach((m, i) => push(engine, before, i, m));
     if (k > 0) runChain(engine, before, t.l, r);
-    const input = mono(engine, t.l, r, at - from);
+    const input = mono(engine, t.l, r, at - from).subarray(0, n);
     engine.chainSat(sat, 0, false, settings);
     runChain(engine, sat, t.l, r);
-    return { input, output: mono(engine, t.l, r, at - from) };
+    return { input, output: mono(engine, t.l, r, at - from).subarray(0, n) };
   } finally {
     engine.chainFree(before);
     engine.chainFree(sat);

@@ -41,6 +41,7 @@ interface Exports {
   md_chain_set_eq(c: number, i: number, bypass: number): void;
   md_chain_set_eq_band(c: number, i: number, b: number, n: number, kind: number, freq: number, q: number, gainDb: number, on: number): number;
   md_chain_set_comp(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void;
+  md_chain_set_comp_detector(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number, detector: number): number;
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
   md_chain_set_eq_band_more(c: number, i: number, b: number, place: number, dynamic: number, thresholdDb: number, rangeDb: number): void;
@@ -471,8 +472,8 @@ export class Engine {
     }
   }
 
-  chainComp(c: ChainHandle, slot: number, bypass: boolean, attackMs: number, releaseMs: number, outDb: number, windowMs: number): void {
-    this.#x.md_chain_set_comp(c, slot, bypass ? 1 : 0, attackMs, releaseMs, outDb, windowMs);
+  chainComp(c: ChainHandle, slot: number, bypass: boolean, attackMs: number, releaseMs: number, outDb: number, windowMs: number, detector: "loudness" | "rms" | "peak" = "loudness"): void {
+    if (this.#x.md_chain_set_comp_detector(c, slot, bypass ? 1 : 0, attackMs, releaseMs, outDb, windowMs, ["loudness", "rms", "peak"].indexOf(detector)) !== 1) throw new RangeError("The compressor reads loudness, RMS or peak.");
   }
 
   chainCompNode(c: ChainHandle, slot: number, k: number, count: number, inDb: number, outDb: number): void {

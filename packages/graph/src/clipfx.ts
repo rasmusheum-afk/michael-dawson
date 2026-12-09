@@ -12,7 +12,7 @@ export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | Spe
 /** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
-import { type ClipSet, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type ClipSet, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 import { renderReverb, reverbTail } from "./reverb.ts";
 
@@ -437,7 +437,7 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           engine.chainEqBandMore(chain, slot, k, b.place, b.dynamic ?? null);
         });
       } else if (m.kind === "comp") {
-        engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, m.measure === "momentary" ? 400 : 3_000);
+        engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));
         m.nodes.forEach((nd, k) => engine.chainCompNode(chain, slot, k, m.nodes.length, nd.in, nd.out));
       } else if (m.kind === "sat") {
         engine.chainSat(chain, slot, false, m);
