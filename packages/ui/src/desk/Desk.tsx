@@ -243,6 +243,9 @@ const ICON = {
   pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
   bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
   chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
+  tape: <><circle cx="7" cy="12" r="4" /><circle cx="17" cy="12" r="4" /><path d="M7 16h10" /></>,
+  polarity: <><circle cx="12" cy="12" r="7" /><path d="M6 18L18 6" /></>,
+  dither: <><path d="M3 18h3v-3h3v-3h3v-3h3v-3h3" /></>,
   delay: <><path d="M4 18V6" /><path d="M10 18v-8" opacity=".75" /><path d="M15 18v-5" opacity=".55" /><path d="M19 18v-3" opacity=".4" /><path d="M3 18h18" opacity=".35" /></>,
   spectral: <><path d="M3 6h18" opacity=".35" /><path d="M3 6h5c1.2 0 1.5 5 3 5s1.6-3 2.6-3 1.4 9 2.8 9 1.6-11 4.6-11" /></>,
   sat: <><path d="M3 12h18" opacity=".3" /><path d="M3 19h3c4.5 0 4.5-14 9-14h6" /></>,
@@ -268,6 +271,9 @@ const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: numb
   chorus: { h: 236, s: 56, p: "wave", name: MODULE_NAMES.chorus },
   spectral: { h: 46, s: 70, p: "bars", name: MODULE_NAMES.spectral },
   delay: { h: 262, s: 50, p: "dots", name: MODULE_NAMES.delay },
+  tape: { h: 30, s: 40, p: "stripes", name: MODULE_NAMES.tape },
+  polarity: { h: 0, s: 0, p: "ticks", name: MODULE_NAMES.polarity },
+  dither: { h: 200, s: 20, p: "dots", name: MODULE_NAMES.dither },
 };
 
 function Svg({ children }: { children: React.ReactNode }) {

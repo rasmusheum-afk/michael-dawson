@@ -15,6 +15,8 @@ export interface FxCardProps {
   readonly state: RenderState | null;
   onAdd(kind: Module["kind"]): void;
   onOpen(moduleId: string): void;
+  /** Polarity has no window: its entry flips it back. */
+  onPolarity?(): void;
   onClose(): void;
 }
 
@@ -48,7 +50,9 @@ export function FxCard(props: FxCardProps) {
           {h.modules.map((m, i) => (
             <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0" }}>
               <span style={{ color: "var(--md-text-3)", fontSize: 11, width: 14 }}>{i + 1}</span>
-              <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${MODULE_NAMES[m.kind]}${m.bypass ? " (bypassed)" : ""}`}>{MODULE_NAMES[m.kind]}</button>
+              {m.kind === "polarity" ? (
+                <button className="md-btn" data-testid="fx-polarity" style={{ padding: "2px 10px" }} onClick={() => props.onPolarity?.()} aria-label="Polarity flipped: flip it back">Polarity flipped · flip back</button>
+              ) : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${MODULE_NAMES[m.kind]}${m.bypass ? " (bypassed)" : ""}`}>{MODULE_NAMES[m.kind]}</button>}
               {m.bypass && <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>bypassed</span>}
             </li>
           ))}

@@ -2,8 +2,8 @@
 // function from a project to an Edit, so every change is one named undo step and a refusal says
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
-import { CLIP_EFFECTS, effectSlot, hostOf, withHostModules } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type Track } from "./model.ts";
+import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules } from "./effects.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -25,7 +25,7 @@ export const CURVE_MAX_NODES = 8;
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape stop and start", polarity: "Polarity", dither: "Dither" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
  *  auxes. */
@@ -35,7 +35,7 @@ export function modulesFor(aux: boolean): readonly Module["kind"][] {
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "dither";
 }
 
 export function dbToGain(db: number): number {
@@ -217,6 +217,9 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
+  if (kind === "tape") return { id, kind, bypass: false, startMs: 0, stopMs: 0 } satisfies TapeModule;
+  if (kind === "polarity") return { id, kind, bypass: false };
+  if (kind === "dither") return { id, kind, bypass: false, bits: 16, seed: seed % 1_000_000 + 1 } satisfies DitherModule;
   if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
   if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
@@ -477,6 +480,60 @@ export function setDelay(p: Project, hostId: string, moduleId: string, patch: Pa
   });
 }
 
+/** How long a tape start or stop takes when its chip turns it on, ms. */
+export const TAPE_DEFAULT_MS = 500;
+export const TAPE_MAX_MS = 4_000;
+
+/** Why tape start and stop cannot be kept, or null. */
+export function checkTape(m: { startMs: number; stopMs: number }): string | null {
+  const ok = (v: number) => typeof v === "number" && v >= 0 && v <= TAPE_MAX_MS;
+  if (!ok(m.startMs)) return "The tape start takes 0 (off) to 4 000 ms.";
+  if (!ok(m.stopMs)) return "The tape stop takes 0 (off) to 4 000 ms.";
+  return null;
+}
+
+/** Change tape start and stop: one step. */
+export function setTape(p: Project, hostId: string, moduleId: string, patch: Partial<Pick<TapeModule, "startMs" | "stopMs">>): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "tape") return "That module is not Tape stop and start.";
+    const next = { ...m, ...patch };
+    return checkTape(next) ?? next;
+  });
+}
+
+/** The chip: a tape start or stop on (at `TAPE_DEFAULT_MS`) or off. One step; the tool comes and
+ *  goes with its last edge. */
+export function toggleTapeEdge(p: Project, hostId: string, edge: "start" | "stop"): Edit {
+  const h = hostOf(p, hostId);
+  if (!h) return refuse("That clip or set is no longer in the project.");
+  const key = edge === "start" ? "startMs" : "stopMs";
+  const m = h.modules.find((x): x is TapeModule => x.kind === "tape");
+  if (!m) {
+    const a = addEffect(p, hostId, "tape");
+    return a.ok ? setTape(a.project, hostId, a.id!, { [key]: TAPE_DEFAULT_MS }) : a;
+  }
+  const next = { ...m, [key]: m[key] > 0 ? 0 : TAPE_DEFAULT_MS };
+  if (next.startMs === 0 && next.stopMs === 0) return removeModule(p, hostId, m.id);
+  return setTape(p, hostId, m.id, { [key]: next[key] });
+}
+
+/** The chip: the clip's polarity flipped, or flipped back. One step. */
+export function togglePolarity(p: Project, hostId: string): Edit {
+  const h = hostOf(p, hostId);
+  if (!h) return refuse("That clip or set is no longer in the project.");
+  const m = h.modules.find((x) => x.kind === "polarity");
+  return m ? removeModule(p, hostId, m.id) : addEffect(p, hostId, "polarity");
+}
+
+/** Dither's depths. */
+export const DITHER_BITS = [8, 12, 16, 24] as const;
+
+/** Change Dither's depth: one step. */
+export function setDither(p: Project, hostId: string, moduleId: string, bits: number): Edit {
+  if (!DITHER_BITS.includes(bits as never)) return refuse("Dither bounces to 8, 12, 16 or 24 bits.");
+  return withModule(p, hostId, moduleId, (m) => (m.kind !== "dither" ? "That module is not Dither." : m.bits === bits ? m : { ...m, bits: bits as DitherModule["bits"] }));
+}
+
 /** A new set of Choir singers: the next seed, the same each time from the same seed (p. 62). */
 export function rerollSeed(seed: number): number {
   return ((seed * 1_103_515_245 + 12_345) % 2_147_483_647) % 4_000_000_000;
@@ -558,7 +615,7 @@ function oneRecording(p: Project, hostId: string): boolean {
 /** Add an effect to a clip, a take or a set (the Effects chip; build prompt §13), at its place in
  *  the fixed order. A set's effect is stored once and every member runs it. */
 export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edit {
-  if (!CLIP_EFFECTS.includes(kind)) return refuse(`In this version a clip or set takes the ${CLIP_EFFECTS.map((k) => MODULE_NAMES[k]).slice(0, -1).join(", ")} or ${MODULE_NAMES[CLIP_EFFECTS[CLIP_EFFECTS.length - 1]!]}.`);
+  if (!CLIP_EFFECTS.includes(kind) && !CLIP_TOOLS.includes(kind)) return refuse(`In this version a clip or set takes the ${CLIP_EFFECTS.map((k) => MODULE_NAMES[k]).slice(0, -1).join(", ")} or ${MODULE_NAMES[CLIP_EFFECTS[CLIP_EFFECTS.length - 1]!]}.`);
   const h = hostOf(p, hostId);
   if (!h) return refuse("That clip or set is no longer in the project.");
   if (h.kind === "clip") {

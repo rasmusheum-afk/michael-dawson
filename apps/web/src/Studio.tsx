@@ -484,11 +484,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
               s.openFx(set && set.tier === s.view.tier ? set.id : (sel[0] ?? null));
             }
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
+            else if (id === "tape-start") s.toggleTape("start");
+            else if (id === "tape-stop") s.toggleTape("stop");
+            else if (id === "polarity") s.togglePolarity();
           }}
           shake={s.shake}
           fxStale={s.fxStale}
           overlay={s.fxHost ? (
-            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onClose={() => s.openFx(null)} />
+            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onClose={() => s.openFx(null)} />
           ) : null}
           sparkle={s.sparkle}
           magicNote={s.magicNote}

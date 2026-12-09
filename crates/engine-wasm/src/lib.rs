@@ -1504,3 +1504,42 @@ pub unsafe extern "C" fn md_delay_render(l: *const f32, r: *const f32, n: usize,
     modules::delay::render(lv, rv, rate, &p, std::slice::from_raw_parts_mut(out_l, total), std::slice::from_raw_parts_mut(out_r, total));
     1
 }
+
+/// Tape start over the first `start` and tape stop over the last `stop` samples of `x` into `out`
+/// (both `n` long). Returns 1, or 0 when a pointer is null.
+///
+/// # Safety
+/// `x` and `out` must point to `n` f32 each and must not overlap.
+#[no_mangle]
+pub unsafe extern "C" fn md_tape(x: *const f32, n: usize, start: usize, stop: usize, out: *mut f32) -> u32 {
+    if x.is_null() || out.is_null() {
+        return 0;
+    }
+    modules::tools::tape(std::slice::from_raw_parts(x, n), start, stop, std::slice::from_raw_parts_mut(out, n));
+    1
+}
+
+/// Flip the sign of `n` samples in place.
+///
+/// # Safety
+/// `x` must point to `n` f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_invert(x: *mut f32, n: usize) {
+    if !x.is_null() {
+        modules::tools::invert(std::slice::from_raw_parts_mut(x, n));
+    }
+}
+
+/// Bounce `n` samples in place to `bits` (8, 12, 16 or 24) with seeded TPDF dither, `side` 0 or 1
+/// giving each side its own noise. Returns 1, 0 for another depth, −1 for a bad seed or side
+/// (nothing changes).
+///
+/// # Safety
+/// `x` must point to `n` f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_requantize(x: *mut f32, n: usize, bits: u32, seed: f64, side: u32) -> i32 {
+    if x.is_null() || !(seed >= 0.0 && seed.fract() == 0.0 && seed < 9.0e15) || side > 1 {
+        return -1;
+    }
+    modules::tools::requantize(std::slice::from_raw_parts_mut(x, n), bits, seed as u64, side as u64) as i32
+}

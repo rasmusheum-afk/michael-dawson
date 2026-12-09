@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Phase 9, tape stop and start, polarity, dither.** Select a clip: the context strip has **Tape start**, **Tape stop** and **Ø Polarity**. **Listen for:** a tape stop that sounds like a machine winding down (pitch and level falling together, no click at the end) and a start that spins up and then sits in time. **Try:** lengths from 200 ms to 2 s in its window (Effects, Tape stop and start); Polarity on a snare-bottom or second mic against the first; Dither at 8 bit on a quiet tail (hiss, not crunch). **How to report:** Notes window (⌥⌘N) or a message here.
+
 - **Phase 9, Delay.** On a vocal or a snare hit: click the clip, **Effects**, **+ Delay**. **Listen for:** echoes in time with the song at 1/4 and 1/8 dotted, each repeat darker and thinner than the last with the cuts on, no click where the echoes end. **Try:** Ping-pong on headphones, Feedback 80%, the left time in ms against a tempo note, and Follow the music on a live recording to check the echoes follow its tempo. **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Phase 9, Spectral Attenuator.** On a bright vocal, cymbals or an acoustic guitar: click the clip, **Effects**, **+ Spectral Attenuator**. **Listen for:** harsh, ringing frequencies above about 2 kHz turned down while the rest stays open; no dullness at Depth 50; no clicks or pumping; Depth 0 sounding exactly like the clip. **Try:** Sensitivity Low against High, Speed Smooth against Quick on a sibilant line, dragging the range edges on the display, Sharpness Narrow against Broad and Stereo Independent under **Detail**. **How to report:** Notes window (⌥⌘N) or a message here.

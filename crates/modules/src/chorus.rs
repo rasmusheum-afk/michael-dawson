@@ -168,10 +168,10 @@ pub struct Report {
     pub wet_db: f64,
 }
 
-struct Sinc(Vec<f64>);
+pub(crate) struct Sinc(Vec<f64>);
 
 impl Sinc {
-    fn new() -> Sinc {
+    pub(crate) fn new() -> Sinc {
         let mut t = vec![0.0; (PH + 1) * TAPS];
         for p in 0..=PH {
             let fr = p as f64 / PH as f64;
@@ -191,7 +191,7 @@ impl Sinc {
     }
 
     /// `x` at fractional position `p`, silent outside the buffer.
-    fn read(&self, x: &[f64], p: f64) -> f64 {
+    pub(crate) fn read(&self, x: &[f64], p: f64) -> f64 {
         let fl = libm::floor(p);
         let ph = (p - fl) * PH as f64;
         let ip = (ph as usize).min(PH - 1);

@@ -31,15 +31,15 @@ describe("the context strip (p. 22)", () => {
     expect(ctxTarget(p, EMPTY_VIEW).kind).toBe("none");
     const v = { ...EMPTY_VIEW, selectedClips: c };
     expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["snap", "quantize", "sync", "normalize", "set"]);
-    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual(["effects", "snap", "quantize", "sync", "normalize"]);
+    expect(ids(ctxChips(ctxTarget(p, { ...v, selectedClips: [c[0]!] }), p, v, null))).toEqual(["effects", "tape-start", "tape-stop", "polarity", "snap", "quantize", "sync", "normalize"]);
   });
   it("offers the set's name and Break set in its tier, and a jump from another tier", () => {
     const { p: base, ids: c } = setup();
     const p = ok(makeSet(base, c, 1));
     const v = { ...EMPTY_VIEW, selectedClips: c, tier: 2 };
     const chips = ctxChips(ctxTarget(p, v), p, v, null);
-    expect(ids(chips)).toEqual(["effects", "snap", "quantize", "sync", "normalize", "rename", "break"]);
-    expect(chips[5]![1]).toBe("✎ Set 1");
+    expect(ids(chips)).toEqual(["effects", "tape-start", "tape-stop", "polarity", "snap", "quantize", "sync", "normalize", "rename", "break"]);
+    expect(chips[8]![1]).toBe("✎ Set 1");
     const v1 = { ...v, tier: 1 };
     expect(ctxChips(ctxTarget(p, v1), p, v1, null).map((x) => x[1])).toEqual(["Snap", "Quantize", "Sync", "Normalize", "Set 1 · tier 2"]);
   });

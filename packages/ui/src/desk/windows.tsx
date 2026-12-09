@@ -21,6 +21,7 @@ import { SatBody } from "./SatBody.tsx";
 import { ChorusBody } from "./ChorusBody.tsx";
 import { SpectralBody } from "./SpectralBody.tsx";
 import { DelayBody } from "./DelayBody.tsx";
+import { DitherBody, TapeBody } from "./ToolBodies.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -152,6 +153,8 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "chorus" && <ChorusBody {...p} m={m} />}
         {m?.kind === "spectral" && <SpectralBody {...p} m={m} />}
         {m?.kind === "delay" && <DelayBody {...p} m={m} />}
+        {m?.kind === "tape" && <TapeBody {...p} m={m} />}
+        {m?.kind === "dither" && <DitherBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
       </div>
     </div>

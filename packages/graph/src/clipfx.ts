@@ -250,6 +250,27 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         r = or;
         continue;
       }
+      if (m.kind === "tape") {
+        // Speed and pitch from rest at the start and to rest at the end (the clip's own length).
+        flush();
+        const ms = (x: number) => Math.round((x * p.rate) / 1000);
+        engine.tape(l, ms(m.startMs), ms(m.stopMs));
+        if (r) engine.tape(r, ms(m.startMs), ms(m.stopMs));
+        continue;
+      }
+      if (m.kind === "polarity") {
+        flush();
+        engine.invert(l);
+        if (r) engine.invert(r);
+        continue;
+      }
+      if (m.kind === "dither") {
+        // Each side its own noise, from the seed in the recipe.
+        flush();
+        engine.requantize(l, m.bits, m.seed, 0);
+        if (r) engine.requantize(r, m.bits, m.seed, 1);
+        continue;
+      }
       if (m.kind === "delay") {
         flush();
         const dp = delayParams(m, p, from, p.rate);

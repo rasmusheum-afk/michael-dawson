@@ -365,7 +365,33 @@ export interface DelayModule {
   readonly mix: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule;
+/** Tape stop and start (build prompt §13): an edge treatment, speed and pitch rising from rest
+ *  at the clip's start and falling to rest at its end. 0 ms is off. */
+export interface TapeModule {
+  readonly id: string;
+  readonly kind: "tape";
+  readonly bypass: boolean;
+  readonly startMs: number;
+  readonly stopMs: number;
+}
+
+/** Polarity inversion (build prompt §13): the clip's sign flipped. A chip, no settings. */
+export interface PolarityModule {
+  readonly id: string;
+  readonly kind: "polarity";
+  readonly bypass: boolean;
+}
+
+/** Dither (build prompt §13): bounces the clip to a lower bit depth with TPDF dither. */
+export interface DitherModule {
+  readonly id: string;
+  readonly kind: "dither";
+  readonly bypass: boolean;
+  readonly bits: 8 | 12 | 16 | 24;
+  readonly seed: number;
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | DitherModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

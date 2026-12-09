@@ -53,6 +53,14 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     }
     const host = t.set && t.set.tier === v.tier ? t.set : t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip : null;
     if (host) chips.push(["effects", host.effects.length ? `Effects · ${host.effects.length}` : "Effects", "", t.set && t.set.tier === v.tier ? "Effects on the set: each clip runs them with one setting." : "Effects on this clip: they run before the channel's own modules."]);
+    if (host) {
+      // The small tools (build prompt §13): tape start and stop as edge treatments, polarity as a chip.
+      const tape = host.effects.find((m) => m.kind === "tape");
+      const on = (x: number | undefined) => (x ?? 0) > 0;
+      chips.push(["tape-start", on(tape?.kind === "tape" ? tape.startMs : 0) ? "Tape start ✓" : "Tape start", "", "Speed and pitch rise from rest at the start, then the clip plays in time. Click again to take it off; set its length in Effects."]);
+      chips.push(["tape-stop", on(tape?.kind === "tape" ? tape.stopMs : 0) ? "Tape stop ✓" : "Tape stop", "", "Speed and pitch fall to rest at the end, as a tape machine stopping. Click again to take it off; set its length in Effects."]);
+      chips.push(["polarity", host.effects.some((m) => m.kind === "polarity") ? "Ø flipped" : "Ø Polarity", "", "Flips the sign of the audio, for a mic facing the other way. Click again to flip it back."]);
+    }
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);

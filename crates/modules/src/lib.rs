@@ -19,5 +19,6 @@ pub mod delay;
 pub mod spectral;
 pub mod sendcomp;
 pub mod test_node;
+pub mod tools;
 
 pub use dsp_core::ENGINE_VERSION;

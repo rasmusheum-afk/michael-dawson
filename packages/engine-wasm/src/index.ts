@@ -75,6 +75,9 @@ interface Exports {
   md_spectral_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number, report: number, cut: number, cols: number): number;
   md_delay_tail(params: number, rate: number): number;
   md_delay_render(l: number, r: number, n: number, rate: number, params: number, outL: number, outR: number): number;
+  md_tape(x: number, n: number, start: number, stop: number, out: number): number;
+  md_invert(x: number, n: number): void;
+  md_requantize(x: number, n: number, bits: number, seed: number, side: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
@@ -955,6 +958,30 @@ export class Engine {
     } finally {
       x.md_free_f64(pp, 7);
     }
+  }
+
+  /** Tape start over the first `start` and tape stop over the last `stop` samples, in place. */
+  tape(buf: EngineBuffer, start: number, stop: number): void {
+    const tmp = this.alloc(buf.length);
+    try {
+      this.write(tmp, this.read(buf));
+      if (this.#x.md_tape(tmp.ptr, buf.length, start, stop, buf.ptr) !== 1) throw new RangeError("Tape start and stop need audio.");
+    } finally {
+      this.free(tmp);
+    }
+  }
+
+  /** Flip the sign of every sample, in place. */
+  invert(buf: EngineBuffer): void {
+    this.#x.md_invert(buf.ptr, buf.length);
+  }
+
+  /** Bounce to `bits` (8, 12, 16 or 24) with seeded TPDF dither, in place; `side` 0 or 1 gives
+   *  each side its own noise from the one seed. */
+  requantize(buf: EngineBuffer, bits: number, seed: number, side: 0 | 1 = 0): void {
+    const ok = this.#x.md_requantize(buf.ptr, buf.length, bits, seed, side);
+    if (ok === -1) throw new RangeError("Dither's seed is a whole number from 0 to 9 000 trillion.");
+    if (ok !== 1) throw new RangeError("Dither bounces to 8, 12, 16 or 24 bits.");
   }
 
   /** The Noise editor's spectrogram: `cols × rows` bytes (row 0 lowest), −120..0 dB as 0..255. */
