@@ -248,8 +248,10 @@ export function Deck(props: DeckProps) {
     return () => ro.disconnect();
   }, []);
 
-  // ⌘ + wheel zooms around the pointer; ⇧ + wheel or a sideways wheel scrolls (p. 17). The
-  // listener is not passive, so ⌘ + wheel never zooms the page instead.
+  // A vertical wheel or two-finger swipe zooms around the pointer, with or without ⌘ (owner's
+  // request, 2026-12-09; p. 17 had ⌘ + wheel); a pinch arrives as ⌘ + wheel and zooms too.
+  // ⇧ + wheel or a sideways swipe scrolls in time; ⌥ + wheel scrolls the channels up and down.
+  // The listener is not passive, so the wheel never zooms the page instead.
   const live = useRef({ props, size });
   live.current = { props, size };
   useEffect(() => {
@@ -259,11 +261,13 @@ export function Deck(props: DeckProps) {
       const { props: q, size: z } = live.current;
       if (drag.current) return;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? z.w : 1;
-      if (e.metaKey || e.ctrlKey) {
+      if (e.altKey && !e.shiftKey) return; // the channels scroll as a page does
+      const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (e.metaKey || e.ctrlKey || (!sideways && e.deltaY !== 0)) {
         e.preventDefault();
         const next = zoomAt(q.project, q.view, Math.pow(ZOOM_KEY_WHEEL, -(e.deltaY * unit) / 100), e.offsetX, z.w);
         if (next !== q.view) q.onView(next);
-      } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      } else if (sideways) {
         e.preventDefault();
         const d = (e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX) * unit;
         const next = scrollPx(q.project, q.view, d, z.w);
@@ -535,7 +539,7 @@ export function Deck(props: DeckProps) {
                 e.stopPropagation();
                 props.onView({ ...view, selectedTrack: t.id });
               }}
-              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-surface-2)" : "var(--md-surface-1)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
+              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-lane-sel)" : "var(--md-lane)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>

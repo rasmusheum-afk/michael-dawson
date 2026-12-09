@@ -99,8 +99,8 @@ test("blends Room, Hall, Plate and Space with the puck, and renders the result",
 
   // Detail: each engine's dials.
   await page.getByText("Detail", { exact: true }).click();
-  await page.getByRole("combobox", { name: "Captured space" }).selectOption("cave");
-  expect(await undoLabel(page)).toBe("Captured space · Aux 1");
+  await page.getByRole("combobox", { name: "Modelled space" }).selectOption("cave");
+  expect(await undoLabel(page)).toBe("Modelled space · Aux 1");
   const swell = page.getByRole("spinbutton", { name: "Swell, 0 natural to 100 reversed in %" });
   await swell.fill("60");
   await swell.press("Enter");

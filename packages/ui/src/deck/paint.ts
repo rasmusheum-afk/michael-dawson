@@ -10,6 +10,8 @@ import type { Zone } from "./zones.ts";
 export interface Palette {
   readonly bg: string;
   readonly surface1: string;
+  readonly lane: string;
+  readonly laneSel: string;
   readonly surface2: string;
   readonly line: string;
   readonly text: string;
@@ -28,6 +30,8 @@ export function readPalette(el: Element): Palette {
   return {
     bg: v("--md-bg", "#271126"),
     surface1: v("--md-surface-1", "#321D31"),
+    lane: v("--md-lane", "#141413"),
+    laneSel: v("--md-lane-sel", "#201E1D"),
     surface2: v("--md-surface-2", "#3A263A"),
     line: v("--md-line", "#4A3749"),
     text: v("--md-text", "#F5EEF4"),
@@ -95,7 +99,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   for (let i = 0; i < p.tracks.length; i++) {
     const y = rowY(p, v, i);
     const h = rowH(p, v, i);
-    g.fillStyle = p.tracks[i]!.id === v.selectedTrack ? c.surface2 : c.surface1;
+    g.fillStyle = p.tracks[i]!.id === v.selectedTrack ? c.laneSel : c.lane;
     g.fillRect(0, y, width, h);
     g.fillStyle = c.line;
     g.fillRect(0, y + h - 1, width, 1);

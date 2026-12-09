@@ -5,6 +5,9 @@
   color-scheme: dark;
   --md-bg: #271126;
   --md-surface-1: #321D31;
+  /* Deck channel lanes: near-black for contrast against the plum (owner's request, 2026-12-09). */
+  --md-lane: #141413;
+  --md-lane-sel: #201E1D;
   --md-surface-2: #3A263A;
   --md-surface-3: #453244;
   --md-line: #4A3749;
@@ -56,3 +59,9 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-ctx button.md-chip:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-ctx .md-input { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 6px; padding: 1px 6px; box-sizing: border-box; }
 .md-tier[aria-pressed="true"] { background: var(--md-text-2); color: var(--md-bg); }
+
+/* The opening card: two seconds, then a 0.4 s fade. The serif is a system serif drawn condensed
+   (no font is downloaded; docs/spec/gaps.md, "Opening card type"). */
+.md-opening { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; justify-items: center; gap: 22px; pointer-events: none; transition: opacity 0.4s ease; }
+.md-opening[data-phase="fading"] { opacity: 0; }
+.md-opening-name { color: #fff; font-family: "Didot", "Bodoni 72", "Bodoni MT", "Iowan Old Style", "Libre Caslon Text", Georgia, "Times New Roman", serif; font-weight: 500; font-stretch: condensed; font-size: 34px; letter-spacing: 0.04em; transform: scaleX(0.84); }

@@ -146,6 +146,16 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Crossfade law and uncorrelated takes.** The draft's crossfade (cosine out, its square root in) adds to at least full level for the same material in time, which the "no level dip" test proves. For unrelated material (a new take over a different one) the summed power dips by up to 1.25 dB in the middle of the crossfade. Left as the draft gives it.
 - **Projects panel and the Audio Library.** "Show Audio Library" waits for the Audio Library panel.
 - **Diagnostics file on the Deck.** The Phase 2 spike page (`?spike`) still writes the diagnostics file; the Audio input panel on the Deck does not have the button yet.
+- **Owner's revision notes (2026-12-09), quick fixes built:**
+  - @ steps through the rooms Deck → Desk → Automation → Deck. It reads the typed character, so ⇧2 (US, Windows and Linux) and ⌥2 or AltGr-2 (Nordic layouts) all work.
+  - S solos and M mutes the selected channel on the Deck too: the channel whose name was clicked, or else the channel of the first selected clip. With none, the status line says to select one. ⇧S and ⇧M are left free.
+  - "Audio input" is now "Record" (button, panel and Guide).
+  - The Deck's channel lanes and name column are #141413 (selected: #201E1D); the rest stays plum.
+  - The icon is the owner's segno, traced from the upload, in warm gold #E0B354 on #271126. Size follows the macOS icon grid (an 824 tile on a 1024 canvas, the mark about two thirds of the tile), so it no longer looks larger than its neighbours. The favicon is inlined as a data link so it shows from disk too; the top bar has an 18 px mark.
+  - Opening card: 2 s, then a 0.4 s fade (none with reduced motion). It never takes clicks. **Opening card type:** no font is downloaded, so "medium condensed white serif" is the system's serif (Didot or Bodoni 72 on a Mac, else Georgia or Times) at weight 500, drawn 84% wide.
+  - A plain vertical wheel or two-finger swipe zooms the Deck around the pointer; ⇧ + wheel or a sideways swipe scrolls in time; ⌥ + wheel scrolls the channels. This replaces p. 17's "⌘ + wheel zooms" (⌘ + wheel and pinch still zoom).
+  - The Reverb's fourth engine is renamed "Modelled space": it is shaped noise, not a captured response (damage report).
+  - Flipping polarity now says so in the status line.
 - **Owner's Phase 3 notes (2026-12-07), built:**
   - @ switches between the Deck and the Desk (read as the typed character, so it works on Norwegian and US keyboards alike).
   - The icon is a gold segno (#E0C050) on the plum background.

@@ -9,7 +9,7 @@ import { auxNode } from "@md/graph";
 import { QUAD_ENGINES, QUAD_PREDELAY_MIN, QUAD_SPACES, setReverb, setReverbQuad, type ReverbModule, type ReverbQuad, type ReverbSpace } from "@md/project";
 import { NumberField, STATE_TEXT, type WinProps } from "./windows.tsx";
 
-const ROLE = ["early reflections from a room's walls", "a dense late tail", "a metal plate or a spring", "a captured space"] as const;
+const ROLE = ["early reflections from a room's walls", "a dense late tail", "a metal plate or a spring", "a modelled space, shaped noise rather than a recording"] as const;
 const HUE = [36, 200, 290, 148] as const;
 const SPACE_NAME: Readonly<Record<ReverbSpace, string>> = { stairwell: "Stairwell", church: "Church", tunnel: "Tunnel", tiled: "Tiled room", cave: "Cave" };
 
@@ -210,7 +210,7 @@ function QuadBody(p: WinProps & { m: ReverbModule; q: ReverbQuad }) {
           <fieldset className="md-fieldset" data-testid="reverb-detail-space" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignContent: "flex-start" }}>
             <legend>Space</legend>
             <label>Space{" "}
-              <select aria-label="Captured space" data-testid="reverb-space-lib" style={{ width: "auto" }} value={sp.lib} onChange={(e) => setQ("Captured space", { ...q, space: { ...sp, lib: e.target.value as ReverbSpace } })}>
+              <select aria-label="Modelled space" data-testid="reverb-space-lib" style={{ width: "auto" }} value={sp.lib} onChange={(e) => setQ("Modelled space", { ...q, space: { ...sp, lib: e.target.value as ReverbSpace } })}>
                 {QUAD_SPACES.map((s) => <option key={s} value={s}>{SPACE_NAME[s]}</option>)}
               </select>
             </label>

@@ -42,8 +42,8 @@ test("A four-input interface: every input is listed and metered, and Inputs 3 + 
   await page.getByTestId("import-input").setInputFiles([{ name: "Guide.wav", mimeType: "audio/wav", buffer: sineWav(6, 110) }]);
   await expect(page.getByTestId("status")).toHaveText(/Copied into the Audio Library: Guide.wav/);
   await page.getByRole("button", { name: "Arm Guide for recording" }).click();
-  await page.getByRole("button", { name: "Audio input" }).click();
-  const panel = page.getByRole("dialog", { name: "Audio input" });
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Record" });
   await expect(panel.getByTestId("input-count")).toHaveText(/^4 opened\./);
   await expect(panel.getByTestId("input-opened")).toHaveText("inputs 1 to 4 at 48 kHz");
   await expect(panel.getByRole("radio")).toHaveCount(6); // four mono, 1 + 2 and 3 + 4
@@ -56,7 +56,7 @@ test("A four-input interface: every input is listed and metered, and Inputs 3 + 
 
   await panel.getByLabel("Inputs 3 + 4 (stereo)").check();
   await panel.getByLabel("Round trip in samples").fill("0");
-  await panel.getByRole("button", { name: "Close Audio input" }).click();
+  await panel.getByRole("button", { name: "Close Record" }).click();
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession;
     s.setView({ ...s.view, area: { from: 144_000, to: 192_000, first: 0, last: 0 }, selectedClips: [] });

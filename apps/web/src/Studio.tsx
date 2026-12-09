@@ -2,6 +2,7 @@
 // time readout, Undo and Redo and the status pill, then the room. One keydown handler decides
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
+import { Mark, Opening } from "./Opening.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { anyClip, formatOf, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
 import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, ShortcutSheet, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
@@ -118,9 +119,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       const v = s.view;
       if (s.sheetOpen) return; // the sheet handles its own keys
       if (e.key === "@" && !cmd) {
-        // @ switches between the Deck and the Desk (owner's request, 2026-12-07).
+        // @ steps through the three rooms: Deck, Desk, Automation (owner's request, 2026-12-09).
+        // On Windows and Linux layouts @ is ⇧2 or AltGr-2; e.key is "@" on all of them.
         e.preventDefault();
-        s.setRoom(s.room === "deck" ? "desk" : "deck");
+        s.setRoom(s.room === "deck" ? "desk" : s.room === "desk" ? "automation" : "deck");
         return;
       }
       if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {
@@ -237,9 +239,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
-      if (s.room === "desk" && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey) {
-        const t = [...s.project.tracks, ...s.project.auxes].find((x) => x.id === s.deskSelected);
-        if (!t) s.say("Select a strip first: click it.", true);
+      if ((s.room === "desk" || s.room === "deck") && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey && !e.shiftKey) {
+        // M mutes and S solos the selected strip (Desk) or channel (Deck: its name, or the channel of the selected clip).
+        const deckId = v.selectedTrack ?? s.project.tracks.find((t) => t.clips.some((c) => c.id === v.selectedClips[0]))?.id ?? null;
+        const id = s.room === "desk" ? s.deskSelected : deckId;
+        const t = [...s.project.tracks, ...s.project.auxes].find((x) => x.id === id);
+        if (!t) s.say(s.room === "desk" ? "Select a strip first: click it." : "Select a channel first: click its name or one of its clips.", true);
         else s.setTrack(t.id, e.code === "KeyM" ? { mute: !t.mute } : { solo: !t.solo });
         e.preventDefault();
         return;
@@ -361,7 +366,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   const p: Project = s.project;
   return (
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100vh", padding: "10px 14px", boxSizing: "border-box", gap: 10 }}>
+      <Opening />
       <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label="Top bar">
+        <Mark size={18} />
         <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
         <button className="md-btn md-project" title={`${s.projectName ?? "Untitled"}${s.versionFile ? ` (${s.versionFile})` : ""}`} data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
           <b>{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
@@ -377,7 +384,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
-        <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
+        <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Record</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <button className="md-btn" data-guide="settings" onClick={() => s.toggleSettings()} aria-pressed={s.settingsOpen}>Settings</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.mid,.midi" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f, takesOf.current); takesOf.current = undefined; }} />
@@ -687,11 +694,11 @@ function InputPanel({ s }: { s: Session }) {
   const ref = usePanelFocus<HTMLDivElement>();
   const onOff = (v: boolean | null) => (v === null ? "unknown" : v ? "on" : "off");
   return (
-    <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Audio input" data-guide="input-panel" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
+    <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Record" data-guide="input-panel" style={{ right: 16, top: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleInput(false); } }}>
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
-        <b>Audio input</b>
+        <b>Record</b>
         <span style={{ flex: 1 }} />
-        <button className="md-wb" aria-label="Close Audio input" onClick={() => s.toggleInput(false)}>×</button>
+        <button className="md-wb" aria-label="Close Record" onClick={() => s.toggleInput(false)}>×</button>
       </header>
       <div className="md-wbody md-export-body">
         {!r ? (

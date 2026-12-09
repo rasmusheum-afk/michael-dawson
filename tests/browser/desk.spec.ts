@@ -303,6 +303,9 @@ test("rides the fader: hold A and click arms its lane, a pass while playing beco
 });
 
 test("owner's notes: @ switches rooms, the module menu is on top, ⌥-drag and ⌘C/⌘V copy a tile's settings", async ({ page }) => {
+  // @ steps Desk → Automation → Deck → Desk.
+  await page.keyboard.press("@");
+  await expect(page.getByRole("tabpanel", { name: "Automation" })).toBeVisible();
   await page.keyboard.press("@");
   await expect(page.getByRole("tabpanel", { name: "The Deck" })).toBeVisible();
   await page.keyboard.press("@");

@@ -84,7 +84,7 @@ test("Every control in every room and panel is named for screen readers and reac
     await check(`clip ${k} window`);
     await page.keyboard.press("Escape");
   }
-  for (const panel of ["Export", "Settings", "Audio input", "History"]) {
+  for (const panel of ["Export", "Settings", "Record", "History"]) {
     await page.getByRole("button", { name: panel, exact: true }).click();
     await page.waitForTimeout(150);
     await check(`${panel} panel`);

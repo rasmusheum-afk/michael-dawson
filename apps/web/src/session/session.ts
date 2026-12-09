@@ -1167,6 +1167,7 @@ export class Session {
     const r = this.history.apply(`${was ? "Polarity back" : "Flip polarity"} · ${h.name}`, (q) => togglePolarity(q, h.id), now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
+    this.say(was ? `${h.name} plays with its original polarity again.` : `${h.name} plays inverted: every sample is multiplied by −1.`);
   }
 
   /** + EQ or + Reverb on the Effects card: one step, and its window opens. */
@@ -3094,7 +3095,7 @@ export class Session {
       if (!inputChoices(this.recorder.inputCount).some((c) => c.value === this.inputChoice)) this.inputChoice = "1";
     }
     this.recArmed = trackId;
-    this.say(`${t.name} is armed. Select an area on it and press ⇧R to punch in.${this.calibration === "not calibrated" ? " Calibrate the round trip in Audio input first." : ""}`);
+    this.say(`${t.name} is armed. Select an area on it and press ⇧R to punch in.${this.calibration === "not calibrated" ? " Calibrate the round trip in Record first." : ""}`);
   }
 
   /** Send a click through the interface and measure how late it comes back. */

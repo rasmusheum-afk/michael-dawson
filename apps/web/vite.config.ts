@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { execSync } from "node:child_process";
 import { contentSecurityPolicy } from "./csp.ts";
+import { ICON_DATA_URL } from "./src/brand.ts";
 
 // The isolation headers that unlock SharedArrayBuffer (docs/spec/systems/architecture.md).
 export const ISOLATION_HEADERS = {
@@ -38,7 +39,11 @@ function buildStamp(): Plugin {
   const name = buildName();
   return {
     name: "md-build-stamp",
-    transformIndexHtml: () => [{ tag: "meta", attrs: { name: "md-build", content: name }, injectTo: "head-prepend" }],
+    transformIndexHtml: () => [
+      { tag: "meta", attrs: { name: "md-build", content: name }, injectTo: "head-prepend" },
+      // The favicon is inlined, so it shows even when the file is opened straight from disk.
+      { tag: "link", attrs: { rel: "icon", type: "image/svg+xml", href: ICON_DATA_URL }, injectTo: "head" },
+    ],
   };
 }
 

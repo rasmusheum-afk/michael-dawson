@@ -37,12 +37,12 @@ test("punches a take in over the area on the armed channel as one step", async (
 
   await page.getByRole("button", { name: "Arm Guide for recording" }).click();
   await expect(page.getByRole("button", { name: "Arm Guide for recording" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Audio input" }).click();
-  const panel = page.getByRole("dialog", { name: "Audio input" });
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Record" });
   await expect(panel.getByTestId("input-opened")).toHaveText(/^inputs? .* at [\d.]+ kHz$/);
   await panel.getByLabel("Round trip in samples").fill(String(ROUND_TRIP));
   await expect(panel.getByTestId("calibration")).toHaveText(`${ROUND_TRIP} samples, typed in`);
-  await panel.getByRole("button", { name: "Close Audio input" }).click();
+  await panel.getByRole("button", { name: "Close Record" }).click();
 
   // Highlight 3 s to 4 s (bar 2, beat 2 at 100 bpm) and punch.
   await page.evaluate(() => {
