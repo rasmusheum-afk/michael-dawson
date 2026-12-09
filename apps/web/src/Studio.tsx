@@ -379,6 +379,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Audio input</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
+        <button className="md-btn" data-guide="settings" onClick={() => s.toggleSettings()} aria-pressed={s.settingsOpen}>Settings</button>
         <input ref={file} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.mid,.midi" multiple hidden data-testid="import-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void s.importFiles(f, takesOf.current); takesOf.current = undefined; }} />
         {s.pendingFolder ? (
           <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
@@ -574,6 +575,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </section>
         )}
         {s.inputOpen && <InputPanel s={s} />}
+        {s.settingsOpen && <SettingsPanel s={s} />}
         {s.saveDialog && <SaveDialog s={s} />}
         {s.projectsOpen && <ProjectsPanel s={s} />}
         {s.restoreOffer && (
@@ -637,6 +639,39 @@ function usePanelFocus<T extends HTMLElement>(): RefObject<T | null> {
 }
 
 const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) : -60);
+
+const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+
+/** Settings: what the caches and storage hold, and Clear cache (spec: systems/engine.md). */
+function SettingsPanel({ s }: { s: Session }) {
+  const ref = usePanelFocus<HTMLDivElement>();
+  const c = s.cache;
+  return (
+    <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Settings" data-guide="settings-panel" style={{ right: 454, top: 112 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleSettings(false); } }}>
+      <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
+        <b>Settings</b>
+        <span style={{ flex: 1 }} />
+        <button className="md-wb" aria-label="Close Settings" onClick={() => s.toggleSettings(false)}>×</button>
+      </header>
+      <div className="md-wbody md-export-body">
+        <h3 style={{ margin: "0 0 6px", fontSize: 13 }}>Cache</h3>
+        {!c ? (
+          <p className="md-export-note">Measuring…</p>
+        ) : (
+          <dl className="md-input-facts">
+            <dt>Renders</dt><dd data-testid="cache-size">{mb(c.pageBytes + c.workerBytes)} of renders kept in memory: processed clips, auxes and bounces. Each can be made again from its recipe.</dd>
+            <dt>Engines</dt><dd data-testid="cache-engine">{mb(c.engineBytes)} reserved by the two engines. It does not shrink; freed space is used again.</dd>
+            <dt>Storage</dt><dd data-testid="cache-storage">{c.storageBytes === null ? "The browser does not say how much it stores." : `${mb(c.storageBytes)} of the browser's private storage used${c.storageQuota ? ` (it allows ${mb(c.storageQuota)})` : ""}: imported audio and projects, never cleared here.`}</dd>
+          </dl>
+        )}
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <button className="md-btn" data-guide="clear-cache" onClick={() => void s.clearCache()}>Clear cache</button>
+          <button className="md-btn" onClick={() => void s.refreshCache()}>Measure again</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Audio input: what opened, which inputs a take records, the round trip and the input meters. */
 function InputPanel({ s }: { s: Session }) {

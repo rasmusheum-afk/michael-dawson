@@ -233,6 +233,12 @@ export class Engine {
     return this.#x.md_engine_version();
   }
 
+  /** The engine's memory in bytes. WebAssembly memory grows and never shrinks; freed blocks
+   *  are reused by later renders. */
+  get memoryBytes(): number {
+    return this.#x.memory.buffer.byteLength;
+  }
+
   renderTestNode(r: TestNodeRecipe): Float32Array<ArrayBuffer> {
     const kind = FILTER_KINDS.indexOf(r.filter.kind);
     if (kind < 0) throw new RangeError(`"${r.filter.kind}" is not a filter kind. Use one of: ${FILTER_KINDS.join(", ")}.`);

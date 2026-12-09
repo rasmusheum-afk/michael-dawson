@@ -36,6 +36,19 @@ import { decodeAt, Workspace } from "../workspace/workspace.ts";
 import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
 import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
 
+/** What Settings shows about memory and storage (spec: systems/engine.md, account-wide). */
+export interface CacheReport {
+  /** Renders held on the page: processed clips, auxes, binaural and master bounces. */
+  readonly pageBytes: number;
+  /** Renders held by the render worker. */
+  readonly workerBytes: number;
+  /** The two engines' memory; it grows and never shrinks, and freed blocks are reused. */
+  readonly engineBytes: number;
+  /** The browser's private storage for this page (imported audio and projects), when it says. */
+  readonly storageBytes: number | null;
+  readonly storageQuota: number | null;
+}
+
 export interface Status {
   readonly text: string;
   readonly refusal: boolean;
@@ -194,6 +207,94 @@ export class Session {
       this.say(`The note could not be written (${err instanceof Error ? err.message : String(err)}). It is still in the line.`, true);
       return false;
     }
+  }
+
+  settingsOpen = false;
+  cache: CacheReport | null = null;
+  #statsAsk = 0;
+  #statsWait = new Map<number, (r: { engineBytes: number; cacheBytes: number }) => void>();
+
+  toggleSettings(open = !this.settingsOpen): void {
+    this.settingsOpen = open;
+    if (open) void this.refreshCache();
+    this.#changed();
+  }
+
+  /** The bytes of every render the page holds. The originals and the magic crossfades, which
+   *  play from the page at once, are not counted: they are not dropped by Clear cache. */
+  #pageCacheBytes(): number {
+    let n = 0;
+    const f32 = (a: Float32Array) => a.length * 4;
+    for (const sid of this.#fxKeys.keys()) for (const b of this.audio.get(sid)?.channels ?? []) n += b.length * 4;
+    for (const m of [this.auxAudio, this.#pendingAux]) for (const a of m.values()) n += f32(a.l) + f32(a.r);
+    for (const m of [this.#bins, this.#pendingBins]) for (const { audio } of m.values()) n += f32(audio.l) + f32(audio.r);
+    for (const { audio } of this.#masters.values()) n += f32(audio.l) + f32(audio.r);
+    return n;
+  }
+
+  /** Measure the caches and storage again for Settings. */
+  async refreshCache(): Promise<CacheReport> {
+    const id = ++this.#statsAsk;
+    const w = await new Promise<{ engineBytes: number; cacheBytes: number }>((res) => {
+      this.#statsWait.set(id, res);
+      this.#worker.postMessage({ type: "stats", id } satisfies MixRequest);
+    });
+    let est: StorageEstimate | null = null;
+    try {
+      est = (await navigator.storage?.estimate?.()) ?? null;
+    } catch {
+      est = null;
+    }
+    this.cache = { pageBytes: this.#pageCacheBytes(), workerBytes: w.cacheBytes, engineBytes: this.engine.memoryBytes + w.engineBytes, storageBytes: est?.usage ?? null, storageQuota: est?.quota ?? null };
+    this.#changed();
+    return this.cache;
+  }
+
+  /** Clear cache: drop every render on the page and in the worker. Originals, the project and
+   *  History stay; what the project needs is rendered again from its recipes, and until then it
+   *  plays as it does while a render is out of date. One action, not an undo step: it changes
+   *  no recipe. */
+  async clearCache(): Promise<void> {
+    if (this.exportState.job) {
+      this.say("The cache cannot be cleared while an export renders: the export reads it. Cancel the export or wait for it.", true);
+      return;
+    }
+    if (this.#punch || [...this.#ride.values()].some((spans) => spans.some((x) => x.length))) {
+      this.say("The cache cannot be cleared while a take or a ride records: stop first.", true);
+      return;
+    }
+    const before = await this.refreshCache();
+    const was = this.playing;
+    if (was) this.stop();
+    for (const sid of this.#fxKeys.keys()) {
+      const old = this.audio.get(sid);
+      if (old) for (const b of old.channels) this.engine.free(b);
+      this.audio.delete(sid);
+    }
+    this.#fxKeys.clear();
+    this.#fxFailed.clear();
+    this.auxAudio.clear();
+    this.#pendingAux.clear();
+    this.#bins.clear();
+    this.#pendingBins.clear();
+    this.#binFailed.clear();
+    this.#binsFor = null;
+    this.#binVersion++;
+    this.#masters.clear();
+    this.#masterAsked.clear();
+    this.#masterFailed.clear();
+    this.#masterCheck = null;
+    this.#masterForMemo = null;
+    this.#rideFailed.clear();
+    this.#solveFailed.clear();
+    this.#worker.postMessage({ type: "clear" } satisfies MixRequest);
+    this.graph = new ProjectGraph(this.engine.version);
+    this.graph.sync(this.project);
+    this.#scheduleRenders();
+    this.#checkMaster();
+    const r = await this.refreshCache();
+    const freed = Math.max(0, before.pageBytes + before.workerBytes - r.pageBytes - r.workerBytes);
+    this.say(`${was ? "Playback stopped. " : ""}Cache cleared: ${(freed / 1048576).toFixed(1)} MB of renders freed. What the project uses is rendered again from its recipes; the originals and History are untouched.`);
   }
 
   exportOpen = false;
@@ -1013,7 +1114,19 @@ export class Session {
     }, 250);
   }
 
+  #cacheTimer = 0;
+
   #onRendered(m: MixReply): void {
+    if (m.type === "stats") {
+      this.#statsWait.get(m.id)?.(m);
+      this.#statsWait.delete(m.id);
+      return;
+    }
+    // With Settings open, its figures follow the renders as they arrive.
+    if (this.settingsOpen && m.type !== "progress") {
+      window.clearTimeout(this.#cacheTimer);
+      this.#cacheTimer = window.setTimeout(() => void this.refreshCache(), 500);
+    }
     if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
@@ -2160,7 +2273,9 @@ export class Session {
       if (old) for (const b of old.channels) this.engine.free(b);
       this.audio.delete(sid);
       this.#fxKeys.delete(sid);
-      // The worker keeps its own caches by recipe key and makes them again itself.
+      // The worker forgets its copy too, so no out-of-date render stays in memory; it makes the
+      // new one itself, by recipe key, when a render or export needs it.
+      this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
     }
     // Out-of-date clips render in the worker, 250 ms after the last change, so the page never
     // waits on a long clip. A clip whose audio is still loading waits for it to arrive.

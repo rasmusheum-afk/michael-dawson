@@ -29,7 +29,12 @@ export type MixRequest =
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
-  | { readonly type: "cancel"; readonly id: number };
+  | { readonly type: "cancel"; readonly id: number }
+  /** How much the worker keeps: its engine's memory and the renders it holds. */
+  | { readonly type: "stats"; readonly id: number }
+  /** Forget every render (processed clips, master bounces, binaural bounces, analyses); the
+   *  originals stay. The page asks for what it needs again. */
+  | { readonly type: "clear" };
 
 export interface ExportResult {
   readonly file: Uint8Array<ArrayBuffer>;
@@ -49,6 +54,7 @@ export type MixReply =
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
+  | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
   | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -273,9 +279,18 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     engine = Engine.fromModule(m.module);
     return;
   }
+  if (m.type === "stats" && !engine) {
+    self.postMessage({ type: "stats", id: m.id, engineBytes: 0, cacheBytes: 0 } satisfies MixReply);
+    return;
+  }
   if (!engine) return;
-  if (exporting && (m.type === "source" || m.type === "drop")) {
+  // While an export runs, changes to the caches wait for its end, and so does their measure.
+  if (exporting && (m.type === "source" || m.type === "drop" || m.type === "clear" || m.type === "stats")) {
     deferred.push(m);
+    return;
+  }
+  if (m.type === "stats") {
+    self.postMessage({ type: "stats", id: m.id, engineBytes: engine.memoryBytes, cacheBytes: workerCacheBytes() } satisfies MixReply);
     return;
   }
   if (m.type === "source") {
@@ -288,6 +303,10 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   if (m.type === "drop") {
     dropCache(engine, m.id);
     fxKeys.delete(m.id);
+    return;
+  }
+  if (m.type === "clear") {
+    clearCaches(engine);
     return;
   }
   if (m.type === "export") {
@@ -305,6 +324,28 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     setTimeout(drain, 0);
   }
 };
+
+/** The bytes of every render the worker holds (the originals are not a cache). */
+function workerCacheBytes(): number {
+  let n = 0;
+  for (const sid of fxKeys.keys()) for (const b of sources.get(sid)?.channels ?? []) n += b.length * 4;
+  for (const { audio } of masterCache.values()) n += (audio.l.length + audio.r.length) * 4;
+  for (const { audio } of bins.values()) n += (audio.l.length + audio.r.length) * 4;
+  return n;
+}
+
+function clearCaches(e: Engine): void {
+  for (const sid of [...fxKeys.keys()]) dropCache(e, sid);
+  fxKeys.clear();
+  clipStats.clear();
+  clipErrors.clear();
+  masterCache.clear();
+  bins.clear();
+  rideEvents.clear();
+  solves.clear();
+  // Queued jobs stay: each carries its own project and key, and the page checks the key of
+  // every reply.
+}
 
 type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" | "master" }>;
 const queue: Job[] = [];
