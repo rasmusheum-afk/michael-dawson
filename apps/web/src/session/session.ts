@@ -5,8 +5,8 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -638,7 +638,26 @@ export class Session {
 
   openFx(hostId: string | null): void {
     this.fxHost = hostId && hostOf(this.project, hostId) ? hostId : null;
+    // The effect windows follow the selection (owner's notes, 2026-12-09): a clip's or set's
+    // windows close when the FX card moves to other audio, so the Noise editor never shows a
+    // clip that is no longer the one selected.
+    if (this.fxHost) {
+      const isClipHost = (id: string) => this.project.sets.some((x) => x.id === id) || this.project.tracks.some((t) => t.clips.some((c) => c.id === id) || t.takes.some((k) => k.id === id));
+      const next = this.windows.filter((w) => w.strip === this.fxHost || !isClipHost(w.strip));
+      if (next.length !== this.windows.length) this.setWindows(next);
+    }
     this.#changed();
+  }
+
+  /** The timeline span a clip or set host covers. */
+  #hostSpan(hostId: string): { from: number; to: number } | null {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    if (set) {
+      const sp = setPieces(this.project, set);
+      return sp ? { from: sp.from, to: sp.to } : null;
+    }
+    const c = this.#noiseClip(hostId);
+    return c ? { from: c.start, to: c.start + c.length } : null;
   }
 
   /** A processed clip's cache state; for a set, the worst of its members'. Null for neither. */
@@ -655,6 +674,8 @@ export class Session {
   /** The Noise editor's spectrogram of a clip (a set shows its first member): the clip's span
    *  of its source, made once per clip span and kept until the span, the audio or the rate changes (the buffer's address marks a reload). */
   noiseView = (hostId: string, req?: NoiseRequest): NoiseView | null => {
+    const set = this.project.sets.find((x) => x.id === hostId);
+    if (set) return this.#setNoiseView(set, req);
     const c = this.#noiseClip(hostId);
     const a = c ? this.audio.get(c.source) : undefined;
     if (!c || !a || c.length <= 0) return null;
@@ -682,6 +703,38 @@ export class Session {
     return view;
   };
 
+  /** A set in the Noise editor (owner's notes, 2026-12-09): the whole set as it plays, in
+   *  timeline samples from its first clip to its last, gaps silent. */
+  #setNoiseView(set: ClipSet, req?: NoiseRequest): NoiseView | null {
+    const sp = setPieces(this.project, set);
+    if (!sp || sp.to <= sp.from) return null;
+    const rate = this.project.rate;
+    const top = rate / 2 < NOISE_VIEW.fmax ? rate / 2 : NOISE_VIEW.fmax;
+    const clipFrom = sp.from;
+    const clipTo = sp.to;
+    const from = req ? Math.max(clipFrom, Math.min(clipTo - 1, Math.round(req.from))) : clipFrom;
+    const to = req ? Math.max(from + 1, Math.min(clipTo, Math.round(req.to))) : clipTo;
+    const fmin = req ? Math.max(1, req.fmin) : NOISE_VIEW.fmin;
+    const fmax = req ? Math.min(rate / 2, Math.max(fmin * 1.01, req.fmax)) : top;
+    const cols = req ? Math.max(1, Math.min(4096, Math.round(req.cols))) : NOISE_VIEW.cols;
+    const rows = req ? Math.max(1, Math.min(1024, Math.round(req.rows))) : NOISE_VIEW.rows;
+    const sig = sp.pieces.map((x) => `${x.source}:${this.audio.get(x.source)?.channels[0]?.ptr ?? 0}:${x.sourceStart}:${x.start}:${x.length}:${x.gain}`).join(",");
+    const key = `set:${sig}:${rate}:${from}:${to}:${fmin}:${fmax}:${cols}:${rows}`;
+    const hit = this.#noiseViews.get(key);
+    if (hit) return hit;
+    const bufs = setAudio(this.engine, this.project, set, this.audio, from, to - from);
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = this.engine.noiseSpectrogram(bufs.slice(0, 2), rate, cols, rows, fmin, fmax);
+    } finally {
+      for (const b of bufs) this.engine.free(b);
+    }
+    const view: NoiseView = { clipFrom, clipTo, at: clipFrom, bytes, cols, rows, from, to, fmin, fmax: req ? fmax : top, rate };
+    if (this.#noiseViews.size > 24) this.#noiseViews.clear();
+    this.#noiseViews.set(key, view);
+    return view;
+  }
+
   /** The clip a Noise editor host shows: the clip, or a set's first member. */
   #noiseClip(hostId: string): Clip | undefined {
     const set = this.project.sets.find((x) => x.id === hostId);
@@ -693,7 +746,9 @@ export class Session {
   onNoiseSeek = (hostId: string, sourceSample: number): void => {
     const c = this.#noiseClip(hostId);
     if (!c) return;
-    const at = Math.max(0, c.start + sourceSample - c.sourceStart);
+    // A set's editor is in timeline samples already.
+    const inSet = this.project.sets.some((x) => x.id === hostId);
+    const at = Math.max(0, inSet ? sourceSample : c.start + sourceSample - c.sourceStart);
     const was = this.playing;
     if (was) this.stop();
     this.setView({ ...this.view, playhead: at });
@@ -1154,10 +1209,11 @@ export class Session {
    *  set first (one step, "Make set"), so every effect works on exactly what is selected. F again
    *  closes the card. */
   fxKey(): void {
-    if (this.fxHost) return this.openFx(null);
     const v = this.view;
-    if (!v.area && v.selectedClips.length === 0) return this.say("Select clips, a set or an area first: FX works on the selection.", true);
     const host = v.area ? null : this.#chipHost() ?? (v.selectedClips.length === 1 && findTake(this.project, v.selectedClips[0]!) ? v.selectedClips[0]! : null);
+    // F again on the same selection closes the card; F on a new selection moves the card to it.
+    if (this.fxHost && (host === this.fxHost || (!v.area && v.selectedClips.length === 0))) return this.openFx(null);
+    if (!v.area && v.selectedClips.length === 0) return this.say("Select clips, a set or an area first: FX works on the selection.", true);
     if (host) return this.openFx(host);
     if (v.area) {
       const a = v.area;
@@ -1264,7 +1320,7 @@ export class Session {
     this.#changed();
     // Reverse has no settings, so no window.
     if (kind !== "reverse") this.openFxWindow(id);
-    this.say(kind === "reverse" ? `${h.name} plays backwards.` : `Added ${name} to ${h.kind} ${h.name}.`);
+    this.say(kind === "reverse" ? `${h.name} plays backwards.` : `Added ${name} to ${h.name.toLowerCase().startsWith(h.kind) ? "" : `${h.kind} `}${h.name}.`);
   }
 
   /** Open an effect's window beside the Effects card. */
@@ -1276,13 +1332,28 @@ export class Session {
     // The Noise editor is large: it opens near the top left so all of it stays on screen.
     const tall = hostOf(this.project, host)?.modules.find((m) => m.id === moduleId)?.kind === "noise";
     this.windows = [...this.windows, { strip: host, key: moduleId, x: (tall ? 40 : 460) + 24 * n, y: (tall ? 50 : 330) + 24 * n }];
+    // The Noise editor plays the selected audio as it opens (owner's notes, 2026-12-09).
+    const span = tall ? this.#hostSpan(host) : null;
+    if (span && span.to > span.from) {
+      if (this.playing) this.stop();
+      this.setView({ ...this.view, playhead: span.from });
+      void this.#play(span.from, span.to);
+    }
     this.#changed();
   }
 
   /** Render out-of-date auxes 250 ms after the last change (p. 67), in the worker. */
+  #renderPending: Project | null = null;
+
   #scheduleRenders(): void {
+    // Only an edit restarts the 250 ms wait. Redraws while playing (the playhead moving) used to
+    // restart it on every frame, so nothing rendered until playback stopped and the Noise editor
+    // looked stuck (owner's notes, 2026-12-09).
+    if (this.#renderPending === this.project) return;
+    this.#renderPending = this.project;
     window.clearTimeout(this.#renderTimer);
     this.#renderTimer = window.setTimeout(() => {
+      this.#renderPending = null;
       // Processed clips first: the worker renders in order, so an aux that hears a clip's cache
       // renders after it.
       for (const id of this.graph.staleClips()) {

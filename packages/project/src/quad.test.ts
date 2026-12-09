@@ -34,7 +34,7 @@ describe("Reverb's four engines", () => {
     const back = parseProject(old);
     expect(back.ok).toBe(true);
     const o = back.ok ? back.value : p;
-    expect(o.format).toBe(20);
+    expect(o.format).toBe(21);
     expect(rev(o).quad).toBeUndefined();
     const e = setReverbQuad(o, aux, id, QUAD_DEFAULT);
     expect(e.ok).toBe(false);

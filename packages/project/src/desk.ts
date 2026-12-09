@@ -659,11 +659,9 @@ export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edi
   if (h.kind === "clip") {
     const all = [...p.tracks.flatMap((t) => [...t.clips, ...t.takes])];
     if (all.find((c) => c.id === hostId)?.magic) return refuse("A magic crossfade takes no effects. Put them on the clips either side, or on a set.");
-  } else if (kind === "noise") {
-    // The Noise editor's areas are drawn in source time, so a set's members must be cut from one
-    // recording at one place on the timeline for one drawing to mean the same stretch in each.
-    if (!oneRecording(p, hostId)) return refuse("The Noise editor on a set needs clips cut from one recording without moving them. Put it on each clip instead.");
   }
+  // A set's Noise editor draws in timeline samples over the whole set (owner's notes, 2026-12-09),
+  // so its clips may come from any recordings.
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const at = effectSlot(h.modules, kind);

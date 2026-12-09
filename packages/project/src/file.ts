@@ -529,6 +529,27 @@ function from5(o: Obj): Obj {
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
 
+/** Format 21 draws a set's Noise editor areas in timeline samples over the whole set (owner's
+ *  notes, 2026-12-09). An older set's areas were in source time of clips cut from one recording
+ *  at one place, so each moves by that one offset (its first clip's start less its source start). */
+function from20(o: Obj): Obj {
+  const clips = arr(o.tracks, "Channels").flatMap((t) => { const c = obj(t, "A channel"); return [...arr(c.clips, "Clips"), ...arr(c.takes ?? [], "Takes")].map((x) => obj(x, "A clip")); });
+  const sets = arr(o.sets, "Sets").map((x) => {
+    const set = obj(x, "A set");
+    const first = clips.find((c) => arr(set.ids, "Set members").includes(c.id));
+    const fx = arr(set.effects ?? [], "Effects");
+    if (!first || !fx.some((m) => obj(m, "An effect").kind === "noise")) return set;
+    const off = num(first.start, "A clip start") - num(first.sourceStart, "A source start");
+    const effects = fx.map((m) => {
+      const e = obj(m, "An effect");
+      if (e.kind !== "noise") return e;
+      return { ...e, areas: arr(e.areas, "Noise areas").map((a) => { const q = obj(a, "A noise area"); return { ...q, from: num(q.from, "An area start") + off, to: num(q.to, "An area end") + off }; }) };
+    });
+    return { ...set, effects };
+  });
+  return { ...o, format: 21, sets };
+}
+
 /** Format 20 lets the grid hold a typed tempo, a metre, where bar 1 starts and the key. An older
  *  grid keeps bar 1 at its first beat, as it was shown. */
 function from19(o: Obj): Obj {
@@ -602,7 +623,7 @@ function from6(o: Obj): Obj {
   return { ...o, format: 7 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

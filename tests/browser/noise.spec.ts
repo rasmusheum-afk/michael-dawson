@@ -191,3 +191,51 @@ test("zoom, the overview, the ruler, an edge resize and the audition choice", as
   await win.getByTestId("noise-hear-processed").click();
   await expect(win.getByTestId("noise-hear-processed")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("a T2 set shows whole in the Noise editor, plays as it opens, and the editor follows the selection", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Hum.wav", mimeType: "audio/wav", buffer: noisyWav() }]);
+  await expect.poll(async () => (await state(page)).id).not.toBe("");
+  const { id } = await state(page);
+  // Cut the clip in two with a gap: 0–1 s and 2–3 s of the recording, the second moved 1 s later.
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession as unknown as { project: { rate: number; tracks: { clips: { id: string; start: number }[] }[] }; view: object; setView(v: unknown): void };
+    const c = s.project.tracks[0]!.clips.find((k) => k.id === x)!;
+    s.setView({ ...s.view, selectedClips: [], area: { from: c.start + 48_000, to: c.start + 96_000, first: 0, last: 0 } });
+  }, id);
+  await page.keyboard.press("Delete");
+  const ids = await page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.clips.map((c) => c.id));
+  expect(ids).toHaveLength(2);
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, selectedClips: x, tier: 1, area: null });
+  }, ids);
+  await page.keyboard.press("ControlOrMeta+g");
+  await page.keyboard.press("Escape"); // leave the name as it is
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, selectedClips: x, tier: 2, area: null });
+  }, ids);
+  await page.keyboard.press("f");
+  await page.getByTestId("fx-add-noise").click();
+  const win = page.getByRole("dialog", { name: /^Noise editor, set / });
+  await expect(win).toBeVisible();
+  // The whole set: 0–1 s, the gap, 2–3 s: three seconds.
+  await expect(win.getByTestId("noise-overview")).toHaveAttribute("aria-label", /^The whole set, 3\.0 seconds/);
+  // It plays the set as it opens.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing)).toBe(true);
+  await page.keyboard.press("Escape");
+  // Another selection and F: the set's editor closes, so it never shows audio no longer selected.
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
+  }, ids[0]!);
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.evaluate((x) => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
+  }, ids[0]!);
+  await page.keyboard.press("f");
+  await expect(page.getByTestId("fx-card")).toBeVisible();
+  await expect(win).toHaveCount(0);
+});

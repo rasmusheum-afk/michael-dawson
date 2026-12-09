@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 });
 
@@ -207,5 +207,34 @@ describe("format 13, Link per master module", () => {
     p = ok(setMasterLink(p, a.id!, true)).project;
     expect([pushOf(p, "mono"), pushOf(p, "stereo"), pushOf(p, "binaural")]).toEqual([0, 0, 0]);
     expect(setMasterLink(p, a.id!, true)).toEqual({ ok: false, reason: "Link is already on." });
+  });
+});
+
+describe("format 21: a set's Noise editor in timeline samples", () => {
+  it("moves an older set's areas from source time by its first clip's offset", async () => {
+    const { makeSet } = await import("./sets.ts").catch(() => import("./index.ts"));
+    const { addEffect, setNoiseAreas } = await import("./desk.ts");
+    let p = createProject(48_000);
+    const s = addSource(p, { name: "V", fingerprint: "v", length: 96_000 as never, channels: 1 });
+    p = s.ok ? s.project : p;
+    const t = addTrack(p, "V");
+    p = t.ok ? t.project : p;
+    for (const at of [100_000, 148_000]) {
+      const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", at, at - 100_000, 40_000);
+      p = c.ok ? c.project : p;
+    }
+    const m = makeSet(p, p.tracks[0]!.clips.map((c) => c.id), 1);
+    p = m.ok ? m.project : p;
+    const e = addEffect(p, p.sets[0]!.id, "noise");
+    p = e.ok ? e.project : p;
+    const n = setNoiseAreas(p, p.sets[0]!.id, e.ok ? e.id! : "", [{ kind: "noise", from: 1_000 as never, to: 9_000 as never, low: 20, high: 20_000 }]);
+    p = n.ok ? n.project : p;
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, p)));
+    old.project.format = 20;
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
+    expect([area.from, area.to]).toEqual([101_000, 109_000]);
+    expect(r.migrated).toEqual([20]);
   });
 });

@@ -1,6 +1,6 @@
 # Noise editor (N)
 
-**Status:** Built as a clip and set tool (Phase 5): engine, window, tiles, areas in source time. Proofs: `crates/modules/src/noise.rs` tests (hum down ≥18 dB, the note within 1 dB, at 44.1 and 48 kHz; untouched outside a treat area; same bits twice), `packages/graph/src/clipfx.test.ts` (moving the clip keeps its model), `tests/browser/noise.spec.ts`. What is left open is in `docs/spec/gaps.md`.
+**Status:** Built as a clip and set tool (Phase 5): engine, window, tiles, areas in source time (a set's in timeline time, shown and rendered whole, owner's notes 2026-12-09). Proofs: `crates/modules/src/noise.rs` tests (hum down ≥18 dB, the note within 1 dB, at 44.1 and 48 kHz; untouched outside a treat area; same bits twice), `packages/graph/src/clipfx.test.ts` (moving the clip keeps its model), `tests/browser/noise.spec.ts`. What is left open is in `docs/spec/gaps.md`.
 **Sources:** draft pp. 40–42; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/spectrogram-noise-editor.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

@@ -95,12 +95,10 @@ describe("effects on a clip (the clip layer)", () => {
     expect(peak(renderMix(engine, p, sources, 0, RATE * 2).l, 36_000, 46_000)).toBe(0);
   });
 
-  it("refuses the Noise editor on a set whose members sit at different places in their recording, and changes nothing", () => {
+  it("takes the Noise editor on a set whose members sit at different places in their recording (timeline samples)", () => {
     const { p, a, b } = setup();
     const q = ok(makeSet(p, [a, b], 2, "Bass notes"));
-    const e = addEffect(q, q.sets[0]!.id, "noise");
-    expect(e.ok).toBe(false);
-    expect(!e.ok && e.reason).toMatch(/one recording/);
+    expect(addEffect(q, q.sets[0]!.id, "noise").ok).toBe(true);
   });
 
   it("a set effect applies to each member with one linked setting", () => {
@@ -335,5 +333,53 @@ describe("Bloom on a clip", () => {
     const k = (x2: typeof p) => clipFxKey(x2, x2.tracks[0]!, x2.tracks[0]!.clips[0]!, 1);
     expect(k(ok(typeChords(p, 0, "Am")))).not.toBe(k(p));
     expect(renderClipFx(engine, p, tr, tr.clips[0]!, sources)![0]).toEqual(out[0]);
+  });
+});
+
+describe("the Noise editor on a set (owner's notes, 2026-12-09)", () => {
+  it("works in timeline samples over the whole set: a sample in one clip cleans the other", async () => {
+    const { setNoiseAreas } = await import("@md/project");
+    let p = createProject(RATE);
+    const n = RATE * 2;
+    const s = addSource(p, { name: "Voice", fingerprint: "sv", length: n as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Voice");
+    p = ok(t);
+    // Clip A: source 0–1 s at 1 s (hum only). Clip B: source 1–2 s at 3 s (hum and a 300 Hz note).
+    const a = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", RATE, 0, RATE);
+    p = ok(a);
+    const b = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 3 * RATE, RATE, RATE);
+    p = ok(b);
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = 0.05 * engine.sine(i, 1000, RATE) + (i >= RATE ? 0.3 * engine.sine(i, 300, RATE) : 0);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    p = ok(makeSet(p, [a.ok ? a.id! : "", b.ok ? b.id! : ""], 1));
+    const set = p.sets[0]!;
+    const e = addEffect(p, set.id, "noise");
+    p = ok(e);
+    // The noise sample is clip A's stretch, in timeline samples (1.0–1.9 s).
+    p = ok(setNoiseAreas(p, set.id, e.ok ? e.id! : "", [{ kind: "noise", from: RATE as never, to: (RATE * 1.9) as never, low: 20, high: 22_000 }]));
+    const out = renderMix(engine, p, withCaches(p, sources), 0, RATE * 5).l;
+    const dry = renderMix(engine, ok(setModuleBypass(p, set.id, e.ok ? e.id! : "", true)), sources, 0, RATE * 5).l;
+    // The hum inside clip B (3.2–3.8 s on the timeline, source = timeline − 2 s).
+    const hum = (y: Float32Array) => {
+      let re = 0;
+      let im = 0;
+      for (let i = 3.2 * RATE; i < 3.8 * RATE; i++) {
+        const ph = (2 * Math.PI * 1000 * (i - 2 * RATE)) / RATE;
+        re += y[i]! * Math.cos(ph);
+        im += y[i]! * Math.sin(ph);
+      }
+      return Math.hypot(re, im);
+    };
+    expect(20 * Math.log10(hum(dry) / hum(out))).toBeGreaterThanOrEqual(12);
+    // Moving clip A changes clip B's cache key: B learns from A's audio.
+    const tr = p.tracks[0]!;
+    const bClip = tr.clips.find((c) => c.id === (b.ok ? b.id : ""))!;
+    const moved = ok(moveClip(p, a.ok ? a.id! : "", RATE / 2));
+    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips.find((c) => c.id === bClip.id)!, 1)).not.toBe(clipFxKey(p, tr, bClip, 1));
+    // So does a fade on clip A: the sample B learns from is A as it plays.
+    const faded = { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === (a.ok ? a.id : "") ? { ...c, fadeIn: (RATE / 4) as never } : c)) })) };
+    expect(clipFxKey(faded, faded.tracks[0]!, faded.tracks[0]!.clips.find((c) => c.id === bClip.id)!, 1)).not.toBe(clipFxKey(p, tr, bClip, 1));
   });
 });

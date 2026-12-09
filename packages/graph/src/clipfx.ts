@@ -12,7 +12,7 @@ export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | Spe
 /** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
-import { beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type ClipSet, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
 import { renderReverb, reverbTail } from "./reverb.ts";
 
@@ -47,6 +47,37 @@ export function fxEnd(p: Project, sources: ReadonlyMap<string, SourceAudio>): nu
 /** The pieces a clip resolves into on its channel. */
 export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
   return resolveTrack(track, p.rate).filter((x) => x.clip === clipId);
+}
+
+/** The set whose effects hold this module, if any: its Noise editor works in timeline samples
+ *  over the whole set (owner's notes, 2026-12-09). */
+export function setOfModule(p: Project, moduleId: string): ClipSet | null {
+  return p.sets.find((s) => s.effects.some((m) => m.id === moduleId)) ?? null;
+}
+
+/** The timeline span a set's clips cover, and their pieces. */
+export function setPieces(p: Project, set: ClipSet): { from: number; to: number; pieces: Piece[] } | null {
+  const pieces: Piece[] = [];
+  for (const t of p.tracks) for (const c of t.clips) if (set.ids.includes(c.id)) pieces.push(...clipPieces(p, t, c.id));
+  if (pieces.length === 0) return null;
+  const { from, end } = bounds(pieces);
+  return { from, to: end, pieces };
+}
+
+/** A set's audio as it plays, summed on the timeline over [from, from + n): one or two channels. */
+export function setAudio(engine: Engine, p: Project, set: ClipSet, sources: ReadonlyMap<string, SourceAudio>, from: number, n: number, mono = false): EngineBuffer[] {
+  const sp = setPieces(p, set);
+  const stereo = !mono && !!sp && sp.pieces.some((x) => (sources.get(x.source)?.channels.length ?? 1) > 1);
+  const out = [engine.alloc(n), ...(stereo ? [engine.alloc(n)] : [])];
+  for (const x of sp?.pieces ?? []) {
+    const src = sources.get(x.source);
+    if (!src || src.channels.length === 0) continue;
+    const args = { sourceStart: x.sourceStart, start: x.start, length: x.length, gain: x.gain, fadeIn: x.fadeIn, fadeOut: x.fadeOut, rootFadeIn: x.fadeInShape === "root" };
+    // Mono out of a stereo recording: the sum of its two channels at half gain, left then right.
+    if (mono && src.channels.length > 1) for (const ch of src.channels.slice(0, 2)) engine.addPiece(out[0]!, from, ch, { ...args, gain: x.gain * 0.5 });
+    else out.forEach((b, i) => engine.addPiece(b, from, src.channels[i] ?? src.channels[0]!, args));
+  }
+  return out;
 }
 
 /** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
@@ -98,6 +129,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     rate: p.rate,
     pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
     fx: fx.map(({ id: _id, ...rest }) => rest),
+    // A set's Noise editor works in timeline samples and learns from the whole set: where this
+    // clip sits and the set's pieces matter.
+    ...(fx.some((m) => m.kind === "noise" && setOfModule(p, m.id)) ? { t0: at, sn: fx.flatMap((m) => { const s = m.kind === "noise" ? setOfModule(p, m.id) : null; const sp = s ? setPieces(p, s) : null; return sp ? [sp.pieces.map((x) => [fp(x.source), x.sourceStart, x.start, x.length, x.gain, x.fadeIn, x.fadeOut, x.fadeInShape])] : []; }) } : {}),
     // Pitch on Chords reads the chord lane under the clip, relative to where the clip starts.
     ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
@@ -174,6 +208,56 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         if (r) engine.free(r);
         l = ol;
         r = or;
+        continue;
+      }
+      if (m.kind === "noise" && setOfModule(p, m.id)) {
+        // A set's Noise editor (owner's notes, 2026-12-09): areas are in timeline samples over the
+        // whole set. Its noise samples may lie in another clip of the set, so they are taken from
+        // the set's audio and put before this clip's buffer to learn from; the prefix is dropped.
+        flush();
+        const set = setOfModule(p, m.id)!;
+        const samplesOf = m.areas.filter((a) => a.kind === "noise" && a.to > a.from);
+        const pre = samplesOf.reduce((k, a) => k + (a.to - a.from), 0);
+        const len = l.length;
+        const jl = new Float32Array(pre + len);
+        const jr = r ? new Float32Array(pre + len) : null;
+        const areas: { noise: boolean; from: number; to: number; low: number; high: number }[] = [];
+        let k = 0;
+        for (const a of samplesOf) {
+          const part = setAudio(engine, p, set, sources, a.from, a.to - a.from, !r);
+          try {
+            jl.set(engine.read(part[0]!), k);
+            if (jr) jr.set(engine.read(part[1] ?? part[0]!), k);
+          } finally {
+            for (const b of part) engine.free(b);
+          }
+          areas.push({ noise: true, from: k, to: k + (a.to - a.from), low: a.low, high: a.high });
+          k += a.to - a.from;
+        }
+        jl.set(engine.read(l), pre);
+        if (jr && r) jr.set(engine.read(r), pre);
+        const xl = engine.load(jl);
+        const xr = jr ? engine.load(jr) : null;
+        for (const a of m.areas) {
+          if (a.kind !== "treat") continue;
+          const f0 = a.from - from < 0 ? 0 : a.from - from;
+          const t0 = a.to - from > len ? len : a.to - from;
+          if (t0 > f0) areas.push({ noise: false, from: pre + f0, to: pre + t0, low: a.low, high: a.high });
+        }
+        const ol = engine.alloc(pre + len);
+        const or = r ? engine.alloc(pre + len) : null;
+        let st: NoiseStats;
+        try {
+          st = engine.noiseRender(xr ? [xl, xr] : [xl], p.rate, areas, m, or ? [ol, or] : [ol]);
+          engine.write(l, engine.read(ol).subarray(pre));
+          if (r && or) engine.write(r, engine.read(or).subarray(pre));
+        } finally {
+          engine.free(xl);
+          if (xr) engine.free(xr);
+          engine.free(ol);
+          if (or) engine.free(or);
+        }
+        stats?.set(m.id, st);
         continue;
       }
       if (m.kind === "noise") {

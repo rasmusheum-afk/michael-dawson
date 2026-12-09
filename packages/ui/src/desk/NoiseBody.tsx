@@ -36,6 +36,8 @@ const S = samples;
 export function NoiseBody(p: WinProps & { m: NoiseModule }) {
   const t = p.track;
   const meta = p.noiseView?.(t.id) ?? null;
+  // A set's window shows the whole set; a clip's the whole clip.
+  const whole = p.host === "set" ? "set" : "clip";
   const [size] = useState(() => ({
     W: Math.round(Math.min(1100, Math.max(560, window.innerWidth - 160))),
     H: Math.round(Math.min(420, Math.max(200, window.innerHeight * 0.4))),
@@ -43,7 +45,10 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
   const { W, H } = size;
   const fTop = meta ? meta.fmax : 22_000;
   const [range, setRange] = useState<Range | null>(null);
-  const r: Range | null = range ?? (meta ? { t0: meta.clipFrom, t1: meta.clipTo, f0: FMIN, f1: meta.fmax } : null);
+  // A zoom left outside the audio (the clip was trimmed or the set changed) falls back to the
+  // whole, so the view never sticks on audio that is no longer there.
+  const inside = range && meta && range.t0 >= meta.clipFrom && range.t1 <= meta.clipTo && range.t1 > range.t0;
+  const r: Range | null = (inside ? range : null) ?? (meta ? { t0: meta.clipFrom, t1: meta.clipTo, f0: FMIN, f1: meta.fmax } : null);
   const req = r ? { from: Math.round(r.t0), to: Math.round(r.t1), fmin: r.f0, fmax: r.f1, cols: W, rows: Math.round(H / 2) } : null;
   const view = useMemo(() => (req && p.noiseView ? p.noiseView(t.id, req) : null), [t.id, req?.from, req?.to, req?.fmin, req?.fmax, W, H, p.noiseView]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = p.noiseStats?.(t.id, p.m.id) ?? null;
@@ -453,7 +458,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
           <button type="button" className="md-wb" aria-label="Zoom out on time" onClick={() => zoomTime(2)}>− time</button>
           <button type="button" className="md-wb" aria-label="Zoom in on pitch" onClick={() => zoomPitch(0.6)}>+ pitch</button>
           <button type="button" className="md-wb" aria-label="Zoom out on pitch" onClick={() => zoomPitch(1 / 0.6)}>− pitch</button>
-          <button type="button" className="md-wb" disabled={!zoomed} onClick={() => setRange(null)}>Whole clip</button>
+          <button type="button" className="md-wb" disabled={!zoomed} onClick={() => setRange(null)}>Whole {whole}</button>
         </span>
         <span className="md-row" role="group" aria-label="What playback lets you hear">
           {(["processed", "original", "removed"] as const).map((k) => (
@@ -463,15 +468,15 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
           ))}
         </span>
       </div>
-      <canvas ref={over} className="md-noise-strip" style={{ width: W, height: 26 }} data-testid="noise-overview" role="img" aria-label={`The whole clip, ${clipSecs.toFixed(1)} seconds; in view ${viewText}. Drag to move the view.`} onPointerDown={overDrag} onPointerMove={overDrag} />
-      <canvas ref={ruler} className="md-noise-strip" style={{ width: W, height: 20 }} data-testid="noise-ruler" role="img" aria-label="Time ruler: click to move the playhead; double-click to see the whole clip." onPointerDown={seekRuler} onDoubleClick={resetTime} />
+      <canvas ref={over} className="md-noise-strip" style={{ width: W, height: 26 }} data-testid="noise-overview" role="img" aria-label={`The whole ${whole}, ${clipSecs.toFixed(1)} seconds; in view ${viewText}. Drag to move the view.`} onPointerDown={overDrag} onPointerMove={overDrag} />
+      <canvas ref={ruler} className="md-noise-strip" style={{ width: W, height: 20 }} data-testid="noise-ruler" role="img" aria-label={`Time ruler: click to move the playhead; double-click to see the whole ${whole}.`} onPointerDown={seekRuler} onDoubleClick={resetTime} />
       <canvas
         ref={canvas}
         className="md-graph"
         style={{ width: W, height: H, cursor: hover }}
         tabIndex={0}
         role="img"
-        aria-label={`Spectrogram of ${t.name}, ${viewText}. ${areas.length ? areas.map((a, i) => name(a, i)).join(", ") : "No areas yet"}. Plus and minus zoom time, 0 shows the whole clip, the arrows move the view.`}
+        aria-label={`Spectrogram of ${t.name}, ${viewText}. ${areas.length ? areas.map((a, i) => name(a, i)).join(", ") : "No areas yet"}. Plus and minus zoom time, 0 shows the whole ${whole}, the arrows move the view.`}
         data-testid="noise-spectrogram"
         data-guide="noise-editor"
         onPointerDown={down}
@@ -524,7 +529,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
           <div>
             <span className="md-lbl">Level change</span>
             <b className="md-val">{stats?.modelled ? `${stats.levelDb.toFixed(1)} dB` : "—"}</b>
-            <span className="md-hint">The whole clip after versus before.</span>
+            <span className="md-hint">The whole {whole} after versus before.</span>
           </div>
         </div>
       </div>
