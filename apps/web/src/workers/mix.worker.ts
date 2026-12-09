@@ -39,6 +39,8 @@ export type MixRequest =
 export interface ExportResult {
   readonly file: Uint8Array<ArrayBuffer>;
   readonly frames: number;
+  /** 1 for the Mono format, 2 for Stereo and Binaural. */
+  readonly channels: 1 | 2;
   readonly lufs: number;
   readonly truePeak: number;
   /** The engine's hash of the rendered master (interleaved 32-bit float). */
@@ -240,13 +242,17 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     const l = e.load(out.l);
     const r = e.load(out.r);
     try {
-      const inter = interleave(out.l, out.r);
-      const file = m.format === "opus" ? await encodeOpus(out.l, out.r, m.project.rate) : wavFile(m.project.rate, 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, r, m.bits, m.seed));
+      // The Mono format is one channel (the mix folds both sides into the left and the right
+      // alike, so the left is the whole of it); Stereo and Binaural are two.
+      const mono = formatOf(m.project) === "mono";
+      const inter = mono ? out.l.slice() : interleave(out.l, out.r);
+      const file = m.format === "opus" ? await encodeOpus(out.l, mono ? out.l : out.r, m.project.rate) : wavFile(m.project.rate, mono ? 1 : 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, mono ? null : r, m.bits, m.seed));
       const result: ExportResult = {
         file,
         frames: out.l.length,
-        lufs: e.integratedLoudness(l, r, m.project.rate),
-        truePeak: Math.max(e.truePeak(l), e.truePeak(r)),
+        channels: mono ? 1 : 2,
+        lufs: mono ? e.integratedLoudness(l, null, m.project.rate) : e.integratedLoudness(l, r, m.project.rate),
+        truePeak: mono ? e.truePeak(l) : Math.max(e.truePeak(l), e.truePeak(r)),
         hash: e.hash(inter),
       };
       post({ type: "exported", id: m.id, result }, [result.file.buffer]);

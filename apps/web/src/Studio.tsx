@@ -3,7 +3,7 @@
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { anyClip, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
+import { anyClip, formatOf, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
 import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, ShortcutSheet, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
@@ -601,13 +601,15 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.exportOpen && (
           <ExportPanel
             state={s.exportState}
+            results={s.exportResults}
+            heard={formatOf(p)}
             rate={p.rate}
             hasSelection={s.view.area !== null}
             now={performance.now()}
             onChoice={(c) => s.setExport(c)}
             onRender={() => s.renderExport()}
             onCancel={() => s.cancelExport()}
-            onSave={() => void s.saveExport()}
+            onSave={(m) => void s.saveExport(m)}
             onClose={() => s.toggleExport()}
           />
         )}

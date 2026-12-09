@@ -26,12 +26,18 @@ export interface ExportState {
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
   readonly format: "wav" | "opus";
-  /** Rendering: how far, and when it started (for time left). */
-  readonly job: { readonly id: number; readonly done: number; readonly total: number; readonly started: number } | null;
-  readonly result: (ExportResult & { readonly range: string }) | null;
+  /** Which mixes to render: any of Mono, Stereo and Binaural (one file each). */
+  readonly mixes: readonly OutFormat[];
+  /** Rendering: which mix, how far, and when it started (for time left). */
+  readonly job: { readonly id: number; readonly mix: OutFormat; readonly done: number; readonly total: number; readonly started: number; readonly queue: readonly OutFormat[] } | null;
+  /** The renders, by mix, for the project version they were made from. */
+  readonly results: Partial<Record<OutFormat, ExportResult & { readonly range: string }>>;
+  readonly version: number;
   readonly note: string;
   readonly saving: boolean;
 }
+
+const MIX_NAMES: Readonly<Record<OutFormat, string>> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
 import { decodeAt, Workspace } from "../workspace/workspace.ts";
 import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
 import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
@@ -369,18 +375,25 @@ export class Session {
   }
 
   exportOpen = false;
-  exportState: ExportState = { range: "whole", bits: 24, format: "wav", job: null, result: null, note: "", saving: false };
+  exportState: ExportState = { range: "whole", bits: 24, format: "wav", mixes: ["stereo"], job: null, results: {}, version: -1, note: "", saving: false };
 
   toggleExport(): void {
     this.exportOpen = !this.exportOpen;
     if (!this.exportOpen) this.cancelExport();
+    // Opening starts from the master's own format, ticked.
+    else if (Object.keys(this.exportState.results).length === 0) this.exportState = { ...this.exportState, mixes: [formatOf(this.project)] };
     this.#changed();
   }
 
-  setExport(patch: Partial<Pick<ExportState, "range" | "bits" | "format">>): void {
+  setExport(patch: Partial<Pick<ExportState, "range" | "bits" | "format" | "mixes">>): void {
     // A new choice needs a new render: the old readings no longer apply.
-    this.exportState = { ...this.exportState, ...patch, result: null, note: "" };
+    this.exportState = { ...this.exportState, ...patch, results: {}, note: "" };
     this.#changed();
+  }
+
+  /** Renders made from an older project are not offered: they no longer say what the project is. */
+  get exportResults(): ExportState["results"] {
+    return this.exportState.version === this.project.version ? this.exportState.results : {};
   }
 
   /** Render the Mix offline in the worker, with progress; nothing is written yet. */
@@ -395,11 +408,30 @@ export class Session {
       this.exportState = { ...st, note: "There is nothing to export yet. Import audio first." };
       return this.#changed();
     }
+    if (st.mixes.length === 0) {
+      this.exportState = { ...st, note: "Tick Mono, Stereo or Binaural: at least one mix to render." };
+      return this.#changed();
+    }
+    const order = (["mono", "stereo", "binaural"] as const).filter((f) => st.mixes.includes(f));
+    this.exportState = { ...st, results: {}, version: this.project.version, note: "" };
+    this.#exportNext(order);
+  }
+
+  /** Render the next mix of the queue: the project as it is, in that format. */
+  #exportNext(queue: readonly OutFormat[]): void {
+    const st = this.exportState;
+    const [mix, ...rest] = queue;
+    if (!mix) {
+      this.exportState = { ...st, job: null };
+      return this.#changed();
+    }
+    const a = this.view.area;
     const id = ++this.#job;
-    this.exportState = { ...st, job: { id, done: 0, total: 1, started: performance.now() }, result: null, note: "" };
+    this.exportState = { ...st, job: { id, mix, done: 0, total: 1, started: performance.now(), queue: rest } };
     const from = st.range === "selection" && a ? a.from : 0;
     const to = st.range === "selection" && a ? a.to : null;
-    this.#worker.postMessage({ type: "export", id, project: this.project, compensation: [...this.compFor(this.project)], from, to, bits: st.bits, seed: 1, format: st.format } satisfies MixRequest);
+    const fp: Project = { ...this.project, outFormat: mix };
+    this.#worker.postMessage({ type: "export", id, project: fp, compensation: [...this.compFor(fp)], from, to, bits: st.bits, seed: 1, format: st.format } satisfies MixRequest);
     this.#changed();
   }
 
@@ -417,20 +449,21 @@ export class Session {
     if (m.type === "progress") {
       this.exportState = { ...st, job: { ...st.job, done: m.done, total: m.total } };
     } else if (!m.result) {
-      this.exportState = { ...st, job: null, note: m.message ? `The export could not be rendered: ${m.message}` : "Export cancelled. Nothing was written." };
+      this.exportState = { ...st, job: null, note: m.message ? `The ${MIX_NAMES[st.job.mix]} mix could not be rendered: ${m.message}` : "Export cancelled. Nothing was written." };
     } else {
       const range = st.range === "selection" ? "the highlighted area" : "the whole project";
-      this.exportState = { ...st, job: null, result: { ...m.result, range } };
+      this.exportState = { ...st, results: { ...st.results, [st.job.mix]: { ...m.result, range } } };
+      return this.#exportNext(st.job.queue);
     }
     this.#changed();
   }
 
   /** Ask where the file goes, then write it. Nothing is written without asking (p. 3). */
-  async saveExport(): Promise<void> {
-    const res = this.exportState.result;
+  async saveExport(mix: OutFormat): Promise<void> {
+    const res = this.exportResults[mix];
     if (!res) return;
     const opus = this.exportState.format === "opus";
-    const name = opus ? "Mix.opus" : `Mix ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
+    const name = opus ? `Mix ${MIX_NAMES[mix]}.opus` : `Mix ${MIX_NAMES[mix]} ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
     const blob = new Blob([res.file], { type: opus ? "audio/ogg" : "audio/wav" });
     const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
     this.exportState = { ...this.exportState, saving: true };

@@ -4,25 +4,45 @@
 // loudness and true peak for the range before anything is written, and only then asks where the
 // file goes. It never changes loudness.
 
+type Mix = "mono" | "stereo" | "binaural";
+const MIXES: readonly { readonly id: Mix; readonly name: string; readonly hint: string }[] = [
+  { id: "mono", name: "Mono", hint: "one channel, every strip folded to the centre" },
+  { id: "stereo", name: "Stereo", hint: "two channels, panned" },
+  { id: "binaural", name: "Binaural", hint: "for headphones, each strip placed by PAN+" },
+];
+
+interface ExportReading {
+  readonly frames: number;
+  readonly channels: 1 | 2;
+  readonly lufs: number;
+  readonly truePeak: number;
+  readonly hash: string;
+  readonly range: string;
+}
+
 export interface ExportPanelState {
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
   readonly format: "wav" | "opus";
-  readonly job: { readonly done: number; readonly total: number; readonly started: number } | null;
-  readonly result: { readonly frames: number; readonly lufs: number; readonly truePeak: number; readonly hash: string; readonly range: string } | null;
+  readonly mixes: readonly Mix[];
+  readonly job: { readonly mix: Mix; readonly done: number; readonly total: number; readonly started: number; readonly queue: readonly Mix[] } | null;
   readonly note: string;
   readonly saving: boolean;
 }
 
 export interface ExportPanelProps {
   readonly state: ExportPanelState;
+  /** The renders that still match the project (a change since drops them). */
+  readonly results: Partial<Record<Mix, ExportReading>>;
+  /** The master's own format, the one playback is heard in. */
+  readonly heard: Mix;
   readonly rate: number;
   readonly hasSelection: boolean;
   readonly now: number;
-  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "opus" }): void;
+  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "opus"; mixes?: readonly Mix[] }): void;
   onRender(): void;
   onCancel(): void;
-  onSave(): void;
+  onSave(mix: Mix): void;
   onClose(): void;
 }
 
@@ -52,7 +72,7 @@ export function ExportPanel(p: ExportPanelProps) {
     >
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Export</b>
-        <span className="md-chip">Mix · {st.format === "opus" ? "Opus" : "WAV"} · stereo</span>
+        <span className="md-chip">{st.mixes.map((m) => MIXES.find((x) => x.id === m)!.name).join(" + ") || "No mix ticked"} · {st.format === "opus" ? "Opus" : "WAV"}</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-label="Close Export" onClick={p.onClose}>×</button>
       </header>
@@ -61,6 +81,16 @@ export function ExportPanel(p: ExportPanelProps) {
           <legend>Range</legend>
           <label><input type="radio" name="md-range" checked={st.range === "whole"} onChange={() => p.onChoice({ range: "whole" })} /> Whole project</label>
           <label title={p.hasSelection ? "" : "Highlight an area on the Deck first"}><input type="radio" name="md-range" checked={st.range === "selection"} disabled={!p.hasSelection} onChange={() => p.onChoice({ range: "selection" })} /> Highlighted area</label>
+        </fieldset>
+        <fieldset disabled={busy} data-guide="export-mixes">
+          <legend>Mixes</legend>
+          {MIXES.map((m) => (
+            <label key={m.id} title={m.hint}>
+              <input type="checkbox" data-testid={`export-mix-${m.id}`} checked={st.mixes.includes(m.id)} onChange={(e) => p.onChoice({ mixes: e.target.checked ? [...st.mixes, m.id] : st.mixes.filter((x) => x !== m.id) })} /> {m.name}
+              {m.id === p.heard ? <span className="md-dim"> (heard now)</span> : null}
+            </label>
+          ))}
+          <span className="md-hint">One file for each mix ticked. Each renders the whole chain in that format.</span>
         </fieldset>
         <fieldset disabled={busy} data-guide="export-format">
           <legend>Format</legend>
@@ -75,24 +105,29 @@ export function ExportPanel(p: ExportPanelProps) {
           ))}
           {st.bits !== 32 && <span className="md-hint">Dithered, because the bit depth is lowered.</span>}
         </fieldset>}
-        {st.job ? (
+        {st.job && (
           <div className="md-row">
-            <progress max={st.job.total} value={st.job.done} aria-label="Rendering the export" />
-            <span className="md-val">{left === null ? "starting…" : `${Math.ceil(left)} s left`}</span>
+            <span className="md-lbl">{MIXES.find((x) => x.id === st.job!.mix)!.name}</span>
+            <progress max={st.job.total} value={st.job.done} aria-label={`Rendering the ${MIXES.find((x) => x.id === st.job!.mix)!.name} mix`} />
+            <span className="md-val">{left === null ? "starting…" : `${Math.ceil(left)} s left`}{st.job.queue.length ? `, then ${st.job.queue.map((q) => MIXES.find((x) => x.id === q)!.name).join(" and ")}` : ""}</span>
             <button className="md-btn" onClick={p.onCancel}>Cancel</button>
           </div>
-        ) : st.result ? (
-          <div className="md-readings" data-testid="export-readings">
-            <div><span className="md-lbl">Loudness</span><b>{fmt(st.result.lufs, "LUFS")}</b></div>
-            <div><span className="md-lbl">True peak</span><b>{fmt(st.result.truePeak, "dBTP")}</b></div>
-            <div><span className="md-lbl">Length</span><b>{secs(st.result.frames, p.rate)}</b></div>
-            <div><span className="md-lbl">Hash</span><b data-testid="export-hash">{st.result.hash}</b></div>
-            <p className="md-hint">Readings for {st.result.range}. Export never changes loudness.{st.result.truePeak > 0 ? " The true peak is over 0 dBTP: the file may clip on playback." : ""}</p>
-            <button className="md-btn md-primary" disabled={st.saving} onClick={p.onSave}>Save…</button>
-          </div>
-        ) : (
-          <button className="md-btn md-primary" onClick={p.onRender}>Render</button>
         )}
+        {MIXES.filter((m) => p.results[m.id]).map((m) => {
+          const r = p.results[m.id]!;
+          return (
+            <div key={m.id} className="md-readings" data-testid={`export-readings-${m.id}`}>
+              <div><span className="md-lbl">{m.name}</span><b>{r.channels === 1 ? "1 channel" : "2 channels"}</b></div>
+              <div><span className="md-lbl">Loudness</span><b>{fmt(r.lufs, "LUFS")}</b></div>
+              <div><span className="md-lbl">True peak</span><b>{fmt(r.truePeak, "dBTP")}</b></div>
+              <div><span className="md-lbl">Length</span><b>{secs(r.frames, p.rate)}</b></div>
+              <div><span className="md-lbl">Hash</span><b data-testid={`export-hash-${m.id}`}>{r.hash}</b></div>
+              <p className="md-hint">Readings for {r.range}. Export never changes loudness.{r.truePeak > 0 ? " The true peak is over 0 dBTP: the file may clip on playback." : ""}</p>
+              <button className="md-btn md-primary" disabled={st.saving} aria-label={`Save the ${m.name} mix`} onClick={() => p.onSave(m.id)}>Save {m.name}…</button>
+            </div>
+          );
+        })}
+        {!st.job && <button className="md-btn md-primary" disabled={st.mixes.length === 0} onClick={p.onRender}>{Object.keys(p.results).length ? "Render again" : "Render"}</button>}
         {st.note && <p role="status" className="md-export-note">{st.note}</p>}
       </div>
     </div>

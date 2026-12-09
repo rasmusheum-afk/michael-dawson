@@ -691,12 +691,13 @@ pub unsafe extern "C" fn md_free_bytes(ptr: *mut u8, len: usize) {
 /// `l` and `r` must point to `n` f32 samples, `out` to `n × 2 × bits / 8` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn md_pcm(l: *const f32, r: *const f32, n: usize, bits: u32, seed: u64, out: *mut u8, out_len: usize) -> i32 {
-    if l.is_null() || r.is_null() || out.is_null() || n == 0 {
+    // A null right channel writes one channel (a mono file).
+    if l.is_null() || out.is_null() || n == 0 {
         return 2;
     }
     let ok = dsp_core::pcm::write_pcm(
         std::slice::from_raw_parts(l, n),
-        Some(std::slice::from_raw_parts(r, n)),
+        if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) },
         bits,
         seed,
         std::slice::from_raw_parts_mut(out, out_len),
