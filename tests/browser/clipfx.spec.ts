@@ -38,10 +38,11 @@ test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the c
   expect(s.clips[0]!.effects.map((m) => m.kind)).toEqual(["eq", "reverb"]);
   expect(s.fx[clip.id]).toBeGreaterThan(clip.length);
   // A change in the window is one step, and the cache follows it.
-  const decay = reverb.getByRole("spinbutton", { name: /Decay/ });
+  await reverb.getByText("Detail", { exact: true }).click();
+  const decay = reverb.getByRole("spinbutton", { name: "Hall decay in s" });
   await decay.fill("1");
   await decay.press("Enter");
-  await expect.poll(async () => (await state(page)).undo).toBe("Reverb decay · Hits");
+  await expect.poll(async () => (await state(page)).undo).toBe("Hall decay · Hits");
   await expect(page.getByTestId("context-strip").getByText("Effects · 2")).toBeVisible();
   // Undo three times: the decay, the reverb, the EQ. The windows close with their modules.
   await page.locator("body").click({ position: { x: 5, y: 300 } });
