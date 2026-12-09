@@ -4,10 +4,10 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { KEYS } from "@md/features";
-import { anyClip, barOfBeat, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { anyClip, barOfBeat, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
-import { CURSORS, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
+import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
 import { MagicCard } from "./MagicCard.tsx";
@@ -388,7 +388,8 @@ export function Deck(props: DeckProps) {
       const ids = view.selectedClips.includes(z.clip) ? view.selectedClips : [z.clip];
       const lead = anyClip(p, z.clip)!;
       let delta = e.shiftKey ? 0 : dt;
-      if (magnet && !e.shiftKey) delta = snapToEighth(p, lead.start + dt) - lead.start;
+      // The magnet (owner's notes, 2026-12-09): onto a nearby clip's edge first, else the grid; ⌘ frees it.
+      if (magnet && !e.shiftKey) delta = magnetStart(p, view.pps, ids, lead.start + dt, lead.length).start - lead.start;
       const startRow = rowAt(p, view, d.y);
       const nowRow = rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1)));
       const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
@@ -469,6 +470,36 @@ export function Deck(props: DeckProps) {
       const r1 = z.row;
       const r2 = Math.max(0, rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1))));
       setDraftView({ ...view, area: to > from ? { from: Math.max(0, from), to, first: Math.min(r1, r2), last: Math.max(r1, r2) } : null, selectedClips: [] });
+    } else if (z.kind === "area-grab" && view.area) {
+      // The grabber on the highlight (Clip Desk demo): lift the stretch out and move it.
+      const a = view.area;
+      let delta = e.shiftKey ? 0 : dt;
+      if (magnet && !e.shiftKey) delta = snapToEighth(p, a.from + dt) - a.from;
+      const startRow = rowAt(p, view, d.y);
+      const nowRow = rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1)));
+      const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
+      const copy = e.altKey;
+      d.label = `${copy ? "Copy" : "Move"} · area`;
+      d.edit = (q) => moveArea(q, a, delta, drow, copy);
+      const r = moveArea(p, a, delta, drow, copy);
+      if (r.ok) {
+        setDraft(r.project);
+        d.select = r.moved ?? [];
+      } else setReadout(r.reason);
+    } else if (z.kind === "xfade") {
+      // The crossfade zone (Clip Desk demo): the distance from the seam's middle is half the overlap.
+      const l = anyClip(p, z.left)!;
+      const r0 = anyClip(p, z.right)!;
+      const mid = Math.round((clipEnd(l) + r0.start) / 2);
+      const half = Math.max(0, Math.round(Math.abs(tAt(p, view, x) - mid)));
+      const r = setCrossfade(p, z.left, z.right, half);
+      const got = r.ok ? (r.half ?? half) : half;
+      d.label = got === 0 ? `Edge to edge · ${l.name} · ${r0.name}` : `Crossfade · ${l.name} · ${r0.name}`;
+      d.edit = (q) => setCrossfade(q, z.left, z.right, half);
+      if (r.ok) {
+        setDraft(r.project);
+        setReadout(got === 0 ? "Edge to edge." : `Crossfade ${((2 * got) / p.rate * 1000).toFixed(0)} ms${got < half ? " (all the spare audio there is)" : ""}.`);
+      } else setReadout(r.reason);
     } else if (z.kind === "area-edge" && view.area) {
       const t = magnet ? snapToEighth(p, tAt(p, view, x)) : tAt(p, view, x);
       const minLen = Math.round(0.02 * p.rate); // an area keeps at least 20 ms (p. 19)
@@ -486,6 +517,8 @@ export function Deck(props: DeckProps) {
     if (d.moved && d.edit) {
       const refusal = props.onEdit(d.label, d.edit, d.select);
       if (refusal) props.onSay(refusal, true);
+      // After a highlight is moved or copied it is gone, as in the demo; the pieces are selected.
+      else if (d.zone.kind === "area-grab") props.onView({ ...view, area: null, selectedClips: [...(d.select ?? [])] });
     } else if (d.moved && draftView && d.zone.kind === "select" && e.shiftKey && draftView.area) {
       // ⇧-drag selects every clip the area touches, on any channels, with their sets (p. 33).
       const a = draftView.area;
@@ -628,7 +661,7 @@ export function Deck(props: DeckProps) {
               if (pickByKey(e.key === "ArrowRight" ? 1 : -1, size)) e.preventDefault();
             }}
             aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips.${view.tier > 1 ? ` Tier ${view.tier}: ${project.sets.filter((x) => x.tier === view.tier).map((x) => `${x.name}, ${x.ids.length} clips`).join("; ") || "no sets"}.` : ""} ${hint}`}
-            style={{ width: "100%", height: "100%", display: "block", cursor: CURSORS[hover.kind], touchAction: "none" }}
+            style={{ width: "100%", height: "100%", display: "block", cursor: cursorFor(hover), touchAction: "none" }}
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}

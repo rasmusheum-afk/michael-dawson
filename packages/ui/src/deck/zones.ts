@@ -3,8 +3,8 @@
 // selection; it drives the cursor, the tint, the hint line and the drag. First match wins.
 //
 // Phase 3 builds: area edge, fade handle (its three parts from Phase 4), clip gain, trim, select (upper half or empty lane) and
-// grab (lower half). The area grabber and the crossfade zone arrive with area moves and seam
-// chips (docs/spec/gaps.md, "Deck zones not yet built").
+// grab (lower half). The area grabber and the crossfade zone follow the Clip Desk demo (owner's
+// notes, 2026-12-09), with its drawn cursors.
 import { beatAt, beatTime, clipEnd, type Clip, type FadePart, type Project } from "@md/project";
 import { CLIP_INSET, RULER_H, rowAt, rowH, rowY, tAt, TOP_H, xOf, type DeckView } from "./geometry.ts";
 
@@ -19,7 +19,13 @@ export type Zone =
   | { readonly kind: "trim"; readonly clip: string; readonly side: "start" | "end" }
   | { readonly kind: "select"; readonly clip: string | null; readonly row: number }
   | { readonly kind: "grab"; readonly clip: string; readonly row: number }
-  | { readonly kind: "slip"; readonly clip: string; readonly row: number };
+  | { readonly kind: "slip"; readonly clip: string; readonly row: number }
+  /** The lower half of a highlighted area (Clip Desk's grabber on the highlight): drag to lift
+   *  the stretch out and move it; ⌥ copies, ⇧ keeps the time. */
+  | { readonly kind: "area-grab"; readonly row: number }
+  /** The bottom of a seam where two clips meet or overlap (Clip Desk's crossfade zone): drag
+   *  across it to overlap them as a crossfade, back to the middle for edge to edge. */
+  | { readonly kind: "xfade"; readonly left: string; readonly right: string; readonly row: number };
 
 export const EDGE_PX = 5;
 export const TRIM_PX = 7;
@@ -30,6 +36,8 @@ export const GAIN_H_PX = 22;
 export const GAIN_FROM_PX = 8;
 export const GAIN_TO_PX = 46;
 export const GAIN_MIN_CLIP_PX = 100;
+export const XFADE_H_PX = 26;
+export const XFADE_REACH_PX = 9;
 
 /** What the hint line under the timeline says for each zone (p. 16). */
 export const HINTS: Record<Zone["kind"], string> = {
@@ -43,6 +51,8 @@ export const HINTS: Record<Zone["kind"], string> = {
   select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
   grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
   slip: "Drag to slide this take's audio into line; the take stays where it is. ↑ ↓ tries other takes.",
+  "area-grab": "Drag to lift the highlighted stretch out and move it. ⌥ copies, ⇧ keeps the time, ⌘ turns the magnet off.",
+  xfade: "Drag across the seam to crossfade these two clips. Drag back to the middle for edge to edge.",
 };
 
 /** The fade zone names the part under the pointer (p. 39). */
@@ -52,18 +62,42 @@ export const FADE_HINTS: Record<FadePart, string> = {
   body: "Drag the fade's ramp to slide it; its length stays.",
 };
 
+/** The Clip Desk demo's drawn cursors: a white outline round a dark stroke, so each reads on
+ *  any waveform. */
+function drawn(body: string, hx: number, hy: number, fallback: string): string {
+  const gl = (d: string) => `<path d='${d}' stroke='#fff' stroke-width='4'/><path d='${d}' stroke='#10131a' stroke-width='1.8'/>`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none' stroke-linecap='round' stroke-linejoin='round'>${body.replace(/\{(.*?)\}/g, (_, d: string) => gl(d))}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hx} ${hy}, ${fallback}`;
+}
+const CUR = {
+  trimL: drawn("{M18 5H10V23H18}{M7 14H3M5 12L3 14L5 16}", 14, 14, "w-resize"),
+  trimR: drawn("{M10 5H18V23H10}{M21 14H25M23 12L25 14L23 16}", 14, 14, "e-resize"),
+  fade: drawn("{M6 22V6H22V22Z}{M6 22L22 6}{M14 14H22}", 14, 14, "crosshair"),
+  xf: drawn("{M5 5H23V23H5Z}{M9 9L19 19M19 9L9 19}", 14, 14, "col-resize"),
+  gain: drawn("{M14 4V24M10 8L14 4L18 8M10 20L14 24L18 20}", 14, 14, "ns-resize"),
+};
+
 export const CURSORS: Record<Zone["kind"], string> = {
   none: "default",
   ruler: "pointer",
   beat: "ew-resize",
   "area-edge": "ew-resize",
-  fade: "crosshair",
-  gain: "ns-resize",
-  trim: "col-resize",
+  fade: CUR.fade,
+  gain: CUR.gain,
+  trim: CUR.trimR,
   select: "text",
   grab: "grab",
   slip: "ew-resize",
+  "area-grab": "grab",
+  xfade: CUR.xf,
 };
+
+/** The cursor for a zone: a trim shows which edge it holds. */
+export function cursorFor(z: Zone): string {
+  if (z.kind === "trim") return z.side === "start" ? CUR.trimL : CUR.trimR;
+  if (z.kind === "fade" && z.part === "body") return "move";
+  return CURSORS[z.kind];
+}
 
 function clipBox(p: Project, v: DeckView, row: number, c: Clip): { x0: number; x1: number; y0: number; y1: number } {
   const y = rowY(p, v, row);
@@ -88,6 +122,25 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   }
 
   const track = p.tracks[row]!;
+  const lowerHalf = y >= rowY(p, v, row) + rowH(p, v, row) / 2;
+  if (a && row >= a.first && row <= a.last && lowerHalf && x > xOf(p, v, a.from) && x < xOf(p, v, a.to)) return { kind: "area-grab", row };
+
+  // The crossfade zone: the bottom 26 px within 9 px of a seam where two clips meet or overlap.
+  const rowBottom = rowY(p, v, row) + rowH(p, v, row) - CLIP_INSET;
+  if (rowBottom - y <= XFADE_H_PX && y <= rowBottom) {
+    const cl = track.clips.filter((c) => !c.magic).slice().sort((m, n) => m.start - n.start);
+    for (let i = 0; i + 1 < cl.length; i++) {
+      const l = cl[i]!;
+      const r = cl[i + 1]!;
+      const end = clipEnd(l);
+      if (r.start > end + Math.round(0.0015 * p.rate) || r.start <= l.start + Math.round(0.02 * p.rate)) continue;
+      if (l.joinNext === r.id) continue;
+      const lx = xOf(p, v, Math.min(r.start, end)) - XFADE_REACH_PX;
+      const rx = xOf(p, v, Math.max(r.start, end)) + XFADE_REACH_PX;
+      if (x >= lx && x <= rx) return { kind: "xfade", left: l.id, right: r.id, row };
+    }
+  }
+
   // The topmost clip under the pointer: the one placed last (drawn last).
   // Takes put into the channel lie on top of its clips (p. 21).
   // A magic crossfade the pointer is inside wins over a neighbour's trim margin, so it is never

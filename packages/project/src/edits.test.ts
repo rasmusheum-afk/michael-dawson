@@ -183,3 +183,77 @@ describe("fades pulled inwards, under other edits", () => {
     expect(m.setFade(p, id, "out", room).ok).toBe(true);
   });
 });
+
+describe("split and merge (owner's notes, 2026-12-09)", () => {
+  it("⌘E splits the selected clip at the playhead; ⌘J merges the pieces back exactly", async () => {
+    const { splitClips, mergeClips } = await import("./edits.ts");
+    const { p, clip } = oneClip();
+    const s = splitClips(p, [clip], 21_000);
+    if (!s.ok) throw new Error(s.reason);
+    const pieces = s.project.tracks[0]!.clips;
+    expect(pieces.map((c) => [c.start, c.sourceStart, c.length])).toEqual([[1_000, 0, 20_000], [21_000, 20_000, 28_000]]);
+    expect(s.ids).toEqual(pieces.map((c) => c.id));
+    const m = mergeClips(s.project, s.ids!);
+    if (!m.ok) throw new Error(m.reason);
+    expect(m.project.tracks[0]!.clips.map((c) => [c.start, c.sourceStart, c.length])).toEqual([[1_000, 0, 48_000]]);
+  });
+  it("an area splits at both its edges; a playhead outside the clip is refused and changes nothing", async () => {
+    const { splitClips } = await import("./edits.ts");
+    const { p, clip } = oneClip();
+    const s = splitClips(p, [], 0, { first: 0, last: 0, from: 11_000, to: 31_000 });
+    if (!s.ok) throw new Error(s.reason);
+    expect(s.project.tracks[0]!.clips.map((c) => [c.start, c.length])).toEqual([[1_000, 10_000], [11_000, 20_000], [31_000, 18_000]]);
+    expect(s.ids).toHaveLength(1);
+    const no = splitClips(p, [clip], 60_000);
+    expect(no.ok ? "" : no.reason).toBe("The playhead is not inside the selected clips. Place it where the cut goes, or highlight an area.");
+  });
+  it("merging fills a gap from the recording, and refuses moved pieces, other recordings and different gains", async () => {
+    const { splitClips, mergeClips } = await import("./edits.ts");
+    const { p, clip } = oneClip();
+    let q = ok(splitClips(p, [], 0, { first: 0, last: 0, from: 11_000, to: 31_000 }));
+    const [a, mid, b] = q.tracks[0]!.clips;
+    q = ok(deleteClip(q, mid!.id));
+    const m = ok(mergeClips(q, [a!.id, b!.id]));
+    expect(m.tracks[0]!.clips.map((c) => [c.start, c.sourceStart, c.length])).toEqual([[1_000, 0, 48_000]]);
+    const moved = ok(moveClip(q, b!.id, b!.start + 480));
+    const r1 = mergeClips(moved, [a!.id, b!.id]);
+    expect(r1.ok ? "" : r1.reason).toMatch(/has been moved against/);
+    const loud = ok(setClipGainDb(q, b!.id, 3));
+    const r2 = mergeClips(loud, [a!.id, b!.id]);
+    expect(r2.ok ? "" : r2.reason).toMatch(/different clip gains/);
+    const one = mergeClips(p, [clip]);
+    expect(one.ok ? "" : one.reason).toMatch(/^Select two or more clips/);
+  });
+});
+
+describe("the area grabber and the crossfade zone (Clip Desk demo)", () => {
+  it("moves a highlighted stretch as one step and leaves the rest", async () => {
+    const { moveArea } = await import("./edits.ts");
+    const { p } = oneClip();
+    const m = moveArea(p, { first: 0, last: 0, from: 11_000, to: 21_000 }, 30_000, 0);
+    if (!m.ok) throw new Error(m.reason);
+    const cs = m.project.tracks[0]!.clips.map((c) => [c.start, c.sourceStart, c.length]).sort((a, b) => a[0]! - b[0]!);
+    expect(cs).toEqual([[1_000, 0, 10_000], [21_000, 20_000, 28_000], [41_000, 10_000, 10_000]]);
+  });
+  it("overlaps two pieces around their seam, and back to edge to edge", async () => {
+    const { setCrossfade, splitClips } = await import("./edits.ts");
+    const { p, clip } = oneClip();
+    const s = splitClips(p, [clip], 25_000);
+    if (!s.ok) throw new Error(s.reason);
+    const [a, b] = s.ids!;
+    const x = setCrossfade(s.project, a!, b!, 480);
+    if (!x.ok) throw new Error(x.reason);
+    const [l, r] = x.project.tracks[0]!.clips;
+    expect([l!.start + l!.length, r!.start]).toEqual([25_480, 24_520]);
+    expect([r!.sourceStart]).toEqual([24_000 - 480]);
+    const back = setCrossfade(x.project, a!, b!, 0);
+    if (!back.ok) throw new Error(back.reason);
+    const [l2, r2] = back.project.tracks[0]!.clips;
+    expect([l2!.start + l2!.length, r2!.start]).toEqual([25_000, 25_000]);
+    // Too long: it stops at the spare recording there is (the right piece starts 24 000 in).
+    const far = setCrossfade(s.project, a!, b!, 100_000);
+    if (!far.ok) throw new Error(far.reason);
+    expect(far.half).toBeLessThan(100_000);
+    expect(far.project.tracks[0]!.clips[1]!.sourceStart).toBeGreaterThanOrEqual(0);
+  });
+});

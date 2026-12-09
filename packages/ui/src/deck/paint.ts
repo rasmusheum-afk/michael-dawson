@@ -504,6 +504,25 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     g.fillText(label, gx + 6, RULER_H + 10);
   }
 
+  // The crossfade zone under the pointer (Clip Desk demo): the seam's bottom, tinted.
+  if (d.hover.kind === "xfade") {
+    const h = d.hover;
+    const t = p.tracks[h.row];
+    const l = t?.clips.find((x) => x.id === h.left);
+    const r = t?.clips.find((x) => x.id === h.right);
+    if (l && r) {
+      const lx = xOf(p, v, Math.min(r.start, l.start + l.length)) - 9;
+      const rx = xOf(p, v, Math.max(r.start, l.start + l.length)) + 9;
+      const yb = rowY(p, v, h.row) + rowH(p, v, h.row) - 3;
+      g.save();
+      g.globalAlpha = 0.28;
+      g.fillStyle = c.select;
+      roundRect(g, lx, yb - 26, rx - lx, 26, 4);
+      g.fill();
+      g.restore();
+    }
+  }
+
   // Over everything but the playhead: a refused magic crossfade shakes its area in red; the words are on the status line.
   // A new one is outlined in purple (a static outline; see docs/spec/gaps.md).
   for (const [o, col] of [[d.shake, c.red], [d.sparkle, c.purple]] as const) {

@@ -207,6 +207,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.pasteTileSettings();
           return;
         }
+        // ⌘E splits, ⌘J merges clips on the Deck (owner's notes, 2026-12-09).
+        if (s.room === "deck" && (e.code === "KeyE" || e.code === "KeyJ") && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          if (e.code === "KeyE") s.split();
+          else s.merge();
+          return;
+        }
         // ⌘G makes a set, ⇧⌘G breaks it (p. 33).
         if (e.code === "KeyG" && s.room === "deck") {
           e.preventDefault();
@@ -504,6 +511,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "magic") s.magicCrossfade();
             else if (id === "fx") s.fxKey();
             else if (id === "fx-take") s.chooseOriginal();
+            else if (id === "split") s.split();
+            else if (id === "merge") s.merge();
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
           }}
           shake={s.shake}

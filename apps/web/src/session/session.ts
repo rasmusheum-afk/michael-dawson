@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -2929,6 +2929,47 @@ export class Session {
 
   /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
    *  selection that already is a set switches to its tier instead. */
+  /** ⌘E split (owner's notes, 2026-12-09): a highlighted area cuts the clips at its edges;
+   *  otherwise the selected clips (or the selected channel's clip) are cut at the playhead. */
+  split(): void {
+    const v = this.view;
+    const p = this.project;
+    let ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
+    if (ids.length === 0 && !v.area && v.selectedTrack) ids = p.tracks.find((t) => t.id === v.selectedTrack)?.clips.filter((c) => c.start < v.playhead && clipEnd(c) > v.playhead).map((c) => c.id) ?? [];
+    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then press ⌘E.", true);
+    const names = v.area ? "the highlighted area" : [...new Set(ids.map((id) => anyClip(p, id)!.name))].join(", ");
+    let made: readonly string[] = [];
+    const label = `Split · ${v.area ? "area" : names}`;
+    const r = this.history.apply(label, (q) => {
+      const e = splitClips(q, ids, v.playhead, v.area);
+      if (e.ok) made = e.ids ?? [];
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.view = { ...this.view, selectedClips: [...made], area: null };
+    this.#prune();
+    this.say(`${label}: it plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  /** ⌘J merge: the selected clips on one channel become one clip. */
+  merge(): void {
+    const v = this.view;
+    const first = anyClip(this.project, v.selectedClips[0] ?? "");
+    const label = `Merge · ${first?.name ?? "clips"}`;
+    let id = v.selectedClips[0] ?? "";
+    const r = this.history.apply(label, (q) => {
+      const e = mergeClips(q, v.selectedClips);
+      if (e.ok && e.id) id = e.id;
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.view = { ...this.view, selectedClips: [id], area: null };
+    this.#prune();
+    this.say(`${label}: ${v.selectedClips.length} pieces are one clip again. ⌘Z undoes.`);
+    this.#changed();
+  }
+
   makeSet(): void {
     const v = this.view;
     const p = this.project;

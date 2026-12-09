@@ -420,3 +420,97 @@ export function setAnchor(p: Project, clipId: string, anchor: number | null): Ed
     return { ...c, anchor: anchor === null ? null : samples(anchor) };
   });
 }
+
+/** Split (owner's notes, 2026-12-09; ⌘E): an area cuts every clip it touches at its two edges;
+ *  otherwise each given clip that the playhead is inside is cut there. One step; the pieces meet
+ *  exactly, so the song plays as before. Returns the pieces to select. */
+export function splitClips(p: Project, ids: readonly string[], at: number, area?: { first: number; last: number; from: number; to: number } | null): Edit & { readonly ids?: readonly string[] } {
+  if (area) {
+    const cut = cutArea(p, area.first, area.last, area.from, area.to);
+    if (!cut.ok) return refuse(cut.reason);
+    if (cut.project === p) return refuse("The area's edges fall on no clip, so there is nothing to split.");
+    return { ...done(bump(cut.project)), ids: cut.ids };
+  }
+  let q = p;
+  const made: string[] = [];
+  for (const id of ids) {
+    const f = findClip(q, id);
+    if (!f || at <= f.clip.start || at >= clipEnd(f.clip)) continue;
+    const r = cutClip(q, id, at);
+    if (!r.ok) return r;
+    q = r.project;
+    made.push(id, r.id!);
+  }
+  if (q === p) return refuse("The playhead is not inside the selected clips. Place it where the cut goes, or highlight an area.");
+  return { ...done(bump(q)), ids: made };
+}
+
+/** Merge (⌘J): the selected clips on one channel become one clip. They must be pieces of one
+ *  recording still lined up as it was played (a gap between them is filled from it), with the
+ *  same gain, no effects of their own and no magic crossfade between them. */
+export function mergeClips(p: Project, ids: readonly string[]): Edit {
+  const found = ids.map((id) => findClip(p, id)).filter((f) => f !== null);
+  if (found.length < 2) return refuse("Select two or more clips on one channel to merge: ⇧-click adds a clip.");
+  const ti = found[0]!.ti;
+  if (found.some((f) => f.ti !== ti)) return refuse("Only clips on one channel can be merged into one.");
+  const cs = found.map((f) => f.clip).sort((a, b) => a.start - b.start);
+  const a = cs[0]!;
+  const z = cs[cs.length - 1]!;
+  for (const c of cs) {
+    if (c.magic) return refuse("A magic crossfade cannot be merged; undo it first.");
+    if (c.effects.length > 0) return refuse(`${c.name} has effects of its own: merge before adding effects, or put them on a set.`);
+    if (c.source !== a.source) return refuse(`${a.name} and ${c.name} come from different recordings, so they cannot become one clip. Make them a set (⌘G) to move them as one.`);
+    if (c.start - c.sourceStart !== a.start - a.sourceStart) return refuse(`${c.name} has been moved against ${a.name}, so the recording no longer runs straight through them. Snap or move it back first.`);
+    if (c.gain !== a.gain) return refuse(`${a.name} and ${c.name} have different clip gains. Set them the same first (L sets them by loudness).`);
+  }
+  const t = p.tracks[ti]!;
+  // What lies between them on the channel is replaced by the recording itself.
+  const between = t.clips.filter((c) => !cs.includes(c) && c.start < clipEnd(z) && clipEnd(c) > a.start);
+  if (between.length > 0) return refuse(`${between[0]!.name} lies between them. Move it first, or select it too.`);
+  const end = Math.max(...cs.map(clipEnd));
+  const last = cs.reduce((m, c) => (clipEnd(c) >= clipEnd(m) ? c : m), a);
+  const one: Clip = fitFades({ ...a, length: samples(end - a.start), fadeOut: last.fadeOut, fadeOutOffset: last.fadeOutOffset, joinNext: last.joinNext });
+  const gone = new Set(cs.slice(1).map((c) => c.id));
+  const clips = t.clips.filter((c) => !gone.has(c.id)).map((c) => (c.id === a.id ? one : c));
+  const q = { ...replaceTrack(p, ti, { ...t, clips }), sets: p.sets.map((s) => ({ ...s, ids: s.ids.filter((id) => !gone.has(id)) })).filter((s) => s.ids.length > 0) };
+  return done(bump(q), a.id);
+}
+
+/** The area grabber (Clip Desk demo; owner's notes, 2026-12-09): the highlighted stretch is cut
+ *  out at its edges and moved (or copied, with ⌥) by `dt` samples and `drow` channels, as one
+ *  step. The clips outside it stay where they are. */
+export function moveArea(p: Project, area: { first: number; last: number; from: number; to: number }, dt: number, drow: number, copy = false): Edit & { readonly moved?: readonly string[] } {
+  const cut = cutArea(p, area.first, area.last, area.from, area.to);
+  if (!cut.ok) return refuse(cut.reason);
+  if (cut.ids.length === 0) return refuse("There is no audio in the highlighted area to move.");
+  return moveClips(cut.project, cut.ids, dt, drow, copy);
+}
+
+/** The crossfade zone (Clip Desk demo): two clips that meet or overlap on one channel overlap by
+ *  `2 × half` samples around the middle of their seam, and the overlap plays as a crossfade
+ *  (resolve, rule 4). `half` 0 puts them edge to edge at the seam. One step. */
+export function setCrossfade(p: Project, leftId: string, rightId: string, half: number): Edit & { readonly half?: number } {
+  const bad = whole("The crossfade", half);
+  if (bad) return refuse(bad);
+  if (half < 0) return refuse("A crossfade cannot be shorter than nothing.");
+  const l = findClip(p, leftId);
+  const r = findClip(p, rightId);
+  if (!l || !r) return refuse("That clip is no longer in the project.");
+  if (l.ti !== r.ti) return refuse("Only clips on one channel can be crossfaded.");
+  if (l.clip.magic || r.clip.magic) return refuse(MAGIC_FIXED);
+  const mid = Math.round((clipEnd(l.clip) + r.clip.start) / 2);
+  // Never longer than the spare recording on either side allows (the demo stops there too).
+  const ls = findSource(p, l.clip.source);
+  const roomL = ls ? ls.length - (l.clip.sourceStart + (mid - l.clip.start)) : half;
+  const roomR = r.clip.sourceStart - (r.clip.start - mid);
+  half = Math.max(0, Math.min(half, roomL, roomR, mid - l.clip.start - minClip(p), clipEnd(r.clip) - mid - minClip(p)));
+  const a = trimEnd(p, leftId, mid + half);
+  if (!a.ok) return refuse(`${l.clip.name} has no more audio for a crossfade that long: ${a.reason}`);
+  const b = trimStart(a.project, rightId, mid - half);
+  if (!b.ok) return refuse(`${r.clip.name} has no more audio for a crossfade that long: ${b.reason}`);
+  // The overlap is the crossfade: the user fades at the seam give way to it.
+  const q = withClip(b.project, leftId, (c) => ({ ...c, fadeOut: null, fadeOutOffset: samples(0) }));
+  if (!q.ok) return q;
+  const e = withClip(q.project, rightId, (c) => ({ ...c, fadeIn: null, fadeInOffset: samples(0) }));
+  return e.ok ? { ...e, half } : e;
+}

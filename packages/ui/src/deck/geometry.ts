@@ -203,3 +203,34 @@ export function scrollRange(p: Project, v: DeckView, width: number): { readonly 
   const span = Math.round((width / v.pps) * p.rate);
   return { max: Math.max(0, projectLength(p) - span, v.t0), span };
 }
+
+/** How near, in pixels, a dragged clip's edge must come to another clip's edge to be pulled onto
+ *  it (owner's notes, 2026-12-09: clips want to snap to nearby clips). */
+export const CLIP_MAGNET_PX = 10;
+
+/** The magnet for a dragged clip: its start or end goes onto the nearest edge of another clip on
+ *  any channel when one is within CLIP_MAGNET_PX; otherwise its start goes onto the nearest
+ *  eighth of the grid. Returns the snapped start and what it snapped to. */
+export function magnetStart(p: Project, pps: number, moving: readonly string[], start: number, length: number): { start: number; to: "clip" | "grid" } {
+  const reach = (CLIP_MAGNET_PX / pps) * p.rate;
+  const skip = new Set(moving);
+  let best: number | null = null;
+  let bestD = reach;
+  for (const t of p.tracks) {
+    for (const c of t.clips) {
+      if (skip.has(c.id)) continue;
+      for (const edge of [c.start, c.start + c.length]) {
+        // Our start onto their edge, or our end onto their edge.
+        for (const at of [edge, edge - length]) {
+          const d = Math.abs(at - start);
+          if (d <= bestD) {
+            bestD = d;
+            best = at;
+          }
+        }
+      }
+    }
+  }
+  if (best !== null) return { start: Math.round(best), to: "clip" };
+  return { start: snapToEighth(p, start), to: "grid" };
+}

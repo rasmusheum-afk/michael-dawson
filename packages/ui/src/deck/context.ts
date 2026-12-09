@@ -56,6 +56,8 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     const host = t.set && t.set.tier === v.tier ? t.set : t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip : null;
     chips.push(["fx", host?.effects.length ? `FX · ${host.effects.length}` : "FX", "F", host ? (t.set && t.set.tier === v.tier ? "Effects on the set: Tape start/stop, Reverse, Polarity, EQ and the rest. Each clip of the set runs them with one setting." : "Effects on this clip: Tape start/stop, Reverse, Polarity, EQ and the rest. They run before the channel's own modules.") : "Makes these clips a set and opens its effects, so one setting runs on all of them."]);
     if (host && host.effects.length > 0) chips.push(["fx-take", host.original ? "Take: Original" : "Take: With FX", "", "Switches between the processed take and the original, which is always kept."]);
+    chips.push(["split", "Split", "⌘E", "Cuts the selected clips at the playhead. The pieces meet exactly, so it plays as before."]);
+    if (t.ids.length >= 2 && t.rows.length === 1 && new Set(t.ids.map((id) => findClip(p, id)?.clip.source)).size === 1) chips.push(["merge", "Merge", "⌘J", "Makes the selected pieces of one recording one clip again; a gap between them is filled from the recording."]);
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
@@ -82,6 +84,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     if (t.first === t.last && hasSeam(p, t.first, t.from, t.to)) chips.push(["magic", "Magic crossfade", "⌥X", "Joins the two takes in the area into one sound: matches pitch and phase, then blends them."]);
     if (t.first === t.last) chips.push(["normalize", "Normalize", "L", "Sets how loud each clip the area touches is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
     if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
+    chips.push(["split", "Split", "⌘E", "Cuts every clip the area touches at its two edges. It plays exactly as before."]);
     chips.push(["fx", "FX", "F", "Cuts the clips at the area's edges, makes the pieces a set and opens its effects: Tape start/stop, Reverse, Polarity, EQ and the rest."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);
