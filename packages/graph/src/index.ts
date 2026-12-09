@@ -15,3 +15,4 @@ export * from "./sendcomp.ts";
 export * from "./normalize.ts";
 export * from "./master.ts";
 export * from "./reverb.ts";
+export * from "./scope.ts";

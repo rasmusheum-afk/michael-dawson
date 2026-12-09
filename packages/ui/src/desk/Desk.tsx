@@ -234,6 +234,8 @@ export interface DeskProps {
   delayView?(hostId: string, moduleId: string): DelayView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
+  /** Saturation's oscilloscope: the strip at the playhead into and out of the module. */
+  satScope?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null;
   riderView?(stripId: string): RiderView | null;
   /** The channel's spectrum before its modules, behind the EQ's curve; null for an aux or master. */
   eqSpectrum?(stripId: string): EqSpectrum | null;

@@ -466,6 +466,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           <Desk
             project={p}
             satView={s.satView}
+            satScope={s.satScope}
             masterState={s.masterState}
             masterReport={s.masterReport}
             masterEqReport={s.masterEqReport}
