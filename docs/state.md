@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09 (design chat revision).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -122,6 +122,18 @@ Read at the start of every session; update at the end. Keep it short.
   for the modules that read them; AAC, MP3 and FLAC are not promised (gaps.md). Build:
   `builds/michael-dawson-phase10.zip`.
 
+- Design chat revision (`reference/whole-chat.pdf`, cited "chat p. N"): PAN+ previews with ear
+  timing, level and head shadow while riding (p. 80); channel EQ points as complementary Mid/Side
+  and Left/Right pairs, dynamic points and the Sweep (pp. 109–110); Reverb with four engines,
+  Room, Hall, Plate or Spring and Space, blended by a puck with Size, Tone and Pre-delay from
+  −200 ms (pp. 55–63); Saturation on a clip matched to the clip's loudness over 3 s windows or
+  the whole clip (pp. 24–25). Project format 18; older Reverbs and Saturations render as before.
+  Unit 373 and cargo 37 + 89 pass; e2e 127 of 129. The two that fail fail the same way on the
+  Phase 10 commit: send compensation reads "+1.3 dB … Limited" where the test wants a cut, and the
+  Spectral Attenuator's edge drag (after its window overflow, now fixed) does not move the edge.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md.
+  Build: `builds/michael-dawson-revision.zip`.
+
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
@@ -154,7 +166,8 @@ Read at the start of every session; update at the end. Keep it short.
 - Phase 5 check in docs/to-try.md: judge the Noise editor on real recordings.
 - Phase 6 checks in docs/to-try.md: judge rides and the Leveler by ear; accept or reject the
   PAN+ stand-in gap (measured in docs/spec/gaps.md).
-- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb, the magic
+- Design chat revision checks in docs/to-try.md: Saturation loudness, Reverb, the EQ, PAN+ riding.
+- Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
   crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md).
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
