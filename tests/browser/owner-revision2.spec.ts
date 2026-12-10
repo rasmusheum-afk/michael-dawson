@@ -82,6 +82,21 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   await expect.poll(async () => (await ses(page)).outs).toEqual([null, null]);
 });
 
+test("type: the three inlined families, the serif on the wordmark and window titles, licences in Settings", async ({ page }) => {
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, ""));
+  });
+  expect(new Set(loaded)).toEqual(new Set(["Manrope", "DM Mono", "Instrument Serif"]));
+  const family = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).fontFamily);
+  expect(await family(".md-wordmark")).toMatch(/^"?Instrument Serif"?,/);
+  expect(await family("body")).toMatch(/^"?Manrope"?,/);
+  await page.getByRole("button", { name: "Settings" }).click();
+  expect(await family('[role="dialog"][aria-label="Settings"] header b')).toMatch(/^"?Instrument Serif"?,/);
+  await expect(page.getByTestId("font-licences")).toContainText("SIL Open Font License 1.1");
+  await expect(page.getByTestId("font-licences")).toContainText("Copyright 2018 The Manrope Project Authors");
+});
+
 test("a new Compressor and EQ have Auto-gain on, read its gain while playing, and switch it off in one step", async ({ page }) => {
   await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(6, 110) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Bass");
