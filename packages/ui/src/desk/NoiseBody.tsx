@@ -4,8 +4,9 @@
 // over stretches where only the noise is heard, and Treat areas (solid) where it is removed; with
 // no Treat area the whole clip is treated and nothing outside a Treat area changes. Click picks,
 // drag moves, an edge resizes (snapping to the clip's ends, top and bottom; ⌘ turns the magnet
-// off), Delete removes, the table types exact edges. Zoom: ⌘ or Ctrl + wheel zooms time, ⌥ + wheel
-// zooms pitch, ⇧ + wheel scrolls time, the wheel scrolls pitch; + and − zoom time, 0 shows the
+// off), Delete removes, the table types exact edges. Zoom: the wheel (or a trackpad's vertical
+// stroke) zooms time, ⌥ + wheel zooms pitch, a sideways stroke or ⇧ + wheel scrolls time, ⌥⇧ + wheel
+// scrolls pitch; + and − zoom time, 0 shows the
 // whole clip, double-click the ruler or the pitch axis to reset it. Audition plays the clip
 // processed, as it was, or only what was taken out. Every change to the areas or settings is one
 // named step; no Apply.
@@ -116,12 +117,17 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
     const rc = canvas.current!.getBoundingClientRect();
     const x = ((e.clientX - rc.left) / rc.width) * W;
     const y = ((e.clientY - rc.top) / rc.height) * H;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    // A mouse's wheel or a trackpad's vertical stroke zooms time around the pointer, with no key
+    // held (owner's notes, 2026-12-10: "for simplicity"); a pinch arrives as ⌃ + wheel and zooms
+    // alike. A sideways stroke, or ⇧ + wheel, scrolls time; ⌥ + wheel zooms pitch, ⌥⇧ scrolls it.
+    const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1;
+    const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    const d = (sideways ? e.deltaX : e.deltaY) * lines;
     const k = Math.exp(d * 0.002);
-    if (e.metaKey || e.ctrlKey) zoomTime(k, x);
+    if (e.altKey && e.shiftKey) panPitch(-d * 0.5);
     else if (e.altKey) zoomPitch(k, y);
-    else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) panTime(d * 0.5);
-    else panPitch(-d * 0.5);
+    else if (sideways || e.shiftKey) panTime(d * 0.5);
+    else zoomTime(k, x);
   };
   const hasView = view !== null;
   useEffect(() => {
@@ -492,7 +498,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
         onKeyDown={key}
       />
       </div>
-      <p className="md-hint md-noise-view" data-testid="noise-view">In view: {viewText}. ⌘ or Ctrl + wheel zooms time, ⌥ + wheel zooms pitch, ⇧ + wheel scrolls time.</p>
+      <p className="md-hint md-noise-view" data-testid="noise-view">In view: {viewText}. The wheel zooms time, ⌥ + wheel zooms pitch, ⇧ + wheel or a sideways stroke scrolls time.</p>
       {!hasNoise && <p className="md-hint" data-testid="noise-empty">Draw a noise sample over a stretch where only the noise is heard.</p>}
       <div className="md-noise-lower">
         <div>

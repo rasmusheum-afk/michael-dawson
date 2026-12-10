@@ -144,12 +144,25 @@ test("zoom, the overview, the ruler, an edge resize and the audition choice", as
   await expect(view).toContainText("0.00–3.00 s, 20 Hz–22.0 kHz");
   const spec = win.getByTestId("noise-spectrogram");
   const b = (await spec.boundingBox())!;
-  // ⌘ or Ctrl + wheel zooms time around the pointer; ⌥ + wheel zooms pitch.
+  // The wheel alone (a mouse's, or a trackpad's vertical stroke) zooms time around the pointer
+  // (owner's notes, 2026-12-10); a sideways stroke scrolls it; ⌥ + wheel zooms pitch.
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.keyboard.down("Control");
   await page.mouse.wheel(0, -400);
-  await page.keyboard.up("Control");
   await expect(view).not.toContainText("0.00–3.00 s");
+  await expect(view).toContainText("20 Hz–22.0 kHz");
+  const span = async () => { const m = /([\d.]+)–([\d.]+) s/.exec((await view.textContent()) ?? "")!; return Number(m[2]) - Number(m[1]); };
+  const zoomedSpan = await span();
+  expect(zoomedSpan).toBeLessThan(2);
+  // Many small trackpad strokes add up like one wheel notch, and zoom out again.
+  for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 8);
+  await expect.poll(span).toBeGreaterThan(zoomedSpan);
+  await page.mouse.wheel(0, -160);
+  // A sideways stroke scrolls time and keeps the span.
+  const viewBefore = await view.textContent();
+  const spanBefore = await span();
+  await page.mouse.wheel(120, 0);
+  await expect(view).not.toHaveText(viewBefore!);
+  expect(Math.abs((await span()) - spanBefore)).toBeLessThan(0.02);
   const zoomedText = await view.textContent();
   await page.keyboard.down("Alt");
   await page.mouse.wheel(0, -300);
