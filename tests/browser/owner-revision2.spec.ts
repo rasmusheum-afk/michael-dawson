@@ -201,6 +201,45 @@ test("one menu at a time: large windows that move; the EQ and the Noise editor o
   await expect(page.getByTestId("fx-card")).toBeVisible();
 });
 
+test("EQ points below 100 Hz are low shelves and above 5 kHz high shelves; number keys pick points while the EQ is open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  type B = { kind: string; freq: number };
+  const bands = () => page.evaluate(() => ((window as unknown as { mdSession: { project: { tracks: { modules: { bands?: B[] }[] }[] } } }).mdSession.project.tracks[0]!.modules[0]?.bands ?? []).map((b) => ({ kind: b.kind, freq: b.freq })));
+  const tier = () => page.evaluate(() => (window as unknown as { mdSession: { view: { tier: number } } }).mdSession.view.tier);
+  await page.keyboard.press("@");
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "EQ", exact: true }).click();
+  await page.getByRole("button", { name: "EQ, Bass" }).click();
+  const win = page.getByRole("dialog", { name: /^EQ, channel/ });
+  const g = (await page.getByTestId("eq-graph").boundingBox())!;
+  // The axis runs from 10 Hz to 22 kHz on a log scale while every region has its own room.
+  const x = (f: number) => g.x + (g.width * Math.log(f / 10)) / Math.log(2200);
+  await page.mouse.dblclick(x(50), g.y + g.height * 0.3);
+  await page.mouse.dblclick(x(1000), g.y + g.height * 0.3);
+  await page.mouse.dblclick(x(10_000), g.y + g.height * 0.7);
+  await expect.poll(async () => (await bands()).map((b) => b.kind)).toEqual(["lowshelf", "peaking", "highshelf"]);
+  const shape = win.getByRole("combobox").filter({ has: page.locator("option[value=peaking]") });
+  // 1, 2 and 3 pick the points by their numbers; 9 says there is no such point.
+  await page.keyboard.press("1");
+  await expect(shape).toHaveValue("lowshelf");
+  await page.keyboard.press("2");
+  await expect(shape).toHaveValue("peaking");
+  await page.keyboard.press("3");
+  await expect(shape).toHaveValue("highshelf");
+  await page.keyboard.press("9");
+  await expect(page.getByTestId("status")).toContainText("This EQ has 3 points: there is no point 9.");
+  expect(await tier()).toBe(1);
+  // Closed, the number keys are the Deck's set tiers again.
+  await page.keyboard.press("Escape");
+  await expect(win).toHaveCount(0);
+  await page.getByRole("tab", { name: "Deck" }).click();
+  await page.getByTestId("deck-canvas").focus();
+  await page.keyboard.press("2");
+  await expect.poll(tier).toBe(2);
+});
+
 test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, on screen after a resize", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);

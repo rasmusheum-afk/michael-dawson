@@ -5,7 +5,7 @@
 // cut along the frequencies so you hear what it would remove before any point is set.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, EQ_RANGE_DB, EQ_THRESHOLD, SWEEP_DEFAULT, SWEEP_DEPTH, SWEEP_WIDTH, qOfOctaves, setEqBands,
+  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, EQ_RANGE_DB, EQ_THRESHOLD, SWEEP_DEFAULT, SWEEP_DEPTH, SWEEP_WIDTH, countText, newBandKind, newBandQ, qOfOctaves, setEqBands,
   type BandKind, type EqBand, type EqModule, type EqPlace, type EqSweep,
 } from "@md/project";
 import type { WinProps } from "./windows.tsx";
@@ -394,8 +394,11 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
     if (hit(x, y)) return;
     if (bands.length >= EQ_MAX_BANDS) return p.onEdit("EQ add point", () => ({ ok: false, reason: `An EQ holds at most ${EQ_MAX_BANDS} points.` }));
     // The view decides what a new point becomes (chat p. 109): All a stereo point, Mid, Side,
-    // Left or Right a pair whose dot under the pointer is that image.
-    const nb: EqBand = clampBand({ kind: "peaking", freq: Math.round(fx(x)), q: 1, gainDb: yg(y), on: true, ...(view === "stereo" ? {} : { place: view }) });
+    // Left or Right a pair whose dot under the pointer is that image. Below 100 Hz it is a low
+    // shelf, above 5 kHz a high shelf, between them a bell (owner's notes, 2026-12-10).
+    const freq = Math.round(fx(x));
+    const kind = newBandKind(freq);
+    const nb: EqBand = clampBand({ kind, freq, q: newBandQ(kind), gainDb: yg(y), on: true, ...(view === "stereo" ? {} : { place: view }) });
     commit([...bands, nb], view === "stereo" ? "add point" : `add ${VIEW_NAMES[view]} pair`);
     setSel(bands.length);
   };
@@ -423,6 +426,32 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
       setDraft(null);
     }, 400);
   };
+  // While the EQ is open the number keys pick its points (owner's notes, 2026-12-10): 1 the first,
+  // 2 the second, and so on, wherever the focus is, except while typing in a field. Closed, the
+  // keys are the Deck's set tiers again.
+  const pick = useRef<(n: number) => void>(() => undefined);
+  pick.current = (n) => {
+    if (n > bands.length) {
+      p.onEdit(`EQ point ${n}`, () => ({ ok: false, reason: bands.length ? `This EQ has ${countText(bands.length, "point", "points")}: there is no point ${n}.` : "This EQ has no points yet: double-click the graph to add one." }));
+      return;
+    }
+    setSel(n - 1);
+    canvas.current?.focus();
+  };
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const d = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+      if (!d) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=true]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) pick.current(Number(d[1]) || 10);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
   // The wheel over a point changes its width and nothing else: the window never scrolls under it
   // (owner's notes, 2026-12-10). React's wheel listener is passive, so this one is the browser's own.
   const overPoint = useRef<(e: WheelEvent) => boolean>(() => false);

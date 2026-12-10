@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addChannel, addModule, dbToGain, gainToDb, History, moveModule, removeChannel, removeModule, renameChannel, setCurve, setEqBands, setFaderDb, setModuleBypass, setPan, setUtility, createProject, type Edit, type Project } from "./index.ts";
+import { addChannel, addModule, dbToGain, gainToDb, History, moveModule, newBandKind, newBandQ, SHELF_HIGH_HZ, SHELF_LOW_HZ, removeChannel, removeModule, renameChannel, setCurve, setEqBands, setFaderDb, setModuleBypass, setPan, setUtility, createProject, type Edit, type Project } from "./index.ts";
 
 function ok(e: Edit): Project {
   if (!e.ok) throw new Error(e.reason);
@@ -119,5 +119,18 @@ describe("drawing on a lane", () => {
     expect(lane?.active).toBe(0);
     const bad = setPts(p, id, lid, [{ at: 0 as never, db: 40 }]);
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe("a new EQ point's shape (owner's notes, 2026-12-10)", () => {
+  it("is a low shelf below 100 Hz, a high shelf above 5 kHz and a bell between", () => {
+    expect([10, 40, 99, 99.9].map(newBandKind)).toEqual(["lowshelf", "lowshelf", "lowshelf", "lowshelf"]);
+    expect([SHELF_LOW_HZ, 101, 1_000, SHELF_HIGH_HZ].map(newBandKind)).toEqual(["peaking", "peaking", "peaking", "peaking"]);
+    expect([5_001, 8_000, 22_000].map(newBandKind)).toEqual(["highshelf", "highshelf", "highshelf"]);
+  });
+  it("starts a shelf without overshoot and a bell at Q 1", () => {
+    expect(newBandQ("lowshelf")).toBe(0.71);
+    expect(newBandQ("highshelf")).toBe(0.71);
+    expect(newBandQ("peaking")).toBe(1);
   });
 });

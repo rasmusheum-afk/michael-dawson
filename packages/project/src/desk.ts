@@ -22,6 +22,23 @@ export const EQ_MAX_DB = 18;
 export const EQ_MAX_BANDS = 8;
 export const CURVE_MAX_NODES = 8;
 
+/** Below this a new EQ point is a low shelf, above `SHELF_HIGH_HZ` a high shelf, between them a
+ *  bell (owner's notes, 2026-12-10). */
+export const SHELF_LOW_HZ = 100;
+export const SHELF_HIGH_HZ = 5_000;
+
+/** The shape a new EQ point takes where it is put: a low shelf below 100 Hz, a high shelf above
+ *  5 kHz, a bell between (owner's notes, 2026-12-10). A point is only shaped as it is added. */
+export function newBandKind(freq: number): "lowshelf" | "highshelf" | "peaking" {
+  return freq < SHELF_LOW_HZ ? "lowshelf" : freq > SHELF_HIGH_HZ ? "highshelf" : "peaking";
+}
+
+/** The width a new point starts at: Q 1 for a bell, 0.71 (no overshoot) for a shelf, as the
+ *  Master EQ's shelves always started. */
+export function newBandQ(kind: BandKind): number {
+  return kind === "peaking" ? 1 : 0.71;
+}
+
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
 

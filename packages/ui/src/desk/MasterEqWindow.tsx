@@ -6,7 +6,7 @@
 // last master render. Every change is one named step.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, setMasterBypass, removeMasterModule, setMasterEqBands,
+  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
   type BandKind, type BandPath, type Edit, type MasterEqBand, type MasterEqModule, type Project,
 } from "@md/project";
 import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
@@ -199,8 +199,35 @@ export function MasterEqWindow(p: Props) {
       commit(next, "reset band");
       return;
     }
-    add("peaking", Math.round(Math.min(0.45 * rate, EQ_MAX_HZ, Math.max(EQ_MIN_HZ, fx(x)))), Math.round(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, yg(y))) * 10) / 10);
+    // Below 100 Hz a new band is a low shelf, above 5 kHz a high shelf (owner's notes, 2026-12-10).
+    const f = Math.round(Math.min(0.45 * rate, EQ_MAX_HZ, Math.max(EQ_MIN_HZ, fx(x))));
+    add(newBandKind(f), f, Math.round(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, yg(y))) * 10) / 10);
   };
+  // While the window is open the number keys pick its bands (owner's notes, 2026-12-10), except
+  // while typing in a field.
+  const pick = useRef<(n: number) => void>(() => undefined);
+  pick.current = (n) => {
+    if (n > bands.length) {
+      p.onEdit(`Master EQ band ${n}`, () => ({ ok: false, reason: bands.length ? `The Master EQ has ${countText(bands.length, "band", "bands")}: there is no band ${n}.` : "The Master EQ has no bands yet: double-click the graph or use + to add one." }));
+      return;
+    }
+    setSel(n - 1);
+    graph.current?.focus();
+  };
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const d = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+      if (!d) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=true]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) pick.current(Number(d[1]) || 10);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
   const keys = (e: KeyboardEvent<SVGSVGElement>) => {
     if (sel === null || !b) return;
     const fine = e.altKey ? 0.2 : 1;

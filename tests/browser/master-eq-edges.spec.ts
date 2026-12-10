@@ -303,3 +303,29 @@ test("meq: ⌥-click on the MEQ tile bypasses without opening; names for screen 
   console.log(`window glass: ${bf}`);
   await graph.screenshot({ path: "test-results/master-eq-graph.png" });
 });
+
+test("meq: a band double-clicked below 100 Hz is a low shelf and above 5 kHz a high shelf; number keys pick bands while the window is open", async ({ page }) => {
+  const { graph } = await open(page);
+  const box = (await graph.boundingBox())!;
+  const at = (f: number, db: number) => [box.x + xOf(f) * (box.width / GW), box.y + yOf(db) * (box.height / GH)] as const;
+  await page.mouse.dblclick(...at(50, 4));
+  await expect(page.getByTestId("status")).toContainText("Master EQ · add Low shelf");
+  await page.mouse.dblclick(...at(10_000, -4));
+  await expect(page.getByTestId("status")).toContainText("Master EQ · add High shelf");
+  await page.mouse.dblclick(...at(1_000, 3));
+  await expect(page.getByTestId("status")).toContainText("Master EQ · add Bell");
+  expect((await state(page)).bands.map((b) => b.kind)).toEqual(["lowshelf", "highshelf", "peaking"]);
+  const chip = (n: number) => page.getByRole("group", { name: "Bands" }).getByRole("button").nth(n - 1);
+  // 2 picks the second band, 1 the first, wherever the focus is in the window.
+  await page.keyboard.press("2");
+  await expect(chip(2)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("1");
+  await expect(chip(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(chip(2)).toHaveAttribute("aria-pressed", "false");
+  // A band that is not there is refused in words, and nothing changes.
+  const n = (await state(page)).n;
+  await page.keyboard.press("5");
+  await expect(page.getByTestId("status")).toContainText("The Master EQ has 3 bands: there is no band 5.");
+  expect((await state(page)).n).toBe(n);
+  await expect(chip(1)).toHaveAttribute("aria-pressed", "true");
+});
