@@ -1346,31 +1346,117 @@ pub unsafe extern "C" fn md_rider_analyse(in_l: *const f32, in_r: *const f32, n:
     ev.len()
 }
 
-/// PAN+'s binaural render (pp. 71–72): a mono input of `n` samples along a path of `count`
-/// points (four values each: sample, azimuth, height in degrees, distance in metres) into the two
-/// ears. Returns 1, or 0 when the arguments are not usable.
+/// PAN+'s binaural render after the owner's artifact (pp. 71–72): one input (`in_r` null, a mono
+/// channel) or two (a stereo channel's sides, two virtual speakers) of `n` samples along a path of
+/// `count` points (four values each: sample, azimuth, height in degrees, distance in metres) into
+/// the two ears, `out_n` samples each (the input's length plus `md_binaural_reach`). `params` holds
+/// the 13 settings of `binaural::Params`. Returns `MD_OK`, or why it did not run: 2 the buffers
+/// (missing, empty, or an output overlapping an input or the other output), 3 the path (no points,
+/// or a value that is not a number), 4 the settings, 5 the rate (8 to 384 kHz).
 ///
 /// # Safety
-/// `input`, `out_l` and `out_r` must point to `n` f32 samples, `path` to `4 × count` f64 values.
+/// `in_l` (and `in_r` unless null) must point to `n` f32 samples, `out_l` and `out_r` to `out_n`,
+/// `params` to 13 f64 values and `path` to `4 × count`.
 #[no_mangle]
-pub unsafe extern "C" fn md_binaural_render(input: *const f32, n: usize, rate: f64, path: *const f64, count: usize, out_l: *mut f32, out_r: *mut f32) -> u32 {
-    if input.is_null() || out_l.is_null() || out_r.is_null() || n == 0 {
-        return 0;
+pub unsafe extern "C" fn md_binaural_render(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, params: *const f64, path: *const f64, count: usize, out_l: *mut f32, out_r: *mut f32, out_n: usize) -> i32 {
+    if in_l.is_null() || out_l.is_null() || out_r.is_null() || n == 0 || out_n == 0 {
+        return 2;
     }
-    let Some(pts) = read_path(path, count) else { return 0 };
+    let outs = [(out_l as *const f32, out_n), (out_r as *const f32, out_n)];
+    let ins = [(in_l, n), (if in_r.is_null() { in_l } else { in_r }, n)];
+    if overlaps(outs[0], outs[1]) || outs.iter().any(|&o| ins.iter().any(|&i| overlaps(o, i))) {
+        return 2;
+    }
+    let Some(pts) = read_path(path, count) else { return 3 };
+    if params.is_null() {
+        return 4;
+    }
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 4 };
     if !(8_000.0..=384_000.0).contains(&rate) {
+        return 5;
+    }
+    let l = std::slice::from_raw_parts(in_l, n);
+    with_renderer(rate, |r| {
+        let (ol, or) = (std::slice::from_raw_parts_mut(out_l, out_n), std::slice::from_raw_parts_mut(out_r, out_n));
+        if in_r.is_null() {
+            r.render(&[l], &p, &pts, ol, or);
+        } else {
+            r.render(&[l, std::slice::from_raw_parts(in_r, n)], &p, &pts, ol, or);
+        }
+    });
+    MD_OK
+}
+
+/// Whether two runs of f32 samples share any memory.
+fn overlaps(a: (*const f32, usize), b: (*const f32, usize)) -> bool {
+    let (a0, b0) = (a.0 as usize as u64, b.0 as usize as u64);
+    a0 < b0 + b.1 as u64 * 4 && b0 < a0 + a.1 as u64 * 4
+}
+
+/// How many samples a binaural render runs past its input (the room's tail) at `rate` with the 13
+/// settings at `params`. 0 when they are not usable.
+///
+/// # Safety
+/// `params` must point to 13 f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn md_binaural_reach(rate: f64, params: *const f64) -> u32 {
+    if params.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
-    // The head set is read once per rate and kept.
-    RENDERER.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        if cell.as_ref().map(|(r, _)| *r) != Some(rate.to_bits()) {
-            *cell = Some((rate.to_bits(), modules::binaural::Renderer::new(rate)));
-        }
-        let r = &cell.as_ref().unwrap().1;
-        r.render(std::slice::from_raw_parts(input, n), &pts, std::slice::from_raw_parts_mut(out_l, n), std::slice::from_raw_parts_mut(out_r, n));
-    });
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 0 };
+    with_renderer(rate, |r| r.reach(&p) as u32)
+}
+
+/// What PAN+'s window reads for a place (the artifact's `shapeMeta`), into `out` (98 f64): the
+/// interaural delay in µs, the front/back difference in dB, then the ears' level difference and
+/// their mean in dB at the 48 frequencies of `md_binaural_meta_freq`. Returns 1, or 0 when the
+/// arguments are not usable.
+///
+/// # Safety
+/// `params` must point to 13 f64 values and `out` to 98.
+#[no_mangle]
+pub unsafe extern "C" fn md_binaural_meta(rate: f64, params: *const f64, az: f64, el: f64, dist: f64, out: *mut f64) -> u32 {
+    if params.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !az.is_finite() || !el.is_finite() || !dist.is_finite() {
+        return 0;
+    }
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 0 };
+    let m = with_renderer(rate, |r| r.meta(&p, modules::binaural::Place { az, el, dist }));
+    let o = std::slice::from_raw_parts_mut(out, 98);
+    o[0] = m.itd_us;
+    o[1] = m.fbc;
+    o[2..50].copy_from_slice(&m.ild);
+    o[50..98].copy_from_slice(&m.col);
     1
+}
+
+/// The `i`-th of the 48 frequencies `md_binaural_meta` reads (100 Hz to 16 kHz, even in pitch).
+#[no_mangle]
+pub extern "C" fn md_binaural_meta_freq(i: u32) -> f64 {
+    modules::binaural::meta_freq(i.min(47) as usize)
+}
+
+/// The interaural cross-correlation of two ears (the artifact's `iacc`), 1 for silence.
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples each.
+#[no_mangle]
+pub unsafe extern "C" fn md_iacc(l: *const f32, r: *const f32, n: usize, rate: f64) -> f64 {
+    if l.is_null() || r.is_null() || n == 0 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 1.0;
+    }
+    modules::binaural::iacc(std::slice::from_raw_parts(l, n), std::slice::from_raw_parts(r, n), rate)
+}
+
+/// The head sets are read once per rate and kept. The renderer is taken out while it works, so a
+/// call made meanwhile builds its own instead of finding it in use.
+fn with_renderer<T>(rate: f64, f: impl FnOnce(&modules::binaural::Renderer) -> T) -> T {
+    let r = match RENDERER.with(|cell| cell.borrow_mut().take()) {
+        Some((bits, r)) if bits == rate.to_bits() => r,
+        _ => modules::binaural::Renderer::new(rate),
+    };
+    let out = f(&r);
+    RENDERER.with(|cell| *cell.borrow_mut() = Some((rate.to_bits(), r)));
+    out
 }
 
 thread_local! {

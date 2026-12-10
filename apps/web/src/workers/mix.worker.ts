@@ -223,7 +223,7 @@ async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, Au
   const f = formatOf(p);
   const had = masterCache.get(f);
   if (had?.key === key) return had.audio;
-  const end = exportEnd(p, auxes, sources);
+  const end = exportEnd(p, auxes, sources, binaural);
   if (end <= 0) return null;
   // The chain runs over the song from its first clip, so the empty pre-roll before bar 1 does
   // not count in its readings (active %, loudness); the pre-roll stays silent.
@@ -282,7 +282,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     // The auto-gain heard is the one exported: measured over the whole song.
     ensureAutoGains(e, m.project, rides, compensation);
     const auxes = renderAllAuxes(e, m.project, sources);
-    const to = m.to ?? exportEnd(m.project, auxes, sources);
+    const to = m.to ?? exportEnd(m.project, auxes, sources, binaural);
     const master = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });

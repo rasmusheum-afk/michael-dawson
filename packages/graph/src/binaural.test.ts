@@ -2,10 +2,11 @@
 // recipe renders identical bits twice, and the gap between the stand-in and the final binaural
 // render is measured (written to docs/spec/gaps.md for the owner to accept or reject).
 import { beforeAll, describe, expect, it } from "vitest";
-import { compileEngine, Engine } from "@md/engine-wasm";
-import { setPan, addSource, addTrack, createProject, placeClip, setFormat, setPlace, type Edit, type OutFormat, type Project } from "@md/project";
+import { BINAURAL_DEFAULTS, compileEngine, Engine } from "@md/engine-wasm";
+import { setPan, addSource, addTrack, createProject, placeClip, projectLength, setFormat, setPlace, type Edit, type OutFormat, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
-import { binauralKey, renderBinaural } from "./binaural.ts";
+import { binauralKey, binauralParams, renderBinaural } from "./binaural.ts";
+import { exportEnd } from "./export.ts";
 import { binNode, ProjectGraph } from "./project-graph.ts";
 import { LiveChains } from "./chains.ts";
 
@@ -147,10 +148,11 @@ describe("PAN+ on the graph", () => {
       const lvl = (m: { l: Float32Array; r: Float32Array }) => db(power(m.l, 0, n) + power(m.r, 0, n));
       const row = { az, ildFinal: ild(fin), ildStandin: ild(sub), levelGap: lvl(sub) - lvl(fin) };
       for (const v of [row.ildFinal, row.ildStandin, row.levelGap]) expect(Number.isFinite(v), JSON.stringify(row)).toBe(true);
-      // The head-shadow stand-in (chat p. 80) stays within 1.5 dB of the final render's level
+      // The head-shadow stand-in (chat p. 80) stays within 2 dB of the final render's level
       // difference between the ears, and within 2.5 dB of its level (behind too, where both shade
-      // the top).
-      expect(Math.abs(row.ildStandin - row.ildFinal), JSON.stringify(row)).toBeLessThan(1.5);
+      // the top). The final render now holds the owner's artifact's room at its default (20 %),
+      // which the stand-in leaves out (before: within 1.5 dB of a render without a room).
+      expect(Math.abs(row.ildStandin - row.ildFinal), JSON.stringify(row)).toBeLessThan(2);
       expect(Math.abs(row.levelGap), JSON.stringify(row)).toBeLessThan(2.5);
       rows.push(`${az}°: ILD final ${row.ildFinal.toFixed(1)} dB, stand-in ${Number.isFinite(row.ildStandin) ? row.ildStandin.toFixed(1) : (row.ildStandin > 0 ? "+∞" : "−∞")} dB; stand-in level ${row.levelGap >= 0 ? "+" : ""}${row.levelGap.toFixed(1)} dB against final`);
     }
@@ -179,6 +181,67 @@ describe("PAN+ on the graph", () => {
     for (const v of lean(broad(rate, 2), new Float32Array(rate * 2))) expect(v).toBeGreaterThan(3);
     // Both sides alike: the pair sits ahead, balanced.
     for (const v of lean(broad(rate, 2), broad(rate, 2))) expect(Math.abs(v)).toBeLessThan(0.5);
+  });
+
+  // The review found the export cut at the song's end, so the room's tail was lost.
+  it("runs the Binaural export on past the song by the room's tail", () => {
+    const rate = 48_000;
+    const { p, strip, sources } = setup(rate, "binaural", 30);
+    const bin = new Map([[strip, renderBinaural(engine, p, p.tracks[0]!, sources)]]);
+    const song = projectLength(p);
+    const reach = engine.binauralReach(rate, binauralParams(p, p.tracks[0]!));
+    expect(bin.get(strip)!.l.length).toBe(song + reach);
+    expect(exportEnd(p, new Map(), sources, bin)).toBe(song + reach);
+    expect(exportEnd(ok(setFormat(p, "stereo")), new Map(), sources, bin)).toBe(song);
+    // What follows the song is the room ringing on.
+    const after = renderMix(engine, p, sources, song, reach, { binaural: bin });
+    expect(power(after.l, 0, 4800) + power(after.r, 0, 4800)).toBeGreaterThan(1e-9);
+  });
+
+  // The review found each channel's room seeded by its place in the list (the artifact's 11 + i),
+  // so a channel and its copy rendered different tails and the null test could not cancel them.
+  it("gives every channel the one room, so a channel and its copy render the same", () => {
+    const rate = 48_000;
+    const { p: p0, strip, sources } = setup(rate, "binaural", 30);
+    const src = [...sources.keys()][0]!;
+    const t = addTrack(p0, "Copy");
+    let p = ok(t);
+    const copy = t.ok ? t.id! : "";
+    p = ok(placeClip(p, copy, src, 0));
+    p = ok(setPan(p, copy, 30 / 90));
+    expect(binauralParams(p, p.tracks[1]!)).toEqual(binauralParams(p, p.tracks[0]!));
+    const a = renderBinaural(engine, p, p.tracks[0]!, sources);
+    const b = renderBinaural(engine, p, p.tracks[1]!, sources);
+    expect(engine.hash(b.l)).toBe(engine.hash(a.l));
+    expect(engine.hash(b.r)).toBe(engine.hash(a.r));
+    expect(strip).not.toBe(copy);
+  });
+
+  // The review asked for every refusal to say why and to change nothing.
+  it("refuses what it cannot render in plain words, and writes nothing", () => {
+    const rate = 48_000;
+    const x = engine.load(new Float32Array(480).fill(0.1));
+    const n = 480 + engine.binauralReach(rate, BINAURAL_DEFAULTS);
+    const ol = engine.alloc(n);
+    const or = engine.alloc(n);
+    try {
+      engine.write(ol, new Float32Array(n).fill(0.5));
+      engine.write(or, new Float32Array(n).fill(0.5));
+      const at = [{ at: 0, az: 30, el: 0, dist: 1.2 }];
+      expect(() => engine.binauralRender([x], rate, BINAURAL_DEFAULTS, at, ol, ol)).toThrow("The binaural render needs its input and two separate outputs.");
+      expect(() => engine.binauralRender([x], rate, BINAURAL_DEFAULTS, at, x, or)).toThrow("The binaural render needs its input and two separate outputs.");
+      expect(() => engine.binauralRender([x], rate, BINAURAL_DEFAULTS, [{ at: 0, az: Number.NaN, el: 0, dist: 1.2 }], ol, or)).toThrow("The binaural render cannot follow that path: a place is missing or not a number.");
+      expect(() => engine.binauralRender([x], rate, { ...BINAURAL_DEFAULTS, room: Number.NaN }, at, ol, or)).toThrow("The binaural render cannot use those PAN+ settings.");
+      expect(() => engine.binauralRender([x], 4_000, BINAURAL_DEFAULTS, at, ol, or)).toThrow("The binaural render runs at 8 to 384 kHz.");
+      expect(() => engine.binauralReach(4_000, BINAURAL_DEFAULTS)).toThrow("The binaural render cannot work out its room's tail at that rate with those settings.");
+      expect(engine.read(ol).every((v) => v === 0.5) && engine.read(or).every((v) => v === 0.5)).toBe(true);
+      engine.binauralRender([x], rate, BINAURAL_DEFAULTS, at, ol, or);
+      expect(engine.read(or).some((v) => v !== 0.5)).toBe(true);
+    } finally {
+      engine.free(x);
+      engine.free(ol);
+      engine.free(or);
+    }
   });
 
   it("passes from the stand-in into the render, and back, over 20 ms", () => {

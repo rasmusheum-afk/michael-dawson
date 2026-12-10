@@ -103,7 +103,11 @@ interface Exports {
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, curves: number, curveLen: number, track: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
-  md_binaural_render(input: number, n: number, rate: number, path: number, count: number, outL: number, outR: number): number;
+  md_binaural_render(inL: number, inR: number, n: number, rate: number, params: number, path: number, count: number, outL: number, outR: number, outN: number): number;
+  md_binaural_reach(rate: number, params: number): number;
+  md_binaural_meta(rate: number, params: number, az: number, el: number, dist: number, out: number): number;
+  md_binaural_meta_freq(i: number): number;
+  md_iacc(l: number, r: number, n: number, rate: number): number;
   md_standin_new(rate: number): number;
   md_standin_free(s: number): void;
   md_standin_reset(s: number): void;
@@ -146,6 +150,61 @@ export interface FollowResult {
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
 export type ChainHandle = number & { readonly __chain: true };
 export type StandinHandle = number & { readonly __standin: true };
+
+/** PAN+'s binaural settings for one channel (the owner's artifact's dials). */
+export interface BinauralParams {
+  /** Time cue, 0 to 1.5. */
+  readonly itd: number;
+  /** Level cue, 0 to 1.5. */
+  readonly ild: number;
+  /** Head width, 0.8 to 1.25. */
+  readonly head: number;
+  /** Pinna size, 0.8 to 1.25. */
+  readonly pinna: number;
+  /** Front/back, 0 to 2. */
+  readonly fb: number;
+  /** Colour: frontal (0) to diffuse field (1). */
+  readonly colour: number;
+  /** Room, 0 to 1 (off at 1 % and below). */
+  readonly room: number;
+  /** Room size, 0 to 1 (4 to 14 m wide). */
+  readonly roomSize: number;
+  /** Bass anchor in Hz, 40 to 400; off at 41 and below. */
+  readonly anchor: number;
+  /** Distance cues: air, the near-field cue and the direct sound's distance. */
+  readonly cues: boolean;
+  /** The sphere head in place of the measured KEMAR head. */
+  readonly sphere: boolean;
+  /** A stereo channel's two virtual speakers, this many degrees apart (0 to 120). */
+  readonly spread: number;
+  /** The room tail's seed. */
+  readonly seed: number;
+}
+
+/** The artifact's defaults for a channel. */
+export const BINAURAL_DEFAULTS: BinauralParams = { itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, spread: 60, seed: 11 };
+
+const BINAURAL_PARAMS = 13;
+
+/** Why a binaural render did not run, by the engine's code. */
+const BINAURAL_REFUSALS: Readonly<Record<number, string>> = {
+  2: "The binaural render needs its input and two separate outputs.",
+  3: "The binaural render cannot follow that path: a place is missing or not a number.",
+  4: "The binaural render cannot use those PAN+ settings.",
+  5: "The binaural render runs at 8 to 384 kHz.",
+};
+
+function binauralValues(p: BinauralParams): number[] {
+  return [p.itd, p.ild, p.head, p.pinna, p.fb, p.colour, p.room, p.roomSize, p.anchor, p.cues ? 1 : 0, p.sphere ? 1 : 0, p.spread, p.seed];
+}
+
+/** What PAN+'s window reads for a place. */
+export interface BinauralMeta {
+  readonly itdUs: number;
+  readonly fbc: number;
+  readonly ild: readonly number[];
+  readonly col: readonly number[];
+}
 
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
@@ -1364,19 +1423,71 @@ export class Engine {
     }
   }
 
-  /** PAN+'s binaural render (pp. 71–72): a mono input along a path of places into two ears. */
-  binauralRender(input: EngineBuffer, rate: number, path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[], outL: EngineBuffer, outR: EngineBuffer): void {
+  /** PAN+'s binaural render after the owner's artifact (pp. 71–72): one input (a mono channel) or
+   *  two (a stereo channel's sides, as two virtual speakers `spread` apart) along a path of places
+   *  into the two ears. Each output holds the input's length plus `binauralReach`. */
+  binauralRender(inputs: readonly EngineBuffer[], rate: number, params: BinauralParams, path: readonly { readonly at: number; readonly az: number; readonly el: number; readonly dist: number }[], outL: EngineBuffer, outR: EngineBuffer): void {
     const x = this.#x;
     const count = path.length;
+    const [l, r] = inputs;
+    if (!l || inputs.length > 2) throw new RangeError("A binaural render takes one or two inputs.");
     if (count === 0) throw new RangeError("A binaural render needs a place.");
+    const n = r ? Math.min(l.length, r.length) : l.length;
     const pp = x.md_alloc_f64(count * 4);
+    const pv = x.md_alloc_f64(BINAURAL_PARAMS);
     try {
       const v = new Float64Array(x.memory.buffer, pp, count * 4);
       path.forEach((q, i) => v.set([q.at, q.az, q.el, q.dist], i * 4));
-      if (!x.md_binaural_render(input.ptr, input.length, rate, pp, count, outL.ptr, outR.ptr)) throw new RangeError("The binaural render could not run with those places.");
+      new Float64Array(x.memory.buffer, pv, BINAURAL_PARAMS).set(binauralValues(params));
+      const code = x.md_binaural_render(l.ptr, r ? r.ptr : 0, n, rate, pv, pp, count, outL.ptr, outR.ptr, Math.min(outL.length, outR.length));
+      if (code !== 0) throw new RangeError(BINAURAL_REFUSALS[code] ?? "The binaural render could not run.");
     } finally {
       x.md_free_f64(pp, count * 4);
+      x.md_free_f64(pv, BINAURAL_PARAMS);
     }
+  }
+
+  /** How many samples a binaural render runs past its input (the room's tail). */
+  binauralReach(rate: number, params: BinauralParams): number {
+    const x = this.#x;
+    const pv = x.md_alloc_f64(BINAURAL_PARAMS);
+    try {
+      new Float64Array(x.memory.buffer, pv, BINAURAL_PARAMS).set(binauralValues(params));
+      const reach = x.md_binaural_reach(rate, pv);
+      if (reach === 0) throw new RangeError("The binaural render cannot work out its room's tail at that rate with those settings.");
+      return reach;
+    } finally {
+      x.md_free_f64(pv, BINAURAL_PARAMS);
+    }
+  }
+
+  /** What PAN+'s window reads for a place (the artifact's `shapeMeta`): the interaural delay in
+   *  µs, the front/back difference in dB, and the ears' level difference (left minus right) and
+   *  mean in dB at the 48 frequencies of `binauralMetaFreqs`. */
+  binauralMeta(rate: number, params: BinauralParams, place: { readonly az: number; readonly el: number; readonly dist: number }): BinauralMeta {
+    const x = this.#x;
+    const pv = x.md_alloc_f64(BINAURAL_PARAMS);
+    const po = x.md_alloc_f64(98);
+    try {
+      new Float64Array(x.memory.buffer, pv, BINAURAL_PARAMS).set(binauralValues(params));
+      if (!x.md_binaural_meta(rate, pv, place.az, place.el, place.dist, po)) throw new RangeError("PAN+ cannot read that place.");
+      const o = new Float64Array(x.memory.buffer, po, 98);
+      return { itdUs: o[0]!, fbc: o[1]!, ild: Array.from(o.subarray(2, 50)), col: Array.from(o.subarray(50, 98)) };
+    } finally {
+      x.md_free_f64(pv, BINAURAL_PARAMS);
+      x.md_free_f64(po, 98);
+    }
+  }
+
+  /** The 48 frequencies `binauralMeta` reads, 100 Hz to 16 kHz, even in pitch. */
+  binauralMetaFreqs(): number[] {
+    return Array.from({ length: 48 }, (_, i) => this.#x.md_binaural_meta_freq(i));
+  }
+
+  /** The interaural cross-correlation of two ears below about 6 kHz (the artifact's `iacc`): 1
+   *  for one sound in both, towards 0 for unrelated ones. */
+  iacc(l: EngineBuffer, r: EngineBuffer, rate: number): number {
+    return this.#x.md_iacc(l.ptr, r.ptr, Math.min(l.length, r.length), rate);
   }
 
   /** The binaural stand-in's state for one channel (its delay line and head-shadow filters). */

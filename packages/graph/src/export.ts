@@ -4,7 +4,7 @@
 import type { BinauralAudio } from "./binaural.ts";
 import type { SendSolution } from "@md/project";
 import type { Engine } from "@md/engine-wasm";
-import { projectLength, type LanePoint, type Project } from "@md/project";
+import { formatOf, projectLength, type LanePoint, type Project } from "@md/project";
 import { renderAux, type AuxAudio } from "./aux.ts";
 import { LiveChains } from "./chains.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
@@ -12,10 +12,12 @@ import { fxEnd } from "./clipfx.ts";
 
 export const EXPORT_CHUNK_MS = 500;
 
-/** The whole project: every clip, every processed clip's tail and every aux's tail. */
-export function exportEnd(project: Project, auxes: ReadonlyMap<string, AuxAudio>, sources: ReadonlyMap<string, SourceAudio> = new Map()): number {
+/** The whole project: every clip, every processed clip's tail and every aux's tail; in the
+ *  Binaural format, every channel's render with its room's tail. */
+export function exportEnd(project: Project, auxes: ReadonlyMap<string, AuxAudio>, sources: ReadonlyMap<string, SourceAudio> = new Map(), binaural?: ReadonlyMap<string, BinauralAudio>): number {
   let end = fxEnd(project, sources);
   for (const a of auxes.values()) end = a.l.length > end ? a.l.length : end;
+  if (binaural && formatOf(project) === "binaural") for (const b of binaural.values()) end = b.l.length > end ? b.l.length : end;
   return end;
 }
 

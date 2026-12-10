@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound after its artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -209,10 +209,22 @@ Read at the start of every session; update at the end. Keep it short.
   in the artifacts. Cargo 37 + 2 + 142, unit 548 and the Bloom, Compressor, Smart-rider, Noise,
   effects, Guide and accessibility browser tests pass. Reviewed by dsp-reviewer and
   browser-verifier; their fixes are in, the rest is in gaps.md ("Bloom after the Loom B artifact").
+- Owner's revision list of 2026-12-10 (part two): PAN+'s sound rebuilt after the owner's PAN+
+  artifact, step one of three. The artifact's binaural render (KEMAR or sphere head, the ear and
+  head settings, the room's 24 image sources and seeded tail, stereo channels as two speakers
+  Spread apart, the bass anchor) is ported from its code and matches it sample by sample to
+  −130 dB, run beside it in a test. Distance keeps the level of 1.2 m; every channel shares the
+  project's one room (seed 11), so the null test cancels in Binaural; every rate from 8 to 384
+  kHz works; moving sources follow their path with the room moving smoothly, and a stretch where
+  one stands still renders as a still source; the Binaural export runs on by the room's tail; a
+  render that cannot run says why. Cargo 37 + 2 + 151, unit 559 and the null-test and PAN+ browser tests pass. Reviewed twice by
+  dsp-reviewer; their fixes are in, the rest is in gaps.md ("PAN+ after the PAN+ artifact, the
+  sound"). The mix per format and the window are next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: every other FX against its artifact (the new PAN+
-  first), in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: PAN+'s mix per format and its window after the
+  artifact (steps two and three), then every other FX against its artifact, in processing and
+  interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -253,11 +265,12 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
-  renders have no block clicks and no distance gain, and tape starts and stops bend exponentially.
+  renders have no block clicks and no distance gain and are now the PAN+ artifact's (with its
+  room), and tape starts and stops bend exponentially.
   Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
   saved before format 26. Bloom's covers both too: Loom B's strings for a new Bloom, the earlier
   resonator for one saved before format 29.
