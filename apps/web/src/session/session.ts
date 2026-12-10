@@ -1928,8 +1928,22 @@ export class Session {
   }
 
   setView(next: DeckView): void {
+    const before = this.view;
     this.view = next.pps === -1 ? { ...next, pps: fitPps(this.project.rate, projectLength(this.project), this.width) } : next;
+    if (this.fxHost && (before.selectedClips !== this.view.selectedClips || before.area !== this.view.area)) this.#followFx();
     this.#changed();
+  }
+
+  /** The FX card follows the selection (owner's notes, 2026-12-10: Polarity went to the original
+   *  clip rather than the selected copy): a newly selected clip, take or set takes the card over;
+   *  an empty selection, an area or several loose clips close it (F makes them a set). While an
+   *  effect is being tried, the card stays with it until Render or Discard. */
+  #followFx(): void {
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    if (h && h.modules.length > 0) return;
+    const host = this.view.area ? null : this.#chipHost();
+    if (host === this.fxHost) return;
+    this.openFx(host && hostOf(this.project, host) ? host : null);
   }
 
   /** One named step. A refusal changes nothing and says why. */

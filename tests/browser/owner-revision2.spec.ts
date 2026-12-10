@@ -292,3 +292,46 @@ test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, o
   await page.setViewportSize({ width: 900, height: 640 });
   await expect.poll(async () => (await comp.boundingBox())!.x).toBeLessThanOrEqual(900 - 80);
 });
+
+test("Ø Polarity goes to the selected copy, not the original: the FX card follows the selection", async ({ page }) => {
+  await page.getByTestId("import-input").setInputFiles([{ name: "Kick.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Kick");
+  type K = { id: string; source: string; start: number; length: number };
+  type T = { mdSession: { project: { rate: number; tracks: { clips: K[]; takes: K[] }[] }; view: { t0: number; pps: number; selectedClips: string[] }; fxHost: string | null } };
+  const st = () => page.evaluate(() => { const s = (window as unknown as T).mdSession; const t = s.project.tracks[0]!; return { clips: t.clips.map((c) => ({ ...c })), takes: t.takes.map((k) => ({ ...k })), sel: s.view.selectedClips, host: s.fxHost, rate: s.project.rate, t0: s.view.t0, pps: s.view.pps }; });
+  const canvas = page.getByTestId("deck-canvas");
+  const x = async (t: number) => { const s = await st(); return ((t - s.t0) / s.rate) * s.pps; };
+  const s0 = await st();
+  const orig = s0.clips[0]!;
+  // Select the clip, ⌘D: a copy right after it.
+  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 58 + 14 } });
+  await page.keyboard.press("ControlOrMeta+KeyD");
+  await expect.poll(async () => (await st()).takes.length).toBe(1);
+  const copy = (await st()).takes[0]!;
+  expect(copy.start).toBe(orig.start + orig.length);
+  // 0 fits the session, so both are on screen.
+  await page.keyboard.press("0");
+  // F on the original opens its card; clicking the copy moves the card to the copy.
+  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 58 + 14 } });
+  await page.keyboard.press("f");
+  await expect(page.getByTestId("fx-card")).toBeVisible();
+  expect((await st()).host).toBe(orig.id);
+  await canvas.click({ position: { x: await x(copy.start + copy.length * 0.5), y: 58 + 14 } });
+  await expect.poll(async () => (await st()).host).toBe(copy.id);
+  await page.getByTestId("fx-add-polarity").click();
+  await expect(page.getByTestId("status")).toContainText("Rendered", { timeout: 20_000 });
+  const s1 = await st();
+  // The original clip still plays its own file; the copy's stretch plays the new render.
+  expect(s1.clips.map((c) => [c.id, c.source, c.start, c.length])).toEqual([[orig.id, orig.source, orig.start, orig.length]]);
+  const over = s1.takes.filter((k) => k.start < orig.start + orig.length && k.start + k.length > orig.start);
+  expect(over).toEqual([]);
+  const rendered = s1.takes.filter((k) => k.source !== orig.source);
+  expect(rendered.map((k) => [k.start, k.length])).toEqual([[copy.start, copy.length]]);
+  // After Render the card is closed; F opens it on the new clip, and clicking empty space before
+  // the clips closes it again.
+  await expect(page.getByTestId("fx-card")).toHaveCount(0);
+  await page.keyboard.press("f");
+  await expect(page.getByTestId("fx-card")).toBeVisible();
+  await canvas.click({ position: { x: await x(orig.start - s1.rate), y: 58 + 14 } });
+  await expect(page.getByTestId("fx-card")).toHaveCount(0);
+});
