@@ -4,7 +4,7 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { KEYS } from "@md/features";
-import { anyClip, barOfBeat, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
+import { anyClip, barAndBeat, barName, barOfBeat, DEFAULT_FADE_MS, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
 import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
@@ -53,14 +53,19 @@ export interface DeckProps {
   /** Sync by tapping (p. 28): which pass is playing and the taps so far. */
   readonly tapping?: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null;
   onTapping?(action: "virtual" | "cancel"): void;
-  /** A refused magic crossfade's area, outlined in red for half a second (p. 29). */
-  readonly shake?: { readonly row: number; readonly from: number; readonly to: number; readonly dx?: number } | null;
-  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
-  readonly sparkle?: { readonly row: number; readonly from: number; readonly to: number } | null;
-  /** The magic crossfade whose steps card is open, and the last refusal to mention on it. */
+  /** A refused magic crossfade's area, shaken in red for half a second (p. 29). */
+  readonly shake?: Flash | null;
+  /** A new magic crossfade's area, glittering for 1.5 s (p. 30). */
+  readonly sparkle?: Flash | null;
+  /** The magic crossfade whose steps card is open, and the last refusal to mention on it. The
+   *  card opens under the strip while that clip is the selection (p. 22). */
   readonly magicCard?: Clip | null;
   readonly magicNote?: string | null;
-  /** A switch or the cap changed on the steps card; null closes it (p. 30). */
+  /** "How should they meet?" (Clip Desk artifact): two overlapping clips after a trim or a
+   *  crossfade drag, offered until anything else changes. */
+  readonly seam?: Seam | null;
+  /** A trim or a crossfade drag was released: the room offers the seam chip if clips now overlap. */
+  onSeam?(clip: string, other: string | null, by: "trim" | "crossfade"): void;
   /** Processed clips whose cache is out of date (drawn hatched). */
   readonly fxStale?: ReadonlySet<string>;
   /** A floating card over the canvas (the Effects card). */
@@ -85,6 +90,26 @@ function TapStrip(props: DeckProps) {
 }
 
 export type GridAction = "follow" | "follow-selected" | "doubt" | "reset" | "click";
+/** The sparkle or the shake: the area, and when it started (ms on the page's clock) and for how
+ *  long it plays. The Deck draws it frame by frame. */
+export interface Flash {
+  readonly row: number;
+  readonly from: number;
+  readonly to: number;
+  readonly at: number;
+  readonly dur: number;
+}
+
+/** The seam chip's two clips (left ends inside right), which one a trim dragged, and the project
+ *  it was offered for: any change since hides it. */
+export interface Seam {
+  readonly row: number;
+  readonly left: string;
+  readonly right: string;
+  readonly dragged: string | null;
+  readonly project: Project;
+}
+
 export type GridEdit = { readonly bpm?: number; readonly meter?: { readonly beats: number; readonly unit: number }; readonly key?: string | null; readonly swing?: number; readonly barOne?: boolean };
 
 /** One number typed into the grid's readout: committed on Return or when focus leaves. */
@@ -170,7 +195,7 @@ const STRIP_H = 26;
 
 /** The context strip: a small glass bar centred on the selection, 4 px above its top row, or just
  *  under it when the tempo lane would be covered; hidden during a drag (p. 22). */
-function Strip(props: DeckProps & { width: number }) {
+function Strip(props: DeckProps & { width: number; height: number }) {
   const { project: p, view: v } = props;
   const stripRef = useRef<HTMLDivElement>(null);
   const [stripW, setStripW] = useState(0);
@@ -180,32 +205,81 @@ function Strip(props: DeckProps & { width: number }) {
   });
   const armedRow = props.recArmed ? p.tracks.findIndex((t) => t.id === props.recArmed) : -1;
   const t = ctxTarget(p, v);
-  const chips = ctxChips(t, p, v, armedRow >= 0 ? armedRow : null);
+  // The steps card belongs to the one selected magic crossfade (p. 22).
+  const steps = props.magicCard?.magic && props.onMagicStep && t.kind === "clips" && t.ids.length === 1 && t.ids[0] === props.magicCard.id ? props.magicCard : null;
+  const chips = ctxChips(t, p, v, armedRow >= 0 ? armedRow : null, { stepsOpen: !!steps });
   const naming = props.naming ?? null;
-  if (t.kind === "none" || (chips.length === 0 && !naming)) return null;
-  const rows = t.kind === "clips" ? t.rows : t.kind === "take" ? [t.row] : [t.first, t.last];
+  // The seam chip replaces the strip while it is offered (Clip Desk artifact).
+  const seam = props.seam && props.seam.project === p && !naming ? seamOf(p, props.seam) : null;
+  if (!seam && (t.kind === "none" || (chips.length === 0 && !naming))) return null;
+  const rows = seam ? [seam.row] : t.kind === "clips" ? t.rows : t.kind === "take" ? [t.row] : t.kind === "area" ? [t.first, t.last] : [];
   const top = Math.min(...rows);
   const bottom = Math.max(...rows);
   let y = rowY(p, v, top) - 4 - STRIP_H;
   if (y < TOP_H) y = rowY(p, v, bottom) + rowH(p, v, bottom) + 4;
-  const mid = (xOf(p, v, t.from) + xOf(p, v, t.to)) / 2;
+  const mid = seam ? xOf(p, v, seam.mid) : t.kind === "none" ? 0 : (xOf(p, v, t.from) + xOf(p, v, t.to)) / 2;
   // Kept whole inside the canvas: its centre stays half its width from either side.
   const half = stripW / 2 + 4;
   const x = props.width > 2 * half ? Math.max(half, Math.min(props.width - half, mid)) : props.width / 2;
-  return (
-    <div ref={stripRef} className="md-glass md-ctx" role="toolbar" aria-label="Context strip" data-testid="context-strip" data-guide="context-strip" style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
-      {naming ? (
-        <NameField key={naming.id} name={naming.name} onName={(n) => props.onName?.(n)} />
-      ) : (
-        chips.map(([id, label, key, tip]) => (
-          <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${id === "rename" ? `Rename set ${label.replace(/^✎ /, "")}` : label}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} onClick={(e) => props.onChip?.(id, { shift: e.shiftKey, alt: e.altKey })}>
-            {label}
-            {key && <span style={{ color: "var(--md-text-3)", marginLeft: 5 }}>{key}</span>}
-          </button>
-        ))
-      )}
-    </div>
+  const chip = (id: string, label: ReactNode, key: string, tip: string, aria: string, pressed?: boolean) => (
+    <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${aria}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} aria-pressed={pressed} onClick={(e) => props.onChip?.(id, { shift: e.shiftKey, alt: e.altKey })}>
+      {label}
+      {key && <span style={{ color: "var(--md-text-3)", marginLeft: 5 }}>{key}</span>}
+    </button>
   );
+  const stepsAt = steps ? props.magicCard! : null;
+  return (
+    <>
+      <div ref={stripRef} className="md-glass md-ctx" role="toolbar" aria-label={seam ? "How should they meet?" : "Context strip"} data-testid="context-strip" data-guide={seam ? "seam-chip" : "context-strip"} style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
+        {seam ? (
+          <>
+            <span style={{ color: "var(--md-text-2)", fontSize: 11.5, margin: "0 2px" }}>How should they meet?</span>
+            {chip("seam-edge", "Edge to edge", "", "The two clips just touch: the overlap goes, and the clip you dragged keeps its new edge.", "Edge to edge", seam.overlap <= seam.micro)}
+            {chip("seam-crossfade", `Crossfade ${seam.ms} ms`, "", "Keeps the crossfade. Drag across the seam (bottom of the clips) to change its length.", `Crossfade ${seam.ms} ms`, seam.overlap > seam.micro)}
+            {chip("seam-magic", "✦ Magic", "⌥X", "Joins the two takes over the overlap and 0.35 s either side: matches pitch and phase, then blends them.", "Magic crossfade")}
+          </>
+        ) : naming ? (
+          <NameField key={naming.id} name={naming.name} onName={(n) => props.onName?.(n)} />
+        ) : (
+          chips.map(([id, label, key, tip]) => chip(id, label, key, tip, id === "rename" ? `Rename set ${label.replace(/^✎ /, "")}` : label, id === "how" ? !!steps : undefined))
+        )}
+      </div>
+      {stepsAt && !seam && (
+        <MagicCard
+          clip={stepsAt}
+          rate={p.rate}
+          where={magicWhere(p, stepsAt)}
+          note={props.magicNote ?? null}
+          x={x}
+          top={y + STRIP_H + 4}
+          width={props.width}
+          height={props.height}
+          onStep={props.onMagicStep!}
+        />
+      )}
+    </>
+  );
+}
+
+/** The seam chip's numbers: where the overlap's middle is, how long it is, and the micro-fade it
+ *  must be longer than to count as a crossfade. Null when its clips are gone. */
+function seamOf(p: Project, s: Seam): { row: number; mid: number; overlap: number; ms: number; micro: number } | null {
+  const a = p.tracks[s.row]?.clips.find((c) => c.id === s.left);
+  const b = p.tracks[s.row]?.clips.find((c) => c.id === s.right);
+  if (!a || !b) return null;
+  const overlap = clipEnd(a) - b.start;
+  return { row: s.row, mid: Math.round((clipEnd(a) + b.start) / 2), overlap, ms: Math.round((overlap / p.rate) * 1000), micro: Math.round((DEFAULT_FADE_MS / 1000) * p.rate) };
+}
+
+/** "Strings, 2.1 → 2.3+ (0.70 s)": the channel and the area of a magic crossfade. */
+function magicWhere(p: Project, c: Clip): string {
+  const r = c.magic!;
+  const track = p.tracks.find((t) => t.clips.some((x) => x.id === c.id))?.name ?? "";
+  const at = (t: number) => {
+    const { bar, beat, past } = barAndBeat(p, t);
+    return `${barName(bar)}.${beat}${past ? "+" : ""}`;
+  };
+  return `${track}, ${at(r.from)} → ${at(r.to)} (${((r.to - r.from) / p.rate).toFixed(2)} s)`;
 }
 
 /** The set's name field: the suggestion is selected; Return accepts, Esc keeps the suggestion,
@@ -333,6 +407,21 @@ export function Deck(props: DeckProps) {
     return () => c.removeEventListener("wheel", onWheel);
   }, []);
 
+  // The sparkle and the shake play frame by frame for their length, then stop (p. 16: the canvas
+  // redraws while animating).
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    const live = [props.sparkle, props.shake].filter((a): a is Flash => !!a);
+    if (live.length === 0) return;
+    let raf = 0;
+    const tick = () => {
+      setFrame((f) => f + 1);
+      if (live.some((a) => performance.now() - a.at < a.dur)) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [props.sparkle, props.shake]);
+
   // Redraw only when something it shows changed (p. 16).
   useEffect(() => {
     const c = canvas.current;
@@ -342,8 +431,11 @@ export function Deck(props: DeckProps) {
     c.height = Math.round(size.h * dpr);
     const g = c.getContext("2d");
     if (!g) return;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: props.shake ?? null, sparkle: props.sparkle ?? null, ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale]);
+    const now = performance.now();
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const flash = (a: Flash | null | undefined) => (a && now - a.at < a.dur ? { row: a.row, from: a.from, to: a.to, u: (now - a.at) / a.dur, still } : null);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, frame]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();
@@ -518,6 +610,9 @@ export function Deck(props: DeckProps) {
     if (d.moved && d.edit) {
       const refusal = props.onEdit(d.label, d.edit, d.select);
       if (refusal) props.onSay(refusal, true);
+      // Overlapping clips are asked how they should meet (Clip Desk artifact, the seam chip).
+      else if (d.zone.kind === "trim") props.onSeam?.(d.zone.clip, null, "trim");
+      else if (d.zone.kind === "xfade") props.onSeam?.(d.zone.left, d.zone.right, "crossfade");
       // After a highlight is moved or copied it is gone, as in the demo; the pieces are selected.
       else if (d.zone.kind === "area-grab") props.onView({ ...view, area: null, selectedClips: [...(d.select ?? [])] });
     } else if (d.moved && draftView && d.zone.kind === "select" && e.shiftKey && draftView.area) {
@@ -679,12 +774,11 @@ export function Deck(props: DeckProps) {
               }
             }}
           />
-          {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} />}
+          {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} height={size.h} />}
           {props.onGridEdit && !props.tapping && <GridInfo {...props} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
           {props.tapping && <TapStrip {...props} />}
           {props.overlay}
-          {props.magicCard?.magic && props.onMagicStep && <MagicCard clip={props.magicCard} rate={project.rate} note={props.magicNote ?? null} onStep={props.onMagicStep} />}
         </div>
       </div>
       {chordLane && (

@@ -196,28 +196,41 @@ export function restyleMagic(p: Project, clipId: string, change: Partial<Pick<Ma
   return done(bump(replaceTrack(p, f.ti, { ...f.track, clips })));
 }
 
-/** The toast after a magic crossfade (p. 30). */
+/** "−3.3": a signed figure with a true minus sign, as the artifact shows the phase slide. */
+function signed(v: number, digits: number): string {
+  const t = Math.abs(v).toFixed(digits);
+  return v < 0 && Number(t) !== 0 ? `−${t}` : t;
+}
+
+/** "16.0 cents sharp against it": how the second take sits against the first. */
+function against(cents: number): string {
+  return Math.abs(cents) < 0.5 ? "in tune with the first" : `${Math.abs(cents).toFixed(1)} cents ${cents > 0 ? "sharp" : "flat"} against it`;
+}
+
+/** The toast after a magic crossfade (p. 30), in the Clip Desk artifact's words: the shared note,
+ *  how far the pitch glides over how long, and the phase slide (signed). */
 export function magicSummary(rate: number, r: MagicRecipe): string {
-  const glide = r.steps.pitch ? `pitch glides ${Math.abs(r.cents).toFixed(1)} cents over ${Math.round(((r.to - r.from) / rate) * 1000)} ms` : "pitch left as it is";
-  const phase = r.steps.phase ? `phase ${(Math.abs(r.shift / rate) * 1000).toFixed(1)} ms` : "phase left as it is";
+  const span = Math.round(((r.to - r.from) / rate) * 1000);
+  const glide = r.steps.pitch ? `pitch glides ${Math.abs(r.cents) < 0.5 ? "0" : Math.abs(r.cents).toFixed(1)} cents over ${span} ms` : "pitch left as it is";
+  const phase = r.steps.phase ? `phase ${signed((r.shift / rate) * 1000, 1)} ms` : "phase left as it is";
   return `shared note ${r.note}, ${glide}, ${phase}`;
 }
 
-/** The steps card's three lines (p. 30): what each step did, in this join's numbers. */
-export function magicSteps(rate: number, r: MagicRecipe): { readonly pitch: string; readonly phase: string; readonly blend: string; readonly hitCap: boolean } {
+/** The steps card (p. 30, "✦ How it worked"), in the Clip Desk artifact's words: what each step
+ *  did, in this join's numbers. A step switched off says plainly what is left out. */
+export function magicSteps(rate: number, r: MagicRecipe): { readonly pitch: string; readonly shared: string; readonly phase: string; readonly blend: string; readonly hitCap: boolean } {
   const span = Math.round(((r.to - r.from) / rate) * 1000);
-  const cents = Math.abs(r.cents).toFixed(1);
-  const shiftMs = (Math.abs(r.shift / rate) * 1000).toFixed(1);
   const hitCap = r.steps.phase && r.capMs > 0 && Math.abs(r.shift) >= ms(rate, r.capMs);
   return {
     pitch: r.steps.pitch
-      ? `The takes were ${cents} cents apart on ${r.note}; their pitch glides together over ${span} ms.`
-      : `Off: each take keeps its own pitch, ${cents} cents apart on ${r.note}.`,
+      ? `The second take is ${against(r.cents)}. Over the ${span} ms overlap both takes are played a hair faster or slower along one smooth S-curve: the first starts untouched and glides onto the second's pitch, the second starts on the first's pitch and glides to untouched. At every moment they are on the same pitch, so nothing beats and nothing jumps. Resampling bends every partial together and adds no sound of its own.`
+      : `Off: each take keeps its own pitch through the overlap; the second is ${against(r.cents).replace("against it", "against the first")}.`,
+    shared: `Shared notes: ${r.notesA || "—"} → ${r.notesB || "—"}`,
     phase: r.steps.phase
-      ? `The second take was moved ${shiftMs} ms so the waves line up (coherence ${r.coherence.toFixed(2)}).${hitCap ? " It hit the cap." : ""}`
-      : "Off: the second take is not moved.",
+      ? `Second take slid ${signed((r.shift / rate) * 1000, 2)} ms so the waves of the two takes line up and add instead of cancelling.`
+      : "Off: the second take is not slid, so its waves meet the first's wherever they fall.",
     blend: r.steps.blend
-      ? `The first take fades into the second over ${span} ms; the two weights always add up to one.`
+      ? "Equal gain: the two gains always add up to one, on a raised-cosine curve over the whole overlap. The first sample is the first take's own and the last is the second take's own, so the edges are inaudible. Switch it off to hear a hard switch."
       : "Off: a hard switch at the join, so you can hear what the blend adds.",
     hitCap,
   };

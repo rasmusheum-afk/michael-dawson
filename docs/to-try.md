@@ -2,6 +2,10 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **Revision list, the magic crossfade.** `pnpm serve`, then put two takes of one held part on a channel, a few cents apart (or two real takes of a sustained note or chord), with spare audio past each edge. Trim the second take's start over the first: **How should they meet?** appears; press **✦ Magic** (or highlight the join and press ⌥X). **Look for:** glitter and sparks for 1.5 s, the toast "done on …", and ✦ How it worked opening under the chip. **Listen for:** no beating or chorus through the overlap, no pitch jump at either end, no dip in level, no click at the edges; switch 1 · Pitch off and on in the card to hear what it adds, and compare with the chip's Crossfade on the same overlap. **How to report:** Notes window (⌥⌘N) or a message here, naming the takes.
+
+- **Revision list, binaural.** On headphones, PAN+ in Binaural on a mono vocal: move the puck in a slow circle while playing, then pull it from 0.3 to 10 m. **Listen for:** no clicks or zipper while it moves; the level staying put with distance (only the top softening far away); front and back sounding different without either side going dull; a stereo source keeping its width. **How to report:** Notes window (⌥⌘N) or a message here, with the damage report beside you.
+
 - **Revision list, the Library.** Press I. Make a folder, import a few files, drag one onto a channel and another onto a clip as a take. **Try:** Move to, renaming a folder, Go → on a file used twice, the filters. **Check:** nothing is lost when a file moves (its clips still play). **How to report:** Notes window (⌥⌘N) or a message here.
 
 - **Revision list, the EQ graph.** On a vocal channel: + EQ, open it while playing. **Check:** the spectrum behind the curve matches what you hear, the ±6/12/18/36 range, the region strip, ‹ Peak and Peak › landing on real resonances. **How to report:** Notes window (⌥⌘N) or a message here.

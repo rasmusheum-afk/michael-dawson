@@ -6,8 +6,8 @@ import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1930,7 +1930,10 @@ export class Session {
   setView(next: DeckView): void {
     const before = this.view;
     this.view = next.pps === -1 ? { ...next, pps: fitPps(this.project.rate, projectLength(this.project), this.width) } : next;
-    if (this.fxHost && (before.selectedClips !== this.view.selectedClips || before.area !== this.view.area)) this.#followFx();
+    if (before.selectedClips !== this.view.selectedClips || before.area !== this.view.area) {
+      if (this.fxHost) this.#followFx();
+      this.seam = null;
+    }
     this.#changed();
   }
 
@@ -3132,10 +3135,21 @@ export class Session {
     },
   };
 
-  /** The area a refusal shakes, for half a second (p. 29). */
-  shake: { readonly row: number; readonly from: number; readonly to: number; readonly dx: number } | null = null;
-  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
-  sparkle: { readonly row: number; readonly from: number; readonly to: number } | null = null;
+  /** The area a refusal shakes, for half a second from `at` on the page's clock (p. 29). */
+  shake: Flash | null = null;
+  /** A new magic crossfade's area, glittering for 1.5 s from `at` (p. 30). */
+  sparkle: Flash | null = null;
+
+  /** Show the shake or the sparkle for its length; a newer one is not cut short by an older timer. */
+  #flash(kind: "shake" | "sparkle", f: Omit<Flash, "at" | "dur">, dur: number): void {
+    const made: Flash = { ...f, at: performance.now(), dur };
+    this[kind] = made;
+    setTimeout(() => {
+      if (this[kind] !== made) return;
+      this[kind] = null;
+      this.#changed();
+    }, dur);
+  }
   /** The last refusal, mentioned on the steps card while it is open (p. 29). */
   magicNote: string | null = null;
 
@@ -3145,6 +3159,14 @@ export class Session {
     const p = this.project;
     const v = this.view;
     let area = v.area && v.area.first === v.area.last ? v.area : null;
+    // While the seam chip asks how two clips should meet, ⌥X is its ✦ Magic (Clip Desk artifact):
+    // the overlap and 0.35 s either side.
+    const seam = !area && this.seam?.project === p ? this.#seamArea(this.seam) : null;
+    if (seam) {
+      area = seam;
+      this.seam = null;
+      this.view = { ...this.view, selectedClips: [], area };
+    }
     if (!area && v.selectedClips.length === 1) {
       const f = findClip(p, v.selectedClips[0]!);
       const next = f ? f.track.clips.filter((c) => c.id !== f.clip.id && c.start >= f.clip.start).sort((x, y) => x.start - y.start)[0] : undefined;
@@ -3156,19 +3178,10 @@ export class Session {
     }
     const plan = planMagic(p, area, this.#ear);
     if (!plan.ok) {
-      if (area) {
-        // Shaken side to side for half a second; held still under reduced motion.
-        const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-        const shaken = area;
-        let k = 0;
-        this.shake = { row: shaken.first, from: shaken.from, to: shaken.to, dx: 0 };
-        const tick = setInterval(() => {
-          k++;
-          this.shake = k >= 10 ? null : { row: shaken.first, from: shaken.from, to: shaken.to, dx: still ? 0 : [3, -3][k % 2]! };
-          if (k >= 10) clearInterval(tick);
-          this.#changed();
-        }, 50);
-      }
+      // Shaken side to side for half a second (held still under reduced motion): the area, or
+      // with none the visible stretch of the selected channel, as in the Clip Desk artifact.
+      const row = area ? area.first : Math.max(0, p.tracks.findIndex((t) => t.id === v.selectedTrack));
+      if (p.tracks[row]) this.#flash("shake", area ? { row, from: area.from, to: area.to } : { row, from: v.t0, to: v.t0 + Math.round((this.width / v.pps) * p.rate) }, 500);
       if (this.magicCard) this.magicNote = plan.reason;
       return this.say(plan.reason, true);
     }
@@ -3184,15 +3197,73 @@ export class Session {
     if (!r.ok) return this.say(r.reason, true);
     this.#storeMagic(id, recipe, got.channels);
     this.magicNote = null;
-    this.sparkle = { row: plan.row, from: recipe.from, to: recipe.to };
-    setTimeout(() => {
-      this.sparkle = null;
-      this.#changed();
-    }, 1500);
+    this.#flash("sparkle", { row: plan.row, from: recipe.from, to: recipe.to }, 1500);
     this.view = { ...this.view, selectedClips: [id], area: null, selectedTrack: p.tracks[plan.row]!.id };
     this.#prune();
-    this.say(`${MXF_NAME}: ${magicSummary(p.rate, recipe)}. ⌘Z undoes.`);
+    this.say(`${MXF_NAME} done on ${p.tracks[plan.row]!.name}: ${magicSummary(p.rate, recipe)}. ⌘Z undoes.`);
     this.#playJoin(recipe);
+  }
+
+  /** "How should they meet?" (Clip Desk artifact): offered after a trim leaves a clip overlapping
+   *  its neighbour by more than a micro-fade, or after a crossfade is dragged at a seam; gone as
+   *  soon as anything else changes. */
+  seam: Seam | null = null;
+
+  /** A trim or a crossfade drag was released on `clip` (and `other`, its partner at the seam). */
+  offerSeam(clip: string, other: string | null, by: "trim" | "crossfade"): void {
+    const p = this.project;
+    const f = findClip(p, clip);
+    if (!f) return;
+    const micro = Math.round((DEFAULT_FADE_MS / 1000) * p.rate);
+    const cl = [...f.track.clips].sort((a, b) => a.start - b.start);
+    for (let i = 0; i + 1 < cl.length; i++) {
+      const a = cl[i]!;
+      const b = cl[i + 1]!;
+      if (other ? a.id !== clip || b.id !== other : a.id !== clip && b.id !== clip) continue;
+      if (a.joinNext === b.id || a.magic || b.magic) continue;
+      const overlap = clipEnd(a) - b.start;
+      if (overlap <= (by === "trim" ? micro : 0)) continue;
+      this.seam = { row: f.ti, left: a.id, right: b.id, dragged: by === "trim" ? clip : null, project: p };
+      if (by === "trim") this.say(`They overlap by ${Math.round((overlap / p.rate) * 1000)} ms, so they crossfade. Choose how they meet, or ⌘Z.`);
+      else this.#changed();
+      return;
+    }
+  }
+
+  /** The seam chip's area for the magic crossfade: the overlap and 0.35 s either side. */
+  #seamArea(sm: Seam): { first: number; last: number; from: number; to: number } | null {
+    const p = this.project;
+    const a = findClip(p, sm.left)?.clip;
+    const b = findClip(p, sm.right)?.clip;
+    if (!a || !b) return null;
+    const pad = Math.round(0.35 * p.rate);
+    return { first: sm.row, last: sm.row, from: Math.max(0, Math.min(b.start, clipEnd(a)) - pad), to: Math.max(b.start, clipEnd(a)) + pad };
+  }
+
+  /** Edge to edge (the seam chip): the dragged clip keeps its new edge and the other gives way;
+   *  after a crossfade drag both meet at the middle of the overlap. One step. */
+  seamEdgeToEdge(): void {
+    const sm = this.seam;
+    if (!sm || sm.project !== this.project) return;
+    this.seam = null;
+    const r = this.history.apply("Edge to edge", (q) => {
+      const a = findClip(q, sm.left)?.clip;
+      const b = findClip(q, sm.right)?.clip;
+      if (!a || !b) return { ok: false, reason: "Those clips are no longer in the channel." };
+      if (sm.dragged === a.id) return trimStart(q, b.id, clipEnd(a));
+      if (sm.dragged === b.id) return trimEnd(q, a.id, b.start);
+      return setCrossfade(q, a.id, b.id, 0);
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    this.say("Edge to edge: the two clips just touch. ⌘Z undoes.");
+  }
+
+  /** Crossfade (the seam chip): kept as it is. */
+  seamKeep(): void {
+    if (!this.seam) return;
+    this.seam = null;
+    this.say("Crossfade kept. Drag across the seam (bottom of the clips) to change its length.");
   }
 
   /** Play the join with 1.2 s either side (p. 30). */
@@ -3207,6 +3278,8 @@ export class Session {
   magicCard: string | null = null;
 
   openMagicCard(id: string | null): void {
+    // The chip reads Hide steps while its card is open (p. 22): pressing it again closes it.
+    if (id && id === this.magicCard) id = null;
     this.magicCard = id && findClip(this.project, id)?.clip.magic ? id : null;
     this.magicNote = null;
     this.#changed();

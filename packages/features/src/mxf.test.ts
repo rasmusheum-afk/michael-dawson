@@ -131,10 +131,20 @@ describe("Magic crossfade (pp. 28–30)", () => {
     if (!plan.ok) throw new Error(plan.reason);
     const r = { ...plan.recipe, shift: S(0.005), coherence: 0.93 };
     expect(magicSummary(RATE, r)).toBe("shared note A2, pitch glides 16.0 cents over 500 ms, phase 5.0 ms");
+    // The phase slide keeps its sign, as in the Clip Desk artifact's toast and card.
+    expect(magicSummary(RATE, { ...r, shift: -S(0.0033) })).toBe("shared note A2, pitch glides 16.0 cents over 500 ms, phase −3.3 ms");
     const lines = magicSteps(RATE, r);
-    expect(lines.pitch).toMatch(/16.0 cents apart on A2/);
-    expect(lines.phase).toMatch(/5.0 ms .*coherence 0.93.*hit the cap/);
+    // The artifact's own sentences (owner's notes, 2026-12-10: the information belongs in the chip).
+    expect(lines.pitch).toMatch(/^The second take is 16\.0 cents sharp against it\. Over the 500 ms overlap both takes are played a hair faster or slower along one smooth S-curve/);
+    expect(magicSteps(RATE, { ...r, cents: -9 }).pitch).toMatch(/^The second take is 9\.0 cents flat against it\./);
+    expect(lines.shared).toBe("Shared notes: A2 + A3 → A2 + C♯4");
+    expect(lines.phase).toBe("Second take slid 5.00 ms so the waves of the two takes line up and add instead of cancelling.");
+    expect(lines.blend).toMatch(/^Equal gain: the two gains always add up to one, on a raised-cosine curve over the whole overlap\./);
     expect(lines.hitCap).toBe(true);
-    expect(magicSteps(RATE, { ...r, steps: { pitch: false, phase: false, blend: false } }).blend).toMatch(/hard switch/);
+    const off = magicSteps(RATE, { ...r, steps: { pitch: false, phase: false, blend: false } });
+    expect(off.pitch).toBe("Off: each take keeps its own pitch through the overlap; the second is 16.0 cents sharp against the first.");
+    expect(off.phase).toMatch(/^Off: the second take is not slid/);
+    expect(off.blend).toMatch(/hard switch/);
+    expect(off.hitCap).toBe(false);
   });
 });

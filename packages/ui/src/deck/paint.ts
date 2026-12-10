@@ -65,12 +65,92 @@ export interface PaintInput {
   readonly anchors?: ReadonlyMap<string, { readonly at: number; readonly user: boolean }>;
   /** While G is held: the selection drawn dashed where Snap would put it (p. 25). */
   readonly snap?: { readonly ids: readonly string[]; readonly delta: number; readonly line: number } | null;
-  /** A refused magic crossfade: the area outlined in red for half a second (p. 39). */
-  readonly shake?: { readonly row: number; readonly from: number; readonly to: number; readonly dx?: number } | null;
+  /** A refused magic crossfade: the area shaken in red for half a second (p. 29), `u` from 0 to 1
+   *  through it; held still under reduced motion. */
+  readonly shake?: FlashFrame | null;
   /** Processed clips whose cache is out of date: drawn hatched (the four render states). */
   readonly fxStale?: ReadonlySet<string>;
-  /** A new magic crossfade's area, outlined in purple for 1.5 s (p. 30). */
-  readonly sparkle?: { readonly row: number; readonly from: number; readonly to: number } | null;
+  /** A new magic crossfade's area: glitter and sparks for 1.5 s (p. 30), `u` from 0 to 1 through
+   *  it; under reduced motion only the fading outline. */
+  readonly sparkle?: FlashFrame | null;
+}
+
+/** One frame of the sparkle or the shake (Clip Desk artifact): the area, how far through it is,
+ *  and whether motion is reduced. */
+export interface FlashFrame {
+  readonly row: number;
+  readonly from: number;
+  readonly to: number;
+  readonly u: number;
+  readonly still: boolean;
+}
+
+/** The artifact's seeded xorshift, so every frame draws the same sparks at the same places. */
+function sparks(seed: number): () => number {
+  let s = Math.imul(seed | 0, 2654435761) >>> 0 || 1;
+  const f = () => {
+    s ^= s << 13;
+    s >>>= 0;
+    s ^= s >>> 17;
+    s >>>= 0;
+    s ^= s << 5;
+    s >>>= 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < 12; i++) f();
+  return f;
+}
+
+const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** The sparkle after a magic crossfade and the shake after a refused one, as the Clip Desk
+ *  artifact draws them: a purple outline fading out with 46 four-pointed sparks (one in three
+ *  amber) that flare and die across the area; a red outline that shakes and fades. */
+function paintFlashes(g: CanvasRenderingContext2D, p: Project, v: DeckView, c: Palette, d: PaintInput): void {
+  const s = d.sparkle;
+  if (s && s.row >= 0 && s.row < p.tracks.length) {
+    const u = clamp01(s.u);
+    const x0 = xOf(p, v, s.from);
+    const x1 = xOf(p, v, s.to);
+    const y0 = rowY(p, v, s.row);
+    const h = rowH(p, v, s.row);
+    roundRect(g, x0, y0 + 2, Math.max(2, x1 - x0), h - 5, 6);
+    g.strokeStyle = alpha(c.purple, 1 - u);
+    g.lineWidth = 2.5;
+    g.stroke();
+    if (!s.still) {
+      const r = sparks(7);
+      for (let i = 0; i < 46; i++) {
+        const px = x0 + (x1 - x0) * r();
+        const py = y0 + 6 + (h - 14) * r();
+        const ph = r();
+        const life = clamp01(Math.sin(Math.PI * clamp01(u * 1.6 - ph * 0.6)));
+        const sz = 2 + 5 * r() * life;
+        if (life < 0.02) continue;
+        g.fillStyle = alpha(i % 3 ? c.purple : c.amber, life);
+        g.beginPath();
+        g.moveTo(px, py - sz);
+        g.quadraticCurveTo(px, py, px + sz, py);
+        g.quadraticCurveTo(px, py, px, py + sz);
+        g.quadraticCurveTo(px, py, px - sz, py);
+        g.quadraticCurveTo(px, py, px, py - sz);
+        g.fill();
+      }
+    }
+  }
+  const k = d.shake;
+  if (k && k.row >= 0 && k.row < p.tracks.length) {
+    const u = clamp01(k.u);
+    const dx = k.still ? 0 : Math.sin(u * 34) * 5 * (1 - u);
+    const x0 = xOf(p, v, k.from) + dx;
+    const x1 = xOf(p, v, k.to) + dx;
+    roundRect(g, x0, rowY(p, v, k.row) + 2, Math.max(2, x1 - x0), rowH(p, v, k.row) - 5, 6);
+    g.strokeStyle = c.red;
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.fillStyle = alpha(c.red, 0.12 * (1 - u));
+    g.fill();
+  }
 }
 
 /** Set colours, used in turn by each set's place among the project's sets (p. 33). The blue that
@@ -523,18 +603,9 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     }
   }
 
-  // Over everything but the playhead: a refused magic crossfade shakes its area in red; the words are on the status line.
-  // A new one is outlined in purple (a static outline; see docs/spec/gaps.md).
-  for (const [o, col] of [[d.shake, c.red], [d.sparkle, c.purple]] as const) {
-    if (!o || o.row < 0 || o.row >= p.tracks.length) continue;
-    const dx = "dx" in o ? (o.dx ?? 0) : 0;
-    const x0 = xOf(p, v, o.from) + dx;
-    const x1 = xOf(p, v, o.to) + dx;
-    roundRect(g, x0, rowY(p, v, o.row) + 1, Math.max(2, x1 - x0), rowH(p, v, o.row) - 2, 5);
-    g.strokeStyle = col;
-    g.lineWidth = 2;
-    g.stroke();
-  }
+  // Over everything but the playhead: a refused magic crossfade shakes its area in red (the words
+  // are in the toast); a new one glitters and sparks in purple and amber.
+  paintFlashes(g, p, v, c, d);
 
   // Playhead.
   const px = Math.round(xOf(p, v, v.playhead)) + 0.5;

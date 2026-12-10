@@ -55,7 +55,8 @@ test("⌥X joins two takes 16 cents apart into three clips that meet exactly; th
   await highlight(page, 1.2, 1.8);
   await expect(page.getByTestId("context-strip").getByText("Magic crossfade")).toBeVisible();
   await page.keyboard.press("Alt+x");
-  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade: shared note A2, pitch glides 1[5-7]\.\d cents over \d+ ms, phase \d+\.\d ms\. ⌘Z undoes\.$/);
+  // The Clip Desk artifact's toast: which channel, the shared note, the glide and the signed slide.
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, pitch glides 1[5-7]\.\d cents over \d+ ms, phase −?\d+\.\d ms\. ⌘Z undoes\.$/);
   const s = await state(page);
   expect(s.undo).toBe("Magic crossfade");
   const [a, m, b] = s.clips;
@@ -68,10 +69,23 @@ test("⌥X joins two takes 16 cents apart into three clips that meet exactly; th
   expect(Math.abs(m!.magic!.cents - 16)).toBeLessThanOrEqual(0.5);
   await page.keyboard.press("Escape");
 
-  // ✦ How it worked: the steps card; switching Crossfade off is one step and says what it does.
+  // ✦ How it worked: the steps card, under the strip (p. 22), in the artifact's words; switching
+  // Crossfade off is one step and says what it does.
   await page.getByTestId("context-strip").getByText("✦ How it worked").click();
   await expect(page.getByTestId("mxf-card")).toBeVisible();
-  await expect(page.getByTestId("mxf-line-pitch")).toContainText("cents apart on A2");
+  const strip = (await page.getByTestId("context-strip").boundingBox())!;
+  const card = (await page.getByTestId("mxf-card").boundingBox())!;
+  expect(card.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  expect(card.y).toBeLessThanOrEqual(strip.y + strip.height + 8);
+  expect(card.x).toBeLessThan(strip.x + strip.width / 2);
+  expect(card.x + card.width).toBeGreaterThan(strip.x + strip.width / 2);
+  await expect(page.getByTestId("context-strip").getByText("Hide steps")).toBeVisible();
+  await expect(page.getByTestId("mxf-card")).toContainText("Magic crossfade: join two takes so the seam disappears");
+  await expect(page.getByTestId("mxf-where")).toHaveText(/^Area: Take 1, \d+\.\d\+? → \d+\.\d\+? \(0\.60 s\)$/);
+  await expect(page.getByTestId("mxf-line-pitch")).toContainText(/The second take is 1[5-7]\.\d cents sharp against it\. Over the 600 ms overlap/);
+  await expect(page.getByTestId("mxf-card")).toContainText("Shared notes: A2");
+  await expect(page.getByTestId("mxf-line-phase")).toContainText(/^Second take slid −?\d+\.\d\d ms so the waves of the two takes line up/);
+  await expect(page.getByTestId("mxf-note-chip")).toHaveText("✦ A2");
   await page.getByTestId("mxf-step-blend").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Magic crossfade · crossfade off");
   await expect(page.getByTestId("mxf-line-blend")).toContainText("hard switch");
@@ -98,4 +112,141 @@ test("⌥X refuses two takes with no shared note, names their chords and changes
   const after = await state(page);
   expect(after.clips).toEqual(before.clips);
   expect(after.undo).toBe("Lay out the takes");
+});
+
+test("the steps chip reads Hide steps while its card is open and closes it; Esc closes it too", async ({ page }) => {
+  await twoTakes(page, A_CHORD, 16);
+  await highlight(page, 1.2, 1.8);
+  await page.keyboard.press("Alt+x");
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1:/);
+  const strip = page.getByTestId("context-strip");
+  await strip.getByText("✦ How it worked").click();
+  await expect(page.getByTestId("mxf-card")).toBeVisible();
+  await strip.getByText("Hide steps").click();
+  await expect(page.getByTestId("mxf-card")).toHaveCount(0);
+  await expect(strip.getByText("✦ How it worked")).toBeVisible();
+  await strip.getByText("✦ How it worked").click();
+  await expect(page.getByTestId("mxf-step-pitch")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("mxf-card")).toHaveCount(0);
+});
+
+/** Pixels of the Deck's canvas between two times on the first channel that are close to a colour. */
+async function countNear(page: Page, from: number, to: number, rgb: readonly [number, number, number]) {
+  const { view, rate } = await state(page);
+  const x = (t: number) => (((t + 4.8) * rate - view.t0) / rate) * view.pps;
+  return page.evaluate(({ x0, x1, rgb }) => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid="deck-canvas"]')!;
+    const k = c.width / c.getBoundingClientRect().width;
+    const d = c.getContext("2d")!.getImageData(Math.round(x0 * k), Math.round(58 * k), Math.round((x1 - x0) * k), Math.round(66 * k)).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - rgb[0]) + Math.abs(d[i + 1]! - rgb[1]) + Math.abs(d[i + 2]! - rgb[2]) < 60) n++;
+    return n;
+  }, { x0: x(from), x1: x(to), rgb });
+}
+
+test("a magic crossfade glitters with sparks for 1.5 s; under reduced motion only its outline fades", async ({ page }) => {
+  await twoTakes(page, A_CHORD, 16);
+  await highlight(page, 1.2, 1.8);
+  await page.keyboard.press("Alt+x");
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1:/);
+  // Amber sparks inside the purple magic clip (its own edges and the takes beside it left out).
+  const AMBER = [242, 184, 75] as const;
+  const sparks = () => countNear(page, 1.24, 1.76, AMBER);
+  await page.waitForTimeout(450);
+  const during = await sparks();
+  expect(during).toBeGreaterThan(15);
+  await page.waitForTimeout(1500);
+  expect(await sparks()).toBeLessThan(3);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await state(page)).undo).toBe("Lay out the takes");
+  await highlight(page, 1.2, 1.8);
+  await page.keyboard.press("Alt+x");
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1:/);
+  await page.waitForTimeout(450);
+  expect(await sparks()).toBeLessThan(3);
+});
+
+/** Drag the left edge of the second take (at the seam, 1.5 s) to `to` seconds: a trim. */
+async function trimSecondStart(page: Page, to: number) {
+  const box = (await page.getByTestId("deck-canvas").boundingBox())!;
+  const { view, rate } = await state(page);
+  const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
+  const y = box.y + 24 + 34 + 32; // between the fade handles at the top and the crossfade zone at the bottom
+  await page.mouse.move(x(1.5) + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(x((1.5 + to) / 2), y, { steps: 4 });
+  await page.mouse.move(x(to), y, { steps: 4 });
+  await page.mouse.up();
+}
+
+test("a trim over the neighbour asks how they should meet: Edge to edge gives way, ✦ Magic joins them", async ({ page }) => {
+  await twoTakes(page, A_CHORD, 16);
+  const S = async (sec: number) => Math.round((sec + 4.8) * (await state(page)).rate);
+  await trimSecondStart(page, 1.2);
+  await expect(page.getByTestId("status")).toHaveText("They overlap by 300 ms, so they crossfade. Choose how they meet, or ⌘Z.");
+  const strip = page.getByRole("toolbar", { name: "How should they meet?" });
+  await expect(strip).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Crossfade 300 ms" })).toHaveAttribute("aria-pressed", "true");
+  await expect(strip.getByRole("button", { name: "Edge to edge" })).toHaveAttribute("aria-pressed", "false");
+
+  // Edge to edge: the trimmed take keeps its new edge and the first gives way.
+  await strip.getByRole("button", { name: "Edge to edge" }).click();
+  await expect(page.getByTestId("status")).toHaveText("Edge to edge: the two clips just touch. ⌘Z undoes.");
+  let [a, b] = (await state(page)).clips;
+  expect(b!.start).toBe(await S(1.2));
+  expect(a!.start + a!.length).toBe(b!.start);
+  await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toHaveCount(0);
+
+  // Undo, and the same overlap made again: ✦ Magic joins the takes over it and 0.35 s either side.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await state(page)).undo).toBe("Trim · Take 2");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await state(page)).undo).toBe("Lay out the takes");
+  await trimSecondStart(page, 1.2);
+  await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toBeVisible();
+  await page.getByRole("toolbar", { name: "How should they meet?" }).getByRole("button", { name: "Magic crossfade, ⌥X" }).click();
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, pitch glides 1[5-7]\.\d cents over 1000 ms/);
+  const s = await state(page);
+  expect(s.undo).toBe("Magic crossfade");
+  [a, b] = s.clips;
+  const m = s.clips[1]!;
+  expect(m.magic).not.toBeNull();
+  expect(m.start).toBe(await S(0.85));
+  expect(m.start + m.length).toBe(await S(1.85));
+  expect(a!.start + a!.length).toBe(m.start);
+});
+
+test("a crossfade dragged at a seam offers the same chip; Edge to edge meets in the middle; any other change hides it", async ({ page }) => {
+  await twoTakes(page, A_CHORD, 16);
+  const S = async (sec: number) => Math.round((sec + 4.8) * (await state(page)).rate);
+  const box = (await page.getByTestId("deck-canvas").boundingBox())!;
+  const { view, rate } = await state(page);
+  const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
+  const y = box.y + 24 + 34 + 66 - 3 - 8; // the bottom of the seam: the crossfade zone
+  await page.mouse.move(x(1.5), y);
+  await page.mouse.down();
+  await page.mouse.move(x(1.55), y, { steps: 3 });
+  await page.mouse.move(x(1.6), y, { steps: 3 });
+  await page.mouse.up();
+  const strip = page.getByRole("toolbar", { name: "How should they meet?" });
+  await expect(strip).toBeVisible();
+  await expect(strip.getByRole("button", { name: /^Crossfade \d+ ms$/ })).toHaveAttribute("aria-pressed", "true");
+  await strip.getByRole("button", { name: "Edge to edge" }).click();
+  const [a, b] = (await state(page)).clips;
+  expect(a!.start + a!.length).toBe(b!.start);
+  expect(Math.abs(b!.start - (await S(1.5)))).toBeLessThanOrEqual(1);
+
+  // Offered again, then a click elsewhere: the chip goes and nothing changes.
+  await page.mouse.move(x(1.5), y);
+  await page.mouse.down();
+  await page.mouse.move(x(1.6), y, { steps: 4 });
+  await page.mouse.up();
+  await expect(strip).toBeVisible();
+  const before = await state(page);
+  await page.mouse.click(x(0.5), box.y + 24 + 34 + 14);
+  await expect(strip).toHaveCount(0);
+  expect((await state(page)).clips).toEqual(before.clips);
 });

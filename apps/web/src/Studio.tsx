@@ -364,6 +364,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           else if (s.historyOpen) s.toggleHistory();
           else if (s.libraryOpen) s.toggleLibrary(false);
           else if (s.fxHost) s.openFx(null);
+          else if (s.magicCard) s.openMagicCard(null);
           else if (s.playing) s.stop();
           else s.setView({ ...v, selectedClips: [], area: null });
           break;
@@ -565,7 +566,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "in-library") s.showInLibrary();
             else if (id === "all-uses") s.selectAllUses();
             else if (id === "how" && sel[0]) s.openMagicCard(sel[0]);
+            else if (id === "seam-edge") s.seamEdgeToEdge();
+            else if (id === "seam-crossfade") s.seamKeep();
+            else if (id === "seam-magic") s.magicCrossfade();
           }}
+          seam={s.seam}
+          onSeam={(clip, other, by) => s.offerSeam(clip, other, by)}
           shake={s.shake}
           fxStale={s.fxStale}
           // The FX card steps aside while its effect's window is open: Render and Discard are in

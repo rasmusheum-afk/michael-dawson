@@ -43,12 +43,13 @@ function hasSeam(p: Project, row: number, from: number, to: number): boolean {
   return cl.some((c, i) => i > 0 && c.source !== cl[i - 1]!.source);
 }
 
-export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number | null): Chip[] {
+export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number | null, o: { readonly stepsOpen?: boolean } = {}): Chip[] {
   const chips: Chip[] = [];
   if (t.kind === "clips") {
     const magic = t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip.magic : null;
     if (magic) {
-      chips.push(["how", "✦ How it worked", "", "Opens the steps the magic crossfade took, each with a switch to hear what it adds."]);
+      // The label becomes Hide steps while the card is open (p. 22).
+      chips.push(o.stepsOpen ? ["how", "Hide steps", "", "Closes the steps card."] : ["how", "✦ How it worked", "", "Opens the steps the magic crossfade took under this strip, each with a switch to hear what it adds."]);
       return chips;
     }
     // The FX bracket (owner's notes, 2026-12-09): every effect, Tape start/stop, Reverse and
