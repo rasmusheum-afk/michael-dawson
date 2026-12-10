@@ -533,7 +533,7 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
           <div ref={ph} className="md-loom-ph" />
         </div>
         <div className="md-loom-tr">
-          <button className="md-wb" data-testid="comp-play" data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
+          <button className="md-wb md-pill" data-testid="comp-play" data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
           <span className="md-loom-ab" role="radiogroup" aria-label="Playback source" data-guide="comp-ab" title={onMaster ? compare : undefined}>
             <button role="radio" aria-checked={heard === "original"} data-testid="comp-original" disabled={onMaster} tabIndex={heard === "original" ? 0 : -1} title={onMaster ? compare : "Hear the channel with this compressor bypassed (X switches, hold B)"} onClick={() => pick(true)} onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); pick(false); (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus(); } }}>Original</button>
             <button role="radio" aria-checked={heard !== "original"} data-testid="comp-processed" disabled={onMaster} tabIndex={heard === "original" ? -1 : 0} title={onMaster ? compare : "Hear it compressed (X switches; hold D to hear only what it changes)"} onClick={() => pick(false)} onKeyDown={(e) => { if (e.key === "ArrowLeft") { e.preventDefault(); pick(true); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); } }}>Processed</button>

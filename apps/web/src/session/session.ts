@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, type RideAnalysis, type RideLanes } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, type RideAnalysis, type RideLanes } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type CompView, type CompAudition } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type CompView, type CompAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1505,9 +1505,44 @@ export class Session {
   noiseAudition: NoiseAudition | undefined = undefined;
   onNoiseAudition = (host: string, module: string, mode: NoiseAudition["mode"]): void => {
     this.noiseAudition = mode === "processed" ? undefined : { host, module, mode };
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : "Playback plays only what the clip's effects take out, 6 dB louder.");
+    if (mode === "resonance") this.#resonance(this.heard, this.noiseAudition!);
+    else this.#freeResonance();
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? "Playback plays only Bloom's resonance, at its gain." : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
+
+  /** Bloom's resonances loaded for "Resonance only", by clip and module, with the report each
+   *  came from (a new render loads its own). */
+  #wets = new Map<string, { readonly from: ClipStats; readonly buf: EngineBuffer }>();
+  #freeResonance(): void {
+    for (const w of this.#wets.values()) this.engine.free(w.buf);
+    this.#wets.clear();
+  }
+  /** Bloom's "Resonance only" (the owner's Loom B artifact): the host's clips alone, each playing
+   *  its Bloom's resonance at its gain where its processed audio would play, through its
+   *  channel. A clip whose Bloom has not rendered yet is silent. */
+  #resonance(heard: Project, a: NoiseAudition): { project: Project; audio: Map<string, SourceAudio> } {
+    const set = heard.sets.find((x) => x.id === a.host);
+    const ids = new Set(set ? set.ids : [a.host]);
+    const audio = new Map(this.audio);
+    const playing = new Set<string>();
+    for (const id of ids) {
+      const key = `${id}:${a.module}`;
+      const st = this.#noiseStats.get(key);
+      if (!st || !("kind" in st) || st.kind !== "bloom-loom") continue;
+      let w = this.#wets.get(key);
+      if (w?.from !== st) {
+        if (w) this.engine.free(w.buf);
+        w = { from: st, buf: this.engine.load(st.wet) };
+        this.#wets.set(key, w);
+      }
+      const energy = this.audio.get(fxSourceId(id))?.energy;
+      audio.set(fxSourceId(id), { channels: [w.buf], ...(energy ? { energy } : {}) });
+      playing.add(id);
+    }
+    const project = { ...heard, tracks: heard.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => playing.has(c.id)), takes: t.takes.filter((c) => playing.has(c.id)) })) };
+    return { project, audio };
+  }
 
   #noiseViews = new Map<string, NoiseView>();
 
@@ -1569,6 +1604,49 @@ export class Session {
     const pedal = this.engine.bloomPedal(m.pedal, read, c.length + tail, rate);
     return { at: c.start, length: c.length, tail, rate, chords, pedal, stats: this.bloomStats(hostId, moduleId) };
   };
+  /** Bloom after the owner's Loom B artifact: a clip's lanes run on its source samples from where
+   *  its audio starts; a set's on the timeline over all its clips, each drawn where it sits. */
+  bloomLoomView = (hostId: string, moduleId: string): BloomLoomView | null => {
+    const m = hostOf(this.project, hostId)?.modules.find((x) => x.id === moduleId);
+    if (!m || m.kind !== "bloom" || !m.loom) return null;
+    const rate = this.project.rate;
+    const tail = this.engine.bloomLoomTail(bloomLoomParams(m.loom), rate);
+    const statsOf = (clipId: string) => {
+      const st = this.#noiseStats.get(`${clipId}:${moduleId}`);
+      return st && "kind" in st && st.kind === "bloom-loom" ? st : null;
+    };
+    const spanOf = (t: Track, c: Clip) => {
+      const pieces = clipPieces(this.project, t, c.id);
+      if (pieces.length === 0) return null;
+      let from = pieces[0]!.start;
+      let end = from;
+      for (const x of pieces) {
+        if (x.start < from) from = x.start;
+        if (x.start + x.length > end) end = x.start + x.length;
+      }
+      return { from, end };
+    };
+    const set = this.project.sets.find((x) => x.id === hostId);
+    if (set) {
+      const sp = setPieces(this.project, set);
+      if (!sp || sp.to <= sp.from) return null;
+      const parts: { at: number; stats: ReturnType<typeof statsOf> }[] = [];
+      for (const t of this.project.tracks) {
+        for (const c of t.clips) {
+          const s = set.ids.includes(c.id) ? spanOf(t, c) : null;
+          if (s) parts.push({ at: s.from - sp.from, stats: statsOf(c.id) });
+        }
+      }
+      parts.sort((a, b) => a.at - b.at);
+      return { at: sp.from, length: sp.to - sp.from, origin: sp.from, tail, rate, stats: parts[0]?.stats ?? null, parts };
+    }
+    const c = this.#noiseClip(hostId);
+    const t = c && this.project.tracks.find((x) => x.clips.includes(c) || x.takes.some((y) => y === c));
+    const s = c && t ? spanOf(t, c) : null;
+    if (!c || !s) return null;
+    const stats = statsOf(c.id);
+    return { at: s.from, length: s.end - s.from, origin: bloomLaneOrigin(this.project, c, moduleId, s.from), tail, rate, stats, parts: [{ at: 0, stats }] };
+  };
   /** What Bloom's last render on the host reported. */
   bloomStats = (hostId: string, moduleId: string): BloomStats | null => {
     const set = this.project.sets.find((x) => x.id === hostId);
@@ -1601,7 +1679,7 @@ export class Session {
     const st = this.#noiseStats.get(`${id}:${moduleId}`);
     return st && "kind" in st && st.kind === "spectral" ? { stats: st } : null;
   };
-  #noiseStats = new Map<string, NoiseStats | PitchStats | BloomStats | ChorusStats | SpectralStats>();
+  #noiseStats = new Map<string, ClipStats>();
 
   /** The host the context strip's chips act on: the selected set in this tier, or one clip. */
   #chipHost(): string | null {
@@ -1994,9 +2072,12 @@ export class Session {
       this.historyOpen = false;
     }
     this.windows = next;
-    // Closing the Noise editor's window ends its audition.
+    // Closing the Noise editor's (or Bloom's) window ends its audition.
     const a = this.noiseAudition;
-    if (a && !next.some((w) => w.strip === a.host && w.key === a.module)) this.noiseAudition = undefined;
+    if (a && !next.some((w) => w.strip === a.host && w.key === a.module)) {
+      this.noiseAudition = undefined;
+      this.#freeResonance();
+    }
     // And closing a Compressor's window its Original.
     const ca = this.compAudition;
     if (ca && !next.some((w) => w.strip === ca.strip && w.key === ca.module)) this.compAudition = undefined;
@@ -2720,6 +2801,24 @@ export class Session {
         rides = without;
       }
       rides = glided(rides, from + at, n);
+      if (a?.mode === "resonance") {
+        // Bloom's "Resonance only": its clips alone, through their channel's chain of their own
+        // (so the mix's chains keep their state), without the auxes, the master render or the
+        // click: the resonance is all that sounds.
+        if (!dryChains) {
+          dryChains = new LiveChains(this.engine, this.project.rate);
+          dryChains.useAutoGains(this.#autoGains, heard, { fixedOnly: true });
+        }
+        const res = this.#resonance(heard, a);
+        const d = renderMix(this.engine, res.project, res.audio, from + at, n, { chains: dryChains, peaks, auxes: new Map(), rides, compensation: this.compFor(heard) });
+        this.#meterQueue.push({ at: from + at, peaks });
+        const out = new Float32Array(n * 2);
+        for (let i = 0; i < n; i++) {
+          out[i * 2] = d.l[i]!;
+          out[i * 2 + 1] = d.r[i]!;
+        }
+        return out;
+      }
       const binaural = this.binsFor(heard);
       // The master render heard at Play stays until Stop, so an edit while playing never jumps
       // from the mastered sound to the bare sum; the new render is heard from the next Play.
@@ -3254,9 +3353,12 @@ export class Session {
       return !!c && this.audio.has(c.source) && this.#fxFailed.get(id) !== this.graph.key(clipNode(id));
     };
     if (this.graph.staleClips().some(ready)) this.#scheduleRenders();
-    // An audition whose Noise editor is gone ends.
+    // An audition whose Noise editor (or Bloom) is gone ends.
     const a = this.noiseAudition;
-    if (a && !hostOf(this.project, a.host)?.modules.some((m) => m.id === a.module)) this.noiseAudition = undefined;
+    if (a && !hostOf(this.project, a.host)?.modules.some((m) => m.id === a.module)) {
+      this.noiseAudition = undefined;
+      this.#freeResonance();
+    }
   }
   #fxFailed = new Map<string, string>();
 

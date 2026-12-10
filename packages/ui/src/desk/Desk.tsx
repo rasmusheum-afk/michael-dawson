@@ -7,7 +7,7 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type LevelerView, type LoomView, type RenderState, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type BloomLoomClipStats, type LevelerView, type LoomView, type RenderState, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
@@ -69,6 +69,21 @@ export interface BloomView {
   readonly stats: { readonly resonators: number; readonly strings: number; readonly partials: number; readonly pedalDown: number; readonly ringDb: number } | null;
 }
 
+/** Bloom's window after the owner's Loom B artifact: where the host's audio starts on the
+ *  timeline and how long it runs (the lanes' span); the lanes' sample at its start (a clip's
+ *  source sample, so its lanes stay on its audio; a set's timeline sample, as its Noise editor's);
+ *  the ring after it at these settings; and each part (a set's clips, from the host's start) with
+ *  what its last render reported, the first part's as `stats` (null until it has rendered). */
+export interface BloomLoomView {
+  readonly at: number;
+  readonly length: number;
+  readonly origin: number;
+  readonly tail: number;
+  readonly rate: number;
+  readonly stats: BloomLoomClipStats | null;
+  readonly parts: readonly { readonly at: number; readonly stats: BloomLoomClipStats | null }[];
+}
+
 /** Chorus's window: what its last render on the clip (or the set's first clip) reported. */
 export interface ChorusView {
   readonly stats: { readonly meanMs: readonly number[]; readonly wetDb: number } | null;
@@ -118,10 +133,13 @@ export interface NoiseRequest {
   readonly rows: number;
 }
 
+/** What playback lets you hear of a clip's or set's effects from a window: processed, as it was
+ *  (its effects off), only what they took out (the Noise editor's), or only Bloom's resonance
+ *  (Bloom's "Resonance only"). */
 export interface NoiseAudition {
   readonly host: string;
   readonly module: string;
-  readonly mode: "processed" | "original" | "removed";
+  readonly mode: "processed" | "original" | "removed" | "resonance";
 }
 
 /** What Smart-rider's window shows (pp. 68–69): its analysis state, the events (null until the
@@ -274,6 +292,8 @@ export interface DeskProps {
   pitchView?(hostId: string, moduleId: string): PitchView | null;
   /** Bloom's chords, pedal and report for a clip or set (its first clip). */
   bloomView?(hostId: string, moduleId: string): BloomView | null;
+  /** Bloom after Loom B: its lanes' span and axis, ring and last renders for a clip or set. */
+  bloomLoomView?(hostId: string, moduleId: string): BloomLoomView | null;
   chorusView?(hostId: string, moduleId: string): ChorusView | null;
   spectralView?(hostId: string, moduleId: string): SpectralView | null;
   delayView?(hostId: string, moduleId: string): DelayView | null;

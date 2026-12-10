@@ -8,7 +8,7 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkBand, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
@@ -265,6 +265,8 @@ function module(v: unknown): Module {
       mix: num(o.mix, "Bloom's mix"), partials: num(o.partials, "Partials"), weight: num(o.weight, "Weight"), q: num(o.q, "Q"), decayS: num(o.decayS, "Decay"),
       zone: oneOf(o.zone, ["melody", "root", "fixed"] as const, "What the zone follows"), zoneKey: num(o.zoneKey, "The zone"), zoneOffset: num(o.zoneOffset, "The zone's offset"),
       pedal: oneOf(o.pedal, ["follow", "always", "off"] as const, "The pedal"), strings: oneOf(o.strings, ["chord", "extended", "all"] as const, "The strings"), a4: num(o.a4, "A4 tuning"),
+      // A Bloom from before format 29 has no Loom B settings: it rings as it did.
+      ...(o.loom !== undefined ? { loom: bloomLoom(o.loom) } : {}),
     };
     const why = checkBloom(m);
     if (why) throw new Bad(why);
@@ -718,13 +720,36 @@ function from26(o: Obj): Obj {
   return { ...o, format: 27 };
 }
 
+/** Bloom after the owner's Loom B artifact, as a file holds it; checked with the rest of Bloom. */
+function bloomLoom(v: unknown): BloomLoom {
+  const o = obj(v, "Bloom's Loom B settings");
+  const lanes = obj(o.lanes, "Bloom's lanes");
+  const lane = (x: unknown, name: string): BloomPoint[] =>
+    arr(x, `Bloom's ${name} lane`).map((q) => {
+      const p = obj(q, `A point of Bloom's ${name} lane`);
+      return { at: pos(p.at, `A point of Bloom's ${name} lane`), v: num(p.v, `A point of Bloom's ${name} lane`) };
+    });
+  return {
+    wet: num(o.wet, "Bloom's Wet/dry"), gainDb: num(o.gainDb, "Bloom's Gain"), harmonics: num(o.harmonics, "Harmonics per string"),
+    bias: num(o.bias, "Bloom's Bias note"), q: num(o.q, "Bloom's Q"), decay: num(o.decay, "Bloom's Decay time"), dampers: bool(o.dampers, "Bloom's dampers"),
+    strings: str(o.strings, "Bloom's strings"),
+    lanes: { dampers: lane(lanes.dampers, "Damper"), bias: lane(lanes.bias, "Bias note"), q: lane(lanes.q, "Q"), decay: lane(lanes.decay, "Decay time") },
+  };
+}
+
+/** Format 29 adds Bloom after the owner's Loom B artifact (owner's notes, 2026-12-10). A Bloom
+ *  already in a project keeps its settings and rings as it did. */
+function from28(o: Obj): Obj {
+  return { ...o, format: 29 };
+}
+
 /** Format 28 adds Smart-rider's Leveler after the owner's loudness leveler artifact (owner's notes,
  *  2026-12-10). A Smart-rider already in a project keeps the phrase Leveler, so it rides as it did. */
 function from27(o: Obj): Obj {
   return { ...o, format: 28 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

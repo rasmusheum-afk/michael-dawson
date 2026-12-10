@@ -4,15 +4,59 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | SpectralStats;
+export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | SpectralStats;
+
+/** What Bloom after the owner's Loom B artifact reports to its window: the engine's count, the
+ *  artifact's waveform lane (the clip's first channel and the resonance at its gain, lowest and
+ *  highest sample per column over the clip) and the resonance itself at its gain, ring included:
+ *  what "Resonance only" plays. */
+export interface BloomLoomClipStats extends BloomLoomStats {
+  /** The clip's samples (the lanes' span) and the render's, its ring included. */
+  readonly length: number;
+  readonly total: number;
+  /** Samples per column of the waveform lane. */
+  readonly hop: number;
+  readonly inLo: Float32Array<ArrayBuffer>;
+  readonly inHi: Float32Array<ArrayBuffer>;
+  readonly wetLo: Float32Array<ArrayBuffer>;
+  readonly wetHi: Float32Array<ArrayBuffer>;
+  readonly wet: Float32Array<ArrayBuffer>;
+}
+
+/** Columns the waveform lane keeps at most: the window draws them at its own width. */
+export const BLOOM_LOOM_COLUMNS = 4_096;
+
+/** Lowest and highest sample of each `hop` samples of `x` over its first `n`. */
+function columns(x: Float32Array, n: number, hop: number): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
+  const cols = Math.ceil(n / hop);
+  const lo = new Float32Array(cols);
+  const hi = new Float32Array(cols);
+  for (let c = 0; c < cols; c++) {
+    let mn = 0;
+    let mx = 0;
+    for (let i = c * hop, e = Math.min(n, (c + 1) * hop); i < e; i++) {
+      const v = x[i]!;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    lo[c] = mn;
+    hi[c] = mx;
+  }
+  return [lo, hi];
+}
+
+/** Bloom's Loom B settings as the engine takes them. */
+export function bloomLoomParams(l: BloomLoom): BloomLoomParams {
+  return { harmonics: l.harmonics, bias: l.bias, q: l.q, decay: l.decay, dampers: l.dampers, wet: l.wet, gainDb: l.gainDb, strings: l.strings, lanes: l.lanes };
+}
 
 /** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
-import { type ClipSet, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type BloomLoom, type ClipSet, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderReverb, reverbTail } from "./reverb.ts";
 
@@ -55,6 +99,14 @@ export function setOfModule(p: Project, moduleId: string): ClipSet | null {
   return p.sets.find((s) => s.effects.some((m) => m.id === moduleId)) ?? null;
 }
 
+/** Where the lanes of Bloom after the owner's Loom B artifact start, for a buffer that starts at
+ *  timeline sample `from`. A clip's own Bloom reads its lanes in the clip's source samples, so they
+ *  stay with the audio when the clip is trimmed or moved; a set's Bloom reads them in timeline
+ *  samples over the whole set, as the set's Noise editor does. */
+export function bloomLaneOrigin(p: Project, clip: Clip, moduleId: string, from: number): number {
+  return setOfModule(p, moduleId) ? from : clip.sourceStart + (from - clip.start);
+}
+
 /** The timeline span a set's clips cover, and their pieces. */
 export function setPieces(p: Project, set: ClipSet): { from: number; to: number; pieces: Piece[] } | null {
   const pieces: Piece[] = [];
@@ -86,7 +138,7 @@ export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: P
   for (const m of fx) {
     if (m.kind === "delay") n += engine.delayTail(rate, delayParams(m, p, at, rate));
     else if (m.kind === "reverb") n += reverbTail(engine, m, rate);
-    else if (m.kind === "bloom") n += engine.bloomTail(m.decayS, rate);
+    else if (m.kind === "bloom") n += m.loom ? engine.bloomLoomTail(bloomLoomParams(m.loom), rate) : engine.bloomTail(m.decayS, rate);
     else if (m.kind === "chorus") n += engine.chorusTail(rate, m);
   }
   return n;
@@ -143,8 +195,10 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && m.sweep.syncBeats > 0) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round(CHORUS_KEY_REACH_S * p.rate)) } : {}) } : {}),
     // Delay's tempo notes are resolved at the clip's start: the samples each side waits.
     ...(fx.some((m) => m.kind === "delay") ? { dl: fx.flatMap((m) => (m.kind === "delay" ? [[delaySamples(m.left, p, at, p.rate), delaySamples(m.right, p, at, p.rate)]] : [])) } : {}),
-    // Bloom reads the chords through its ring too: root, tones and extensions.
-    ...(fx.some((m) => m.kind === "bloom") ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
+    // Bloom from before Loom B reads the chords through its ring too: root, tones and extensions.
+    ...(fx.some((m) => m.kind === "bloom" && !m.loom) ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" && !m.loom ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
+    // After Loom B it reads only its own settings and lanes, from where its lanes start.
+    ...(fx.some((m) => m.kind === "bloom" && m.loom) ? { bo: fx.flatMap((m) => (m.kind === "bloom" && m.loom ? [bloomLaneOrigin(p, clip, m.id, at)] : [])) } : {}),
   });
 }
 
@@ -292,6 +346,38 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           throw e;
         }
         stats?.set(m.id, st);
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "bloom" && m.loom) {
+        // After the owner's Loom B artifact: the strings ring from the clip's mono sum, its lanes
+        // read on the clip's source samples (a set's on the timeline), and the ring runs on after.
+        flush();
+        const len = l.length;
+        const bp = bloomLoomParams(m.loom);
+        const total = len + engine.bloomLoomTail(bp, p.rate);
+        const ol = engine.alloc(total);
+        const or = r ? engine.alloc(total) : null;
+        const wet = stats ? engine.alloc(total) : undefined;
+        try {
+          const st = engine.bloomLoomRender(r ? [l, r] : [l], p.rate, bp, or ? [ol, or] : [ol], wet, bloomLaneOrigin(p, clip, m.id, from));
+          if (stats && wet) {
+            const hop = Math.max(1, Math.ceil(len / BLOOM_LOOM_COLUMNS));
+            const w = engine.read(wet);
+            const [inLo, inHi] = columns(engine.read(l), len, hop);
+            const [wetLo, wetHi] = columns(w, len, hop);
+            stats.set(m.id, { ...st, length: len, total, hop, inLo, inHi, wetLo, wetHi, wet: w });
+          }
+        } catch (e) {
+          engine.free(ol);
+          if (or) engine.free(or);
+          throw e;
+        } finally {
+          if (wet) engine.free(wet);
+        }
         engine.free(l);
         if (r) engine.free(r);
         l = ol;

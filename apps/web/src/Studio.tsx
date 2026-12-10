@@ -612,11 +612,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             noiseStats={s.noiseStats}
             pitchView={s.pitchView}
             bloomView={s.bloomView}
+            bloomLoomView={s.bloomLoomView}
             satView={s.satView}
             chorusView={s.chorusView}
             spectralView={s.spectralView}
             delayView={s.delayView}
             onNoiseSeek={s.onNoiseSeek}
+            onSeek={s.onSeek}
+            onTogglePlay={() => void s.togglePlay()}
             {...(s.noiseAudition ? { noiseAudition: s.noiseAudition } : {})}
             onNoiseAudition={s.onNoiseAudition}
             playing={s.playing}

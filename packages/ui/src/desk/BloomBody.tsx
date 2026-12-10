@@ -9,7 +9,7 @@
 // appears. Every change is one named step; no Apply.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode } from "@md/graph";
-import { BLOOM_DEFAULTS, parseChord, setBloom, type BloomModule } from "@md/project";
+import { BLOOM_DEFAULTS, BLOOM_LOOM_DEFAULTS, parseChord, setBloom, setBloomLoom, type BloomModule } from "@md/project";
 import type { BloomView } from "./Desk.tsx";
 import { NumberField, STATE_TEXT, type WinProps } from "./windows.tsx";
 
@@ -169,6 +169,10 @@ export function BloomBody(p: WinProps & { m: BloomModule }) {
 
   return (
     <div className="md-bloom">
+      <div className="md-rider-old" data-testid="bloom-old" data-guide="bloom-old">
+        <small className="md-rider-small">This Bloom rings as it did before Loom B: the chords decide its strings and the pedal follows them. It stays as it is until you switch.</small>
+        <button className="md-wb" data-testid="bloom-use-loom" onClick={() => p.onEdit(`Use Loom B's resonance · Bloom · ${t.name}`, (q) => setBloomLoom(q, t.id, m.id, BLOOM_LOOM_DEFAULTS))}>Use Loom B's resonance</button>
+      </div>
       <div className="md-panel" data-guide="bloom-mix">
         <NumberField label="Mix" unit="%" value={m.mix * 100} min={0} max={100} refuse onCommit={(x) => set("Bloom mix", { mix: x / 100 })} />
         <span role="radiogroup" aria-label="The zone follows" style={{ display: "inline-flex", gap: 4 }}>

@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 28;
+export const PROJECT_FORMAT = 29;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -432,6 +432,41 @@ export interface BloomModule {
   readonly strings: "chord" | "extended" | "all";
   /** A4 tuning in hertz. */
   readonly a4: number;
+  /** Bloom after the owner's Loom B artifact (format 29): when set, these settings are the
+   *  module and the ones above are not used. A Bloom from before keeps them and sounds as it did. */
+  readonly loom?: BloomLoom;
+}
+
+/** One point of a Bloom lane: a whole sample on the host's own axis (a clip's source samples, a
+ *  set's timeline samples), value 0 to 1 (the damper lane: 0 up, 1 down). */
+export interface BloomPoint {
+  readonly at: Samples;
+  readonly v: number;
+}
+
+/** Bloom's four automatable controls, as the Loom B artifact's lanes. */
+export const BLOOM_LANES = ["dampers", "bias", "q", "decay"] as const;
+export type BloomLaneId = (typeof BLOOM_LANES)[number];
+
+/** Bloom after the owner's "Loom B: sympathetic resonance" artifact. */
+export interface BloomLoom {
+  /** Wet/dry, 0 to 1 (the artifact's 0 to 100 %). */
+  readonly wet: number;
+  /** The resonance's gain, −24 to +30 dB in half-dB steps. */
+  readonly gainDb: number;
+  /** Harmonics per string, 1 to 16. */
+  readonly harmonics: number;
+  /** The knobs as the artifact's sliders, 0 to 100: Bias note (0 is A0, 100 is C8), Q and Decay
+   *  time. With no lane points a lane plays its knob. */
+  readonly bias: number;
+  readonly q: number;
+  readonly decay: number;
+  /** Dampers down: what the damper lane plays with no points. */
+  readonly dampers: boolean;
+  /** The 88 strings, A0 first: "1" switched on, "0" off. */
+  readonly strings: string;
+  /** Each lane's points, in time order. */
+  readonly lanes: Readonly<Record<BloomLaneId, readonly BloomPoint[]>>;
 }
 
 /** Saturation (pp. 50–52): a waveshaper run live on a clip, a set or a channel. Amount, Color

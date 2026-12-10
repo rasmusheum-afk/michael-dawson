@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor and Smart-rider's Leveler after their artifacts).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -198,9 +198,21 @@ Read at the start of every session; update at the end. Keep it short.
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md
   ("Smart-rider's Leveler after the loudness leveler artifact").
 
+- Owner's revision list of 2026-12-10 (part two): Bloom rebuilt after the owner's Loom B artifact
+  (format 29; an older Bloom keeps its pedal and zone window until "Use Loom B's resonance"). The
+  artifact's 88 strings, harmonics, bias, Q, decay and dampers are ported from its code and give
+  its samples at 48 kHz; its lanes are read at each block's own sample, so automation no longer
+  lands 0.23 % early at 44.1 kHz as the artifact's does; a clip's lanes stay on its recording when
+  trimmed or moved, a set's run on the timeline; the ring runs on after the clip. The window is the
+  artifact's (lanes, transport, 88 keys, Blend, Strings, Resonance) with Original, Blend and
+  Resonance only on X, B and D; the loom windows' sliders fill teal and their buttons are pills, as
+  in the artifacts. Cargo 37 + 2 + 142, unit 548 and the Bloom, Compressor, Smart-rider, Noise,
+  effects, Guide and accessibility browser tests pass. Reviewed by dsp-reviewer and
+  browser-verifier; their fixes are in, the rest is in gaps.md ("Bloom after the Loom B artifact").
+
 ## Next
-- The rest of the owner's list of 2026-12-10: Bloom against Loom B, then every other FX against
-  its artifact (the new PAN+ first), in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: every other FX against its artifact (the new PAN+
+  first), in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -221,7 +233,7 @@ Read at the start of every session; update at the end. Keep it short.
 ## Waiting on the owner
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
   auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch, the
-  Compressor and Smart-rider's Leveler after their artifacts.
+  Compressor, Smart-rider's Leveler and Bloom after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -247,7 +259,8 @@ Read at the start of every session; update at the end. Keep it short.
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
   renders have no block clicks and no distance gain, and tape starts and stops bend exponentially.
   Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
-  saved before format 26.
+  saved before format 26. Bloom's covers both too: Loom B's strings for a new Bloom, the earlier
+  resonator for one saved before format 29.
   Until it is bumped, Clear cache in Settings drops any render made before them.
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.

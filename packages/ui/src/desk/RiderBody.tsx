@@ -570,7 +570,7 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
           <div ref={ph} className="md-loom-ph" />
         </div>
         <div className="md-loom-tr">
-          <button className="md-wb" data-testid="rider-play" data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
+          <button className="md-wb md-pill" data-testid="rider-play" data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
           <span className="md-loom-ab" role="radiogroup" aria-label="Playback source" data-guide="rider-ab">
             <button role="radio" aria-checked={audition === "bypass"} data-testid="rider-original" tabIndex={audition === "bypass" ? 0 : -1} title="Hear the channel without its ride (X switches, hold B)" onClick={() => pick(true)} onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); pick(false); (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus(); } }}>Original</button>
             <button role="radio" aria-checked={audition !== "bypass"} data-testid="rider-processed" tabIndex={audition === "bypass" ? -1 : 0} title="Hear it ridden (X switches; hold D to hear only what the ride removes)" onClick={() => pick(false)} onKeyDown={(e) => { if (e.key === "ArrowLeft") { e.preventDefault(); pick(true); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); } }}>Processed</button>

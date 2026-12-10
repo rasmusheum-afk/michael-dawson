@@ -1,8 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { monoWav } from "./support/wav.ts";
 
-// Edge cases for Bloom's window (docs/spec/modules/bloom.md; draft pp. 56–61), with real pointer
-// and key events. The store is only read (the clip selection, view state, is set as in bloom.spec).
+// Edge cases for the window of a Bloom from before Loom B (docs/spec/modules/bloom.md; draft
+// pp. 56–61), with real pointer and key events. Such a Bloom is made as a file saved before format
+// 29 holds it, by one edit that takes its Loom B settings off; otherwise the store is only read
+// (the clip selection, view state, is set as in bloom.spec).
 
 const RATE = 48_000;
 type Mod = { kind: string; partials: number; zoneOffset: number; zoneKey: number; zone: string; q: number; weight: number; pedal: string; mix: number };
@@ -32,8 +34,15 @@ async function open(page: Page): Promise<{ win: Locator; strip: Locator }> {
   await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-bloom").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add Bloom · Third");
+  // As saved before Loom B: no Loom B settings.
+  await page.evaluate(() => {
+    type P = { tracks: { clips: { effects: Record<string, unknown>[] }[] }[] };
+    (window as unknown as { mdSession: { edit(label: string, f: (p: P) => unknown): void } }).mdSession.edit("Bloom from before Loom B", (p) => ({ ok: true, project: { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, effects: c.effects.map(({ loom: _l, ...m }) => m) })) })) } }));
+  });
+  await expect.poll(async () => (await state(page)).undo).toBe("Bloom from before Loom B");
   const win = page.getByRole("dialog", { name: "Bloom, clip Third" });
   await expect(win).toBeVisible();
+  await expect(win.getByTestId("bloom-old")).toBeVisible();
   await expect(win.getByTestId("bloom-graph")).toHaveAttribute("data-state", "rendered", { timeout: 20_000 });
   return { win, strip: win.getByTestId("bloom-zone") };
 }

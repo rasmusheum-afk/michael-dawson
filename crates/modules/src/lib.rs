@@ -5,6 +5,7 @@
 
 pub mod binaural;
 pub mod bloom;
+pub mod bloom_loom;
 pub mod chain;
 pub mod leveler;
 pub mod loom_comp;

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, createProject, effectsOf, fxSourceId, makeSet, moveClip, placeClip, setEqBands, setModuleBypass, setReverb, withHostAutoGain, type Edit, type Project } from "@md/project";
-import { clipFxKey, clipFxSpan, renderClipFx } from "./clipfx.ts";
+import { addEffect, addSource, addTrack, createProject, effectsOf, fxSourceId, makeSet, moveClip, placeClip, setEqBands, setModuleBypass, setReverb, trimStart, withHostAutoGain, type Edit, type Project } from "@md/project";
+import { bloomLaneOrigin, clipFxKey, clipFxSpan, renderClipFx } from "./clipfx.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { clipNode, ProjectGraph } from "./project-graph.ts";
 
@@ -389,8 +389,8 @@ describe("Pitch on a clip", () => {
 });
 
 describe("Bloom on a clip", () => {
-  it("rings the strings of the chord lane after the clip, keyed on the lane, and stays mono", async () => {
-    const { setBloom, typeChords } = await import("@md/project");
+  it("before Loom B: rings the strings of the chord lane after the clip, keyed on the lane, and stays mono", async () => {
+    const { setBloom, typeChords, withHostModules } = await import("@md/project");
     let p = createProject(RATE);
     const n = RATE * 2;
     const s = addSource(p, { name: "Voice", fingerprint: "bv", length: n as never, channels: 1 });
@@ -407,6 +407,8 @@ describe("Bloom on a clip", () => {
     const e = addEffect(p, id, "bloom");
     p = ok(e);
     const mid = e.ok ? e.id! : "";
+    // A Bloom saved before Loom B: no Loom B settings.
+    p = withHostModules(p, id, effectsOf(p, p.tracks[0]!.clips[0]!).map((m) => (m.kind === "bloom" ? (({ loom: _l, ...r }) => r)(m) : m)));
     // The C chord holds for two bars (4.8 s), past the clip, so its strings ring on.
     p = ok(typeChords(p, 0, "C C"));
     p = ok(setBloom(p, id, mid, { zone: "fixed", zoneKey: 40, mix: 1 }));
@@ -438,6 +440,170 @@ describe("Bloom on a clip", () => {
     const k = (x2: typeof p) => clipFxKey(x2, x2.tracks[0]!, x2.tracks[0]!.clips[0]!, 1);
     expect(k(ok(typeChords(p, 0, "Am")))).not.toBe(k(p));
     expect(renderClipFx(engine, p, tr, tr.clips[0]!, sources)![0]).toEqual(out[0]);
+  });
+});
+
+describe("Bloom after the owner's Loom B artifact on a clip", () => {
+  /** A one-second clip: an A4 pluck for half a second, then silence; stereo when asked. */
+  async function loom(stereo: boolean) {
+    let p = createProject(RATE);
+    const s = addSource(p, { name: "Keys", fingerprint: stereo ? "ls" : "lm", length: RATE as never, channels: stereo ? 2 : 1 });
+    p = ok(s);
+    const t = addTrack(p, "Keys");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 4_800, 0, RATE);
+    p = ok(c);
+    const id = c.ok ? c.id! : "";
+    const l = new Float32Array(RATE);
+    const r = new Float32Array(RATE);
+    for (let i = 0; i < RATE / 2; i++) {
+      const env = 1 - i / (RATE / 2);
+      l[i] = 0.2 * env * engine.sine(i, 440, RATE);
+      r[i] = 0.15 * env * engine.sine(i, 659.26, RATE);
+    }
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: stereo ? [engine.load(l), engine.load(r)] : [engine.load(l)] }]]);
+    const e = addEffect(p, id, "bloom");
+    p = withHostAutoGain(ok(e), id, false);
+    return { p, id, mid: e.ok ? e.id! : "", sources, l, r };
+  }
+
+  it("blends the clip with its strings' ring as the artifact does, rings on after it, and reports to its window", async () => {
+    const { bloomLoomParams } = await import("./clipfx.ts");
+    for (const stereo of [false, true]) {
+      const { p, mid, sources, l, r } = await loom(stereo);
+      const tr = p.tracks[0]!;
+      const m = effectsOf(p, tr.clips[0]!)[0]!;
+      if (m.kind !== "bloom" || !m.loom) throw new Error("A new Bloom is Loom B's.");
+      const tail = engine.bloomLoomTail(bloomLoomParams(m.loom), RATE);
+      // The decay time at the knob (62: 1.51 s) rings on after the clip.
+      expect(tail).toBe(Math.round(0.1 * 80 ** 0.62 * RATE));
+      const stats = new Map();
+      const out = renderClipFx(engine, p, tr, tr.clips[0]!, sources, stats)!;
+      expect(out.length).toBe(stereo ? 2 : 1);
+      expect(out[0]!.length).toBe(RATE + tail);
+      expect(clipFxSpan(engine, p, tr, tr.clips[0]!)!.length).toBe(RATE + tail);
+      const st = stats.get(mid);
+      expect(st.kind).toBe("bloom-loom");
+      expect(st.strings).toBe(88);
+      // The artifact's count at its defaults: 6 harmonics of 88 strings, shared where they meet.
+      expect(st.resonators).toBe(271);
+      expect([st.length, st.total, st.wet.length]).toEqual([RATE, RATE + tail, RATE + tail]);
+      // The waveform lane: one column per 12 samples over the clip, the clip's first channel.
+      expect(st.hop).toBe(Math.ceil(RATE / 4_096));
+      expect(st.inLo.length).toBe(Math.ceil(RATE / st.hop));
+      // (Past the clip's fade-in, the clip's own samples.)
+      expect(st.inHi[100]).toBe(Math.max(0, ...l.subarray(100 * st.hop, 101 * st.hop)));
+      // Out = (1 − wet/dry) × clip + wet/dry × the resonance at its gain, on each side.
+      for (const [k, x] of (stereo ? [l, r] : [l]).entries()) {
+        let worst = 0;
+        for (let i = 2_400; i < RATE + tail; i++) worst = Math.max(worst, Math.abs(out[k]![i]! - ((1 - 0.4) * (x[i] ?? 0) + 0.4 * st.wet[i])));
+        expect(worst).toBeLessThan(1e-6);
+      }
+      // The ring sounds after the clip has gone quiet, and dies away by the end of the tail.
+      expect(peak(out[0]!, RATE / 2 + 4_800, RATE)).toBeGreaterThan(1e-3);
+      expect(peak(out[0]!, RATE + tail - 480, RATE + tail)).toBeLessThan(peak(out[0]!, RATE / 2 + 4_800, RATE) / 100);
+      // The same recipe renders the same samples.
+      expect(renderClipFx(engine, p, tr, tr.clips[0]!, sources)![0]).toEqual(out[0]);
+    }
+  });
+
+  it("reads its lanes from the clip's start: the dampers going down stop the ring", async () => {
+    const { addBloomPoint, setBloomLoom, typeChords } = await import("@md/project");
+    const { p, id, mid, sources } = await loom(false);
+    const k = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    // The chord lane is not Loom B's: it leaves the cache as it is.
+    expect(k(ok(typeChords(p, 0, "Am")))).toBe(k(p));
+    // Dampers down at 0.6 s into the clip: after five control blocks of 2 ms the ring is silence.
+    const down = ok(addBloomPoint(p, id, mid, "dampers", 28_800, 0, { from: 0, to: RATE }));
+    expect(k(down)).not.toBe(k(p));
+    const stats = new Map();
+    const out = renderClipFx(engine, down, down.tracks[0]!, down.tracks[0]!.clips[0]!, sources, stats)!;
+    expect(peak(stats.get(mid).wet, 28_800 + 6 * 96, out[0]!.length)).toBe(0);
+    expect(peak(out[0]!, 28_800 + 6 * 96, out[0]!.length)).toBe(0);
+    expect(peak(stats.get(mid).wet, 24_000, 28_800)).toBeGreaterThan(1e-3);
+    // The decay lane's last point sets the ring: 0 (0.1 s) holds after its point.
+    const short = ok(addBloomPoint(p, id, mid, "decay", 9_600, 0, { from: 0, to: RATE }));
+    const s2 = renderClipFx(engine, short, short.tracks[0]!, short.tracks[0]!.clips[0]!, sources)!;
+    expect(s2[0]!.length).toBe(RATE + Math.round(0.1 * RATE));
+    // No string on: nothing rings, and the clip plays at (1 − wet/dry).
+    const none = ok(setBloomLoom(p, id, mid, { strings: "0".repeat(88) }));
+    const st3 = new Map();
+    const s3 = renderClipFx(engine, none, none.tracks[0]!, none.tracks[0]!.clips[0]!, sources, st3)!;
+    expect(st3.get(mid).resonators).toBe(0);
+    expect(peak(st3.get(mid).wet, 0, s3[0]!.length)).toBe(0);
+  });
+
+  it("keeps a clip's lanes on its audio: moving it leaves the cache, trimming its head keeps the dampers on the same note", async () => {
+    const { addBloomPoint } = await import("@md/project");
+    const { p, id, mid, sources } = await loom(false);
+    const k = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    // Dampers down at source sample 28_800 (0.6 s into the recording).
+    const down = ok(addBloomPoint(p, id, mid, "dampers", 28_800, 0, { from: 0, to: RATE }));
+    const render = (x: Project, st?: Map<string, unknown>) => renderClipFx(engine, x, x.tracks[0]!, x.tracks[0]!.clips[0]!, sources, st as never)!;
+    const base = render(down);
+    // Moved later on the timeline: the lanes go with it, so the cache is the one it had.
+    const moved = ok(moveClip(down, id, 96_000));
+    expect(bloomLaneOrigin(moved, moved.tracks[0]!.clips[0]!, mid, 96_000)).toBe(0);
+    expect(k(moved)).toBe(k(down));
+    expect(render(moved)[0]).toEqual(base[0]);
+    // The head trimmed by 0.2 s: the buffer starts at source sample 9_600, so the dampers go down
+    // 19_200 samples into it, still at 0.6 s of the recording.
+    const trimmed = ok(trimStart(down, id, 4_800 + 9_600));
+    const c = trimmed.tracks[0]!.clips[0]!;
+    expect([c.start, c.sourceStart]).toEqual([14_400, 9_600]);
+    expect(bloomLaneOrigin(trimmed, c, mid, c.start)).toBe(9_600);
+    expect(k(trimmed)).not.toBe(k(down));
+    const st = new Map<string, { wet: Float32Array }>();
+    const out = render(trimmed, st);
+    expect(peak(st.get(mid)!.wet, 19_200 - 2 * 96, 19_200)).toBeGreaterThan(1e-3);
+    expect(peak(st.get(mid)!.wet, 19_200 + 6 * 96, out[0]!.length)).toBe(0);
+  });
+});
+
+describe("Bloom after the owner's Loom B artifact on a set", () => {
+  it("reads its lanes on the timeline over the whole set: a point under one clip stops only that clip's ring", async () => {
+    const { addBloomPoint } = await import("@md/project");
+    let p = createProject(RATE);
+    const s = addSource(p, { name: "Keys", fingerprint: "bs", length: RATE as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Keys");
+    p = ok(t);
+    // Clip A: the pluck's first half second at 0. Clip B: the same half second at 3 s.
+    const a = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0, 0, RATE / 2);
+    p = ok(a);
+    const b = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 3 * RATE, 0, RATE / 2);
+    p = ok(b);
+    const x = new Float32Array(RATE);
+    for (let i = 0; i < RATE / 2; i++) x[i] = 0.2 * (1 - i / (RATE / 2)) * engine.sine(i, 440, RATE);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    p = ok(makeSet(p, [a.ok ? a.id! : "", b.ok ? b.id! : ""], 1));
+    const set = p.sets[0]!;
+    const e = addEffect(p, set.id, "bloom");
+    p = withHostAutoGain(ok(e), set.id, false);
+    const mid = e.ok ? e.id! : "";
+    const tr = () => p.tracks[0]!;
+    const clipA = () => tr().clips.find((c) => c.id === (a.ok ? a.id : ""))!;
+    const clipB = () => tr().clips.find((c) => c.id === (b.ok ? b.id : ""))!;
+    expect(bloomLaneOrigin(p, clipB(), mid, 3 * RATE)).toBe(3 * RATE);
+    const freeA = renderClipFx(engine, p, tr(), clipA(), sources)!;
+    const freeB = renderClipFx(engine, p, tr(), clipB(), sources)!;
+    // Clip A's ring is over (0.5 s + 1.51 s) before the dampers go down at 3.2 s.
+    expect(freeA[0]!.length).toBeLessThan(3 * RATE);
+    const down = ok(addBloomPoint(p, set.id, mid, "dampers", 3 * RATE + 9_600, 0, { from: 0, to: 3 * RATE + RATE / 2 }));
+    p = down;
+    expect(renderClipFx(engine, p, tr(), clipA(), sources)![0]).toEqual(freeA[0]);
+    const st = new Map<string, { wet: Float32Array }>();
+    const outB = renderClipFx(engine, p, tr(), clipB(), sources, st as never)!;
+    expect(outB[0]!.subarray(0, 9_600)).toEqual(freeB[0]!.subarray(0, 9_600));
+    expect(peak(st.get(mid)!.wet, 9_600 + 6 * 96, outB[0]!.length)).toBe(0);
+    // Moving clip B moves it under the lane: the cache follows the timeline.
+    const k = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips.find((c) => c.id === clipB().id)!, 1);
+    const later = ok(moveClip(p, clipB().id, 3 * RATE + 4_800));
+    expect(k(later)).not.toBe(k(p));
+    const st2 = new Map<string, { wet: Float32Array }>();
+    renderClipFx(engine, later, later.tracks[0]!, later.tracks[0]!.clips.find((c) => c.id === clipB().id)!, sources, st2 as never);
+    expect(peak(st2.get(mid)!.wet, 4_800 - 2 * 96, 4_800)).toBeGreaterThan(1e-3);
+    expect(peak(st2.get(mid)!.wet, 4_800 + 6 * 96, st2.get(mid)!.wet.length)).toBe(0);
   });
 });
 

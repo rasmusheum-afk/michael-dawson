@@ -233,6 +233,24 @@
 /* The figures sit in the side column under Leveling, as in the artifact (minmax 150 px tiles). */
 .md-rider .md-rider-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 8px; }
 @media (max-height: 700px) { .md-rider .md-loom-cvw { min-height: 200px; } }
+/* Bloom's window, laid out as the Loom B artifact (the .md-loom grid): the lanes, the transport,
+   then the strings as 88 keys, 52 white across and the black ones over their joins. A string
+   that is on is filled and carries a dot, so it reads without colour. */
+/* The lanes keep at least 300 px (each lane 43 px) and the column scrolls on a short screen. */
+.md-bloom-loom .md-loom-cvw { min-height: 300px; }
+.md-bloom-h { font: 600 12.5px var(--md-sans); letter-spacing: 0.03em; margin: 6px 0 0; color: var(--md-pink); flex: none; }
+.md-bloom-kbt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: none; }
+.md-bloom-kbt span { color: var(--md-text-3); font-size: 12.5px; }
+.md-bloom-kb { position: relative; height: 84px; flex: none; margin: 2px 0 4px; }
+.md-bloom-wk, .md-bloom-bk { position: absolute; top: 0; padding: 0; font: 500 9px var(--md-sans); color: var(--md-text-3); cursor: pointer; }
+.md-bloom-wk { height: 84px; border: 1px solid var(--md-line); border-radius: 0 0 5px 5px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; background: transparent; }
+.md-bloom-bk { height: 52px; z-index: 2; border: 0; border-radius: 0 0 4px 4px; background: var(--md-line); }
+.md-bloom-wk[aria-pressed="true"] { background: color-mix(in srgb, var(--md-teal) 50%, transparent); color: var(--md-text); }
+.md-bloom-bk[aria-pressed="true"] { background: var(--md-teal); }
+.md-bloom-wk[aria-pressed="true"]::after, .md-bloom-bk[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--md-text); }
+.md-bloom-wk[aria-pressed="true"]::after { bottom: 18px; }
+.md-bloom-bk[aria-pressed="true"]::after { bottom: 6px; background: var(--md-bg); }
+.md-bloom-wk:focus-visible, .md-bloom-bk:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; z-index: 3; }
 
 /* PAN+ (pp. 71–72): format tabs, the scene and the height strip. */
 .md-pan { display: flex; flex-direction: column; gap: 8px; width: 330px; }
@@ -482,6 +500,8 @@
 .md-loom-cvw { position: relative; flex: 1 1 auto; min-height: 200px; border-radius: 12px; overflow: hidden; }
 .md-loom-cvw canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: crosshair; }
 .md-loom-cvw canvas[role="img"] { cursor: default; }
+/* Inside the rounded box, so its clipping does not hide the ring. */
+.md-loom-cvw canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
 .md-loom-ph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--md-text); box-shadow: 0 0 10px var(--md-text); display: none; pointer-events: none; }
 .md-loom-tr { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .md-loom-ab { display: inline-flex; border: 1px solid var(--md-line); border-radius: 999px; padding: 2px; }
@@ -509,6 +529,14 @@
 .md-loom-row option { background: var(--md-surface-1); color: var(--md-text); }
 .md-loom-row option:disabled { color: var(--md-text-3); }
 .md-hbar.md-loom-sl { width: calc(100% - 14px); height: 20px; margin: 2px 8px 0 6px; } /* inset by the thumb's overhang (6 px before, 8 after) so it stays in its column */
+/* The artifacts' sliders: the track filled in teal up to the thumb (their accent colour). */
+.md-hbar.md-loom-sl::before { background: var(--md-line); }
+.md-hbar.md-loom-sl::after { content: ""; position: absolute; left: 0; width: calc(var(--p) * 100%); top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--md-teal); pointer-events: none; }
+.md-hbar.md-loom-sl i { z-index: 1; }
+/* The artifacts' small buttons: outlined pills, teal on hover. */
+.md-loom .md-wb.md-pill { border-radius: 999px; padding: 6px 16px; font: 500 13px var(--md-sans); color: var(--md-text); }
+.md-loom .md-wb.md-pill:hover:not(:disabled) { border-color: var(--md-teal); }
+.md-loom .md-wb.md-pill:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-hbar.md-rest { opacity: 0.4; cursor: not-allowed; }
 /* Auto gain-match: a plum box, filled with a square when on (the shape, not only the colour). */
 .md-loom-chk { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 10px 0 4px; font-weight: 500; }

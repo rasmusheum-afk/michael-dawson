@@ -19,6 +19,7 @@ import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { PitchBody } from "./PitchBody.tsx";
 import { BloomBody } from "./BloomBody.tsx";
+import { BloomLoomBody } from "./BloomLoomBody.tsx";
 import { SatBody } from "./SatBody.tsx";
 import { ChorusBody } from "./ChorusBody.tsx";
 import { SpectralBody } from "./SpectralBody.tsx";
@@ -63,10 +64,10 @@ export function ModuleWindow(p: WinProps) {
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
   const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
-  // The Compressor and Smart-rider (laid out as the owner's LUFS compressor and gate artifact and
-  // loudness leveler artifact) are as large, but open beside their strip, as the module windows
-  // do, so the strip stays in reach.
-  const big = centred || (m?.kind === "comp" && m.design === "loom") || m?.kind === "rider";
+  // The Compressor, Smart-rider and Bloom (laid out as the owner's LUFS compressor and gate,
+  // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
+  // module windows do, so the strip stays in reach.
+  const big = centred || (m?.kind === "comp" && m.design === "loom") || m?.kind === "rider" || (m?.kind === "bloom" && !!m.loom);
   // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
   const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
   const [frame] = useState(() => {
@@ -215,7 +216,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
-        {m?.kind === "bloom" && <BloomBody {...p} m={m} />}
+        {m?.kind === "bloom" && (m.loom ? <BloomLoomBody {...p} m={{ ...m, loom: m.loom }} /> : <BloomBody {...p} m={m} />)}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}
         {m?.kind === "chorus" && <ChorusBody {...p} m={m} />}
         {m?.kind === "spectral" && <SpectralBody {...p} m={m} />}

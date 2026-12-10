@@ -1961,6 +1961,124 @@ pub unsafe extern "C" fn md_bloom_render(l: *const f32, r: *const f32, n: usize,
     1
 }
 
+/// Bloom after Loom B: reads the packed lanes (`[n_dampers, n_bias, n_q, n_decay]`, then each
+/// lane's points as (samples on the lanes' axis, value)), checked, into milliseconds. `len` is
+/// the buffer's length, which must be the header's and its points' exactly.
+unsafe fn bloom_loom_lanes(lanes: *const f64, len: usize, rate: f64) -> Option<[Vec<(f64, f64)>; 4]> {
+    if lanes.is_null() {
+        return if len == 0 { Some([Vec::new(), Vec::new(), Vec::new(), Vec::new()]) } else { None };
+    }
+    if len < 4 {
+        return None;
+    }
+    let head = std::slice::from_raw_parts(lanes, 4);
+    let mut counts = [0usize; 4];
+    for (i, &c) in head.iter().enumerate() {
+        if !(c >= 0.0 && c.fract() == 0.0 && c <= 100_000.0) {
+            return None;
+        }
+        counts[i] = c as usize;
+    }
+    let total: usize = counts.iter().sum();
+    // The buffer holds exactly the header and the points it counts.
+    if len != 4 + total * 2 {
+        return None;
+    }
+    let pts = std::slice::from_raw_parts(lanes.add(4), total * 2);
+    let mut out: [Vec<(f64, f64)>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut k = 0usize;
+    for (li, &c) in counts.iter().enumerate() {
+        let mut last = -1.0f64;
+        for _ in 0..c {
+            let (s, v) = (pts[k * 2], pts[k * 2 + 1]);
+            k += 1;
+            if !(s >= 0.0 && s.fract() == 0.0 && s >= last && (0.0..=1.0).contains(&v)) || (li == 0 && v != 0.0 && v != 1.0) {
+                return None;
+            }
+            last = s;
+            out[li].push((s * 1000.0 / rate, v));
+        }
+    }
+    Some(out)
+}
+
+/// Bloom after Loom B: its knobs (`[harmonics, bias, q, decay, dampers, mix, gain dB]`, the knobs
+/// 0 to 100 as the artifact's sliders), checked.
+unsafe fn bloom_loom_params(params: *const f64) -> Option<(modules::bloom_loom::Params, f64, f64)> {
+    if params.is_null() {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(params, 7);
+    let whole = |x: f64, lo: f64, hi: f64| x.fract() == 0.0 && (lo..=hi).contains(&x);
+    if !whole(v[0], 1.0, 16.0) || !(0.0..=100.0).contains(&v[1]) || !(0.0..=100.0).contains(&v[2]) || !(0.0..=100.0).contains(&v[3]) || !whole(v[4], 0.0, 1.0) || !(0.0..=1.0).contains(&v[5]) || !(-24.0..=30.0).contains(&v[6]) {
+        return None;
+    }
+    let p = modules::bloom_loom::Params { harmonics: v[0] as u32, bias: v[1] / 100.0, q: v[2] / 100.0, decay: v[3] / 100.0, dampers: v[4] == 1.0 };
+    Some((p, v[5], v[6]))
+}
+
+/// Samples Bloom after Loom B rings on after its clip; 0 when the settings do not read.
+#[no_mangle]
+pub unsafe extern "C" fn md_bloom_loom_tail(params: *const f64, lanes: *const f64, lanes_len: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    match (bloom_loom_params(params), bloom_loom_lanes(lanes, lanes_len, rate)) {
+        (Some((p, _, _)), Some(l)) => modules::bloom_loom::tail(&p, &l[3], rate),
+        _ => 0,
+    }
+}
+
+/// Bloom after Loom B over one or two channels (`n` samples): writes `total` samples per channel,
+/// the clip and its resonance blended as the artifact's export, and, when `wet_out` is given, the
+/// resonance alone times its gain (what "Resonance only" plays). `strings` holds 88 bytes, 1 for a
+/// string switched on. `lanes` holds `lanes_len` values: four counts, then (sample, value) pairs
+/// on the lanes' own axis, where the input's first sample sits at `origin` (a whole number of
+/// samples, below zero where a clip's fade reaches before its source). `total` must be `n`
+/// plus `md_bloom_loom_tail`. Returns 1, 0 when an input does not read, −2 past ten minutes at
+/// 48 kHz. `report`: resonators, strings.
+#[no_mangle]
+pub unsafe extern "C" fn md_bloom_loom_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, strings: *const u8, lanes: *const f64, lanes_len: usize, origin: f64, out_l: *mut f32, out_r: *mut f32, total: usize, wet_out: *mut f32, report: *mut f64) -> i32 {
+    use modules::bloom_loom::{blend, mono_sum, render, tail, Lanes, MAX_SAMPLES, STRINGS};
+    if l.is_null() || strings.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if n > MAX_SAMPLES {
+        return -2;
+    }
+    let (Some((p, mix, gain_db)), Some(ln)) = (bloom_loom_params(params), bloom_loom_lanes(lanes, lanes_len, rate)) else {
+        return 0;
+    };
+    // The origin is a whole sample, well inside what a double counts exactly.
+    if total != n + tail(&p, &ln[3], rate) || !(origin.fract() == 0.0 && origin.abs() < 4.0e15) {
+        return 0;
+    }
+    let sv = std::slice::from_raw_parts(strings, STRINGS);
+    if sv.iter().any(|&b| b > 1) {
+        return 0;
+    }
+    let mut on = [false; STRINGS];
+    for (o, &b) in on.iter_mut().zip(sv.iter()) {
+        *o = b == 1;
+    }
+    let lv = std::slice::from_raw_parts(l, n);
+    let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let mid = mono_sum(lv, rv);
+    let lanes = Lanes { dampers: &ln[0], bias: &ln[1], q: &ln[2], decay: &ln[3] };
+    let (wet, rep) = render(&mid, rate, &p, &on, &lanes, total, origin);
+    blend(lv, &wet, mix, gain_db, std::slice::from_raw_parts_mut(out_l, total));
+    if let Some(rv) = rv {
+        blend(rv, &wet, mix, gain_db, std::slice::from_raw_parts_mut(out_r, total));
+    }
+    if !wet_out.is_null() {
+        blend(&[], &wet, 1.0, gain_db, std::slice::from_raw_parts_mut(wet_out, total));
+    }
+    let o = std::slice::from_raw_parts_mut(report, 2);
+    o[0] = rep.resonators as f64;
+    o[1] = rep.strings as f64;
+    1
+}
+
 /// Spectral Attenuator (p. 47) over one or two channels. `params`: 9 values (depth 0–1,
 /// threshold dB 2–20, speed 0–1, sharpness 1/16–1/2 octave, low Hz, high Hz, coupled 0/1,
 /// mix 0–1, trim dB −12 to 12). The outputs are `n` long. `report`: 11 values (peak cut dB,

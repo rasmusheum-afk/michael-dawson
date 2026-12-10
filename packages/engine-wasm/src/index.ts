@@ -98,6 +98,8 @@ interface Exports {
   md_reverse(x: number, n: number): void;
   md_requantize(x: number, n: number, bits: number, seed: number, side: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
+  md_bloom_loom_tail(params: number, lanes: number, lanesLen: number, rate: number): number;
+  md_bloom_loom_render(l: number, r: number, n: number, rate: number, params: number, strings: number, lanes: number, lanesLen: number, origin: number, outL: number, outR: number, total: number, wetOut: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, curves: number, curveLen: number, track: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
@@ -1166,6 +1168,67 @@ export class Engine {
     }
   }
 
+  /** Bloom after Loom B: the knobs and lanes packed for the boundary. Call `done` after. */
+  #bloomLoomArgs(p: BloomLoomParams): { pp: number; lp: number; ln: number; sp: number; done: () => void } {
+    const x = this.#x;
+    if (p.strings.length !== BLOOM_STRINGS || /[^01]/.test(p.strings)) throw new RangeError("Bloom's strings are 88 switches, A0 to C8.");
+    const lanes = [p.lanes.dampers, p.lanes.bias, p.lanes.q, p.lanes.decay];
+    const ln = 4 + lanes.reduce((n, l) => n + l.length * 2, 0);
+    const pp = x.md_alloc_f64(7);
+    const lp = x.md_alloc_f64(ln);
+    const sp = x.md_alloc_bytes(BLOOM_STRINGS);
+    new Float64Array(x.memory.buffer, pp, 7).set([p.harmonics, p.bias, p.q, p.decay, p.dampers ? 1 : 0, p.wet, p.gainDb]);
+    const lv = new Float64Array(x.memory.buffer, lp, ln);
+    lv.set(lanes.map((l) => l.length));
+    let k = 4;
+    for (const l of lanes) for (const q of l) {
+      lv[k++] = q.at;
+      lv[k++] = q.v;
+    }
+    new Uint8Array(x.memory.buffer, sp, BLOOM_STRINGS).set([...p.strings].map((c) => (c === "1" ? 1 : 0)));
+    return { pp, lp, ln, sp, done: () => {
+      x.md_free_f64(pp, 7);
+      x.md_free_f64(lp, ln);
+      x.md_free_bytes(sp, BLOOM_STRINGS);
+    } };
+  }
+
+  /** Samples Bloom after Loom B rings on after its clip: the decay time where its lane ends. */
+  bloomLoomTail(p: BloomLoomParams, rate: number): number {
+    const a = this.#bloomLoomArgs(p);
+    try {
+      return this.#x.md_bloom_loom_tail(a.pp, a.lp, a.ln, rate);
+    } finally {
+      a.done();
+    }
+  }
+
+  /** Bloom after the owner's Loom B artifact over one or two channels: `out` holds the clip and
+   *  its resonance blended (the input's length plus `bloomLoomTail`), `wet` (when given, as long)
+   *  the resonance alone at its gain. Lane points are in samples on the lanes' own axis, where the
+   *  input's first sample sits at `origin`. */
+  bloomLoomRender(input: readonly EngineBuffer[], rate: number, p: BloomLoomParams, out: readonly EngineBuffer[], wet?: EngineBuffer, origin = 0): BloomLoomStats {
+    if (!Number.isSafeInteger(origin)) throw new RangeError("Bloom's lanes start at a whole sample.");
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if ((r === null) !== (out[1] === undefined)) throw new RangeError("Bloom's output has as many channels as its input.");
+    const total = out[0]!.length;
+    if (out.some((o) => o.length !== total) || (wet && wet.length !== total)) throw new RangeError("Bloom's outputs are all as long as the clip and its ring.");
+    const a = this.#bloomLoomArgs(p);
+    const rp = x.md_alloc_f64(2);
+    try {
+      const ok = x.md_bloom_loom_render(l.ptr, r ? r.ptr : 0, l.length, rate, a.pp, a.sp, a.lp, a.ln, origin, out[0]!.ptr, out[1]?.ptr ?? 0, total, wet?.ptr ?? 0, rp);
+      if (ok === -2) throw new RangeError("Bloom takes clips up to 28.8 million samples: ten minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("Bloom could not render with those settings.");
+      const v = new Float64Array(x.memory.buffer, rp, 2);
+      return { kind: "bloom-loom", resonators: v[0]!, strings: v[1]! };
+    } finally {
+      a.done();
+      x.md_free_f64(rp, 2);
+    }
+  }
+
   /** Spectral Attenuator (p. 47) over one or two channels; the outputs are as long as the input.
    *  `cols` sets the width of the cut picture in the stats (`cols × SPECTRAL_ROWS`, tenths of a dB,
    *  row 0 at 1 kHz). */
@@ -1701,6 +1764,36 @@ export interface BloomStats {
   readonly pedalDown: number;
   /** The ring's level against the dry clip, dB. */
   readonly ringDb: number;
+}
+
+/** Bloom's strings: the piano's 88, A0 to C8. */
+export const BLOOM_STRINGS = 88;
+
+/** Bloom after the owner's Loom B artifact: the knobs as its sliders (Bias note, Q and Decay time
+ *  0 to 100), the strings ("1" on, A0 first) and the four lanes (samples, value 0 to 1). */
+export interface BloomLoomParams {
+  readonly harmonics: number;
+  readonly bias: number;
+  readonly q: number;
+  readonly decay: number;
+  readonly dampers: boolean;
+  /** Wet/dry, 0 to 1. */
+  readonly wet: number;
+  readonly gainDb: number;
+  readonly strings: string;
+  readonly lanes: { readonly dampers: readonly BloomLoomPoint[]; readonly bias: readonly BloomLoomPoint[]; readonly q: readonly BloomLoomPoint[]; readonly decay: readonly BloomLoomPoint[] };
+}
+
+export interface BloomLoomPoint {
+  readonly at: number;
+  readonly v: number;
+}
+
+/** What a Loom B render reports. */
+export interface BloomLoomStats {
+  readonly kind: "bloom-loom";
+  readonly resonators: number;
+  readonly strings: number;
 }
 
 export interface PitchParams {

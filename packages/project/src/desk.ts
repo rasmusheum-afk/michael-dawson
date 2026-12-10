@@ -5,6 +5,7 @@ import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
+import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -283,7 +284,8 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_DEFAULTS } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [], curves: [], marks: [] } satisfies PitchModule;
-  if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
+  // A new Bloom is the owner's Loom B (format 29); the settings before it stay for older ones.
+  if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS, loom: BLOOM_LOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
   if (kind === "tape") return { id, kind, bypass: false, startMs: 0, stopMs: 0 } satisfies TapeModule;
   if (kind === "polarity") return { id, kind, bypass: false };
@@ -314,7 +316,7 @@ export function checkBloom(m: BloomSettings): string | null {
   if (!["follow", "always", "off"].includes(m.pedal)) return "The pedal follows the chords, stays down or stays up.";
   if (!["chord", "extended", "all"].includes(m.strings)) return "The strings are the chord's, the chord's with extensions, or all 88.";
   if (!(m.a4 >= 400 && m.a4 <= 480)) return "A4 tuning goes from 400 to 480 Hz.";
-  return null;
+  return m.loom ? checkBloomLoom(m.loom) : null;
 }
 
 /** Change Bloom's settings: one step. */
