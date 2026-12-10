@@ -10,7 +10,7 @@ import {
 } from "@md/project";
 import type { WinProps } from "./windows.tsx";
 import type { EqSpectrum } from "./Desk.tsx";
-import { NumberField, paintSetup } from "./windows.tsx";
+import { AutoGainControl, NumberField, paintSetup } from "./windows.tsx";
 import { rove } from "./BloomBody.tsx";
 import { bandDb, fmtDb } from "./taper.ts";
 
@@ -99,7 +99,7 @@ function bandOn(b: EqBand, image: EqPlace): number | null {
   return null;
 }
 
-export function EqBody(p: WinProps & { m: EqModule }) {
+export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const t = p.track;
   const rate = p.project.rate;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -506,6 +506,7 @@ export function EqBody(p: WinProps & { m: EqModule }) {
               onKeyDown={(e) => rove(e, all, i, setRange)} onClick={() => setRange(r)}>±{r}</button>
           ))}
         </span>
+        <AutoGainControl {...p} />
         <label>Room for{" "}
           <select data-testid="eq-room" data-guide="eq-room" value={room === null ? "" : String(room)} onChange={(e) => setRoom(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">Equal for all</option>

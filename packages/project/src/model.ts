@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 24;
+export const PROJECT_FORMAT = 25;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -67,6 +67,10 @@ export interface Clip {
    *  there, with no fade or offset set on it, resolve adds no fade, so the render plays exactly
    *  as rendered. A trim or a cut moves the edge off it and the default micro-fade is back. */
   readonly held?: { readonly in?: Samples; readonly out?: Samples };
+  /** Auto-gain for the effects tried on this clip (owner's notes, 2026-12-10): their result is
+   *  matched to the clip's own loudness, so an effect never seems better only for being louder.
+   *  On unless false. */
+  readonly autoGain?: boolean;
 }
 
 /** One of the two clips a magic crossfade joined, as it was (p. 30). */
@@ -138,6 +142,9 @@ export interface EqModule {
   readonly kind: "eq";
   readonly bypass: boolean;
   readonly bands: readonly EqBand[];
+  /** On a channel, group or aux (owner's notes, 2026-12-10): the EQ's output is held as loud as
+   *  its input, in momentary loudness. On for a new EQ; absent (off) in older projects. */
+  readonly autoGain?: boolean;
 }
 
 /** One node of the compressor's curve: input level to output level, in LUFS (p. 48). */
@@ -162,6 +169,10 @@ export interface CompModule {
    *  or, by the owner's notes (2026-12-09), RMS over 10, 50 or 300 ms, or peak over 1, 10 or
    *  100 ms, both in dBFS. */
   readonly measure: CompMeasure;
+  /** On a channel, group or aux (owner's notes, 2026-12-10): the compressor's output is held as
+   *  loud as its input, in momentary loudness, so it is never judged only by being louder. On for
+   *  a new Compressor; absent (off) in older projects. */
+  readonly autoGain?: boolean;
 }
 
 /** The Space engine's captured spaces (the demo's library). */
@@ -688,6 +699,8 @@ export interface ClipSet {
   readonly effects: readonly Module[];
   /** The original take is chosen over the set's processed one. Absent is false. */
   readonly original?: boolean;
+  /** Auto-gain for the set's effects, as on a clip: on unless false. */
+  readonly autoGain?: boolean;
 }
 
 export function createProject(rate: number, engine = 1): Project {

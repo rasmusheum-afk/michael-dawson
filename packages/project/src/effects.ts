@@ -29,13 +29,52 @@ export interface FxHost {
   readonly modules: readonly Module[];
   /** The original take is chosen: the effects are kept but not heard. */
   readonly original: boolean;
+  /** Auto-gain for its effects (owner's notes, 2026-12-10): on unless switched off. */
+  readonly autoGain: boolean;
 }
 
 export function hostOf(p: Project, id: string): FxHost | null {
   const c = findClip(p, id)?.clip ?? findTake(p, id)?.take;
-  if (c) return { kind: "clip", id, name: c.name, modules: c.effects, original: c.original === true };
+  if (c) return { kind: "clip", id, name: c.name, modules: c.effects, original: c.original === true, autoGain: c.autoGain !== false };
   const s = p.sets.find((x) => x.id === id);
-  return s ? { kind: "set", id, name: s.name, modules: s.effects, original: s.original === true } : null;
+  return s ? { kind: "set", id, name: s.name, modules: s.effects, original: s.original === true, autoGain: s.autoGain !== false } : null;
+}
+
+/** Effects whose level is the effect itself, or never changes: auto-gain leaves them alone. A
+ *  tape edge's level follows its speed; a reversed, inverted or dithered clip is as loud as it was.
+ *  Saturation matches itself (its own Auto-gain in its window, after the Saturator demo). */
+export const LEVEL_KEPT: readonly Module["kind"][] = ["tape", "reverse", "polarity", "dither"];
+export const AUTO_GAIN_SKIPS: readonly Module["kind"][] = [...LEVEL_KEPT, "sat"];
+
+/** Whether a host's effects are heard: one is not bypassed and its original is not chosen. */
+function heard(h: { readonly effects: readonly Module[]; readonly original?: boolean }): boolean {
+  return h.original !== true && h.effects.some((m) => !m.bypass);
+}
+
+/** The set whose heard effects a clip runs, if any: auto-gain matches its clips together. */
+export function fxSetOf(p: Project, clip: Clip): ClipSet | undefined {
+  return clip.magic ? undefined : p.sets.find((s) => s.ids.includes(clip.id) && heard(s));
+}
+
+/** Whether a clip's effects are matched to its own loudness: auto-gain is on for the clip and
+ *  every set it runs effects from (counting only effects that are heard), and one of its effects
+ *  can change its loudness. */
+export function fxAutoGain(p: Project, clip: Clip): boolean {
+  const fx = effectsOf(p, clip);
+  if (!fx.some((m) => !AUTO_GAIN_SKIPS.includes(m.kind))) return false;
+  if (clip.autoGain === false && heard(clip)) return false;
+  return !p.sets.some((s) => s.ids.includes(clip.id) && heard(s) && s.autoGain === false);
+}
+
+/** Switch auto-gain on or off for a host's effects. The caller bumps the project. */
+export function withHostAutoGain(p: Project, id: string, on: boolean): Project {
+  const put = <T extends { readonly autoGain?: boolean }>(x: T): T => {
+    const { autoGain: _a, ...rest } = x;
+    return (on ? rest : { ...rest, autoGain: false }) as T;
+  };
+  if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? put(s) : s)) };
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)), takes: t.takes.map((k) => (k.id === id ? put(k) : k)) } : t));
+  return { ...p, tracks };
 }
 
 /** Choose the original take (true) or the processed one (false) for a clip or set. The caller

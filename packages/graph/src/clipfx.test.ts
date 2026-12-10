@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, createProject, effectsOf, fxSourceId, makeSet, moveClip, placeClip, setEqBands, setModuleBypass, setReverb, type Edit, type Project } from "@md/project";
+import { addEffect, addSource, addTrack, createProject, effectsOf, fxSourceId, makeSet, moveClip, placeClip, setEqBands, setModuleBypass, setReverb, withHostAutoGain, type Edit, type Project } from "@md/project";
 import { clipFxKey, clipFxSpan, renderClipFx } from "./clipfx.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { clipNode, ProjectGraph } from "./project-graph.ts";
@@ -61,6 +61,8 @@ describe("effects on a clip (the clip layer)", () => {
     const e = addEffect(p, a, "eq");
     let q = ok(e);
     q = ok(setEqBands(q, a, e.ok ? e.id! : "", [{ kind: "lowshelf", freq: 400, q: 0.7, gainDb: -12, on: true }]));
+    // The EQ's own level, with auto-gain off (its match is proved in fxrender.test.ts).
+    q = withHostAutoGain(q, a, false);
     const wet = renderMix(engine, q, withCaches(q, sources), 0, RATE * 2).l;
     expect(peak(wet, 12_000, 30_000)).toBeLessThan(peak(dry, 12_000, 30_000) * 0.5);
     // Clip b, untouched, is the same bits.
@@ -307,6 +309,8 @@ describe("Bloom on a clip", () => {
     // The C chord holds for two bars (4.8 s), past the clip, so its strings ring on.
     p = ok(typeChords(p, 0, "C C"));
     p = ok(setBloom(p, id, mid, { zone: "fixed", zoneKey: 40, mix: 1 }));
+    // The strings' own level, with auto-gain off.
+    p = withHostAutoGain(p, id, false);
     const amp = (y: Float32Array, a: number, b: number) => {
       let re = 0;
       let im = 0;

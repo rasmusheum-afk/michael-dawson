@@ -8,7 +8,7 @@ import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
   lockSendComp, setSendComp, SEND_COMP_MODES, SEND_COMP_STRENGTH_MAX,
   MASTER_ID, PRESET_KINDS, type Module,
-  removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setPan, setUtility,
+  removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setModuleAutoGain, setPan, setUtility, isRendered,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
 } from "@md/project";
@@ -145,8 +145,8 @@ export function ModuleWindow(p: WinProps) {
       <div className="md-wbody" style={{ maxHeight: `max(120px, calc(100vh - ${Math.round(pos.y) + 130}px))` }}>
         {p.win.key === "utility" && <UtilityBody {...p} />}
         {p.win.key === "pan" && <PanPlusBody {...p} />}
-        {m?.kind === "eq" && <EqBody {...p} m={m} />}
-        {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.indexOf(m)} />}
+        {m?.kind === "eq" && <EqBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
+        {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
@@ -317,6 +317,25 @@ function ratio(a: CurveNode, b: CurveNode): string {
   const s = (b.out - a.out) / (b.in - a.in);
   if (s <= 0.001) return "∞:1";
   return s < 1 ? `${(1 / s).toFixed(1)}:1` : `1:${s.toFixed(1)}`;
+}
+
+/** Auto-gain for a Desk EQ or Compressor (owner's notes, 2026-12-10): the module's output held as
+ *  loud as its input, in momentary loudness, so a change is heard as a change of sound and never
+ *  only as a change of level. On a clip or a set the FX card's own Auto-gain covers it. */
+export function AutoGainControl(p: WinProps & { m: EqModule | CompModule; index: number }) {
+  if (p.host) return null;
+  const on = p.m.autoGain === true;
+  const db = on ? (p.autoGainDb?.(p.track.id, p.index) ?? 0) : 0;
+  const name = p.m.kind === "eq" ? "EQ" : "Compressor";
+  return (
+    <div className="md-autogain" data-guide="auto-gain" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Holds the output as loud as the input with one gain per setting, measured over the whole song, so you hear what the settings do and not only that it got louder.">
+        <input type="checkbox" data-testid="auto-gain" checked={on} onChange={(e) => p.onEdit(`Auto-gain ${e.currentTarget.checked ? "on" : "off"} · ${name} · ${p.track.name}`, (q) => setModuleAutoGain(q, p.track.id, p.m.id, e.currentTarget.checked))} />
+        Auto-gain
+      </label>
+      {on && <b data-testid="auto-gain-db" aria-label={`Auto-gain ${fmtDb(db)} dB`} style={{ fontFamily: "var(--md-mono)", fontSize: 12 }}>{fmtDb(db)} dB</b>}
+    </div>
+  );
 }
 
 function CompBody(p: WinProps & { m: CompModule; index: number }) {
@@ -528,6 +547,7 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
           <span className="md-lbl">Gain change</span>
           <b>{fmtDb(gain)} dB</b>
         </div>
+        <AutoGainControl {...p} />
         <div className="md-panel md-col" aria-live="polite">
           {n ? (
             <span>{sel === 0 || sel === nodes.length - 1 ? "End point" : "Point"}: {n.in} in, {n.out} out, {fmtDb(n.out - n.in)} dB{sel! > 0 ? `, ${ratio(nodes[sel! - 1]!, n)}, ${zoneOf(nodes[sel! - 1]!, n).name}` : ""}</span>

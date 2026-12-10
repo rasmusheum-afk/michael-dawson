@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, removeModule as removeEffect, setSat, addSource, addTrack, checkSpectral, SPECTRAL_DEFAULTS, createProject, parseProjectFile, placeClip, projectFile, setSpectral, type Edit, type Project } from "@md/project";
+import { addEffect, removeModule as removeEffect, setSat, addSource, addTrack, checkSpectral, SPECTRAL_DEFAULTS, createProject, parseProjectFile, placeClip, projectFile, setSpectral, withHostAutoGain, type Edit, type Project } from "@md/project";
 import { clipFxKey, renderClipFx, SPECTRAL_COLS, type ClipStats } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
 
@@ -56,7 +56,8 @@ function setup(rate: number, channels: 1 | 2 = 1, tone = 5_000) {
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: channels === 2 ? [buf, engine.load(x)] : [buf] }]]);
   const clip = c.ok ? c.id! : "";
   const a = addEffect(p, clip, "spectral");
-  return { p: ok(a), m: a.ok ? a.id! : "", clip, sources };
+  // The module's own levels, with auto-gain off (its match is proved in fxrender.test.ts).
+  return { p: withHostAutoGain(ok(a), clip, false), m: a.ok ? a.id! : "", clip, sources };
 }
 
 const cache = (p: Project, clip: string, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>) => {

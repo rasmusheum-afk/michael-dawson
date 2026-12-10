@@ -2,7 +2,7 @@
 // clip or set lists its effects and adds the Noise editor, EQ or Reverb. Each effect opens the same module window
 // as the Desk, titled with the clip or set. The card is a floating layer over the Deck.
 import { useEffect, useRef } from "react";
-import { CLIP_EFFECTS, hostOf, MODULE_NAMES, tapeEdge, type Module, type Project, type Track } from "@md/project";
+import { AUTO_GAIN_SKIPS, CLIP_EFFECTS, hostOf, MODULE_NAMES, tapeEdge, type Module, type Project, type Track } from "@md/project";
 import type { RenderState } from "@md/graph";
 import type { DeskProps, DeskWindow } from "../desk/Desk.tsx";
 import { ModuleWindow } from "../desk/windows.tsx";
@@ -26,8 +26,7 @@ export interface FxCardProps {
   onRender?(): void;
   /** Take the draft off without rendering. */
   onDiscard?(): void;
-  /** Auto-gain for renders, on by default. */
-  readonly autoGain?: boolean;
+  /** Auto-gain for the selection's effects (on unless switched off): one step. */
   onAutoGain?(on: boolean): void;
   onClose(): void;
 }
@@ -82,9 +81,11 @@ export function FxCard(props: FxCardProps) {
               </li>
             ))}
           </ol>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginBottom: 6 }} title="Matches the render to the selection's own loudness, so it never sounds better only for being louder.">
-            <input type="checkbox" data-testid="fx-autogain" checked={props.autoGain ?? true} onChange={(e) => props.onAutoGain?.(e.currentTarget.checked)} /> Auto-gain
-          </label>
+          {h.modules.some((m) => !AUTO_GAIN_SKIPS.includes(m.kind)) && (
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginBottom: 6 }} title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
+              <input type="checkbox" data-testid="fx-autogain" checked={h.autoGain} onChange={(e) => props.onAutoGain?.(e.currentTarget.checked)} /> Auto-gain
+            </label>
+          )}
           <div style={{ display: "flex", gap: 6 }}>
             <button className="md-btn md-primary" data-testid="fx-render" onClick={() => props.onRender?.()} title="Write the processed selection to a new file in the channel's Library folder and put it in its place. ⌘Z undoes.">Render</button>
             <button className="md-btn" data-testid="fx-discard" onClick={() => props.onDiscard?.()}>Discard</button>

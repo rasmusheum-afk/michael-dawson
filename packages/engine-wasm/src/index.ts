@@ -44,6 +44,13 @@ interface Exports {
   md_chain_set_comp_detector(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number, detector: number): number;
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
+  md_chain_set_auto_gain(c: number, i: number, on: number): void;
+  md_chain_restart_auto_gain(c: number, i: number): void;
+  md_chain_set_auto_gain_value(c: number, i: number, db: number, fixed: number): void;
+  md_chain_auto_gain_measured(c: number, i: number): number;
+  md_k_energy(l: number, r: number, n: number, rate: number): number;
+  md_match_gain(eIn: number, eOut: number): number;
+  md_chain_auto_gain_db(c: number, i: number): number;
   md_chain_set_eq_band_more(c: number, i: number, b: number, place: number, dynamic: number, thresholdDb: number, rangeDb: number): void;
   md_chain_eq_moved(c: number, i: number, b: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
@@ -485,6 +492,35 @@ export class Engine {
     return this.#x.md_chain_comp_gain(c, slot);
   }
 
+  /** Auto-gain after a slot (owner's notes, 2026-12-10): the module's output held as loud as its
+   *  input, measured in momentary loudness blocks and matched as one gain over everything heard
+   *  since its settings last changed. Off, the slot's output is not touched. */
+  chainAutoGain(c: ChainHandle, slot: number, on: boolean): void {
+    this.#x.md_chain_set_auto_gain(c, slot, on ? 1 : 0);
+  }
+
+  /** The module in a slot has new settings: its auto-gain matches again from here. */
+  chainAutoGainRestart(c: ChainHandle, slot: number): void {
+    this.#x.md_chain_restart_auto_gain(c, slot);
+  }
+
+  /** The gain for a slot's setting, in dB: the measured value (`fixed`), used as it is, or a
+   *  starting point for the stand-in until it is measured. */
+  chainAutoGainValue(c: ChainHandle, slot: number, db: number, fixed: boolean): void {
+    this.#x.md_chain_set_auto_gain_value(c, slot, db, fixed ? 1 : 0);
+  }
+
+  /** What a slot's auto-gain measured since the chain's last reset, in dB: the one gain that
+   *  holds the module's output as loud as its input over all of it (NaN when off or silent). */
+  chainAutoGainMeasured(c: ChainHandle, slot: number): number {
+    return this.#x.md_chain_auto_gain_measured(c, slot);
+  }
+
+  /** The gain auto-gain applies after a slot now, in dB (0 when off), for the module's window. */
+  chainAutoGainDb(c: ChainHandle, slot: number): number {
+    return this.#x.md_chain_auto_gain_db(c, slot);
+  }
+
   /** Run the chain in place over `l`, and `r` when the channel is stereo. */
   chainProcess(c: ChainHandle, l: EngineBuffer, r: EngineBuffer | null): void {
     if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
@@ -554,6 +590,20 @@ export class Engine {
   integratedLoudness(l: EngineBuffer, r: EngineBuffer | null, rate: number): number {
     if (!r || r === l) return this.#x.md_integrated_loudness(l.ptr, 0, l.length, rate);
     return this.#x.md_integrated_loudness(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
+  }
+
+  /** ΣE: the K-weighted power of a whole signal, channel powers summed (`r` null for one
+   *  channel). Auto-gain holds a result as loud as its input by sqrt(ΣE_in / ΣE_out), as the
+   *  owner's LUFS compressor artifact does. */
+  kEnergy(l: EngineBuffer, r: EngineBuffer | null, rate: number): number {
+    if (!r || r === l) return this.#x.md_k_energy(l.ptr, 0, l.length, rate);
+    return this.#x.md_k_energy(l.ptr, r.ptr, l.length < r.length ? l.length : r.length, rate);
+  }
+
+  /** The gain that holds a result as loud as its source, from their ΣE: sqrt(ΣE_in / ΣE_out),
+   *  within ±24 dB, unity when either is silent. */
+  matchGain(eIn: number, eOut: number): number {
+    return this.#x.md_match_gain(eIn, eOut);
   }
 
   /** The Maximizer over a whole stereo mix, in place (pp. 75–76). */

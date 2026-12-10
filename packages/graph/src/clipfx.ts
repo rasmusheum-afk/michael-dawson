@@ -13,7 +13,7 @@ export type ClipStats = NoiseStats | PitchStats | BloomStats | ChorusStats | Spe
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
 import { type ClipSet, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
-import type { SourceAudio } from "./mix.ts";
+import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderReverb, reverbTail } from "./reverb.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
@@ -129,6 +129,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     rate: p.rate,
     pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
     fx: fx.map(({ id: _id, ...rest }) => rest),
+    // How the channel plays a mono clip (auto-gain's measure of it as heard, owner's notes,
+    // 2026-12-10): on both sides at full level on a stereo channel, at −3 dB each on a mono one.
+    ns: stereoByAudio(p, track),
     // A set's Noise editor works in timeline samples and learns from the whole set: where this
     // clip sits and the set's pieces matter.
     ...(fx.some((m) => m.kind === "noise" && setOfModule(p, m.id)) ? { t0: at, sn: fx.flatMap((m) => { const s = m.kind === "noise" ? setOfModule(p, m.id) : null; const sp = s ? setPieces(p, s) : null; return sp ? [sp.pieces.map((x) => [fp(x.source), x.sourceStart, x.start, x.length, x.gain, x.fadeIn, x.fadeOut, x.fadeInShape])] : []; }) } : {}),
@@ -154,8 +157,11 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip)
 }
 
 /** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
- *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard. */
-export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>): Float32Array<ArrayBuffer>[] | null {
+ *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard.
+ *  `energy`, when given, receives the K-weighted power (ΣE) of the clip's own audio and of the
+ *  result, each as the channel plays it, tail included: auto-gain (owner's notes, 2026-12-10)
+ *  then holds the selection as loud as it was with one gain (`fxGain`). */
+export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>, energy?: { dry: number; wet: number }): Float32Array<ArrayBuffer>[] | null {
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
@@ -173,6 +179,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
       engine.addPiece(l, from, src.channels[0]!, args);
       if (r) engine.addPiece(r, from, src.channels[1] ?? src.channels[0]!, args);
     }
+    // The clip's own audio as heard, before any effect: one channel counts twice on a stereo
+    // channel (both sides at full level) and once on a mono one (−3 dB each side).
+    if (energy) energy.dry = engine.kEnergy(l, r, p.rate) * (!r && stereoByAudio(p, track) ? 2 : 1);
     // Runs of live modules go through a chain; a reverb renders the whole clip plus its tail.
     let slot = 0;
     const flush = () => {
@@ -445,6 +454,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
       slot++;
     }
     flush();
+    // The result as heard, its tail included: a mono result plays like the clip did; a stereo
+    // one (a reverb made it so) on both sides at full level, the channel being stereo then.
+    if (energy) energy.wet = engine.kEnergy(l, r, p.rate) * (!r && stereoByAudio(p, track) ? 2 : 1);
     return r ? [engine.read(l), engine.read(r)] : [engine.read(l)];
   } finally {
     engine.chainFree(chain);

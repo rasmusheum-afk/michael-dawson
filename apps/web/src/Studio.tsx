@@ -113,8 +113,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        if (e.key === "Escape") target.blur();
-        return;
+        // A tick box takes no typing, so ⌘Z and the other ⌘ commands still reach the project from it.
+        const box = target.tagName === "INPUT" && ["checkbox", "radio"].includes((target as HTMLInputElement).type);
+        if (!(box && (e.metaKey || e.ctrlKey))) {
+          if (e.key === "Escape") target.blur();
+          return;
+        }
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
@@ -476,6 +480,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             windows={s.windows}
             meters={s.meters}
             compGain={s.compGain}
+            autoGainDb={s.autoGainDb}
             renderState={s.renderState}
             aHeld={s.aHeld}
             armed={s.armed}
@@ -547,7 +552,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           shake={s.shake}
           fxStale={s.fxStale}
           overlay={s.fxHost ? (
-            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onRender={() => void s.renderFx()} onDiscard={() => s.discardFx()} autoGain={s.fxAutoGain} onAutoGain={(on) => s.setFxAutoGain(on)} onClose={() => s.openFx(null)} />
+            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onRender={() => void s.renderFx()} onDiscard={() => s.discardFx()} onAutoGain={(on) => s.setFxAutoGain(on)} onClose={() => s.openFx(null)} />
           ) : null}
           sparkle={s.sparkle}
           magicNote={s.magicNote}

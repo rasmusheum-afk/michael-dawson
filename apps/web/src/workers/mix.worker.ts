@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import { autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
 import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -26,6 +26,8 @@ export type MixRequest =
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
   | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  /** Measure every auto-gained module's one gain over the whole song (owner's notes, 2026-12-10). */
+  | { readonly type: "autogain"; readonly id: number; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
@@ -50,10 +52,11 @@ export interface ExportResult {
 export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
-  | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly message?: string }
+  | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
+  | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
   | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
@@ -92,9 +95,10 @@ function ensureClips(e: Engine, p: Project): void {
       const st = new Map<string, ClipStats>();
       clipErrors.delete(c.id);
       try {
-        const channels = renderClipFx(e, p, t, c, sources, st);
+        const energy = { dry: 0, wet: 0 };
+        const channels = renderClipFx(e, p, t, c, sources, st, energy);
         if (channels) {
-          sources.set(sid, { channels: channels.map((b) => e.load(b)) });
+          sources.set(sid, { channels: channels.map((b) => e.load(b)), energy });
           fxKeys.set(sid, key);
         }
         clipStats.set(c.id, [...st]);
@@ -175,6 +179,32 @@ function ensureSolves(e: Engine, p: Project): Map<string, SendSolve> {
   return out;
 }
 
+/** The last whole-song auto-gain measure and the key it was made from. Every render in this
+ *  worker uses these values (`LiveChains.autoGains`), so an aux, a master render or an export
+ *  sounds as playback does; an export or a master render measures first if they are out of date. */
+let autoGainsAt: { readonly key: string; readonly values: ReadonlyMap<string, AutoGainValue> } | null = null;
+
+function ensureAutoGains(e: Engine, p: Project, rides?: ReadonlyMap<string, readonly LanePoint[]>, compensation?: ReadonlyMap<string, SendSolve>): ReadonlyMap<string, AutoGainValue> {
+  const key = autoGainKey(p, e.version);
+  if (key === null) {
+    LiveChains.autoGains = new Map();
+    return LiveChains.autoGains;
+  }
+  if (autoGainsAt?.key !== key) {
+    // The channels and groups first; the auxes they feed are rendered with those values, then
+    // the auxes' own modules are measured on them.
+    const opts = { ...(rides ? { rides } : {}), ...(compensation ? { compensation } : {}) };
+    let values = measureAutoGains(e, p, sources, opts);
+    LiveChains.autoGains = values;
+    if (p.auxes.some((a) => a.modules.some((m) => (m.kind === "eq" || m.kind === "comp") && m.autoGain === true))) {
+      values = measureAutoGains(e, p, sources, { ...opts, auxes: renderAllAuxes(e, p, sources) });
+    }
+    autoGainsAt = { key, values };
+  }
+  LiveChains.autoGains = autoGainsAt.values;
+  return autoGainsAt.values;
+}
+
 /** The master chain's last render per format (the three bounces), with the key it was made from. */
 const masterCache = new Map<OutFormat, { key: string; audio: MasterAudio }>();
 
@@ -211,6 +241,7 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
     const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
     const binaural = ensureBins(e, m.project);
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
+    ensureAutoGains(e, m.project, rides, compensation);
     const auxes = renderAllAuxes(e, m.project, sources);
     const got = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
     if (!got) throw new Error("The master has nothing to render.");
@@ -240,6 +271,8 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     const binaural = ensureBins(e, m.project);
     // The compensation heard is the one exported, frozen solves included (p. 71).
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
+    // The auto-gain heard is the one exported: measured over the whole song.
+    ensureAutoGains(e, m.project, rides, compensation);
     const auxes = renderAllAuxes(e, m.project, sources);
     const to = m.to ?? exportEnd(m.project, auxes, sources);
     const master = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
@@ -330,7 +363,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -359,11 +392,12 @@ function clearCaches(e: Engine): void {
   bins.clear();
   rideEvents.clear();
   solves.clear();
+  autoGainsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" | "master" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" | "master" | "autogain" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -382,12 +416,25 @@ function drain(): void {
   else if (m.type === "ride") runRide(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
   else if (m.type === "sendcomp") runSendComp(engine, m);
+  else if (m.type === "autogain") runAutoGain(engine, m);
   else if (m.type === "master") {
     // The master renders the whole song: the queue goes on when it is done.
     void runMaster(engine, m).then(() => setTimeout(drain, 0));
     return;
   } else runAux(engine, m);
   setTimeout(drain, 0);
+}
+
+function runAutoGain(e: Engine, m: Extract<MixRequest, { type: "autogain" }>): void {
+  try {
+    ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const values = ensureAutoGains(e, m.project, rides, ensureSolves(e, m.project));
+    self.postMessage({ type: "autogain", key: m.key, values: [...values] } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "autogain", key: m.key, values: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
 }
 
 function runAux(e: Engine, m: Extract<MixRequest, { type: "render" }>): void {
@@ -410,7 +457,7 @@ function runClip(e: Engine, m: Extract<MixRequest, { type: "clipfx" }>): void {
   const channels = !why && b && fxKeys.has(sid) ? b.channels.map((x) => e.read(x)) : null;
   const reply: MixReply = why
     ? { type: "clipfx", clip: m.clip, key: m.key, channels: null, stats: [], message: why }
-    : { type: "clipfx", clip: m.clip, key: m.key, channels, stats: clipStats.get(m.clip) ?? [] };
+    : { type: "clipfx", clip: m.clip, key: m.key, channels, stats: clipStats.get(m.clip) ?? [], ...(b?.energy ? { energy: b.energy } : {}) };
   self.postMessage(reply, channels ? channels.map((x) => x.buffer) : []);
 }
 

@@ -2,7 +2,7 @@
 // stereo channel lifts the Mid and cuts the Side by the same amount, through the mix.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addModule, addSource, addTrack, createProject, placeClip, setEqBands, withSweep, type Edit, type EqPlace, type Project } from "@md/project";
+import { addModule, addSource, addTrack, createProject, placeClip, setEqBands, setModuleAutoGain, withSweep, type Edit, type EqPlace, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 
 let engine: Engine;
@@ -36,6 +36,8 @@ function mixWith(place: EqPlace | null) {
     const m = addModule(p, strip, "eq");
     p = ok(m);
     p = ok(setEqBands(p, strip, m.ok ? m.id! : "", [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 6, on: true, ...(place === "stereo" ? {} : { place }) }]));
+    // The pair's own gains, with auto-gain off.
+    p = ok(setModuleAutoGain(p, strip, m.ok ? m.id! : "", false));
   }
   // Mid 0.3, Side 0.1: left 0.4, right 0.2.
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(tone(rate, 0.4)), engine.load(tone(rate, 0.2))] }]]);

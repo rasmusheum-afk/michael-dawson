@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24]);
   });
 });
 
@@ -258,5 +258,44 @@ describe("format 22: the compressor's RMS and peak detectors", () => {
     expect(measureDetector({ measure: "short-term" })).toBe("loudness");
     const bad = parseProjectFile(text.replace('"peak-10"', '"peak-7"'));
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
+  it("is on for a new EQ, Compressor and FX try, kept through save and open, and off where an older project already had them", async () => {
+    const { addEffect } = await import("./desk.ts");
+    const { withHostAutoGain } = await import("./effects.ts");
+    let p = createProject(48_000);
+    const s = addSource(p, { name: "V", fingerprint: "v", length: 96_000 as never, channels: 1 });
+    p = s.ok ? s.project : p;
+    const t = addTrack(p, "V");
+    p = t.ok ? t.project : p;
+    const tid = t.ok ? t.id! : "";
+    for (const at of [0, 48_000]) {
+      const c = placeClip(p, tid, s.ok ? s.id! : "", at, 0, 40_000);
+      p = c.ok ? c.project : p;
+    }
+    for (const kind of ["eq", "comp"] as const) {
+      const m = addModule(p, tid, kind);
+      p = m.ok ? m.project : p;
+    }
+    const e = addEffect(p, p.tracks[0]!.clips[0]!.id, "eq");
+    p = e.ok ? e.project : p;
+    const ag = (x: { tracks: Project["tracks"] }) => x.tracks[0]!.modules.filter((m) => m.kind === "eq" || m.kind === "comp").map((m) => (m as { autoGain?: boolean }).autoGain);
+    expect(ag(p)).toEqual([true, true]);
+    expect(p.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([undefined, undefined]);
+    // Off for the clip's try, and that is kept through save and open.
+    const off = withHostAutoGain(p, p.tracks[0]!.clips[0]!.id, false);
+    const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, off)));
+    expect(back.ok && back.value.project).toEqual(off);
+    // The same project saved before format 25 had no auto-gain anywhere: it opens sounding as it did.
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, p)));
+    old.project.format = 24;
+    for (const m of old.project.tracks[0].modules) delete m.autoGain;
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([24]);
+    expect(ag(r.value.project)).toEqual([undefined, undefined]);
+    expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
   });
 });

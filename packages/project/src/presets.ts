@@ -56,11 +56,14 @@ export function parsePreset(text: string, kind: Module["kind"]): Parsed<Module> 
   return m.ok ? m : { ok: false, reason: `The preset is damaged: ${m.reason} Nothing changed.` };
 }
 
-/** Load a preset's settings into a module: one step. Its id and bypass stay. */
+/** Load a preset's settings into a module: one step. Its id, bypass and auto-gain stay (a preset
+ *  is a sound, not whether its level is matched). */
 export function applyPreset(p: Project, hostId: string, moduleId: string, preset: Module): Edit {
   const r = withModule(p, hostId, moduleId, (m) => {
     if (m.kind !== preset.kind) return `That preset is for ${MODULE_NAMES[preset.kind]}, not ${MODULE_NAMES[m.kind]}.`;
-    const next = { ...preset, id: m.id, bypass: m.bypass } as Module;
+    const { autoGain: _a, ...settings } = preset as Module & { autoGain?: boolean };
+    const ag = (m as Module & { autoGain?: boolean }).autoGain;
+    const next = { ...settings, id: m.id, bypass: m.bypass, ...(ag !== undefined ? { autoGain: ag } : {}) } as Module;
     return JSON.stringify(next) === JSON.stringify(m) ? `${MODULE_NAMES[m.kind]} already has these settings.` : next;
   });
   return r.ok ? done(r.project, moduleId) : r;

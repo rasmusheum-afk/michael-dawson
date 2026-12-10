@@ -79,3 +79,39 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await ses(page)).outs).toEqual([null, null]);
 });
+
+test("a new Compressor and EQ have Auto-gain on, read its gain while playing, and switch it off in one step", async ({ page }) => {
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(6, 110) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  await page.keyboard.press("@");
+  await expect.poll(async () => page.evaluate(() => (window as unknown as S).mdSession.room)).toBe("desk");
+  const undo = () => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel);
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "Compressor", exact: true }).click();
+  await page.getByRole("button", { name: "Compressor, Bass" }).click();
+  const win = page.getByRole("dialog", { name: /^Compressor/ });
+  await expect(win).toBeVisible();
+  const box = win.getByTestId("auto-gain");
+  await expect(box).toBeChecked();
+  await expect(win.getByTestId("auto-gain-db")).toHaveText(/dB$/);
+  // Turning the output up 12 dB is not heard as louder: auto-gain pulls it back while playing.
+  const out = win.getByRole("spinbutton", { name: "Output in dB" });
+  await out.fill("12");
+  await out.press("Enter");
+  await expect.poll(undo).toBe("Compressor output · Bass");
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(async () => parseFloat((await win.getByTestId("auto-gain-db").innerText()).replace("−", "-")), { timeout: 6_000 }).toBeLessThan(-6);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await box.click();
+  await expect.poll(undo).toBe("Auto-gain off · Compressor · Bass");
+  await expect(box).not.toBeChecked();
+  await expect(win.getByTestId("auto-gain-db")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(box).toBeChecked();
+  await page.keyboard.press("Escape");
+  // The EQ's window has the same switch, on from the start.
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "EQ", exact: true }).click();
+  await page.getByRole("button", { name: "EQ, Bass" }).click();
+  await expect(page.getByRole("dialog", { name: /^EQ/ }).getByTestId("auto-gain")).toBeChecked();
+});

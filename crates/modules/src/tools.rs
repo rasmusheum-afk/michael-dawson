@@ -3,10 +3,12 @@
 //!
 //! Tape stop and start share the Chorus family's Tape mode (p. 61): speed and pitch move together,
 //! so the read position is the integral of the speed, read through the same 8-point windowed sinc.
-//! The speed changes linearly between rest and full speed, and the level follows the speed (a tape
-//! head's output falls with the tape's speed), so a stop dies away and a start swells without a
-//! click. A start keeps the clip in time once it is up to speed: it begins half its length into
-//! the clip, so the rest lands where it was.
+//! The speed bends exponentially between rest and full speed (owner's notes, 2026-12-10): a stop
+//! drops slowly, then fast; a start rises fast, then slowly, so the pitch spends longer where it
+//! is heard. The level follows the speed (a tape head's output falls with the tape's speed), so a
+//! stop dies away and a start swells without a click. A start keeps the clip in time once it is
+//! up to speed: it begins about 0.23 of its length into the clip (what a stop over the same length
+//! travels short of the whole), so the rest lands where it was.
 
 extern crate alloc;
 use alloc::vec::Vec;

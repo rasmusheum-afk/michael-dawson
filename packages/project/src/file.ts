@@ -95,6 +95,7 @@ function clip(v: unknown): Clip {
     effects: arr(o.effects, "A clip's effects").map(module),
     ...(o.original === true ? { original: true } : {}),
     ...(o.held !== undefined ? { held: held(o.held) } : {}),
+    ...(o.autoGain === false ? { autoGain: false } : {}),
   };
 }
 
@@ -133,7 +134,7 @@ function clipSet(v: unknown): ClipSet {
   const o = obj(v, "A set");
   const tier = int(o.tier, "A set tier");
   if (tier < 2 || tier > 9) throw new Bad(`A set tier must be 2 to 9, got ${tier}.`);
-  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module), ...(o.original === true ? { original: true } : {}) };
+  return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module), ...(o.original === true ? { original: true } : {}), ...(o.autoGain === false ? { autoGain: false } : {}) };
 }
 
 function take(v: unknown): Take {
@@ -290,10 +291,10 @@ function module(v: unknown): Module {
       const why = checkBand(b);
       if (why) throw new Bad(why);
     }
-    return { id, kind, bypass, bands };
+    return { id, kind, bypass, bands, ...(o.autoGain === true ? { autoGain: true } : {}) };
   }
   if (kind === "comp") {
-    return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, COMP_MEASURES, "The measure") };
+    return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, COMP_MEASURES, "The measure"), ...(o.autoGain === true ? { autoGain: true } : {}) };
   }
   const reverb: ReverbModule = { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
   if (o.quad === undefined) return reverb;
@@ -647,7 +648,23 @@ function from23(o: Obj): Obj {
   return { ...o, format: 24 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23 };
+/** Format 25 adds auto-gain (owner's notes, 2026-12-10): on for a new EQ, Compressor or FX try,
+ *  and switched off for a selection's effects with `autoGain: false`. An older file has none: its
+ *  EQs and Compressors keep auto-gain off, and so do the clips, takes and sets that already carry
+ *  effects, so a mix sounds as it did. */
+function from24(o: Obj): Obj {
+  const kept = (x: unknown) => {
+    const c = obj(x, "A clip");
+    return Array.isArray(c.effects) && c.effects.length > 0 ? { ...c, autoGain: false } : c;
+  };
+  const withKept = (t: unknown) => {
+    const x = obj(t, "A channel");
+    return { ...x, clips: arr(x.clips, "Clips").map(kept), takes: arr(x.takes, "Takes").map(kept) };
+  };
+  return { ...o, format: 25, tracks: arr(o.tracks, "Channels").map(withKept), sets: arr(o.sets, "Sets").map(kept) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

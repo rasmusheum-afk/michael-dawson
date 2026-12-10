@@ -5,8 +5,8 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { renderFxSelection, autoGainApplies, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -1167,6 +1167,22 @@ export class Session {
   #compFor: [Project, number, Map<string, SendSolution>] | null = null;
   #solveVersion = 0;
 
+  /** Auto-gain's whole-song measure (owner's notes, 2026-12-10): each auto-gained module's one
+   *  gain, with the setting it was measured for. Kept while the next measure runs: a module
+   *  whose setting has changed since runs its stand-in until then. */
+  #autoGains: ReadonlyMap<string, AutoGainValue> = new Map();
+  #autoGainAsked: string | null = null;
+
+  #onAutoGain(m: Extract<MixReply, { type: "autogain" }>): void {
+    if (!m.values) {
+      this.#autoGainAsked = null;
+      this.say(`Auto-gain could not be measured: ${m.message ?? "no reason given"}.`, true);
+      return;
+    }
+    this.#autoGains = new Map(m.values);
+    this.#changed();
+  }
+
   #onSendComp(m: Extract<MixReply, { type: "sendcomp" }>): void {
     if (!this.graph.has(scNode(m.strip)) || this.graph.key(scNode(m.strip)) !== m.key) return; // changed since
     if (!m.solve) {
@@ -1565,12 +1581,18 @@ export class Session {
     this.say(want ? `${h.name} plays the original; its effects are kept for when you switch back.` : `${h.name} plays with its effects again.`);
   }
 
-  /** Auto-gain for FX renders (owner's notes, 2026-12-10): on unless switched off on the FX card. */
-  fxAutoGain = true;
-
+  /** Auto-gain for the selection's effects (owner's notes, 2026-12-10): on unless switched off on
+   *  the FX card, where it is one step. What is tried and what is rendered are matched alike. */
   setFxAutoGain(on: boolean): void {
-    this.fxAutoGain = on;
-    this.say(on ? "Auto-gain on: each render is matched to the selection's own loudness, so it never sounds better only for being louder." : "Auto-gain off: a render keeps the level its effects give it.");
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    if (!h) return this.say("Select clips, a set or an area and press F first.", true);
+    if (h.autoGain === on) return;
+    const r = this.history.apply(`Auto-gain ${on ? "on" : "off"} · ${h.name}`, (q) => {
+      const e = withHostAutoGain(q, h.id, on);
+      return { ok: true, project: { ...e, version: e.version + 1 } };
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.say(on ? "Auto-gain on: the effect is matched to the selection's own loudness, so it never sounds better only for being louder." : "Auto-gain off: the effect keeps the level it gives.");
     this.#changed();
   }
 
@@ -1591,7 +1613,7 @@ export class Session {
     this.say(`Rendering ${fxName}…`);
     let made: ReturnType<typeof renderFxSelection>;
     try {
-      made = renderFxSelection(this.engine, pd, h.id, this.audio, this.fxAutoGain);
+      made = renderFxSelection(this.engine, pd, h.id, this.audio);
     } catch (e) {
       return this.say(`${fxName} could not be rendered: ${e instanceof Error ? e.message : String(e)} Nothing changed.`, true);
     }
@@ -1729,6 +1751,13 @@ export class Session {
         this.graph.clipRendering(id, key);
         this.#worker.postMessage({ type: "clipfx", id: ++this.#job, clip: id, key, project: this.project } satisfies MixRequest);
       }
+      // Auto-gain's whole-song measure, once every channel's audio is in, after the processed
+      // clips it hears and before the auxes, which hear the channels with it.
+      const agKey = autoGainKey(this.project, this.engine.version);
+      if (agKey !== null && agKey !== this.#autoGainAsked && this.project.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)))) {
+        this.#autoGainAsked = agKey;
+        this.#worker.postMessage({ type: "autogain", id: ++this.#job, key: agKey, project: this.project } satisfies MixRequest);
+      }
       // Smart-rider's analyses, once the channel's audio is in and its processed clips are made.
       for (const strip of this.graph.staleRides()) {
         const t = this.project.tracks.find((x) => x.id === strip);
@@ -1783,6 +1812,7 @@ export class Session {
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "sendcomp") return this.#onSendComp(m);
+    if (m.type === "autogain") return this.#onAutoGain(m);
     if (m.type === "master") return this.#onMaster(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
@@ -1841,6 +1871,17 @@ export class Session {
 
   /** The compressor's gain change at a module position on a strip, from the live chain. */
   compGain = (trackId: string, index: number): number => this.#chains?.compGain(trackId, index) ?? 0;
+
+  /** The gain auto-gain applies after a live module now, in dB (owner's notes, 2026-12-10). */
+  /** The auto-gain a module window shows: what is applied while playing, otherwise the value
+   *  measured for its setting (owner's notes, 2026-12-10). */
+  autoGainDb = (trackId: string, index: number): number => {
+    if (this.playing && this.#chains) return this.#chains.autoGainDb(trackId, index);
+    const t = [...this.project.tracks, ...this.project.auxes, ...(this.project.groups ?? [])].find((x) => x.id === trackId);
+    const m = t?.modules.filter((x) => !isRendered(x))[index];
+    const v = m ? this.#autoGains.get(m.id) : undefined;
+    return m && v && v.sig === autoGainSig(m) ? v.db : (this.#chains?.autoGainDb(trackId, index) ?? 0);
+  };
 
   subscribe = (fn: () => void): (() => void) => {
     this.#listeners.add(fn);
@@ -2408,11 +2449,26 @@ export class Session {
     this.#playAt = this.#context!.currentTime;
     this.#chains?.dispose();
     const chains = (this.#chains = new LiveChains(this.engine, this.project.rate));
+    // Each module starts at its measured auto-gain, so nothing jumps at Play. Both sides of a
+    // difference (the Sweep's, the Noise editor's "removed") use the measured values as they
+    // are, so the difference holds only what the cut or the effect took out.
+    let agSeen: ReadonlyMap<string, AutoGainValue> | null = null;
+    let agFixed = false;
+    const agSync = (fixed: boolean, p: Project) => {
+      if (agSeen === this.#autoGains && agFixed === fixed) return;
+      agSeen = this.#autoGains;
+      agFixed = fixed;
+      chains.useAutoGains(agSeen, p, { fixedOnly: fixed });
+      sweepChains?.useAutoGains(agSeen, p, { fixedOnly: true });
+      dryChains?.useAutoGains(agSeen, p, { fixedOnly: true });
+    };
+    chains.useAutoGains(this.#autoGains, this.project);
     this.#meterQueue = [];
     // The Noise editor's audition: the clip as it was (its effects off), or only what they took
     // out (as it was minus processed, 6 dB louder), with its own live chains so neither disturbs
     // the other's state.
     let dryChains: LiveChains | null = new LiveChains(this.engine, this.project.rate);
+    dryChains.useAutoGains(this.#autoGains, this.project, { fixedOnly: true });
     // The EQ's Sweep, heard as the difference: the mix without the imagined cut runs through its
     // own live chains, so the two never share filter state.
     let sweepChains: LiveChains | null = null;
@@ -2465,6 +2521,8 @@ export class Session {
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
       }
       const sw = mix ? undefined : this.#sweepIn(heard);
+      // A cut being swept is heard as a cut: its EQ keeps the gain measured without it.
+      agSync(sw !== undefined || a?.mode === "removed", heard);
       if (sw) {
         // The master's render is of the mix without the cut, so the sweep is heard on the sum.
         const opts = { auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard) };
@@ -2476,6 +2534,7 @@ export class Session {
             // Both sides of the difference start from silence at the same sample, so it holds
             // only what the cut removes, never a mismatch of filter or envelope state.
             sweepChains = new LiveChains(this.engine, this.project.rate);
+            sweepChains.useAutoGains(this.#autoGains, heard, { fixedOnly: true });
             chains.reset();
           }
           const d = renderMix(this.engine, heard, this.audio, from + at, n, { chains: sweepChains, ...opts });
@@ -2504,7 +2563,10 @@ export class Session {
       const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}) });
       let m = proc;
       if (a) {
-        dryChains ??= new LiveChains(this.engine, this.project.rate);
+        if (!dryChains) {
+          dryChains = new LiveChains(this.engine, this.project.rate);
+          dryChains.useAutoGains(this.#autoGains, heard, { fixedOnly: true });
+        }
         const d = renderMix(this.engine, dry(heard, a), this.audio, from + at, n, { chains: a.mode === "original" ? chains : dryChains, peaks: a.mode === "original" ? peaks : new Map(), auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), click: this.click && a.mode === "original" });
         if (a.mode === "original") m = d;
         else if (proc) {
@@ -3006,7 +3068,7 @@ export class Session {
     if (old) for (const b of old.channels) this.engine.free(b);
     this.audio.delete(sid);
     if (m.channels) {
-      this.audio.set(sid, { channels: m.channels.map((b) => this.engine.load(b)) });
+      this.audio.set(sid, { channels: m.channels.map((b) => this.engine.load(b)), ...(m.energy ? { energy: m.energy } : {}) });
       this.#fxKeys.set(sid, m.key);
       // The Deck draws the processed audio in the clip (owner's notes, 2026-12-09).
       this.peaks.set(sid, computePeaks(m.channels));

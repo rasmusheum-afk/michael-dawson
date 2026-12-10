@@ -738,8 +738,21 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   track.modules.forEach((m, i) => {
     if (DEFAULT_ORDER.indexOf(m.kind) <= rank) at = i + 1;
   });
-  const modules = [...track.modules.slice(0, at), freshModule(id, kind, seed), ...track.modules.slice(at)];
+  // A new EQ or Compressor on the Desk has auto-gain on (owner's notes, 2026-12-10).
+  const fresh = freshModule(id, kind, seed);
+  const m = fresh.kind === "eq" || fresh.kind === "comp" ? { ...fresh, autoGain: true } : fresh;
+  const modules = [...track.modules.slice(0, at), m, ...track.modules.slice(at)];
   return done(bump(replaceStrip(q, { ...track, modules })), id);
+}
+
+/** Switch a Desk EQ's or Compressor's auto-gain on or off (owner's notes, 2026-12-10). */
+export function setModuleAutoGain(p: Project, trackId: string, moduleId: string, on: boolean): Edit {
+  return withModule(p, trackId, moduleId, (m) => {
+    if (m.kind !== "eq" && m.kind !== "comp") return m;
+    if ((m.autoGain === true) === on) return m;
+    const { autoGain: _a, ...rest } = m;
+    return on ? { ...rest, autoGain: true } : rest;
+  });
 }
 
 export function removeModule(p: Project, trackId: string, moduleId: string): Edit {

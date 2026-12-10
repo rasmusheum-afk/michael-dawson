@@ -148,6 +148,37 @@ pub fn gated(blocks: &[f64]) -> f64 {
     if m2 == 0 { -200.0 } else { lufs(sum2 / m2 as f64) }
 }
 
+/// The K-weighted power of a whole signal, summed over every sample in order, channel powers
+/// summed: ΣE, as the owner's LUFS compressor artifact matches loudness (owner's notes,
+/// 2026-12-10). Auto-gain compares two of these.
+pub fn k_energy(l: &[f32], r: Option<&[f32]>, rate: f64) -> f64 {
+    let k = k_filters(rate);
+    let mut s = [KState::default(), KState::default()];
+    let mut e = 0.0;
+    for i in 0..l.len() {
+        let a = s[0].step(&k, l[i] as f64);
+        e += a * a;
+        if let Some(rr) = r {
+            let b = s[1].step(&k, rr[i] as f64);
+            e += b * b;
+        }
+    }
+    e
+}
+
+/// Auto-gain never moves a level by more than this, live or rendered.
+pub const MATCH_MAX_DB: f64 = 24.0;
+
+/// The gain that makes a result as loud as its source, from their ΣE (`k_energy`):
+/// sqrt(ΣE_in / ΣE_out), within ±`MATCH_MAX_DB`; unity when either is silent.
+pub fn match_gain(e_in: f64, e_out: f64) -> f64 {
+    if !(e_in > 1e-20) || !(e_out > 1e-20) {
+        return 1.0;
+    }
+    let lim = libm::pow(10.0, MATCH_MAX_DB / 20.0);
+    libm::sqrt(e_in / e_out).clamp(1.0 / lim, lim)
+}
+
 /// How many blocks `integrated` needs room for.
 pub fn blocks(n: usize, rate: f64) -> usize {
     let block = libm::round(0.4 * rate) as usize;

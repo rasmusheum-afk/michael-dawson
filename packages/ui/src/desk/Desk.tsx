@@ -197,6 +197,8 @@ export interface DeskProps {
   readonly meters: ReadonlyMap<string, readonly [number, number]>;
   /** The compressor's present gain change at a module position, in dB. */
   compGain(trackId: string, index: number): number;
+  /** The gain auto-gain applies after the live module at a position now, in dB. */
+  autoGainDb?(trackId: string, index: number): number;
   /** A rendered-path node's state (sends and auxes). */
   renderState(node: string): RenderState;
   /** Automation (pp. 78–79): A is held, which lanes are armed (by lane key: a strip id for its

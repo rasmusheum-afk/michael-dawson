@@ -156,6 +156,293 @@ pub enum Slot {
 pub struct Chain {
     pub rate: f64,
     pub slots: Vec<Slot>,
+    /// Auto-gain after each slot, where it is switched on (owner's notes, 2026-12-10).
+    pub gains: Vec<Option<AutoGain>>,
+}
+
+/// How long auto-gain takes to follow a new level: a one-pole glide with this time constant.
+pub const AUTO_GAIN_GLIDE_S: f64 = 0.4;
+/// Switched off, it goes back to unity faster, but still without a jump.
+const AG_LEAVE_S: f64 = 0.05;
+/// The momentary window (BS.1770): 400 ms, measured every 100 ms.
+const AG_HOPS: usize = 4;
+const AG_HOP_S: f64 = 0.1;
+/// The module runs in pieces of at most this many samples, so the input measured ahead of the
+/// output never needs more room than `AG_PENDING` hops.
+const AG_CHUNK: usize = 2_048;
+const AG_PENDING: usize = 64;
+/// Auto-gain never moves the level by more than this (the same bound as on rendered effects).
+const AG_MAX_DB: f64 = dsp_core::loudness::MATCH_MAX_DB;
+/// After a reset or a change of setting, this many blocks (1 s) are matched one by one while the
+/// module settles; only the blocks after them are summed into the one gain.
+const AG_SETTLE: usize = 10;
+
+/// Auto-gain after a live module (owner's notes, 2026-12-10): the module's output is held as
+/// loud as its input, by one gain per setting, as in the owner's LUFS compressor artifact:
+/// sqrt(ΣE_in / ΣE_out) over the whole song, E being the K-weighted power (channel powers summed).
+/// The module's own movement (a compressor's leveling) is kept and only its average level is
+/// matched. That gain is measured offline over the whole song (`measured`, read after a render
+/// that started from a reset) and given back with `set_value(.., fixed)`; playback and every
+/// render then use it as it is. Until it is known for the current setting, a stand-in follows the
+/// song as it plays: momentary blocks (400 ms every 100 ms) whose input is above the absolute
+/// gate (−70 LUFS), matched one by one for the first second after a reset or a change of setting
+/// (`AG_SETTLE`), then summed. The gain glides to each new value (`AUTO_GAIN_GLIDE_S`), never
+/// jumps, and glides back to unity before it is switched off, so a change of setting is heard as
+/// a change of sound, never only as a change of level, and nothing clicks. Every buffer is made
+/// here; `measure_in` and `apply` allocate nothing.
+pub struct AutoGain {
+    k: (Coeffs, Coeffs),
+    kin: [KState; 2],
+    kout: [KState; 2],
+    hop: usize,
+    acc_in: f64,
+    n_in: usize,
+    acc_out: f64,
+    n_out: usize,
+    pending: [f64; AG_PENDING],
+    p_head: usize,
+    p_len: usize,
+    ring_in: [f64; AG_HOPS],
+    ring_out: [f64; AG_HOPS],
+    ring_at: usize,
+    filled: usize,
+    /// The gated blocks' mean energies since the last change of setting, in and out.
+    sum_in: f64,
+    sum_out: f64,
+    blocks: usize,
+    /// Blocks still to be matched one by one before summing starts.
+    settle: usize,
+    /// Every sample's K-weighted power since the last reset, in and out (before the gain): the
+    /// whole-song measure.
+    all_in: f64,
+    all_out: f64,
+    /// The target was given (the measured value), so the stand-in does not move it.
+    fixed: bool,
+    /// Switched off: gliding back to unity, then gone.
+    pub leaving: bool,
+    target: f64,
+    now: f64,
+    glide: f64,
+    leave_glide: f64,
+    /// Nothing has played since the last reset, so a value given now is where the gain starts.
+    fresh: bool,
+}
+
+impl AutoGain {
+    pub fn new(rate: f64) -> AutoGain {
+        AutoGain {
+            k: k_filters(rate),
+            kin: [KState::default(); 2],
+            kout: [KState::default(); 2],
+            hop: (libm::round(AG_HOP_S * rate) as usize).max(1),
+            acc_in: 0.0,
+            n_in: 0,
+            acc_out: 0.0,
+            n_out: 0,
+            pending: [0.0; AG_PENDING],
+            p_head: 0,
+            p_len: 0,
+            ring_in: [0.0; AG_HOPS],
+            ring_out: [0.0; AG_HOPS],
+            ring_at: 0,
+            filled: 0,
+            sum_in: 0.0,
+            sum_out: 0.0,
+            blocks: 0,
+            settle: AG_SETTLE,
+            all_in: 0.0,
+            all_out: 0.0,
+            fixed: false,
+            leaving: false,
+            target: 1.0,
+            now: 1.0,
+            glide: coef(AUTO_GAIN_GLIDE_S * 1000.0, rate),
+            leave_glide: coef(AG_LEAVE_S * 1000.0, rate),
+            fresh: true,
+        }
+    }
+
+    /// Start over, as at the start of a render or after a jump.
+    pub fn reset(&mut self) {
+        self.kin = [KState::default(); 2];
+        self.kout = [KState::default(); 2];
+        self.acc_in = 0.0;
+        self.n_in = 0;
+        self.acc_out = 0.0;
+        self.n_out = 0;
+        self.p_head = 0;
+        self.p_len = 0;
+        self.ring_in = [0.0; AG_HOPS];
+        self.ring_out = [0.0; AG_HOPS];
+        self.ring_at = 0;
+        self.filled = 0;
+        self.sum_in = 0.0;
+        self.sum_out = 0.0;
+        self.blocks = 0;
+        self.settle = AG_SETTLE;
+        self.all_in = 0.0;
+        self.all_out = 0.0;
+        // A given value is kept (the same setting is still there); a stand-in starts over.
+        if !self.fixed {
+            self.target = 1.0;
+            self.now = 1.0;
+        } else {
+            self.now = self.target;
+        }
+        self.fresh = true;
+    }
+
+    /// The gain for this setting, linear. `fixed`: the measured value, used as it is from now
+    /// on. Otherwise a starting point for the stand-in, used only if nothing has played since
+    /// the last reset (a value from before the setting changed is closer than unity).
+    pub fn set_value(&mut self, lin: f64, fixed: bool) {
+        let lim = db_to_lin(AG_MAX_DB);
+        let g = if lin.is_finite() && lin > 0.0 { lin.clamp(1.0 / lim, lim) } else { 1.0 };
+        if self.leaving {
+            return;
+        }
+        self.fixed = fixed;
+        if fixed || self.fresh {
+            self.target = g;
+        }
+        if self.fresh {
+            self.now = g;
+        }
+    }
+
+    /// Glide back to unity, then the slot is left alone (see `Chain::set_auto_gain`).
+    pub fn leave(&mut self) {
+        self.leaving = true;
+        self.fixed = true;
+        self.target = 1.0;
+    }
+
+    /// The gain this module needs, in dB, from everything measured since the last reset; NaN
+    /// when nothing was heard.
+    pub fn measured(&self) -> f64 {
+        if self.all_in > 1e-20 && self.all_out > 1e-20 {
+            let db = 10.0 * libm::log10(self.all_in / self.all_out);
+            db.clamp(-AG_MAX_DB, AG_MAX_DB)
+        } else {
+            f64::NAN
+        }
+    }
+
+    /// The module's settings changed: until its measured value comes, the stand-in matches from
+    /// here on, gliding from the gain heard now.
+    pub fn restart(&mut self) {
+        self.sum_in = 0.0;
+        self.sum_out = 0.0;
+        self.blocks = 0;
+        self.settle = AG_SETTLE;
+        if !self.leaving {
+            self.fixed = false;
+        }
+    }
+
+    /// The gain applied now, in dB (0 at rest), for the module's window.
+    pub fn db(&self) -> f64 {
+        20.0 * libm::log10(self.now)
+    }
+
+    /// Measure the module's input, before it runs.
+    pub fn measure_in(&mut self, l: &[f32], r: Option<&[f32]>) {
+        for i in 0..l.len() {
+            let a = self.kin[0].step(&self.k, l[i] as f64);
+            let mut e = a * a;
+            if let Some(rr) = r {
+                let b = self.kin[1].step(&self.k, rr[i] as f64);
+                e += b * b;
+            }
+            self.acc_in += e;
+            self.all_in += e;
+            self.n_in += 1;
+            if self.n_in == self.hop {
+                if self.p_len < AG_PENDING {
+                    let at = (self.p_head + self.p_len) % AG_PENDING;
+                    self.pending[at] = self.acc_in;
+                    self.p_len += 1;
+                }
+                self.acc_in = 0.0;
+                self.n_in = 0;
+            }
+        }
+    }
+
+    /// Measure the module's output and hold it as loud as its input, in place.
+    pub fn apply(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
+        for i in 0..l.len() {
+            let a = self.kout[0].step(&self.k, l[i] as f64);
+            let mut e = a * a;
+            if let Some(rr) = r.as_deref() {
+                let b = self.kout[1].step(&self.k, rr[i] as f64);
+                e += b * b;
+            }
+            self.acc_out += e;
+            self.all_out += e;
+            self.n_out += 1;
+            if self.n_out == self.hop {
+                let hop_in = if self.p_len > 0 {
+                    let v = self.pending[self.p_head];
+                    self.p_head = (self.p_head + 1) % AG_PENDING;
+                    self.p_len -= 1;
+                    v
+                } else {
+                    0.0
+                };
+                self.ring_in[self.ring_at] = hop_in;
+                self.ring_out[self.ring_at] = self.acc_out;
+                self.ring_at = (self.ring_at + 1) % AG_HOPS;
+                if self.filled < AG_HOPS {
+                    self.filled += 1;
+                }
+                self.acc_out = 0.0;
+                self.n_out = 0;
+                // In a fixed order: the window's hops, oldest first.
+                let (mut si, mut so) = (0.0, 0.0);
+                for k in 0..AG_HOPS {
+                    let j = (self.ring_at + k) % AG_HOPS;
+                    si += self.ring_in[j];
+                    so += self.ring_out[j];
+                }
+                let n = (self.filled * self.hop) as f64;
+                let (bi, bo) = (si / n, so / n);
+                // A block whose input is below the gate counts for nothing; an output held below
+                // it (a module that silenced it) is not made up.
+                let mut to = None;
+                if !self.fixed && lufs(bi) > -70.0 {
+                    if self.settle > 0 {
+                        self.settle -= 1;
+                        if lufs(bo) > -70.0 {
+                            to = Some(libm::sqrt(bi / bo));
+                        }
+                    } else {
+                        self.sum_in += bi;
+                        self.sum_out += bo;
+                        self.blocks += 1;
+                        if lufs(self.sum_out / self.blocks as f64) > -70.0 {
+                            to = Some(libm::sqrt(self.sum_in / self.sum_out));
+                        }
+                    }
+                }
+                if let Some(t) = to {
+                    let lim = db_to_lin(AG_MAX_DB);
+                    self.target = t.clamp(1.0 / lim, lim);
+                }
+            }
+            self.fresh = false;
+            // Glide, never jump; within a millionth is exactly there, so unity is reached and left.
+            let k = if self.leaving { self.leave_glide } else { self.glide };
+            self.now = self.target + k * (self.now - self.target);
+            if libm::fabs(self.now - self.target) < 1e-6 {
+                self.now = self.target;
+            }
+            l[i] = (l[i] as f64 * self.now) as f32;
+            if let Some(rr) = r.as_deref_mut() {
+                rr[i] = (rr[i] as f64 * self.now) as f32;
+            }
+        }
+    }
 }
 
 fn coef(ms: f64, rate: f64) -> f64 {
@@ -487,12 +774,71 @@ impl Default for Eq {
 
 impl Chain {
     pub fn new(rate: f64) -> Chain {
-        Chain { rate, slots: Vec::new() }
+        Chain { rate, slots: Vec::new(), gains: Vec::new() }
     }
 
     /// Keep the first `n` slots.
     pub fn truncate(&mut self, n: usize) {
         self.slots.truncate(n);
+        self.gains.truncate(n);
+    }
+
+    /// Switch auto-gain on or off after slot `i` (owner's notes, 2026-12-10). Switched on, it
+    /// starts from rest; off, it glides back to unity and is then gone, so the slot's output is
+    /// not touched (bit-exact). A slot that is not there is left alone.
+    pub fn set_auto_gain(&mut self, i: usize, on: bool) {
+        if i >= self.slots.len() {
+            return;
+        }
+        while self.gains.len() <= i {
+            self.gains.push(None);
+        }
+        match (on, &mut self.gains[i]) {
+            (true, None) => self.gains[i] = Some(AutoGain::new(self.rate)),
+            (true, Some(g)) if g.leaving => {
+                g.leaving = false;
+                g.fixed = false;
+            }
+            (false, Some(g)) => {
+                if g.now == 1.0 {
+                    self.gains[i] = None;
+                } else {
+                    g.leave();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The gain for slot `i`'s setting, in dB: the measured value (`fixed`), or a starting point
+    /// for the stand-in (see `AutoGain::set_value`).
+    pub fn set_auto_gain_value(&mut self, i: usize, db: f64, fixed: bool) {
+        if let Some(Some(g)) = self.gains.get_mut(i) {
+            g.set_value(db_to_lin(db), fixed);
+        }
+    }
+
+    /// What slot `i`'s auto-gain measured since the last reset, in dB (NaN when off or silent).
+    pub fn auto_gain_measured(&self, i: usize) -> f64 {
+        match self.gains.get(i) {
+            Some(Some(g)) if !g.leaving => g.measured(),
+            _ => f64::NAN,
+        }
+    }
+
+    /// The settings of slot `i` changed: its auto-gain matches from here on (see `AutoGain`).
+    pub fn restart_auto_gain(&mut self, i: usize) {
+        if let Some(Some(g)) = self.gains.get_mut(i) {
+            g.restart();
+        }
+    }
+
+    /// The gain auto-gain applies after slot `i` now, in dB (0 when it is off).
+    pub fn auto_gain_db(&self, i: usize) -> f64 {
+        match self.gains.get(i) {
+            Some(Some(g)) => g.db(),
+            _ => 0.0,
+        }
     }
 
     pub fn set_utility(&mut self, i: usize, gain_db: f64, bypass: bool) {
@@ -665,15 +1011,33 @@ impl Chain {
         }
     }
 
-    /// Clear every filter and envelope, as at the start of a render.
+    /// Clear every filter and envelope, as at the start of a render or after a jump. The same
+    /// modules are still there, so a measured auto-gain is kept and starts where it is.
     pub fn reset(&mut self) {
         for i in 0..self.slots.len() {
-            self.reset_slot(i);
+            if let Some(Some(g)) = self.gains.get_mut(i) {
+                g.reset();
+            }
+            self.clear_slot(i);
         }
     }
 
-    /// Clear one slot's filters and envelope (a different module now sits there).
+    /// Clear one slot's filters and envelope: a different module now sits there, so its
+    /// auto-gain starts from rest too.
     pub fn reset_slot(&mut self, i: usize) {
+        let rate = self.rate;
+        if let Some(a) = self.gains.get_mut(i) {
+            // On stays on, from rest; one already switched off is gone at once, as the slot is
+            // starting over anyway.
+            *a = match a {
+                Some(g) if !g.leaving => Some(AutoGain::new(rate)),
+                _ => None,
+            };
+        }
+        self.clear_slot(i);
+    }
+
+    fn clear_slot(&mut self, i: usize) {
         if let Some(s) = self.slots.get_mut(i) {
             match s {
                 Slot::Utility { gain, now, left, .. } => {
@@ -712,55 +1076,82 @@ impl Chain {
 
     /// Run the chain in place over a mono buffer, or a left and right pair.
     pub fn process(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
-        for s in self.slots.iter_mut() {
-            match s {
-                Slot::Utility { gain, now, step, left, bypass } => {
-                    if *bypass || (*left == 0 && *gain == 1.0) {
-                        continue; // unity at rest is bit-exact: nothing is touched
+        let rate = self.rate;
+        for (i, s) in self.slots.iter_mut().enumerate() {
+            let bypassed = matches!(s, Slot::Utility { .. }) || matches!(s, Slot::Eq { bypass: true, .. } | Slot::Comp { bypass: true, .. } | Slot::Sat { bypass: true, .. });
+            let mut gone = false;
+            match self.gains.get_mut(i) {
+                Some(Some(g)) if !bypassed => {
+                    // Measured before and after the module, piece by piece, in step.
+                    let n = l.len();
+                    let mut a = 0;
+                    while a < n {
+                        let b = if a + AG_CHUNK < n { a + AG_CHUNK } else { n };
+                        g.measure_in(&l[a..b], r.as_deref().map(|x| &x[a..b]));
+                        run_slot(s, rate, &mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                        g.apply(&mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                        a = b;
                     }
-                    for i in 0..l.len() {
-                        if *left > 0 {
-                            *left -= 1;
-                            *now = if *left == 0 { *gain } else { *now + *step };
-                        }
-                        l[i] = (l[i] as f64 * *now) as f32;
-                        if let Some(rr) = r.as_deref_mut() {
-                            rr[i] = (rr[i] as f64 * *now) as f32;
-                        }
-                    }
+                    gone = g.leaving && g.now == 1.0;
                 }
-                Slot::Eq { eq, bypass } => {
-                    if !*bypass {
-                        eq.process(l, r.as_deref_mut());
-                    }
-                }
-                Slot::Comp { comp, bypass } => {
-                    if !*bypass {
-                        comp.process(l, r.as_deref_mut());
-                    }
-                }
-                Slot::Sat { sat, bypass, old, fade } => match old {
-                    // The old one is dropped by the next setting or reset, never here.
-                    Some(o) if *fade > 0 => {
-                        // A new quality fades in over the old one, sample by sample.
-                        sat.set_bypass(*bypass);
-                        o.set_bypass(*bypass);
-                        let n = (libm::round(RAMP_MS / 1000.0 * self.rate) as usize).max(1);
-                        for i in 0..l.len() {
-                            let xr = r.as_deref().map(|rr| rr[i]);
-                            let (al, ar) = o.tick(l[i], xr);
-                            let (bl, br) = sat.tick(l[i], xr);
-                            let t = if *fade > 0 { *fade -= 1; 1.0 - *fade as f64 / n as f64 } else { 1.0 };
-                            l[i] = (al as f64 + t * (bl as f64 - al as f64)) as f32;
-                            if let Some(rr) = r.as_deref_mut() {
-                                rr[i] = (ar as f64 + t * (br as f64 - ar as f64)) as f32;
-                            }
-                        }
-                    }
-                    _ => sat.process_as(l, r.as_deref_mut(), *bypass),
-                },
+                _ => run_slot(s, rate, l, r.as_deref_mut()),
+            }
+            if gone {
+                // Back at unity: from here on the slot's output is not touched.
+                self.gains[i] = None;
             }
         }
+    }
+}
+
+/// Run one slot in place.
+fn run_slot(s: &mut Slot, rate: f64, l: &mut [f32], mut r: Option<&mut [f32]>) {
+    match s {
+        Slot::Utility { gain, now, step, left, bypass } => {
+            if *bypass || (*left == 0 && *gain == 1.0) {
+                return; // unity at rest is bit-exact: nothing is touched
+            }
+            for i in 0..l.len() {
+                if *left > 0 {
+                    *left -= 1;
+                    *now = if *left == 0 { *gain } else { *now + *step };
+                }
+                l[i] = (l[i] as f64 * *now) as f32;
+                if let Some(rr) = r.as_deref_mut() {
+                    rr[i] = (rr[i] as f64 * *now) as f32;
+                }
+            }
+        }
+        Slot::Eq { eq, bypass } => {
+            if !*bypass {
+                eq.process(l, r.as_deref_mut());
+            }
+        }
+        Slot::Comp { comp, bypass } => {
+            if !*bypass {
+                comp.process(l, r.as_deref_mut());
+            }
+        }
+        Slot::Sat { sat, bypass, old, fade } => match old {
+            // The old one is dropped by the next setting or reset, never here.
+            Some(o) if *fade > 0 => {
+                // A new quality fades in over the old one, sample by sample.
+                sat.set_bypass(*bypass);
+                o.set_bypass(*bypass);
+                let n = (libm::round(RAMP_MS / 1000.0 * rate) as usize).max(1);
+                for i in 0..l.len() {
+                    let xr = r.as_deref().map(|rr| rr[i]);
+                    let (al, ar) = o.tick(l[i], xr);
+                    let (bl, br) = sat.tick(l[i], xr);
+                    let t = if *fade > 0 { *fade -= 1; 1.0 - *fade as f64 / n as f64 } else { 1.0 };
+                    l[i] = (al as f64 + t * (bl as f64 - al as f64)) as f32;
+                    if let Some(rr) = r.as_deref_mut() {
+                        rr[i] = (ar as f64 + t * (br as f64 - ar as f64)) as f32;
+                    }
+                }
+            }
+            _ => sat.process_as(l, r.as_deref_mut(), *bypass),
+        },
     }
 }
 
@@ -888,6 +1279,241 @@ mod tests {
         let biggest = b.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
         assert!(biggest < 0.001, "step of {biggest}");
         assert_eq!(b[4_799], (0.5f64 * db_to_lin(-12.0)) as f32);
+    }
+
+    /// Momentary-style loudness of the last `secs` seconds of a buffer, K-weighted.
+    fn loud_tail(b: &[f32], rate: f64, secs: f64) -> f64 {
+        let k = k_filters(rate);
+        let mut s = KState::default();
+        let w: V<f64> = b.iter().map(|x| s.step(&k, *x as f64)).collect();
+        let n = (secs * rate) as usize;
+        let tail = &w[w.len() - n..];
+        lufs(tail.iter().map(|x| x * x).sum::<f64>() / n as f64)
+    }
+
+    fn boosted(rate: f64, ag: bool) -> Chain {
+        let mut c = Chain::new(rate);
+        c.set_eq(0, false);
+        c.set_eq_band(0, 0, 1, Kind::Peaking, 440.0, 1.0, 12.0, true);
+        c.set_auto_gain(0, ag);
+        c
+    }
+
+    fn tone(rate: f64, f: f64, amp: f64, n: usize) -> V<f32> {
+        (0..n).map(|i| (amp * libm::sin(2.0 * core::f64::consts::PI * f * i as f64 / rate)) as f32).collect()
+    }
+
+    #[test]
+    fn auto_gain_holds_a_boosted_eq_at_its_input_loudness_at_both_rates() {
+        for rate in [44_100.0, 48_000.0] {
+            let src = tone(rate, 440.0, 0.1, (rate * 6.0) as usize);
+            let mut a = src.clone();
+            boosted(rate, true).process(&mut a, None);
+            let mut b = src.clone();
+            boosted(rate, false).process(&mut b, None);
+            let (lin, lon, loff) = (loud_tail(&src, rate, 1.0), loud_tail(&a, rate, 1.0), loud_tail(&b, rate, 1.0));
+            // Off, the boost is heard as +12 LU; on, the output is as loud as the input.
+            assert!((loff - lin - 12.0).abs() < 0.5, "off: {loff} vs {lin}");
+            assert!((lon - lin).abs() < 0.2, "on: {lon} vs {lin} at {rate}");
+            // The window reads it back.
+            let mut c = boosted(rate, true);
+            let mut d = src.clone();
+            c.process(&mut d, None);
+            assert!((c.auto_gain_db(0) + 12.0).abs() < 0.5, "reads {}", c.auto_gain_db(0));
+        }
+    }
+
+    #[test]
+    fn auto_gain_is_the_same_in_any_block_size_and_off_is_bit_exact() {
+        let src = tone(RATE, 440.0, 0.1, 48_000 * 3);
+        let whole = {
+            let mut x = src.clone();
+            boosted(RATE, true).process(&mut x, None);
+            x
+        };
+        for block in [128usize, 1_000, 5_000] {
+            let mut c = boosted(RATE, true);
+            let mut x = src.clone();
+            for part in x.chunks_mut(block) {
+                c.process(part, None);
+            }
+            assert_eq!(x.iter().map(|v| v.to_bits()).collect::<V<_>>(), whole.iter().map(|v| v.to_bits()).collect::<V<_>>(), "block {block}");
+        }
+        // Switched off again, nothing is touched after the module.
+        let mut c = boosted(RATE, true);
+        c.set_auto_gain(0, false);
+        let mut x = src.clone();
+        c.process(&mut x, None);
+        let mut y = src.clone();
+        boosted(RATE, false).process(&mut y, None);
+        assert_eq!(x, y);
+    }
+
+    #[test]
+    fn auto_gain_holds_through_silence_and_follows_a_compressor_in_stereo() {
+        // Silence first: no measure, no change, nothing undefined.
+        let mut c = boosted(RATE, true);
+        let mut z = vec![0f32; 48_000];
+        c.process(&mut z, None);
+        assert!(z.iter().all(|v| *v == 0.0));
+        assert_eq!(c.auto_gain_db(0), 0.0);
+        // A 3:1 compressor above −20 LUFS on a −11 LUFS tone, left and right.
+        let mut k = Chain::new(RATE);
+        k.set_comp(0, false, 10.0, 100.0, 0.0, 400.0);
+        k.set_comp_node(0, 0, 3, -60.0, -60.0);
+        k.set_comp_node(0, 1, 3, -20.0, -20.0);
+        k.set_comp_node(0, 2, 3, 0.0, -20.0 + 20.0 / 3.0);
+        k.set_auto_gain(0, true);
+        let amp = 0.1 * libm::pow(10.0, 12.0 / 20.0);
+        let src = tone(RATE, 1_000.0, amp, 48_000 * 6);
+        let (mut l, mut r) = (src.clone(), src.clone());
+        k.process(&mut l, Some(&mut r));
+        let (lin, lout) = (loud_tail(&src, RATE, 1.0), loud_tail(&l, RATE, 1.0));
+        assert!((lout - lin).abs() < 0.3, "compressed {lout} vs {lin}");
+        assert_eq!(l, r);
+        assert!(k.auto_gain_db(0) > 3.0, "made up {}", k.auto_gain_db(0));
+    }
+
+    /// The compressor above, with auto-gain on or off.
+    fn squeeze(ag: bool) -> Chain {
+        let mut k = Chain::new(RATE);
+        k.set_comp(0, false, 10.0, 100.0, 0.0, 400.0);
+        k.set_comp_node(0, 0, 3, -60.0, -60.0);
+        k.set_comp_node(0, 1, 3, -20.0, -20.0);
+        k.set_comp_node(0, 2, 3, 0.0, -20.0 + 20.0 / 3.0);
+        k.set_auto_gain(0, ag);
+        k
+    }
+
+    #[test]
+    fn auto_gain_keeps_the_compressors_leveling_and_matches_again_after_a_change() {
+        // A loud passage (−11 LUFS, squeezed by 6 dB) then a quiet one (−31 LUFS, untouched), 4 s
+        // each: the compressor brings them 6 dB closer, and auto-gain must not take that back.
+        let loud = 0.1 * libm::pow(10.0, 12.0 / 20.0);
+        let n = 48_000 * 4;
+        let src: V<f32> = tone(RATE, 1_000.0, loud, n).into_iter().chain(tone(RATE, 1_000.0, loud / 100.0, n)).collect();
+        let gap = |b: &[f32]| loud_tail(&b[..n], RATE, 1.0) - loud_tail(b, RATE, 1.0);
+        let mut on = src.clone();
+        squeeze(true).process(&mut on, None);
+        let mut off = src.clone();
+        squeeze(false).process(&mut off, None);
+        assert!((gap(&src) - 40.0).abs() < 0.3, "the source's own gap {}", gap(&src));
+        assert!((gap(&off) - 34.0).abs() < 0.5, "compressed gap {}", gap(&off));
+        assert!((gap(&on) - gap(&off)).abs() < 0.5, "auto-gain kept {} of the compressed {}", gap(&on), gap(&off));
+        // The loud passage, where the energy is, comes out as loud as it went in.
+        assert!((loud_tail(&on[..n], RATE, 1.0) - loud_tail(&src[..n], RATE, 1.0)).abs() < 0.3);
+        // A change of setting (the output 6 dB up) is matched again within about two seconds.
+        let mut k = squeeze(true);
+        let steady = tone(RATE, 1_000.0, loud, 48_000 * 8);
+        let (a, b) = steady.split_at(48_000 * 4);
+        let mut first = a.to_vec();
+        k.process(&mut first, None);
+        k.set_comp(0, false, 10.0, 100.0, 6.0, 400.0);
+        k.restart_auto_gain(0);
+        let mut then = b.to_vec();
+        k.process(&mut then, None);
+        let (lin, lout) = (loud_tail(b, RATE, 1.0), loud_tail(&then, RATE, 1.0));
+        assert!((lout - lin).abs() < 0.3, "after the change {lout} vs {lin}");
+    }
+
+    /// ΣE over a signal: K-weighted power, channel powers summed, every sample in order.
+    fn k_sum(l: &[f32], r: Option<&[f32]>) -> f64 {
+        let k = k_filters(RATE);
+        let (mut a, mut b) = (KState::default(), KState::default());
+        let mut e = 0.0;
+        for i in 0..l.len() {
+            let x = a.step(&k, l[i] as f64);
+            e += x * x;
+            if let Some(rr) = r {
+                let y = b.step(&k, rr[i] as f64);
+                e += y * y;
+            }
+        }
+        e
+    }
+
+    /// Loud for 4 s (squeezed), then quiet for 4 s (untouched).
+    fn loud_then_quiet() -> V<f32> {
+        let loud = 0.1 * libm::pow(10.0, 12.0 / 20.0);
+        tone(RATE, 1_000.0, loud, 48_000 * 4).into_iter().chain(tone(RATE, 1_000.0, loud / 100.0, 48_000 * 4)).collect()
+    }
+
+    #[test]
+    fn auto_gain_measures_the_owners_formula_over_the_whole_song() {
+        // The LUFS compressor artifact: one gain, sqrt(ΣE_in / ΣE_out), over the whole file.
+        let src = loud_then_quiet();
+        let mut bare = src.clone();
+        squeeze(false).process(&mut bare, None);
+        let want = 10.0 * libm::log10(k_sum(&src, None) / k_sum(&bare, None));
+        let mut k = squeeze(true);
+        let mut x = src.clone();
+        for part in x.chunks_mut(1_000) {
+            k.process(part, None);
+        }
+        assert!((k.auto_gain_measured(0) - want).abs() < 1e-9, "{} vs {want}", k.auto_gain_measured(0));
+        assert!(want > 3.0, "the squeeze is made up: {want}");
+        // Silence measures nothing.
+        let mut z = squeeze(true);
+        z.process(&mut vec![0f32; 4_800], None);
+        assert!(z.auto_gain_measured(0).is_nan());
+        // A slot that is not there is left alone.
+        let mut c = Chain::new(RATE);
+        c.set_auto_gain(5, true);
+        assert!(c.gains.is_empty());
+    }
+
+    #[test]
+    fn a_measured_gain_is_used_as_it_is_from_the_first_sample_wherever_play_starts() {
+        let src = loud_then_quiet();
+        let mut k = squeeze(true);
+        let mut x = src.clone();
+        k.process(&mut x, None);
+        let db = k.auto_gain_measured(0);
+        let g = db_to_lin(db);
+        let mut bare = src.clone();
+        squeeze(false).process(&mut bare, None);
+        // From the start: the module's output times the one gain, from the first sample on.
+        let mut a = squeeze(true);
+        a.set_auto_gain_value(0, db, true);
+        let mut y = src.clone();
+        a.process(&mut y, None);
+        for i in [0usize, 1, 100, 48_000, 48_000 * 6] {
+            assert_eq!(y[i], (bare[i] as f64 * g) as f32, "sample {i}");
+        }
+        // Play pressed inside the quiet passage: the same gain, so the same level there.
+        a.reset();
+        let from = 48_000 * 5;
+        let mut z = src[from..].to_vec();
+        a.process(&mut z, None);
+        let mut b = squeeze(false);
+        let mut zb = src[from..].to_vec();
+        b.process(&mut zb, None);
+        assert_eq!(z[0], (zb[0] as f64 * g) as f32);
+        assert!((loud_tail(&z, RATE, 1.0) - loud_tail(&y, RATE, 1.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn switched_off_it_glides_back_to_unity_and_then_leaves_the_slot_alone() {
+        let src = tone(RATE, 1_000.0, 0.1, 48_000 * 3);
+        let mut c = boosted(RATE, true);
+        c.set_auto_gain_value(0, -12.0, true);
+        let mut a = src[..48_000].to_vec();
+        c.process(&mut a, None);
+        c.set_auto_gain(0, false);
+        let mut b = src[48_000..].to_vec();
+        c.process(&mut b, None);
+        // The boosted EQ alone, in step, to read the gain sample by sample.
+        let mut e = boosted(RATE, false);
+        let mut bare = src.clone();
+        e.process(&mut bare, None);
+        let gains: V<f64> = (0..b.len()).filter(|i| bare[48_000 + i].abs() > 0.05).map(|i| b[i] as f64 / bare[48_000 + i] as f64).collect();
+        assert!(gains[0] < 0.3, "it starts where it was: {}", gains[0]);
+        let step = gains.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        assert!(step < 0.01, "no jump (a jump would be 0.75): {step}");
+        // Within a second it is gone and the slot's output is the module's own, bit for bit.
+        assert!(c.gains[0].is_none());
+        let tail = 48_000;
+        assert_eq!(b[tail..], bare[48_000 + tail..]);
     }
 
     #[test]

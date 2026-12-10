@@ -317,6 +317,78 @@ pub unsafe extern "C" fn md_chain_comp_gain(c: *const Chain, i: usize) -> f64 {
     }
 }
 
+/// Switch auto-gain on or off after slot `i` (owner's notes, 2026-12-10).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_auto_gain(c: *mut Chain, i: usize, on: u32) {
+    if let Some(c) = c.as_mut() {
+        c.set_auto_gain(i, on != 0);
+    }
+}
+
+/// The gain for slot `i`'s setting, in dB: the measured value when `fixed` is not 0, otherwise a
+/// starting point for the stand-in.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_auto_gain_value(c: *mut Chain, i: usize, db: f64, fixed: u32) {
+    if let Some(c) = c.as_mut() {
+        c.set_auto_gain_value(i, db, fixed != 0);
+    }
+}
+
+/// What slot `i`'s auto-gain measured since the chain's last reset, in dB (NaN when off or
+/// nothing was heard).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_auto_gain_measured(c: *const Chain, i: usize) -> f64 {
+    c.as_ref().map_or(f64::NAN, |c| c.auto_gain_measured(i))
+}
+
+/// The K-weighted power of a whole signal (ΣE), channel powers summed; `r` may be null.
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` f32 samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_k_energy(l: *const f32, r: *const f32, n: usize, rate: f64) -> f64 {
+    if l.is_null() || n == 0 {
+        return 0.0;
+    }
+    let r = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    dsp_core::loudness::k_energy(std::slice::from_raw_parts(l, n), r, rate)
+}
+
+/// The gain that holds a result as loud as its source, from their ΣE (`md_k_energy`).
+#[no_mangle]
+pub extern "C" fn md_match_gain(e_in: f64, e_out: f64) -> f64 {
+    dsp_core::loudness::match_gain(e_in, e_out)
+}
+
+/// The settings of slot `i` changed: its auto-gain matches again from here.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_restart_auto_gain(c: *mut Chain, i: usize) {
+    if let Some(c) = c.as_mut() {
+        c.restart_auto_gain(i);
+    }
+}
+
+/// The gain auto-gain applies after slot `i` now, in dB (0 when it is off).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_auto_gain_db(c: *const Chain, i: usize) -> f64 {
+    c.as_ref().map_or(0.0, |c| c.auto_gain_db(i))
+}
+
 /// Run the chain in place over `l[..n]`, and `r[..n]` when `r` is not null.
 ///
 /// # Safety

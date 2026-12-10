@@ -6,7 +6,31 @@
 import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { isRendered, measureDetector, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
+/** A module's measured auto-gain (owner's notes, 2026-12-10): the one gain, in dB, that holds its
+ *  output as loud as its input over the whole song, and the setting it was measured for. */
+export interface AutoGainValue {
+  readonly db: number;
+  readonly sig: string;
+}
+
+/** A module's setting as auto-gain sees it: everything but its id. A measured value holds only
+ *  while this is unchanged. */
+export function autoGainSig(m: Module): string {
+  const { id: _id, ...rest } = m;
+  return JSON.stringify(rest);
+}
+
+/** Whether a module runs auto-gain on the live path: an EQ or a Compressor with it switched on. */
+export function autoGained(m: Module): boolean {
+  return (m.kind === "eq" || m.kind === "comp") && m.autoGain === true;
+}
+
 export class LiveChains {
+  /** The measured values new chains start with. The render worker sets these for each job from
+   *  its last whole-song measure (`measureAutoGains`); the page gives its own chains theirs with
+   *  `useAutoGains`. */
+  static autoGains: ReadonlyMap<string, AutoGainValue> = new Map();
+
   readonly #engine: Engine;
   readonly #rate: number;
   readonly #chains = new Map<string, ChainHandle>();
@@ -24,6 +48,10 @@ export class LiveChains {
   readonly #standins = new Map<string, StandinHandle>();
   /** The sample each stand-in expects next; any other start clears it first. */
   readonly #standinNext = new Map<string, number>();
+  /** Measured auto-gain by module id, and whether to use them whatever the setting now (both
+   *  sides of a difference must match exactly, so neither runs a stand-in of its own). */
+  #values: ReadonlyMap<string, AutoGainValue> = LiveChains.autoGains;
+  #fixedOnly = false;
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
@@ -72,6 +100,10 @@ export class LiveChains {
         push(e, c!, i + 1, m);
         // A different module of the same kind now sits here: it starts from silence.
         if (before[i] && before[i]!.id !== m.id) e.chainResetSlot(c!, i + 1);
+        // The same module with a new setting: until it is measured, the stand-in matches the
+        // new sound from here. (Compared by value: an audition makes new objects every block.)
+        else if (before[i] && before[i] !== m && autoGainSig(before[i]!) !== autoGainSig(m)) e.chainAutoGainRestart(c!, i + 1);
+        this.#value(c!, i + 1, m);
       });
       // The compensation layer: an EQ slot with the three broad bands, then a Utility slot with
       // the offset, which ramps (p. 70: inserts → compensation layer → fader).
@@ -80,11 +112,14 @@ export class LiveChains {
       const slot = 1 + live.length;
       if (layer) {
         e.chainEq(c, slot, false);
+        // The layer is never matched: a module's auto-gain once in this slot must not undo it.
+        e.chainAutoGain(c, slot, false);
+        e.chainUtility(c, slot + 1, layer.offset, false);
+        e.chainAutoGain(c, slot + 1, false);
         SEND_COMP_BANDS.forEach((b, k) => {
           e.chainEqBand(c, slot, k, 3, "peaking", b.freq, b.q, layer.gains[k]!, true);
           e.chainEqBandMore(c, slot, k);
         });
-        e.chainUtility(c, slot + 1, layer.offset, false);
         // Whatever sat in these slots before (a module, or the layer one place over) leaves no state.
         if (was !== slot) {
           e.chainResetSlot(c, slot);
@@ -108,6 +143,43 @@ export class LiveChains {
       }
       this.#latency.set(t.id, lat);
     }
+  }
+
+  /** Give each auto-gained module its measured value (owner's notes, 2026-12-10). A value
+   *  measured for the setting the module has now is used as it is; otherwise it is where the
+   *  stand-in starts, until the new measure comes. `fixedOnly` uses each value whatever the
+   *  setting, and unity where there is none, so two chains heard as a difference match. */
+  useAutoGains(values: ReadonlyMap<string, AutoGainValue>, project: Project, opts: { readonly fixedOnly?: boolean } = {}): void {
+    this.#values = values;
+    this.#fixedOnly = opts.fixedOnly === true;
+    for (const t of [...project.tracks, ...project.auxes, ...(project.groups ?? [])]) {
+      const c = this.#chains.get(t.id);
+      if (c === undefined || this.#from.get(t.id)?.modules !== t.modules) continue;
+      t.modules.filter((m) => !isRendered(m)).forEach((m, i) => this.#value(c, i + 1, m));
+    }
+  }
+
+  #value(c: ChainHandle, slot: number, m: Module): void {
+    if (!autoGained(m)) return;
+    const v = this.#values.get(m.id);
+    const db = v && Number.isFinite(v.db) ? v.db : 0;
+    this.#engine.chainAutoGainValue(c, slot, db, this.#fixedOnly || (v !== undefined && v.sig === autoGainSig(m)));
+  }
+
+  /** What each auto-gained module on the project's strips measured since the last reset, by
+   *  module id (see `measureAutoGains`). */
+  measuredAutoGains(project: Project): Map<string, AutoGainValue> {
+    const out = new Map<string, AutoGainValue>();
+    for (const t of [...project.tracks, ...project.auxes, ...(project.groups ?? [])]) {
+      const c = this.#chains.get(t.id);
+      if (c === undefined) continue;
+      t.modules.filter((m) => !isRendered(m)).forEach((m, i) => {
+        if (!autoGained(m)) return;
+        const db = this.#engine.chainAutoGainMeasured(c, i + 1);
+        if (Number.isFinite(db)) out.set(m.id, { db, sig: autoGainSig(m) });
+      });
+    }
+    return out;
   }
 
   /** Clear every chain's state, as at the start of a render or after a jump. */
@@ -168,6 +240,12 @@ export class LiveChains {
     return c === undefined ? 0 : this.#engine.chainCompGain(c, i + 1);
   }
 
+  /** The gain auto-gain applies after the live module at position `i` on a strip now, in dB. */
+  autoGainDb(trackId: string, i: number): number {
+    const c = this.#chains.get(trackId);
+    return c === undefined ? 0 : this.#engine.chainAutoGainDb(c, i + 1);
+  }
+
   dispose(): void {
     for (const c of this.#chains.values()) this.#engine.chainFree(c);
     for (const h of this.#standins.values()) this.#engine.standinFree(h);
@@ -192,12 +270,17 @@ export function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
       e.chainEqBand(c, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
       e.chainEqBandMore(c, slot, k, b.place, b.dynamic ?? null);
     });
+    // Auto-gain (owner's notes, 2026-12-10): held as loud as its input, in loudness.
+    e.chainAutoGain(c, slot, m.autoGain === true);
     return;
   }
   if (m.kind === "sat") {
+    // Saturation matches itself (its own Auto-gain, after the Saturator demo).
     e.chainSat(c, slot, m.bypass, m);
+    e.chainAutoGain(c, slot, false);
     return;
   }
   e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));
   m.nodes.forEach((n, k) => e.chainCompNode(c, slot, k, m.nodes.length, n.in, n.out));
+  e.chainAutoGain(c, slot, m.autoGain === true);
 }

@@ -1,10 +1,11 @@
 // FX as renders (owner's notes, 2026-12-10): the selection's draft effects are rendered into new
 // audio, put in as a take over exactly the selection; the original stays a take underneath; it
-// can be rendered again over the result; auto-gain matches each stretch's loudness.
+// can be rendered again over the result; auto-gain holds the selection as loud as it was, with one
+// gain over the whole selection, as the owner's LUFS compressor artifact does over a whole file.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, putTake, resolveTrack, setFade, placeClip, renderFxInto, setEqBands, stepTake, togglePolarity, type Edit, type Project } from "@md/project";
-import { freeTrack, renderMix, renderTrack, type SourceAudio } from "./mix.ts";
+import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, makeSet, putTake, resolveTrack, setFade, withHostAutoGain, placeClip, renderFxInto, setEqBands, stepTake, togglePolarity, type Edit, type Project } from "@md/project";
+import { freeTrack, fxGain, renderMix, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderFxSelection } from "./fxrender.ts";
 import { renderClipFx } from "./clipfx.ts";
 
@@ -36,8 +37,9 @@ function setup() {
 }
 
 /** Put a render in as the channel's take, with its audio loaded under the new source. */
-function commit(p: Project, host: string, sources: Map<string, SourceAudio>, autoGain = true, tag = "r") {
-  const made = renderFxSelection(engine, p, host, sources, autoGain);
+function commit(p0: Project, host: string, sources: Map<string, SourceAudio>, autoGain = true, tag = "r") {
+  const p = autoGain ? p0 : withHostAutoGain(p0, host, false);
+  const made = renderFxSelection(engine, p, host, sources);
   const edit = renderFxInto(p, host, made.map((m, i) => ({ trackId: m.trackId, name: `render ${tag}${i}`, fingerprint: `${tag}${i}`, length: m.channels[0]!.length, channels: m.channels.length, origin: m.origin, spans: m.spans })));
   const q = ok(edit);
   made.forEach((m, i) => {
@@ -105,8 +107,8 @@ describe("FX rendered into the channel", () => {
     const id = e.ok ? e.id! : "";
     const boosted = ok(setEqBands(ok(e), clip, id, [{ kind: "peaking", freq: 440, q: 1, gainDb: 12, on: true }]));
     const peak = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    const on = renderFxSelection(engine, boosted, clip, sources, true)[0]!;
-    const off = renderFxSelection(engine, boosted, clip, sources, false)[0]!;
+    const on = renderFxSelection(engine, boosted, clip, sources)[0]!;
+    const off = renderFxSelection(engine, withHostAutoGain(boosted, clip, false), clip, sources)[0]!;
     // The tone is 0.25 peak: matched it stays near 0.25; unmatched it is about 4 times louder.
     expect(peak(on.channels[0]!)).toBeGreaterThan(0.22);
     expect(peak(on.channels[0]!)).toBeLessThan(0.28);
@@ -184,7 +186,7 @@ describe("FX rendered into the channel", () => {
     expect([take.start, take.sourceStart, take.length]).toEqual([RATE, 0, N]);
   });
 
-  it("auto-gain scales only the selection's processed audio: a clip under the tail keeps its own level", () => {
+  it("auto-gain is one gain for the selection: the render is what was tried, and a clip under the tail keeps its own level", () => {
     const { p, clip, sources } = setup();
     // Another recording right after the clip, not selected; the reverb's tail rings over it.
     const s2 = addSource(p, { name: "Pad", fingerprint: "pad", length: N as never, channels: 1 });
@@ -194,39 +196,43 @@ describe("FX rendered into the channel", () => {
     for (let i = 0; i < N; i++) b[i] = 0.2 * engine.sine(i, 660, RATE);
     sources.set(s2.ok ? s2.id! : "", { channels: [engine.load(b)] });
     const withFx = ok(addEffect(q, clip, "reverb"));
-    const made = renderFxSelection(engine, withFx, clip, sources, true)[0]!;
-    const g = made.gains[0]!;
-    expect(g).not.toBe(1);
+    const made = renderFxSelection(engine, withFx, clip, sources)[0]!;
+    expect(made.gains[0]!).not.toBe(1);
     expect(made.spans[0]!.to).toBeGreaterThan(N);
-    // Expected: the clip's processed audio times the gain, and the next clip exactly as it was.
+    // What was tried: the clip's processed audio from its cache at the selection's gain, and the
+    // next clip as it was.
     const t = withFx.tracks[0]!;
-    const wet = renderClipFx(engine, withFx, t, t.clips.find((c) => c.id === clip)!, sources)!;
+    const energy = { dry: 0, wet: 0 };
+    const wet = renderClipFx(engine, withFx, t, t.clips.find((c) => c.id === clip)!, sources, undefined, energy)!;
     const tried = new Map(sources);
-    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x.map((v) => v * g))) });
+    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x)), energy });
+    expect(fxGain(engine, withFx, t.clips.find((c) => c.id === clip)!, tried)).toBe(made.gains[0]!);
     const want = renderTrack(engine, withFx, t, tried, made.origin, made.channels[0]!.length);
     try {
       const wl = engine.read(want.l);
-      let worst = 0;
-      for (let i = 0; i < wl.length; i++) worst = Math.max(worst, Math.abs(made.channels[0]![i]! - wl[i]!));
-      expect(worst).toBeLessThan(1e-6);
+      expect(engine.hash(wl)).toBe(engine.hash(made.channels[0]!));
     } finally {
       freeTrack(engine, want);
     }
+    // Off, the reverb keeps the level it gives.
+    const off = renderFxSelection(engine, withHostAutoGain(withFx, clip, false), clip, sources)[0]!;
+    expect(off.gains[0]!).toBe(1);
   });
 
   it("a reverb's tail after the clip is rendered too: the take runs to the tail's end and plays what was tried", () => {
     const { p, clip, sources } = setup();
     const withFx = ok(addEffect(p, clip, "reverb"));
     const t = withFx.tracks[0]!;
-    const wet = renderClipFx(engine, withFx, t, t.clips[0]!, sources)!;
+    const energy = { dry: 0, wet: 0 };
+    const wet = renderClipFx(engine, withFx, t, t.clips[0]!, sources, undefined, energy)!;
     const end = wet[0]!.length;
     expect(end).toBeGreaterThan(N);
     // What was heard while trying it: the clip's processed audio from its cache, tail included.
     const tried = new Map(sources);
-    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x)) });
+    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x)), energy });
     const span = end + RATE / 10;
     const heard = renderMix(engine, withFx, tried, 0, span);
-    const { q, made } = commit(withFx, clip, sources, false);
+    const { q, made } = commit(withFx, clip, sources);
     expect(made[0]!.spans).toEqual([{ from: 0, to: end, joinIn: false, joinOut: false }]);
     const take = q.tracks[0]!.takes[0]!;
     expect([take.start, take.start + take.length]).toEqual([0, end]);
@@ -234,5 +240,76 @@ describe("FX rendered into the channel", () => {
     let worst = 0;
     for (let i = 0; i < span; i++) worst = Math.max(worst, Math.abs(after.l[i]! - heard.l[i]!), Math.abs(after.r[i]! - heard.r[i]!));
     expect(worst).toBeLessThan(1e-6);
+  });
+
+  it("a mono clip a reverb makes stereo is held at the level the mono channel played it", () => {
+    const { p, clip, sources } = setup();
+    const withFx = ok(addEffect(p, clip, "reverb"));
+    const t = withFx.tracks[0]!;
+    const energy = { dry: 0, wet: 0 };
+    const wet = renderClipFx(engine, withFx, t, t.clips[0]!, sources, undefined, energy)!;
+    expect(wet.length).toBe(2);
+    const tried = new Map(sources);
+    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x)), energy });
+    // The mono channel played the clip at −3 dB on each side; the stereo result plays on both
+    // sides at full level: what is heard, summed over both sides, is as loud as before.
+    const span = wet[0]!.length;
+    const E = (m: { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> }) => {
+      const l = engine.load(m.l);
+      const r = engine.load(m.r);
+      try {
+        return engine.kEnergy(l, r, RATE);
+      } finally {
+        engine.free(l);
+        engine.free(r);
+      }
+    };
+    expect(E(renderMix(engine, withFx, tried, 0, span)) / E(renderMix(engine, p, sources, 0, span))).toBeCloseTo(1, 4);
+  });
+
+  it("a set's effect is matched with one gain: an EQ that lifts one clip and not the other keeps the lift", () => {
+    // Two clips on one channel, equally loud: a 440 Hz tone, then a 3 kHz tone.
+    let { p, clip, sources } = setup();
+    const s2 = addSource(p, { name: "Bell", fingerprint: "bell", length: N as never, channels: 1 });
+    p = ok(s2);
+    const b = new Float32Array(N);
+    for (let i = 0; i < N; i++) b[i] = 0.25 * engine.sine(i, 3_000, RATE);
+    sources = new Map(sources);
+    sources.set(s2.ok ? s2.id! : "", { channels: [engine.load(b)] });
+    const c2 = placeClip(p, p.tracks[0]!.id, s2.ok ? s2.id! : "", N);
+    p = ok(c2);
+    const set = makeSet(p, [clip, c2.ok ? c2.id! : ""], 2);
+    p = ok(set);
+    const setId = p.sets[0]!.id;
+    const e = addEffect(p, setId, "eq");
+    const withFx = ok(setEqBands(ok(e), setId, e.ok ? e.id! : "", [{ kind: "peaking", freq: 440, q: 4, gainDb: 12, on: true }]));
+    const made = renderFxSelection(engine, withFx, setId, sources)[0]!;
+    expect(made.gains[0]!).toBe(made.gains[1]!);
+    const dry = renderTrack(engine, p, p.tracks[0]!, sources, made.origin, made.channels[0]!.length);
+    const at = (x: Float32Array, from: number, to: number) => {
+      const l = engine.load(x.slice(from - made.origin, to - made.origin) as Float32Array<ArrayBuffer>);
+      try {
+        return engine.integratedLoudness(l, null, RATE);
+      } finally {
+        engine.free(l);
+      }
+    };
+    const apart = (x: Float32Array) => at(x, RATE / 2, N) - at(x, N + RATE / 2, 2 * N);
+    // The 12 dB lift is kept (each clip matched on its own would have taken it back)...
+    expect(apart(made.channels[0]!) - apart(engine.read(dry.l))).toBeGreaterThan(11);
+    // ...and the set as a whole is as loud as it was.
+    const E = (x: Float32Array) => {
+      const l = engine.load(x.slice() as Float32Array<ArrayBuffer>);
+      try {
+        return engine.kEnergy(l, null, RATE);
+      } finally {
+        engine.free(l);
+      }
+    };
+    try {
+      expect(E(made.channels[0]!) / E(engine.read(dry.l))).toBeCloseTo(1, 3);
+    } finally {
+      freeTrack(engine, dry);
+    }
   });
 });

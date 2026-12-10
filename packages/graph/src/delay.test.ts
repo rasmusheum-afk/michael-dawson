@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, beatLength, checkDelay, DELAY_DEFAULTS, createProject, parseProjectFile, placeClip, projectFile, setDelay, type Edit, type Project } from "@md/project";
+import { addEffect, addSource, addTrack, beatLength, checkDelay, DELAY_DEFAULTS, createProject, parseProjectFile, placeClip, projectFile, setDelay, withHostAutoGain, type Edit, type Project } from "@md/project";
 import { clipFxKey, clipFxSpan, renderClipFx } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
 
@@ -33,7 +33,8 @@ function setup(rate: number, channels: 1 | 2 = 1) {
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: channels === 2 ? [engine.load(x), engine.load(new Float32Array(rate))] : [engine.load(x)] }]]);
   const clip = c.ok ? c.id! : "";
   const a = addEffect(p, clip, "delay");
-  return { p: ok(a), m: a.ok ? a.id! : "", clip, sources, at };
+  // The module's own levels, with auto-gain off (its match is proved in fxrender.test.ts).
+  return { p: withHostAutoGain(ok(a), clip, false), m: a.ok ? a.id! : "", clip, sources, at };
 }
 
 const cache = (p: Project, clip: string, sources: ReadonlyMap<string, SourceAudio>) => {

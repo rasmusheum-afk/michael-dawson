@@ -2,13 +2,39 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
 export interface SourceAudio {
   readonly channels: readonly EngineBuffer[];
+  /** A processed clip's cache only: the K-weighted power (ΣE) of the clip's own audio and of the
+   *  processed audio, each as the channel plays it, for auto-gain (owner's notes, 2026-12-10). */
+  readonly energy?: { readonly dry: number; readonly wet: number };
+}
+
+/** Whether a channel is stereo by its own recordings and renders, processed caches aside. */
+export function stereoByAudio(project: Project, track: Track): boolean {
+  return [...track.clips, ...track.takes].some((c) => (project.pool.find((s) => s.id === c.source)?.channels ?? 1) > 1);
+}
+
+/** The gain auto-gain gives a processed clip (owner's notes, 2026-12-10): one per selection,
+ *  sqrt(ΣE_dry / ΣE_wet) over every member of the clip's host, so a set's effect keeps its
+ *  leveling between the clips and only its average level is matched, as the owner's LUFS
+ *  compressor artifact does over a whole file. 1 when off, or before anything is measured. */
+export function fxGain(engine: Engine, project: Project, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): number {
+  if (!fxAutoGain(project, clip)) return 1;
+  const set = fxSetOf(project, clip);
+  let dry = 0;
+  let wet = 0;
+  for (const id of set ? set.ids : [clip.id]) {
+    const e = sources.get(fxSourceId(id))?.energy;
+    if (!e) continue;
+    dry += e.dry;
+    wet += e.wet;
+  }
+  return engine.matchGain(dry, wet);
 }
 
 export interface RenderedTrack {
@@ -40,7 +66,7 @@ export function renderTrack(engine: Engine, project: Project, track: Track, sour
     processed.add(id);
     let at = -1;
     for (const x of pieces) if (x.clip === id && (at < 0 || x.start < at)) at = x.start;
-    const args = { sourceStart: 0, start: at, length: fx.channels[0]!.length, gain: 1, fadeIn: 0, fadeOut: 0, rootFadeIn: false };
+    const args = { sourceStart: 0, start: at, length: fx.channels[0]!.length, gain: fxGain(engine, project, c!, sources), fadeIn: 0, fadeOut: 0, rootFadeIn: false };
     engine.addPiece(l, from, fx.channels[0]!, args);
     if (stereo) engine.addPiece(r, from, fx.channels[1] ?? fx.channels[0]!, args);
   }
