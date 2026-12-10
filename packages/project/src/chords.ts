@@ -208,6 +208,25 @@ export function typeChords(p: Project, at: number, text: string): Edit {
   return done(bump({ ...q, chords: place(q, add) }), add[0]!.id);
 }
 
+/** Put a chord on the lane from `at`, as the pitch graph's chord strip does (owner's notes,
+ *  2026-12-10, after the pitch graph artifact: "Click the strip above the ruler to place the chosen
+ *  chord on the nearest beat"): a chord lasts until the next one. So it runs to the next chord on
+ *  the lane; with none after it, to `end` or to the end of the chord it lands in, whichever is
+ *  later. A chord sounding at `at` stops there, and one starting at `at` is replaced. One step. */
+export function placeChord(p: Project, at: number, symbol: string, end: number): Edit {
+  if (parseChord(symbol) === null) return refuse(`“${symbol}” is not a chord this lane reads. Type a root and a quality, such as Dm7, F♯maj9 or G7/B.`);
+  const start = Math.max(0, Math.round(at));
+  const lane = chordsOf(p);
+  const next = lane.filter((b) => b.start > start).sort((a, b) => a.start - b.start)[0];
+  const under = lane.find((b) => b.start <= start && b.start + b.length > start);
+  const stop = next ? next.start : Math.max(Math.round(end), under ? under.start + under.length : 0, start + 1);
+  const [id, q] = takeId(p, "ch");
+  const n: ChordBlock = { id, start, length: stop - start, symbol: symbol.trim() };
+  const why = check([n]);
+  if (why) return refuse(why);
+  return done(bump({ ...q, chords: place(q, [n]) }), id);
+}
+
 /** Replace the lane with these blocks (a MIDI import, or a whole new lane). One step. */
 export function setChords(p: Project, blocks: readonly Omit<ChordBlock, "id">[]): Edit {
   let q = p;

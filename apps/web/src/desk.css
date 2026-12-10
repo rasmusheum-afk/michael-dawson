@@ -442,3 +442,23 @@
 /* The display serif (draft p. 7): the wordmark and the project title in the top bar. */
 .md-wordmark { font: 400 20px/1 var(--md-serif) !important; letter-spacing: 0.01em; }
 .md-project-title { font: 400 16px/1 var(--md-serif); letter-spacing: 0.01em; }
+
+/* Pitch (owner's notes, 2026-12-10, after the pitch graph artifact): one row of settings, the
+   status line with the readout and the legend, then the graph taking what is left. */
+.md-big .md-pitch { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.md-pitch-bar { margin-top: 0; gap: 8px 16px; font-size: 12.5px; }
+.md-pitch-bar label, .md-pitch-grp { display: inline-flex; align-items: center; gap: 6px; }
+.md-pitch .md-panel select { width: auto; font: 12px var(--md-sans); }
+.md-pitch-fmt { width: 110px; margin: 0 2px 0 4px; }
+.md-pitch-fv { font: 500 12px var(--md-mono); min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+/* One line that never wraps, so the graph under it never moves while the pointer reads it. */
+.md-pitch-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 18px; min-height: 20px; }
+.md-pitch-msg { margin: 0; flex: 1 1 0; min-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--md-text-2); }
+.md-pitch-read { flex: 0 1 50ch; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 12px var(--md-mono); color: var(--md-text); font-variant-numeric: tabular-nums; }
+.md-pitch-legend { flex: none; display: inline-flex; flex-wrap: nowrap; white-space: nowrap; gap: 14px; font-size: 12px; color: var(--md-text-2); }
+.md-pitch-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.md-pitch .md-fill { min-height: 260px; }
+.md-pitch-pop { flex-direction: row; flex-wrap: wrap; min-width: 0; max-width: 220px; z-index: 5; }
+.md-pitch-pop .md-menu-head { flex: 1 0 100%; text-transform: none; letter-spacing: 0; font: 600 11px var(--md-sans); }
+.md-pitch-pop button { border: 1px solid var(--md-line); padding: 4px 9px; }
+.md-pitch-hint { margin: 0; }

@@ -91,7 +91,7 @@ interface Exports {
   md_requantize(x: number, n: number, bits: number, seed: number, side: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
-  md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, frames: number, notes: number, noteCap: number): number;
+  md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, curves: number, curveLen: number, track: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
   md_binaural_render(input: number, n: number, rate: number, path: number, count: number, outL: number, outR: number): number;
   md_standin_new(rate: number): number;
@@ -881,48 +881,62 @@ export class Engine {
     }
   }
 
-  /** Pitch (pp. 52–56) over a whole clip, in place on one or two channels. Chord spans and
-   *  manual targets are in samples of the input; a manual `cents` is an absolute pitch (MIDI × 100)
-   *  and null leaves the note alone. Returns the trace and the notes for the window. */
-  pitchRender(io: readonly EngineBuffer[], rate: number, p: PitchParams, chords: readonly PitchChord[], manual: readonly PitchTarget[]): PitchStats {
+  /** Pitch (pp. 52–56; after the pitch graph artifact, owner's notes 2026-12-10) over a whole
+   *  clip, in place on one or two channels. Chord spans, manual targets and curve nodes are in
+   *  samples of the input (a node may lie outside it); a manual `cents` is an absolute pitch
+   *  (MIDI × 100) and null leaves the note alone; a node's `m` is a MIDI note. Returns the graph's
+   *  analysis (10 ms frames) and the automatic targets' notes for the window. */
+  pitchRender(io: readonly EngineBuffer[], rate: number, p: PitchParams, chords: readonly PitchChord[], manual: readonly PitchTarget[], curves: readonly (readonly PitchNode[])[]): PitchStats {
     const x = this.#x;
     const l = io[0]!;
     const r = io[1] ?? null;
     const n = l.length;
     const nf = x.md_pitch_frames(n, rate);
-    const cap = Math.max(1, nf);
-    const pp = x.md_alloc_f64(3);
+    const cap = Math.max(1, x.md_pitch_frames(n, rate) * 2);
+    const curveLen = curves.reduce((s, c) => s + 1 + 2 * c.length, 0);
+    const pp = x.md_alloc_f64(5);
     const cp = x.md_alloc_f64(Math.max(1, chords.length * 3));
     const mp = x.md_alloc_f64(Math.max(1, manual.length * 2));
-    const fp = x.md_alloc_f64(Math.max(1, nf * 3));
+    const vp = x.md_alloc_f64(Math.max(1, curveLen));
+    const tp = x.md_alloc_f64(Math.max(1, nf * 3));
     const np = x.md_alloc_f64(cap * 5);
     try {
-      new Float64Array(x.memory.buffer, pp, 3).set([p.strength, p.natural, p.chords ? 1 : 0]);
+      new Float64Array(x.memory.buffer, pp, 5).set([p.strength, p.natural, PITCH_AUTO.indexOf(p.auto), p.method === "psola" ? 1 : 0, p.formant]);
       const cv = new Float64Array(x.memory.buffer, cp, Math.max(1, chords.length * 3));
       chords.forEach((c, i) => cv.set([c.from, c.to, c.mask], i * 3));
       const mv = new Float64Array(x.memory.buffer, mp, Math.max(1, manual.length * 2));
       manual.forEach((m, i) => mv.set([m.at, m.cents === null ? Number.NaN : m.cents], i * 2));
-      const count = x.md_pitch_render(l.ptr, r ? r.ptr : 0, n, rate, pp, cp, chords.length, mp, manual.length, fp, np, cap);
+      const vv = new Float64Array(x.memory.buffer, vp, Math.max(1, curveLen));
+      let k = 0;
+      for (const c of curves) {
+        vv[k++] = c.length;
+        for (const nd of c) {
+          vv[k++] = nd.at;
+          vv[k++] = nd.m;
+        }
+      }
+      const count = x.md_pitch_render(l.ptr, r ? r.ptr : 0, n, rate, pp, cp, chords.length, mp, manual.length, vp, curveLen, tp, np, cap);
       if (count === -2) throw new RangeError("Pitch takes clips up to ten minutes long.");
       if (count < 0) throw new RangeError("Pitch could not render with those settings.");
-      const f = new Float64Array(x.memory.buffer, fp, nf * 3);
-      const raw = new Float32Array(nf), avg = new Float32Array(nf), voiced = new Uint8Array(nf);
-      for (let k = 0; k < nf; k++) {
-        raw[k] = f[k * 3]!;
-        avg[k] = f[k * 3 + 1]!;
-        voiced[k] = f[k * 3 + 2]! > 0 ? 1 : 0;
+      const f = new Float64Array(x.memory.buffer, tp, nf * 3);
+      const raw = new Float32Array(nf), level = new Float32Array(nf), smooth = new Float32Array(nf);
+      for (let j = 0; j < nf; j++) {
+        raw[j] = f[j * 3]!;
+        level[j] = f[j * 3 + 1]!;
+        smooth[j] = f[j * 3 + 2]!;
       }
       const nv = new Float64Array(x.memory.buffer, np, count * 5);
       const notes: PitchNote[] = [];
-      for (let k = 0; k < count; k++) {
-        notes.push({ start: nv[k * 5]!, end: nv[k * 5 + 1]!, pitch: nv[k * 5 + 2]!, target: nv[k * 5 + 3]!, source: PITCH_SOURCES[nv[k * 5 + 4]!] ?? "tet" });
+      for (let j = 0; j < count; j++) {
+        notes.push({ start: nv[j * 5]!, end: nv[j * 5 + 1]!, pitch: nv[j * 5 + 2]!, target: nv[j * 5 + 3]!, source: PITCH_SOURCES[nv[j * 5 + 4]!] ?? "tet" });
       }
-      return { kind: "pitch", hop: x.md_pitch_hop(rate), origin: 0, raw, avg, voiced, notes };
+      return { kind: "pitch", hop: x.md_pitch_hop(rate), origin: 0, raw, level, smooth, notes };
     } finally {
-      x.md_free_f64(pp, 3);
+      x.md_free_f64(pp, 5);
       x.md_free_f64(cp, Math.max(1, chords.length * 3));
       x.md_free_f64(mp, Math.max(1, manual.length * 2));
-      x.md_free_f64(fp, Math.max(1, nf * 3));
+      x.md_free_f64(vp, Math.max(1, curveLen));
+      x.md_free_f64(tp, Math.max(1, nf * 3));
       x.md_free_f64(np, cap * 5);
     }
   }
@@ -1413,7 +1427,19 @@ export interface BloomStats {
 export interface PitchParams {
   readonly strength: number;
   readonly natural: number;
-  readonly chords: boolean;
+  /** Automatic targets: none (only drawn curves), the nearest semitone, or the chord lane. */
+  readonly auto: (typeof PITCH_AUTO)[number];
+  readonly method: "harmonic" | "psola";
+  /** 0 to 1: how far the formants follow the pitch. */
+  readonly formant: number;
+}
+
+const PITCH_AUTO = ["none", "tet", "chords"] as const;
+
+/** A node of a drawn pitch curve: a sample of the input and a MIDI note. */
+export interface PitchNode {
+  readonly at: number;
+  readonly m: number;
 }
 
 /** A chord span in samples of the input; `mask` holds the twelve pitch classes (bit 0 = C). */
@@ -1441,14 +1467,19 @@ export interface PitchNote {
 }
 
 /** The pitch trace (one value per hop, cents; 0 where unvoiced) and the notes. */
+/** Pitch's graph (the pitch graph artifact's analysis, one frame per `hop` samples, 10 ms) and
+ *  the automatic targets' notes. */
 export interface PitchStats {
   readonly kind: "pitch";
   readonly hop: number;
   /** The source sample that frame 0 and sample 0 of `notes` stand for (set by the clip layer). */
   readonly origin: number;
+  /** The raw pitch, MIDI notes (69 = A4); NaN where unvoiced. */
   readonly raw: Float32Array;
-  readonly avg: Float32Array;
-  readonly voiced: Uint8Array;
+  /** The level, dBFS. */
+  readonly level: Float32Array;
+  /** The pitch smoothed over ±50 ms, MIDI notes; NaN where unvoiced. */
+  readonly smooth: Float32Array;
   readonly notes: readonly PitchNote[];
 }
 

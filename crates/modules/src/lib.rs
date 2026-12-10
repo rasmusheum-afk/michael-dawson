@@ -12,6 +12,7 @@ pub mod maximizer;
 pub mod metrics;
 pub mod noise;
 pub mod pitch;
+pub mod pitch_graph;
 pub mod quad;
 pub mod reverb;
 pub mod rider;

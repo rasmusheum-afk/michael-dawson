@@ -1432,47 +1432,56 @@ pub unsafe extern "C" fn md_master_metrics(l: *const f32, r: *const f32, n: usiz
     1
 }
 
-/// How many analysis frames Pitch makes for `n` samples (one every 5 ms).
-/// Samples between Pitch's trace values at this rate (5 ms); 0 for a rate out of range.
+/// Samples between the values of Pitch's graph at this rate (10 ms, the pitch graph artifact's
+/// frame); 0 for a rate out of range.
 #[no_mangle]
 pub extern "C" fn md_pitch_hop(rate: f64) -> usize {
     if !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
-    modules::pitch::hop(rate)
+    modules::pitch_graph::hop(rate)
 }
 
+/// How many frames Pitch's graph has for `n` samples.
 #[no_mangle]
 pub extern "C" fn md_pitch_frames(n: usize, rate: f64) -> usize {
     if !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
-    n / modules::pitch::hop(rate)
+    n / modules::pitch_graph::hop(rate)
 }
 
-/// Pitch over a whole clip, in place (pp. 52–56). `params`: strength, natural feel, chords on.
-/// `chords`: `n_chords` × 3 (from, to, mask); `manual`: `n_manual` × 2 (at, cents or NaN to leave
-/// the note alone). Writes `md_pitch_frames` × 3 values to `frames` (raw, average, voiced) and
-/// up to `note_cap` × 5 to `notes` (start, end, pitch, target, source 0 12TET, 1 chord,
-/// 2 manual, 3 left). Returns the number of notes, −1 when a value is out of range, −2 when
-/// the clip is longer than Pitch takes (nothing is changed then).
+/// Pitch over a whole clip, in place (pp. 52–56; owner's notes, 2026-12-10: "in close match with
+/// the context artifact «Pitch»", the pitch graph). `params`: strength, natural feel, automatic
+/// targets (0 none: only drawn curves; 1 nearest semitone; 2 chords), method (0 harmonic, 1 PSOLA),
+/// formants following the pitch (0 keep to 1 follow). `chords`: `n_chords` × 3 (from, to, mask);
+/// `manual`: `n_manual` × 2 (at, cents or NaN to leave the note alone), used with automatic
+/// targets. `curves`: `curve_len` values, each curve its node count and then (sample, MIDI note)
+/// per node, in samples of the input (a node may lie outside it). Writes `md_pitch_frames` × 3
+/// values to `track` (raw pitch, level in dBFS, smoothed pitch; NaN where unvoiced) and up to
+/// `note_cap` × 5 to `notes` (start, end, pitch, target in cents, source 0 12TET, 1 chord,
+/// 2 manual, 3 left). Returns the number of notes, −1 when a value is out of range, −2 when the
+/// clip is longer than Pitch takes (nothing is changed then).
 ///
 /// # Safety
 /// `l` (and `r` unless null) must point to `n` f32; the other pointers to the sizes above.
 #[no_mangle]
-pub unsafe extern "C" fn md_pitch_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, params: *const f64, chords: *const f64, n_chords: usize, manual: *const f64, n_manual: usize, frames: *mut f64, notes: *mut f64, note_cap: usize) -> i32 {
+pub unsafe extern "C" fn md_pitch_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, params: *const f64, chords: *const f64, n_chords: usize, manual: *const f64, n_manual: usize, curves: *const f64, curve_len: usize, track: *mut f64, notes: *mut f64, note_cap: usize) -> i32 {
     use modules::pitch::{ChordSpan, Manual, Params, Source, MAX_SECONDS};
-    if l.is_null() || params.is_null() || frames.is_null() || notes.is_null() || !(8_000.0..=384_000.0).contains(&rate) || (n_chords > 0 && chords.is_null()) || (n_manual > 0 && manual.is_null()) {
+    use modules::pitch_graph::{Node, Shift};
+    if l.is_null() || params.is_null() || track.is_null() || notes.is_null() || !(8_000.0..=384_000.0).contains(&rate) || (n_chords > 0 && chords.is_null()) || (n_manual > 0 && manual.is_null()) || (curve_len > 0 && curves.is_null()) {
         return -1;
     }
-    let v = std::slice::from_raw_parts(params, 3);
-    if !(0.0..=1.0).contains(&v[0]) || !(0.0..=1.0).contains(&v[1]) || !(v[2] == 0.0 || v[2] == 1.0) {
+    let v = std::slice::from_raw_parts(params, 5);
+    let auto = v[2];
+    let method = v[3];
+    if !(0.0..=1.0).contains(&v[0]) || !(0.0..=1.0).contains(&v[1]) || !(auto == 0.0 || auto == 1.0 || auto == 2.0) || !(method == 0.0 || method == 1.0) || !(0.0..=1.0).contains(&v[4]) {
         return -1;
     }
     if n as f64 > MAX_SECONDS * rate {
         return -2;
     }
-    let p = Params { strength: v[0], natural: v[1], chords: v[2] == 1.0 };
+    let p = Params { strength: v[0], natural: v[1], chords: auto == 2.0 };
     let cs: Vec<ChordSpan> = if n_chords == 0 { Vec::new() } else {
         let c = std::slice::from_raw_parts(chords, n_chords * 3);
         let mut out = Vec::with_capacity(n_chords);
@@ -1497,28 +1506,94 @@ pub unsafe extern "C" fn md_pitch_render(l: *mut f32, r: *mut f32, n: usize, rat
         }
         out
     };
-    let lv = std::slice::from_raw_parts_mut(l, n);
-    // The analysis runs on the mono sum.
-    let fr = if r.is_null() {
-        modules::pitch::analyse(lv, rate)
-    } else {
-        let rv = std::slice::from_raw_parts(r, n);
-        let mono: Vec<f32> = lv.iter().zip(rv.iter()).map(|(a, b)| (a + b) * 0.5).collect();
-        modules::pitch::analyse(&mono, rate)
-    };
-    let ns = modules::pitch::notes(&fr, rate, &p, &cs, &ms);
-    let sh = modules::pitch::shifts(&fr, &ns, rate, &p);
-    if r.is_null() {
-        modules::pitch::render(&mut [lv], &fr, &sh, rate);
-    } else {
-        let rv = std::slice::from_raw_parts_mut(r, n);
-        modules::pitch::render(&mut [lv, rv], &fr, &sh, rate);
+    // Drawn curves: at least two nodes each, later and later, at whole samples.
+    let mut cv: Vec<Vec<Node>> = Vec::new();
+    if curve_len > 0 {
+        let c = std::slice::from_raw_parts(curves, curve_len);
+        let mut k = 0;
+        while k < curve_len {
+            let count = c[k];
+            // At most as many nodes as the values left hold, checked before any size is made.
+            let room = (curve_len - k - 1) / 2;
+            if !(count >= 2.0 && count.fract() == 0.0 && count <= room as f64) {
+                return -1;
+            }
+            let count = count as usize;
+            let mut nd = Vec::with_capacity(count);
+            for j in 0..count {
+                let (at, m) = (c[k + 1 + 2 * j], c[k + 2 + 2 * j]);
+                if !(at.is_finite() && at.fract() == 0.0 && (0.0..=127.0).contains(&m)) || nd.last().is_some_and(|x: &Node| at / rate <= x.t) {
+                    return -1;
+                }
+                nd.push(Node { t: at / rate, m });
+            }
+            cv.push(nd);
+            k += 1 + 2 * count;
+        }
     }
-    let fo = std::slice::from_raw_parts_mut(frames, fr.len() * 3);
-    for (k, f) in fr.iter().enumerate() {
-        fo[k * 3] = f.raw;
-        fo[k * 3 + 1] = f.avg;
-        fo[k * 3 + 2] = if f.voiced { 1.0 } else { 0.0 };
+    let lv = std::slice::from_raw_parts_mut(l, n);
+    let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(r, n)) };
+    // The analysis runs on the mono sum.
+    let mono: Vec<f32> = match &rv {
+        None => lv.to_vec(),
+        Some(rv) => lv.iter().zip(rv.iter()).map(|(a, b)| ((*a as f64 + *b as f64) / 2.0) as f32).collect(),
+    };
+    let tr = modules::pitch_graph::analyse(&mono, rate);
+    // The automatic targets (and PSOLA's marks) read the module's own analysis.
+    let fr = if auto != 0.0 || method == 1.0 { modules::pitch::analyse(&mono, rate) } else { Vec::new() };
+    let ns = if auto != 0.0 { modules::pitch::notes(&fr, rate, &p, &cs, &ms) } else { Vec::new() };
+    let mut sh = if auto != 0.0 { modules::pitch::shifts(&fr, &ns, rate, &p) } else { vec![0.0; fr.len()] };
+    let h = modules::pitch::hop(rate);
+    let br = modules::pitch_graph::bridge(&tr.b);
+    {
+        let mut chans: Vec<&mut [f32]> = vec![lv];
+        if let Some(rv) = rv {
+            chans.push(rv);
+        }
+        if method == 0.0 {
+            // Stretches where the automatic targets shift, in seconds.
+            let mut spans: Vec<(f64, f64)> = Vec::new();
+            let mut k = 0;
+            while k < sh.len() {
+                if sh[k] == 0.0 {
+                    k += 1;
+                    continue;
+                }
+                let mut j = k;
+                while j < sh.len() && sh[j] != 0.0 {
+                    j += 1;
+                }
+                spans.push(((k * h) as f64 / rate, (j * h) as f64 / rate));
+                k = j;
+            }
+            let other = |t: f64| -> f64 {
+                if sh.is_empty() {
+                    return 0.0;
+                }
+                let x = (t * rate / h as f64).max(0.0);
+                let k = (libm::floor(x) as usize).min(sh.len() - 1);
+                let k2 = (k + 1).min(sh.len() - 1);
+                let u = (x - k as f64).min(1.0);
+                sh[k] * (1.0 - u) + sh[k2] * u
+            };
+            modules::pitch_graph::render_harmonic(&mut chans, &mono, &tr, &Shift { curves: &cv, spans: &spans, other: &other }, v[4], rate);
+        } else {
+            // PSOLA: the curves' shift on the module's own frames, then its TD-PSOLA.
+            if !cv.is_empty() {
+                for (k, slot) in sh.iter_mut().enumerate() {
+                    if let Some(c) = modules::pitch_graph::curve_shift(&cv, &br, (k * h) as f64 / rate, tr.hop as f64 / rate) {
+                        *slot = c;
+                    }
+                }
+            }
+            modules::pitch::render(&mut chans, &fr, &sh, rate);
+        }
+    }
+    let to = std::slice::from_raw_parts_mut(track, tr.p.len() * 3);
+    for k in 0..tr.p.len() {
+        to[k * 3] = tr.p[k] as f64;
+        to[k * 3 + 1] = tr.a[k] as f64;
+        to[k * 3 + 2] = tr.b[k] as f64;
     }
     let count = ns.len().min(note_cap);
     let no = std::slice::from_raw_parts_mut(notes, count * 5);
@@ -1810,4 +1885,47 @@ pub unsafe extern "C" fn md_requantize(x: *mut f32, n: usize, bits: u32, seed: f
         return -1;
     }
     modules::tools::requantize(std::slice::from_raw_parts_mut(x, n), bits, seed as u64, side as u64) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Pitch at the boundary: what does not read is refused with −1, never a trap.
+    unsafe fn pitch(l: &mut [f32], rate: f64, params: [f64; 5], curves: &[f64]) -> i32 {
+        let frames = md_pitch_frames(l.len(), rate).max(1);
+        let mut track = vec![0f64; frames * 3];
+        let mut notes = vec![0f64; 64 * 5];
+        md_pitch_render(l.as_mut_ptr(), core::ptr::null_mut(), l.len(), rate, params.as_ptr(), core::ptr::null(), 0, core::ptr::null(), 0, if curves.is_empty() { core::ptr::null() } else { curves.as_ptr() }, curves.len(), track.as_mut_ptr(), notes.as_mut_ptr(), 64)
+    }
+
+    #[test]
+    fn pitch_refuses_curves_that_do_not_read_and_never_traps() {
+        let mut x: Vec<f32> = (0..4_800).map(|i| (libm::sin(i as f64 * 0.03) * 0.2) as f32).collect();
+        let p = [1.0, 0.0, 0.0, 0.0, 0.0];
+        unsafe {
+            // A node count past what the values hold, however large.
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[2.0, 0.0, 60.0, 100.0, 60.0, 1e300]), -1);
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[1e300, 0.0, 60.0, 100.0, 60.0]), -1);
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[3.0, 0.0, 60.0, 100.0, 60.0]), -1);
+            // Points out of order, off whole samples, or off the keys.
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[2.0, 100.0, 60.0, 100.0, 61.0]), -1);
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[2.0, 0.5, 60.0, 100.0, 61.0]), -1);
+            assert_eq!(pitch(&mut x, 48_000.0, p, &[2.0, 0.0, 60.0, 100.0, 128.0]), -1);
+            // A method or target that is not one.
+            assert_eq!(pitch(&mut x, 48_000.0, [1.0, 0.0, 0.0, 2.0, 0.0], &[]), -1);
+            assert_eq!(pitch(&mut x, 48_000.0, [1.0, 0.0, 3.0, 0.0, 0.0], &[]), -1);
+        }
+    }
+
+    #[test]
+    fn pitch_takes_a_clip_shorter_than_one_frame_with_a_curve_on_either_method() {
+        unsafe {
+            for method in [0.0, 1.0] {
+                let mut x: Vec<f32> = (0..300).map(|i| (libm::sin(i as f64 * 0.03) * 0.2) as f32).collect();
+                let r = pitch(&mut x, 48_000.0, [1.0, 0.0, 0.0, method, 0.0], &[2.0, 0.0, 60.0, 299.0, 60.0]);
+                assert!(r >= 0, "method {method}: {r}");
+            }
+        }
+    }
 }

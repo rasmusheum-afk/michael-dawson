@@ -237,7 +237,24 @@ function module(v: unknown): Module {
       const x = obj(v, "A manual target");
       return { at: pos(x.at, "A manual target's place"), cents: x.cents === null ? null : num(x.cents, "A manual target") };
     });
-    const m = { id, kind, bypass, strength: num(o.strength, "Strength"), natural: num(o.natural, "Natural feel"), source: oneOf(o.source, ["chromatic", "chords"] as const, "The target source"), manual };
+    // Format 26 (owner's notes, 2026-12-10, after the pitch graph artifact) adds drawn curves,
+    // named stretches, the colours' grid, the method and the formants. An older Pitch has none of
+    // them and keeps version one's engine (PSOLA), so it renders as it did.
+    const curves = o.curves === undefined ? [] : arr(o.curves, "Pitch's curves").map((c) => arr(c, "A pitch curve").map((v) => {
+      const x = obj(v, "A curve's point");
+      return { at: int(x.at, "A curve point's place"), m: num(x.m, "A curve point's pitch") };
+    }));
+    const marks = o.marks === undefined ? [] : arr(o.marks, "Pitch's named stretches").map((v) => {
+      const x = obj(v, "A named stretch");
+      return { from: int(x.from, "A named stretch's start"), to: int(x.to, "A named stretch's end"), note: int(x.note, "A named note") };
+    });
+    const m = {
+      id, kind, bypass, strength: num(o.strength, "Strength"), natural: num(o.natural, "Natural feel"),
+      source: oneOf(o.source, ["curves", "chromatic", "chords"] as const, "The target source"), manual, curves, marks,
+      grid: o.grid === undefined ? ("tet" as const) : oneOf(o.grid, ["tet", "ji"] as const, "The colours' grid"),
+      method: o.method === undefined ? ("psola" as const) : oneOf(o.method, ["harmonic", "psola"] as const, "Pitch's method"),
+      formant: o.formant === undefined ? 0 : num(o.formant, "Formants"),
+    };
     const why = checkPitch(m);
     if (why) throw new Bad(why);
     return m;
@@ -664,7 +681,13 @@ function from24(o: Obj): Obj {
   return { ...o, format: 25, tracks: arr(o.tracks, "Channels").map(withKept), sets: arr(o.sets, "Sets").map(kept) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24 };
+/** Format 26 adds Pitch's drawn curves, named stretches, grid, method and formants (owner's notes,
+ *  2026-12-10); an older Pitch reads with none, on version one's engine (see the module parser). */
+function from25(o: Obj): Obj {
+  return { ...o, format: 26 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

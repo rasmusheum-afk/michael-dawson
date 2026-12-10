@@ -1,6 +1,6 @@
 # Pitch (P)
 
-**Status:** Built for version one (Phase 8): traces, notes, targets by hand, from the shared chord lane and from 12TET, Strength, Natural feel. Proof: `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `tests/browser/pitch.spec.ts`, `tests/browser/pitch-edges.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch".
+**Status:** Rebuilt after the owner's pitch graph artifact (owner's notes, 2026-12-10): the artifact's graph, drawn curves and harmonic engine, matched to the artifact's own code; the earlier automatic targets (Chromatic, Chords) stay as a Target, and PSOLA as the older method. Proof: `apps/web/src/session/pitch-parity.test.ts`, `crates/modules/src/pitch_graph.rs` tests, `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `packages/ui/src/desk/pitchGraph.test.ts`, `tests/browser/pitch.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch" and "Pitch after the pitch graph artifact".
 **Sources:** draft pp. 52–56; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/ipa-pitch-studio.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 
@@ -10,7 +10,7 @@ Pitch correction where every note has a target from the highest-priority source 
 ## Controls
 As laid out on pp. 52–56: raw and average pitch traces, note targets, corrections in cents, Strength and Natural feel (pp. 53, 56). Changes (build prompt §12): a clip and set tool only, with no Desk tile; drop Apply, History, Simple/Detailed and the V, P, S, G keys; Draft and Final become the render states.
 
-The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building.
+The draft's pages hold the layout; this spec does not paraphrase them (build prompt §12). Read them before building. Since the owner's notes of 2026-12-10 the window follows the owner's pitch graph artifact instead (`docs/spec/gaps.md`, "Pitch after the pitch graph artifact").
 
 ## Runs on
 Clip and set only (build prompt §13). Second in the clip chain after the Noise editor.
@@ -38,11 +38,11 @@ Filled in when the module is built; a card that runs long means the module is no
 | Runs on | Clip and set only |
 | Controls and Detail | see Controls |
 | Context strip | none: the Effects card opens it |
-| Lanes | pitch curve as analysed layer |
+| Lanes | pitch curve as analysed layer; the graph's chord strip edits the shared chord lane |
 | Render behaviour | Rendered path |
 | Format behaviour | mono and stereo clips; one analysis on the mono sum drives both channels; binaural follows on the channel |
 | Library roles | none |
 | States | all four |
-| Keys and exceptions | no V, P, S, G |
-| Guide and tour | pitch-graph, pitch-controls, pitch-inspector |
+| Keys and exceptions | no V, S, G and no tool keys; in the graph P puts a point at the playhead and C places the chosen chord (actions, not tools) |
+| Guide and tour | pitch-graph, pitch-controls, pitch-legend, pitch-pop |
 | Demo versus build | see below |

@@ -227,15 +227,98 @@ describe("Pitch on a clip", () => {
   /** The middle note's average pitch in cents, measured by Pitch itself at Strength 0. */
   function measure(y: Float32Array<ArrayBuffer>): number {
     const b = engine.load(y);
-    const st = engine.pitchRender([b], RATE, { strength: 0, natural: 0, chords: false }, [], []);
+    const st = engine.pitchRender([b], RATE, { strength: 0, natural: 0, auto: "tet", method: "harmonic", formant: 0 }, [], [], []);
     engine.free(b);
     const longest = [...st.notes].sort((a, b) => b.end - b.start - (a.end - a.start))[0]!;
     return longest.pitch;
   }
+  /** The fundamental between two times of the source (s), in Hz: the peak of a Hann-windowed
+   *  Fourier sum between lo and hi, found to 0.005 Hz. */
+  function fundamental(y: Float32Array, from: number, to: number, lo: number, hi: number): number {
+    const a = Math.round(from * RATE);
+    const n = Math.round(to * RATE) - a;
+    const power = (f: number) => {
+      let re = 0;
+      let im = 0;
+      for (let i = 0; i < n; i++) {
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+        const ph = (2 * Math.PI * f * (a + i)) / RATE;
+        re += w * y[a + i]! * Math.cos(ph);
+        im -= w * y[a + i]! * Math.sin(ph);
+      }
+      return re * re + im * im;
+    };
+    let best = lo;
+    for (const step of [0.25, 0.02, 0.005]) {
+      const [l, h] = step === 0.25 ? [lo, hi] : [best - step * 15, best + step * 15];
+      let top = -1;
+      for (let f = l; f <= h; f += step) {
+        const q = power(f);
+        if (q > top) {
+          top = q;
+          best = f;
+        }
+      }
+    }
+    return best;
+  }
+
+  it("a new Pitch changes nothing until a curve is drawn, and still reads the pitch for its graph", async () => {
+    const { p, mid, sources } = await voice();
+    const t = p.tracks[0]!;
+    const m = t.clips[0]!.effects[0]!;
+    expect(m.kind === "pitch" && [m.source, m.method, m.grid, m.formant]).toEqual(["curves", "harmonic", "tet", 0]);
+    const stats = new Map();
+    const out = renderClipFx(engine, p, t, t.clips[0]!, sources, stats)![0]!;
+    const x = engine.read(sources.values().next().value!.channels[0]!);
+    expect(out.slice(0, 90_000)).toEqual(x.slice(0, 90_000));
+    const st = stats.get(mid);
+    expect(st.hop).toBe(480);
+    // The tone sits 30 cents over A3 (MIDI 57.3) from 0.5 s to 1.7 s, and nowhere else.
+    const at = (s: number) => st.raw[Math.round((s * RATE - st.origin) / st.hop)];
+    expect(Math.abs(at(1.0) - 57.3)).toBeLessThan(0.02);
+    expect(Math.abs(st.smooth[Math.round((RATE - st.origin) / st.hop)] - 57.3)).toBeLessThan(0.02);
+    expect(Number.isNaN(at(0.2))).toBe(true);
+    expect(st.level[Math.round((RATE - st.origin) / st.hop)]).toBeGreaterThan(-30);
+    expect(st.notes).toEqual([]);
+  });
+
+  it("a drawn curve moves the sung pitch onto it, in source time, and moves with the clip", async () => {
+    const { setPitch } = await import("@md/project");
+    const { p, id, mid, sources } = await voice();
+    // From the sung pitch at 0.6 s down to A3 by 0.8 s, held to 1.4 s, back up by 1.6 s; between
+    // 1.0 s and 1.2 s the curve lies flat on A3 (220 Hz), 30 cents under the tone.
+    const curve = [0.6, 0.8, 1.0, 1.2, 1.4, 1.6].map((s, i, all) => ({ at: s * RATE, m: i === 0 || i === all.length - 1 ? 57.3 : 57 }));
+    const q = ok(setPitch(p, id, mid, { curves: [curve] }));
+    const t = q.tracks[0]!;
+    const out = renderClipFx(engine, q, t, t.clips[0]!, sources)![0]!;
+    const x0 = engine.read(sources.values().next().value!.channels[0]!);
+    expect(Math.abs(1200 * Math.log2(fundamental(x0, 1.0, 1.2, 215, 230) / (220 * 2 ** (30 / 1200))))).toBeLessThan(0.5);
+    expect(Math.abs(1200 * Math.log2(fundamental(out, 1.0, 1.2, 210, 230) / 220))).toBeLessThan(1);
+    // Outside the curve nothing moves: the first 0.55 s of the tone is as it was.
+    const x = engine.read(sources.values().next().value!.channels[0]!);
+    expect(out.slice(0, 26_000)).toEqual(x.slice(0, 26_000));
+    const moved = ok(moveClip(q, id, 60_000));
+    const k = (y: typeof q) => clipFxKey(y, y.tracks[0]!, y.tracks[0]!.clips[0]!, 1);
+    expect(k(moved)).toBe(k(q));
+    expect(k(q)).not.toBe(k(p));
+  });
+
+  it("the grid and named stretches only change how the graph is drawn, so the render is kept", async () => {
+    const { setPitch } = await import("@md/project");
+    const { p, id, mid } = await voice();
+    const k = (y: typeof p) => clipFxKey(y, y.tracks[0]!, y.tracks[0]!.clips[0]!, 1);
+    const q = ok(setPitch(p, id, mid, { grid: "ji", marks: [{ from: 24_000, to: 30_000, note: 57 }] }));
+    expect(k(q)).toBe(k(p));
+    expect(k(ok(setPitch(p, id, mid, { method: "psola" })))).not.toBe(k(p));
+    expect(k(ok(setPitch(p, id, mid, { formant: 0.5 })))).not.toBe(k(p));
+  });
 
   it("corrects the drift to the nearest note, keeps the cache when moved, and reports in source time", async () => {
     const { setPitch } = await import("@md/project");
-    const { p, id, mid, sources } = await voice();
+    const voiced = await voice();
+    const { id, mid, sources } = voiced;
+    const p = ok(setPitch(voiced.p, id, mid, { source: "chromatic" }));
     const t = p.tracks[0]!;
     const stats = new Map();
     const out = renderClipFx(engine, p, t, t.clips[0]!, sources, stats)![0]!;
@@ -256,6 +339,10 @@ describe("Pitch on a clip", () => {
     const left = ok(setPitch(p, id, mid, { manual: [{ at: 48_000, cents: null }] }));
     const same = renderClipFx(engine, left, left.tracks[0]!, left.tracks[0]!.clips[0]!, sources)![0]!;
     expect(Math.abs(measure(same) - 5730)).toBeLessThanOrEqual(5);
+    // Version one's PSOLA, which older files keep, corrects it alike.
+    const old = ok(setPitch(p, id, mid, { method: "psola" }));
+    const ps = renderClipFx(engine, old, old.tracks[0]!, old.tracks[0]!.clips[0]!, sources)![0]!;
+    expect(Math.abs(measure(ps) - 5700)).toBeLessThanOrEqual(5);
   });
 
   it("on Chords, a note goes to the nearest tone of the chord lane under it", async () => {
@@ -284,6 +371,20 @@ describe("Pitch on a clip", () => {
     expect(r.ok ? "" : r.reason).toBe("Strength goes from 0 to 100%.");
     const m = setPitch(p, id, mid, { manual: [{ at: 10, cents: 20_000 }] });
     expect(m.ok ? "" : m.reason).toBe("A target goes from C−1 to G9.");
+    const why = (patch: Parameters<typeof setPitch>[3]) => {
+      const e = setPitch(p, id, mid, patch);
+      return e.ok ? "" : e.reason;
+    };
+    expect(why({ curves: [[{ at: 10, m: 60 }]] })).toBe("A curve has two points or more.");
+    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 10, m: 61 }]] })).toBe("A curve's points go from left to right.");
+    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 20.5, m: 61 }]] })).toBe("A curve's point sits at a whole sample.");
+    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 20, m: 128 }]] })).toBe("A curve goes from C−1 to G9.");
+    expect(why({ marks: [{ from: 30, to: 20, note: 60 }] })).toBe("A named stretch runs forwards, at whole samples.");
+    expect(why({ marks: [{ from: 20, to: 30, note: 60.5 }] })).toBe("A named note goes from C−1 to G9.");
+    expect(why({ grid: "pyth" as never })).toBe("The colours measure against 12TET or just intonation.");
+    expect(why({ method: "stft" as never })).toBe("Pitch renders with the harmonic engine or PSOLA.");
+    expect(why({ formant: 2 })).toBe("Formants follow the pitch from 0 to 100%.");
+    expect(why({ source: "melody" as never })).toBe("Pitch follows its curves only, the nearest semitone or the chords.");
   });
 });
 

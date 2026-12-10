@@ -281,7 +281,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
-  if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [] } satisfies PitchModule;
+  if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [], curves: [], marks: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
   if (kind === "tape") return { id, kind, bypass: false, startMs: 0, stopMs: 0 } satisfies TapeModule;
@@ -646,24 +646,43 @@ export function rerollSeed(seed: number): number {
 }
 
 /** Pitch's defaults: full strength, no drift kept, 12TET (docs/spec/gaps.md). */
-export const PITCH_DEFAULTS = { strength: 1, natural: 0, source: "chromatic" } as const;
+/** A new Pitch, as the pitch graph artifact opens: nothing moves until a curve is drawn (or an
+ *  automatic target is chosen), formants kept, the harmonic engine, colours against 12TET. */
+export const PITCH_DEFAULTS = { strength: 1, natural: 0, source: "curves", grid: "tet", method: "harmonic", formant: 0 } as const;
 
 /** Why Pitch's settings cannot be kept, or null. */
-export function checkPitch(m: Pick<PitchModule, "strength" | "natural" | "source" | "manual">): string | null {
+export function checkPitch(m: Omit<PitchModule, "id" | "kind" | "bypass">): string | null {
   if (!(m.strength >= 0 && m.strength <= 1)) return "Strength goes from 0 to 100%.";
   if (!(m.natural >= 0 && m.natural <= 1)) return "Natural feel goes from 0 to 100%.";
-  if (m.source !== "chromatic" && m.source !== "chords") return "The target source is Chromatic or Chords.";
+  if (m.source !== "curves" && m.source !== "chromatic" && m.source !== "chords") return "Pitch follows its curves only, the nearest semitone or the chords.";
+  if (m.grid !== "tet" && m.grid !== "ji") return "The colours measure against 12TET or just intonation.";
+  if (m.method !== "harmonic" && m.method !== "psola") return "Pitch renders with the harmonic engine or PSOLA.";
+  if (!(m.formant >= 0 && m.formant <= 1)) return "Formants follow the pitch from 0 to 100%.";
   for (const x of m.manual) {
     if (!Number.isSafeInteger(x.at) || x.at < 0) return "A manual target sits at a whole sample of the clip.";
     if (x.cents !== null && !(x.cents >= 0 && x.cents <= 12_700)) return "A target goes from C−1 to G9.";
   }
+  for (const c of m.curves) {
+    if (c.length < 2) return "A curve has two points or more.";
+    for (let i = 0; i < c.length; i++) {
+      const nd = c[i]!;
+      if (!Number.isSafeInteger(nd.at)) return "A curve's point sits at a whole sample.";
+      if (!(nd.m >= 0 && nd.m <= 127)) return "A curve goes from C−1 to G9.";
+      if (i > 0 && nd.at <= c[i - 1]!.at) return "A curve's points go from left to right.";
+    }
+  }
+  for (const x of m.marks) {
+    if (!Number.isSafeInteger(x.from) || !Number.isSafeInteger(x.to) || x.to < x.from) return "A named stretch runs forwards, at whole samples.";
+    if (!Number.isInteger(x.note) || x.note < 0 || x.note > 127) return "A named note goes from C−1 to G9.";
+  }
   return null;
 }
 
-/** Change Pitch's settings or manual targets: one step. */
-export function setPitch(p: Project, hostId: string, moduleId: string, patch: Partial<Pick<PitchModule, "strength" | "natural" | "source" | "manual">>): Edit {
-  // Manual targets sit in source time, like the Noise editor's areas.
+/** Change Pitch's settings, curves or named stretches: one step. */
+export function setPitch(p: Project, hostId: string, moduleId: string, patch: Partial<Omit<PitchModule, "id" | "kind" | "bypass">>): Edit {
+  // Manual targets, curves and named stretches sit in source time, like the Noise editor's areas.
   if (patch.manual && patch.manual.length > 0 && !oneRecording(p, hostId)) return refuse("Notes set by hand on a set need clips cut from one recording without moving them. Put Pitch on each clip instead.");
+  if (((patch.curves && patch.curves.length > 0) || (patch.marks && patch.marks.length > 0)) && !oneRecording(p, hostId)) return refuse("Curves on a set need clips cut from one recording without moving them. Put Pitch on each clip instead.");
   return withModule(p, hostId, moduleId, (m) => {
     if (m.kind !== "pitch") return "That module is not Pitch.";
     const next = { ...m, ...patch };

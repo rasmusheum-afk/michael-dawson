@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chordNotes, chordSpans, chordsOf, editChord, parseChord, removeChord, setChords, typeChords } from "./chords.ts";
+import { chordNotes, chordSpans, chordsOf, editChord, parseChord, placeChord, removeChord, setChords, typeChords } from "./chords.ts";
 import { chordsFromNotes, nameChord, readMidi } from "./midi.ts";
 import { createProject, PROJECT_FORMAT, type Edit, type Project } from "./model.ts";
 import { parseProject } from "./file.ts";
@@ -68,6 +68,26 @@ describe("the chord lane", () => {
       { from: 115_200, to: 230_400, mask: (1 << 0) | (1 << 4) | (1 << 7) },
       { from: 230_400, to: 345_600, mask: (1 << 4) | (1 << 7) | (1 << 11) },
     ]);
+  });
+
+  it("Pitch's strip places a chord that lasts until the next one, taking over the chord it lands in; one step", () => {
+    // The pitch graph artifact: "Click the strip above the ruler to place the chosen chord on the
+    // nearest beat"; a chord lasts until the next.
+    let p = createProject(48_000);
+    p = ok(placeChord(p, 28_800, "Dm7", 200_000));
+    expect(chordsOf(p).map((b) => [b.start, b.length, b.symbol])).toEqual([[28_800, 171_200, "Dm7"]]);
+    // A second chord before it runs up to it; one inside it takes over the rest of it.
+    p = ok(placeChord(p, 0, "C", 100));
+    p = ok(placeChord(p, 115_200, "G7", 120_000));
+    expect(chordsOf(p).map((b) => [b.start, b.length, b.symbol])).toEqual([[0, 28_800, "C"], [28_800, 86_400, "Dm7"], [115_200, 84_800, "G7"]]);
+    // Placed where a chord starts, it replaces it.
+    p = ok(placeChord(p, 28_800, "F♯m7b5", 0));
+    expect(chordsOf(p).map((b) => b.symbol)).toEqual(["C", "F♯m7b5", "G7"]);
+    expect(chordsOf(p)[1]!.length).toBe(86_400);
+    const bad = placeChord(p, 0, "Hmaj", 1_000);
+    expect(bad.ok ? "" : bad.reason).toBe("“Hmaj” is not a chord this lane reads. Type a root and a quality, such as Dm7, F♯maj9 or G7/B.");
+    // Every quality the strip offers reads.
+    for (const q of ["", "min", "dim", "aug", "sus2", "sus4", "6", "m6", "7", "maj7", "m7", "m7b5", "dim7", "9", "maj9", "m9", "11", "m11", "13", "maj13"]) expect(parseChord(`C♯${q}`), q).not.toBeNull();
   });
 
   it("is saved in format 18 and an older file opens with no chords", () => {

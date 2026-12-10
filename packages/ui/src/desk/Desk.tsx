@@ -38,17 +38,22 @@ export interface NoiseView {
   readonly rate: number;
 }
 
-/** What Pitch found on its host's last render, with the clip's span of its source. Pitches are
- *  MIDI cents (6900 = A4); times are source samples; one trace value per `hop` from `origin`. */
+/** What Pitch found on its host's last render (the pitch graph artifact's analysis), with the
+ *  clip's span of its source. Times are source samples, one frame per `hop` from `origin`;
+ *  pitches are MIDI notes (69 = A4), NaN where unvoiced; the notes' pitches are cents. */
 export interface PitchView {
   readonly clipFrom: number;
   readonly clipTo: number;
+  /** Where source sample 0 sits on the timeline: the clip's start minus its source start. */
+  readonly offset: number;
   readonly rate: number;
   readonly hop: number;
   readonly origin: number;
   readonly raw: Float32Array;
-  readonly avg: Float32Array;
-  readonly voiced: Uint8Array;
+  /** dBFS. */
+  readonly level: Float32Array;
+  readonly smooth: Float32Array;
+  /** The automatic targets' notes (none when Pitch follows its curves only). */
   readonly notes: readonly { readonly start: number; readonly end: number; readonly pitch: number; readonly target: number; readonly source: "tet" | "chord" | "manual" | "left" }[];
 }
 

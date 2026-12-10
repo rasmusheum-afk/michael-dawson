@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, third build, part one).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch after its artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -166,8 +166,18 @@ Read at the start of every session; update at the end. Keep it short.
   the tempo, time-signature, swing, key, chord and melody lanes, and the Library rework.
   Build: `builds/michael-dawson-revision-3.zip`.
 
+- Owner's revision list of 2026-12-10 (part two): Pitch rebuilt after the owner's pitch graph
+  artifact: its graph fills the window (chord strip, ruler, bars and beats, the sung pitch coloured
+  by its distance from the chord and as thick as it is loud, pink curves), one smart tool for
+  drawing curves, naming red stretches and placing chords, one row of settings and a steady status
+  line with the readout in words; its analysis and harmonic engine ported from the artifact's code
+  and proved against it (the same trace, samples −226 to −238 dB apart in mono); Chromatic and
+  Chords stay as Targets and PSOLA as the older method (format 26). Unit 477, cargo 37 + 2 + 112
+  and the four Pitch browser tests pass. Reviewed by dsp-reviewer and browser-verifier; their fixes
+  are in, the rest is in gaps.md ("Pitch after the pitch graph artifact").
+
 ## Next
-- The rest of the owner's list of 2026-12-10: Pitch and every FX against its artifact, in
+- The rest of the owner's list of 2026-12-10: every other FX against its artifact, in
   processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
@@ -188,7 +198,8 @@ Read at the start of every session; update at the end. Keep it short.
 
 ## Waiting on the owner
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
-  auto-gain, tape, Split, paste and Polarity, the Desk and the windows.
+  auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch after its
+  artifact.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -213,6 +224,8 @@ Read at the start of every session; update at the end. Keep it short.
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
   renders have no block clicks and no distance gain, and tape starts and stops bend exponentially.
+  Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
+  saved before format 26.
   Until it is bumped, Clear cache in Settings drops any render made before them.
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.

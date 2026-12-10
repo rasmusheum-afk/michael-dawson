@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 25;
+export const PROJECT_FORMAT = 26;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -288,19 +288,48 @@ export interface PitchManual {
   readonly cents: number | null;
 }
 
-/** Pitch (pp. 52–56): a clip and set tool. Each note's target comes from the highest-priority
- *  source that applies (manual, chords, 12TET); only the average pitch moves. */
+/** A point of a drawn Pitch curve: a sample of the clip's source and a MIDI note (69 = A4), with
+ *  cents as decimals. */
+export interface PitchNode {
+  readonly at: number;
+  readonly m: number;
+}
+
+/** A stretch of the trace whose note the user named (the pitch graph artifact's "Target note for
+ *  this stretch"): the trace's colours measure it against that note. It does not render. Source
+ *  samples; `note` a MIDI note. */
+export interface PitchMark {
+  readonly from: number;
+  readonly to: number;
+  readonly note: number;
+}
+
+/** Pitch (pp. 52–56; owner's notes, 2026-12-10, after the pitch graph artifact): a clip and set
+ *  tool. Drawn curves move the pitch where they lie; elsewhere a note's target can come from the
+ *  nearest semitone or the chord lane. Only the smoothed pitch moves; the voice's own small
+ *  movements ride on top. */
 export interface PitchModule {
   readonly id: string;
   readonly kind: "pitch";
   readonly bypass: boolean;
-  /** 0 to 1. */
+  /** 0 to 1: how far the automatic targets pull. */
   readonly strength: number;
-  /** 0 to 1: how much of each note's own drift is kept. */
+  /** 0 to 1: how much of each note's own drift the automatic targets keep. */
   readonly natural: number;
-  /** Chromatic: nearest semitone. Chords: the chord lane where it has a chord, then 12TET. */
-  readonly source: "chromatic" | "chords";
+  /** Automatic targets: none (only drawn curves, as in the artifact), the nearest semitone
+   *  (Chromatic), or the chord lane where it has a chord, then the nearest semitone. */
+  readonly source: "curves" | "chromatic" | "chords";
+  /** Notes set by hand in version one (used with automatic targets). */
   readonly manual: readonly PitchManual[];
+  /** Drawn curves, two points or more each, later and later, in source samples. */
+  readonly curves: readonly (readonly PitchNode[])[];
+  /** What the trace's colours measure against: 12TET, or just intonation from each chord's root. */
+  readonly grid: "tet" | "ji";
+  /** The harmonic engine (the artifact's, cycle-accurate) or PSOLA (version one's). */
+  readonly method: "harmonic" | "psola";
+  /** 0 to 1: how far the formants follow the pitch; 0 keeps them. */
+  readonly formant: number;
+  readonly marks: readonly PitchMark[];
 }
 
 /** Bloom (pp. 56–61): the ring of undamped piano strings, on a clip or set. Chords come from the

@@ -61,7 +61,7 @@ export function ModuleWindow(p: WinProps) {
   const box = useRef<HTMLDivElement>(null);
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
-  const big = m?.kind === "eq" || m?.kind === "noise";
+  const big = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
   // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
   const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
   const [frame] = useState(() => {

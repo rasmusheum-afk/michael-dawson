@@ -1413,7 +1413,7 @@ export class Session {
     if (!c || !st) return null;
     const a = this.audio.get(c.source);
     const end = a ? Math.min(c.sourceStart + c.length, a.channels[0]!.length) : c.sourceStart + c.length;
-    return { clipFrom: c.sourceStart, clipTo: end, rate: this.project.rate, hop: st.hop, origin: st.origin, raw: st.raw, avg: st.avg, voiced: st.voiced, notes: st.notes };
+    return { clipFrom: c.sourceStart, clipTo: end, offset: c.start - c.sourceStart, rate: this.project.rate, hop: st.hop, origin: st.origin, raw: st.raw, level: st.level, smooth: st.smooth, notes: st.notes };
   };
   /** What Pitch found on the host's last render: its trace and notes, in source samples. */
   pitchStats = (hostId: string, moduleId: string): PitchStats | null => {

@@ -128,7 +128,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     v: engineVersion,
     rate: p.rate,
     pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
-    fx: fx.map(({ id: _id, ...rest }) => rest),
+    // Pitch's colours (its grid and named stretches) only change how its window draws.
+    fx: fx.map(({ id: _id, ...rest }) => (rest.kind === "pitch" ? (({ grid: _g, marks: _m, ...r }) => r)(rest) : rest)),
     // How the channel plays a mono clip (auto-gain's measure of it as heard, owner's notes,
     // 2026-12-10): on both sides at full level on a stereo channel, at −3 dB each on a mono one.
     ns: stereoByAudio(p, track),
@@ -407,13 +408,15 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         continue;
       }
       if (m.kind === "pitch") {
-        // In place on the clip as it stands; manual targets are in source time.
+        // In place on the clip as it stands; manual targets and curves are in source time.
         flush();
         const at = clip.start - clip.sourceStart - from;
         const manual = m.manual.map((x) => ({ at: x.at + at, cents: x.cents })).filter((x) => x.at >= 0 && x.at < l.length);
+        const curves = m.curves.map((c) => c.map((nd) => ({ at: nd.at + at, m: nd.m })));
         // The chord lane is in project time; the buffer starts at the clip's first piece.
         const chords = m.source === "chords" ? chordSpans(p, from, from + l.length).map((c) => ({ from: Math.max(0, c.from - from), to: Math.min(l.length, c.to - from), mask: c.mask })) : [];
-        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, chords: m.source === "chords" }, chords, manual);
+        const auto = m.source === "curves" ? "none" : m.source === "chords" ? "chords" : "tet";
+        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, auto, method: m.method, formant: m.formant }, chords, manual, curves);
         stats?.set(m.id, { ...st, origin: -at, notes: st.notes.map((x) => ({ ...x, start: x.start - at, end: x.end - at })) });
         continue;
       }

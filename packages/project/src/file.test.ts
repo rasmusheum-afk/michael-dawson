@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23, 24]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25]);
   });
 });
 
@@ -294,8 +294,44 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
     for (const m of old.project.tracks[0].modules) delete m.autoGain;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([24]);
+    expect(r.migrated).toEqual([24, 25]);
     expect(ag(r.value.project)).toEqual([undefined, undefined]);
     expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
+  });
+});
+
+describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the pitch graph artifact)", () => {
+  it("keeps curves, named stretches, grid, method and formants through save and open, and an older Pitch keeps version one's engine", async () => {
+    const { addEffect, setPitch } = await import("./desk.ts");
+    let p = createProject(48_000);
+    const s = addSource(p, { name: "V", fingerprint: "v", length: 96_000 as never, channels: 1 });
+    p = s.ok ? s.project : p;
+    const t = addTrack(p, "V");
+    p = t.ok ? t.project : p;
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0, 0, 90_000);
+    p = c.ok ? c.project : p;
+    const e = addEffect(p, c.ok ? c.id! : "", "pitch");
+    p = e.ok ? e.project : p;
+    const fresh = p.tracks[0]!.clips[0]!.effects[0]!;
+    expect(fresh).toMatchObject({ kind: "pitch", source: "curves", method: "harmonic", grid: "tet", formant: 0, curves: [], marks: [] });
+    const q = setPitch(p, c.ok ? c.id! : "", e.ok ? e.id! : "", { curves: [[{ at: 4_800, m: 57.3 }, { at: 9_600, m: 57 }, { at: 14_400, m: 57.25 }]], marks: [{ from: 20_000, to: 26_000, note: 60 }], grid: "ji", formant: 0.4 });
+    if (!q.ok) throw new Error(q.reason);
+    const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
+    expect(back.ok && back.value.project).toEqual(q.project);
+    // Saved before format 26, Pitch had only its automatic targets: it opens on PSOLA, as it rendered.
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, p)));
+    old.project.format = 25;
+    const m = old.project.tracks[0].clips[0].effects[0];
+    for (const k of ["curves", "marks", "grid", "method", "formant"]) delete m[k];
+    m.source = "chromatic";
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([25]);
+    expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
+    // A curve out of order is refused in words.
+    const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
+    bad.project.tracks[0].clips[0].effects[0].curves[0][1].at = 1_000;
+    const no = parseProjectFile(JSON.stringify(bad));
+    expect(no.ok ? "" : no.reason).toContain("A curve's points go from left to right.");
   });
 });
