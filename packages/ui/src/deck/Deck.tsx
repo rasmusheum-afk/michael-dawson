@@ -222,7 +222,7 @@ function Strip(props: DeckProps & { width: number; height: number }) {
   const half = stripW / 2 + 4;
   const x = props.width > 2 * half ? Math.max(half, Math.min(props.width - half, mid)) : props.width / 2;
   const chip = (id: string, label: ReactNode, key: string, tip: string, aria: string, pressed?: boolean) => (
-    <button key={id} className="md-chip" data-chip={id} title={key ? `${tip} (${key})` : tip} aria-label={`${aria}${key ? `, ${key}` : ""}`} aria-keyshortcuts={key || undefined} aria-pressed={pressed} onClick={(e) => props.onChip?.(id, { shift: e.shiftKey, alt: e.altKey })}>
+    <button key={id} className="md-chip" data-chip={id} data-guide={CHIP_GUIDE[id]} title={key ? `${tip} (${key})` : tip} aria-label={`${aria}${key ? `, ${key}` : ""}`} aria-keyshortcuts={ariaKeys(key)} aria-pressed={pressed} onClick={(e) => props.onChip?.(id, { shift: e.shiftKey, alt: e.altKey })}>
       {label}
       {key && <span style={{ color: "var(--md-text-3)", marginLeft: 5 }}>{key}</span>}
     </button>
@@ -261,13 +261,28 @@ function Strip(props: DeckProps & { width: number; height: number }) {
   );
 }
 
+/** Chips with a Guide entry of their own; the rest are explained by the strip's. */
+const CHIP_GUIDE: Readonly<Record<string, string>> = { magic: "chip-magic", "seam-magic": "chip-magic", how: "chip-how" };
+
+/** A chip's key as ARIA names it: "⌥X" is "Alt+X", "⇧⌘G" is "Shift+Meta+G Shift+Control+G"
+ *  (⌘ is Ctrl on Windows and Linux), "↑ ↓" is "ArrowUp ArrowDown". */
+function ariaKeys(k: string): string | undefined {
+  if (!k) return undefined;
+  if (k === "↑ ↓") return "ArrowUp ArrowDown";
+  const shift = k.includes("⇧") ? "Shift+" : "";
+  const alt = k.includes("⌥") ? "Alt+" : "";
+  const rest = k.replace(/[⇧⌥⌘]/g, "");
+  return k.includes("⌘") ? `${shift}${alt}Meta+${rest} ${shift}${alt}Control+${rest}` : `${shift}${alt}${rest}`;
+}
+
 /** The seam chip's numbers: where the overlap's middle is, how long it is, and the micro-fade it
  *  must be longer than to count as a crossfade. Null when its clips are gone. */
 function seamOf(p: Project, s: Seam): { row: number; mid: number; overlap: number; ms: number; micro: number } | null {
   const a = p.tracks[s.row]?.clips.find((c) => c.id === s.left);
   const b = p.tracks[s.row]?.clips.find((c) => c.id === s.right);
   if (!a || !b) return null;
-  const overlap = clipEnd(a) - b.start;
+  // The overlap that plays: a fade pulled in leaves silence before (after) its ramp.
+  const overlap = clipEnd(a) - a.fadeOutOffset - (b.start + b.fadeInOffset);
   return { row: s.row, mid: Math.round((clipEnd(a) + b.start) / 2), overlap, ms: Math.round((overlap / p.rate) * 1000), micro: Math.round((DEFAULT_FADE_MS / 1000) * p.rate) };
 }
 

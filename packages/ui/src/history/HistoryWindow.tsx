@@ -80,7 +80,7 @@ export function HistoryWindow(props: HistoryWindowProps) {
       style={{ background: "rgba(50, 29, 49, 0.97)", position: "fixed", left: mv.pos.x, top: mv.pos.y, width: frame.w, maxWidth: "calc(100vw - 16px)", height: "min(80vh, 760px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)`, display: "flex", flexDirection: "column", border: "1px solid var(--md-line)", borderRadius: 14, zIndex: 30, boxShadow: "0 24px 60px rgba(20, 6, 19, 0.6)", outline: "none" }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", cursor: "grab", touchAction: "none", userSelect: "none", borderBottom: "1px solid var(--md-line)" }}>
-        <strong style={{ fontSize: 15 }}>History</strong>
+        <strong style={{ font: "400 20px/1 var(--md-serif)" }}>History</strong>
         <span style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{listed.length} edits</span>
         <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={close} aria-label="Close History">Close</button>
       </header>

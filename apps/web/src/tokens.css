@@ -66,6 +66,7 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 /* The context strip (p. 22): glass, chips as buttons. Not .md-strip, which is a Desk strip. */
 .md-ctx button.md-chip { font: 500 11px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); cursor: pointer; padding: 2px 9px; }
 .md-ctx button.md-chip:hover { background: var(--md-surface-3); }
+.md-ctx button.md-chip[aria-pressed="true"] { background: var(--md-surface-3); border-color: var(--md-text-2); box-shadow: inset 0 0 0 1px var(--md-text-2); font-weight: 700; }
 .md-ctx button.md-chip:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-ctx .md-input { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 6px; padding: 1px 6px; box-sizing: border-box; }
 .md-tier[aria-pressed="true"] { background: var(--md-text-2); color: var(--md-bg); }

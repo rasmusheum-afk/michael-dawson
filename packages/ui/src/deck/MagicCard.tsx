@@ -25,6 +25,8 @@ export interface MagicCardProps {
 }
 
 const CARD_W = 372;
+/** The bottom of the canvas where toasts appear (40 px up, one line high). */
+const TOAST_BAND = 84;
 
 export function MagicCard(props: MagicCardProps) {
   const r = props.clip.magic!;
@@ -32,6 +34,9 @@ export function MagicCard(props: MagicCardProps) {
   const [cap, setCap] = useState(String(r.capMs));
   useEffect(() => setCap(String(r.capMs)), [r.capMs]);
   const ref = useRef<HTMLElement>(null);
+  // Esc gives the focus back to what opened the card (the ✦ How it worked chip): taken while the
+  // card first renders, before its first switch takes the focus.
+  const [opener] = useState<Element | null>(() => (typeof document === "undefined" ? null : document.activeElement));
   const toggle = (k: keyof MagicSteps) => props.onStep(props.clip.id, { steps: { ...r.steps, [k]: !r.steps[k] } });
   const commitCap = () => {
     const v = Number(cap);
@@ -40,9 +45,10 @@ export function MagicCard(props: MagicCardProps) {
   };
   const w = Math.min(CARD_W, Math.max(200, props.width - 8));
   const left = Math.max(4, Math.min(props.width - w - 4, props.x - w / 2));
-  // Always under the strip, so its chip (Hide steps) stays in reach; what does not fit scrolls.
+  // Always under the strip, so its chip (Hide steps) stays in reach; what does not fit scrolls,
+  // above the band at the bottom where toasts appear.
   const top = props.top;
-  const room = Math.max(140, props.height - top - 4);
+  const room = Math.max(140, props.height - top - TOAST_BAND);
   const step = (k: keyof MagicSteps, label: string, text: string, extra?: React.ReactNode, small?: string) => (
     <div style={{ display: "grid", gridTemplateColumns: "18px 1fr", gap: 6, padding: "7px 0", borderTop: "1px solid var(--md-line)" }}>
       <input
@@ -58,7 +64,7 @@ export function MagicCard(props: MagicCardProps) {
         <label htmlFor={`mxf-${k}`} style={{ fontWeight: 700, color: "var(--md-text)", marginRight: 5 }}>{label}</label>
         <span data-testid={`mxf-line-${k}`}>{text}</span>
         {extra}
-        {small && <small style={{ display: "block", marginTop: 3, color: "var(--md-text-3)", fontSize: 10.5 }}>{small}</small>}
+        {small && <small style={{ display: "block", marginTop: 3, color: "var(--md-text-2)", fontSize: 10.5 }}>{small}</small>}
       </div>
     </div>
   );
@@ -70,17 +76,19 @@ export function MagicCard(props: MagicCardProps) {
       data-testid="mxf-card"
       data-guide="mxf-card"
       className="md-glass"
-      style={{ position: "absolute", left, top, width: w, maxHeight: room, overflowY: "auto", boxSizing: "border-box", background: "color-mix(in srgb, var(--md-surface-1) 92%, transparent)", backdropFilter: "blur(12px)", border: "1px solid var(--md-line)", borderRadius: 12, padding: "10px 12px 6px", zIndex: 6, boxShadow: "0 12px 40px rgba(20, 6, 19, 0.6)" }}
+      style={{ position: "absolute", left, top, width: w, maxHeight: room, overflowY: "auto", boxSizing: "border-box", background: "color-mix(in srgb, var(--md-surface-1) 92%, transparent)", border: "1px solid var(--md-line)", borderRadius: 12, padding: "10px 12px 6px", zIndex: 6, boxShadow: "0 12px 40px rgba(20, 6, 19, 0.6)" }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
+          const back = opener;
           props.onStep(props.clip.id, null);
+          if (back instanceof HTMLElement && back.isConnected) back.focus();
         }
       }}
     >
       <h3 style={{ margin: "0 0 4px", font: "400 17px/1.2 var(--md-serif, serif)", color: "var(--md-text)" }}>Magic crossfade: join two takes so the seam disappears</h3>
       <p data-testid="mxf-where" style={{ margin: "0 0 2px", fontSize: 11.5, color: "var(--md-text-2)" }}>Area: {props.where}</p>
-      <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--md-text-3)" }}>Applied: toggle any step to hear what it adds. ⌘Z undoes it.</p>
+      <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--md-text-2)" }}>Applied: toggle any step to hear what it adds. ⌘Z undoes it.</p>
       {props.note && (
         <p role="alert" data-testid="mxf-note" style={{ margin: "0 0 8px", padding: "5px 8px", borderRadius: 8, fontSize: 11.5, color: "var(--md-text)", border: "1px solid var(--md-red)", background: "color-mix(in srgb, var(--md-red) 18%, transparent)" }}>
           <b>Not done.</b> {props.note}

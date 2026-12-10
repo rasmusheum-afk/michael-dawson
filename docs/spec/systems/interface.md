@@ -33,7 +33,7 @@ Module window header: name, bypass, presets, Detail, close; nothing else. The st
 | text | #F5EEF4 | | Gold | #E0C050 | Highlights |
 | text-2 | #C3B3C1 | | Red | #FF6B5E | Mute, clipping, errors |
 | text-3 | #9C8A9B | | Green | #3FD18A | Meters, aux faders, success |
-| control outline | #7D707D | | Amber | #F2C33B | Solo, hot meter, master fader |
+| control outline | #7D707D | | Amber | #F2C33B | Solo, hot meter (the master fader is crimson since 2026-12-10; see `gaps.md`, "Group buses and strip colours") |
 
 Rules: text ≥ 4.5:1; text-3 only on bg; one strong accent per view; plum-tinted shadows; a hue carries one of identity, status or data; colour is never the only cue (p. 6).
 

@@ -5,7 +5,7 @@ import { chordWav } from "./support/wav.ts";
 // events and the engine running in the page: two takes of a held A chord, the second 16 cents
 // sharp, joined with ⌥X; the steps card; undo; and a pair with no shared note refused.
 
-type C = { id: string; name: string; start: number; length: number; sourceStart: number; source: string; joinNext: string | null; magic: { cents: number; steps: { blend: boolean } } | null };
+type C = { id: string; name: string; start: number; length: number; sourceStart: number; source: string; joinNext: string | null; fadeInOffset: number; magic: { cents: number; steps: { blend: boolean } } | null };
 type W = { mdSession: { project: { rate: number; tracks: { clips: C[] }[] }; view: { t0: number; pps: number }; history: { undoLabel: string | null }; shake: unknown } };
 const state = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as W).mdSession;
@@ -109,6 +109,9 @@ test("⌥X refuses two takes with no shared note, names their chords and changes
   await page.keyboard.press("Alt+x");
   await expect(page.getByTestId("status")).toHaveText(/^No shared note\. The first clip ends on .*A2.* and the second starts on .*B2.*\.$/);
   expect((await state(page)).shake).not.toBeNull();
+  // The refusal's toast stays about six seconds (p. 29), longer than the usual four.
+  await page.waitForTimeout(4_800);
+  await expect(page.getByTestId("toast")).toContainText("No shared note.");
   const after = await state(page);
   expect(after.clips).toEqual(before.clips);
   expect(after.undo).toBe("Lay out the takes");
@@ -129,6 +132,12 @@ test("the steps chip reads Hide steps while its card is open and closes it; Esc 
   await expect(page.getByTestId("mxf-step-pitch")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("mxf-card")).toHaveCount(0);
+  // The focus goes back to the chip, and Space on a chip presses it (it does not start playback).
+  const how = strip.getByRole("button", { name: "✦ How it worked" });
+  await expect(how).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("mxf-card")).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Hide steps" })).toHaveAttribute("aria-pressed", "true");
 });
 
 /** Pixels of the Deck's canvas between two times on the first channel that are close to a colour. */
@@ -187,13 +196,16 @@ test("a trim over the neighbour asks how they should meet: Edge to edge gives wa
   const S = async (sec: number) => Math.round((sec + 4.8) * (await state(page)).rate);
   await trimSecondStart(page, 1.2);
   await expect(page.getByTestId("status")).toHaveText("They overlap by 300 ms, so they crossfade. Choose how they meet, or ⌘Z.");
+  // The trim revealed the second take's audio: no fade offset, so the overlap plays as the crossfade it says.
+  expect((await state(page)).clips[1]!.fadeInOffset).toBe(0);
   const strip = page.getByRole("toolbar", { name: "How should they meet?" });
   await expect(strip).toBeVisible();
   await expect(strip.getByRole("button", { name: "Crossfade 300 ms" })).toHaveAttribute("aria-pressed", "true");
   await expect(strip.getByRole("button", { name: "Edge to edge" })).toHaveAttribute("aria-pressed", "false");
 
-  // Edge to edge: the trimmed take keeps its new edge and the first gives way.
-  await strip.getByRole("button", { name: "Edge to edge" }).click();
+  // Edge to edge, from the keyboard: the trimmed take keeps its new edge and the first gives way.
+  await strip.getByRole("button", { name: "Edge to edge" }).focus();
+  await page.keyboard.press("Space");
   await expect(page.getByTestId("status")).toHaveText("Edge to edge: the two clips just touch. ⌘Z undoes.");
   let [a, b] = (await state(page)).clips;
   expect(b!.start).toBe(await S(1.2));

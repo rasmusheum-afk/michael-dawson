@@ -60,6 +60,8 @@ export interface Status {
   readonly refusal: boolean;
   /** Counts messages, so the same text twice still shows a new toast. */
   readonly n: number;
+  /** How long the toast stays, when not the usual 4 s (p. 29: a magic crossfade's refusal, about 6 s). */
+  readonly ms?: number;
 }
 
 export const PROJECT_RATE = 48_000;
@@ -1922,8 +1924,8 @@ export class Session {
     for (const fn of this.#listeners) fn();
   }
 
-  say(text: string, refusal = false): void {
-    this.status = { text, refusal, n: this.status.n + 1 };
+  say(text: string, refusal = false, ms?: number): void {
+    this.status = { text, refusal, n: this.status.n + 1, ...(ms ? { ms } : {}) };
     this.#changed();
   }
 
@@ -3183,7 +3185,7 @@ export class Session {
       const row = area ? area.first : Math.max(0, p.tracks.findIndex((t) => t.id === v.selectedTrack));
       if (p.tracks[row]) this.#flash("shake", area ? { row, from: area.from, to: area.to } : { row, from: v.t0, to: v.t0 + Math.round((this.width / v.pps) * p.rate) }, 500);
       if (this.magicCard) this.magicNote = plan.reason;
-      return this.say(plan.reason, true);
+      return this.say(plan.reason, true, 6_000);
     }
     const got = this.#renderMagic(plan.recipe);
     if (!got) return this.say("The audio of these clips is not loaded yet. Try again in a moment.", true);
@@ -3221,7 +3223,8 @@ export class Session {
       const b = cl[i + 1]!;
       if (other ? a.id !== clip || b.id !== other : a.id !== clip && b.id !== clip) continue;
       if (a.joinNext === b.id || a.magic || b.magic) continue;
-      const overlap = clipEnd(a) - b.start;
+      // The overlap that plays: a fade pulled in leaves silence before (after) its ramp.
+      const overlap = clipEnd(a) - a.fadeOutOffset - (b.start + b.fadeInOffset);
       if (overlap <= (by === "trim" ? micro : 0)) continue;
       this.seam = { row: f.ti, left: a.id, right: b.id, dragged: by === "trim" ? clip : null, project: p };
       if (by === "trim") this.say(`They overlap by ${Math.round((overlap / p.rate) * 1000)} ms, so they crossfade. Choose how they meet, or ⌘Z.`);

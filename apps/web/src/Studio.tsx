@@ -100,7 +100,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   useEffect(() => {
     if (s.status.n === 0) return;
     setToast(s.status);
-    const id = setTimeout(() => setToast(null), 4_000);
+    const id = setTimeout(() => setToast(null), s.status.ms ?? 4_000);
     return () => clearTimeout(id);
   }, [s.status]);
 
@@ -195,9 +195,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (e.code === "Space" && !cmd && !e.altKey) {
-        // Space on a focused button inside a card or window presses it, as buttons do.
+        // Space on a focused button inside a card, a window or the context strip presses it, as
+        // buttons do.
         const el = e.target instanceof HTMLElement ? e.target : null;
-        if (el && el.closest('[role="dialog"]') && (el.tagName === "BUTTON" || el.getAttribute("role") === "radio")) return;
+        if (el && el.closest('[role="dialog"], .md-ctx') && (el.tagName === "BUTTON" || el.getAttribute("role") === "radio")) return;
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
         return;
@@ -440,7 +441,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         ) : <button className="md-btn" data-guide="workspace" style={{ maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} aria-label={s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"} onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title={`${s.workspace ? `Folder: ${s.workspace.name}. ` : ""}Choose the workspace folder where the Audio Library and projects live`}>{s.workspace ? s.workspace.kind === "private" ? "Folder: this browser" : `Folder: ${s.workspace.name}` : "Choose folder"}</button>}
         <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
         <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
-        <output data-testid="status" data-guide="status" role="status" aria-live="polite" style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
+        <output data-testid="status" data-guide="status" role="status" aria-live="polite" title={s.status.text} style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
         ref={deckBox}

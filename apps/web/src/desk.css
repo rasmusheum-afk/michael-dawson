@@ -375,7 +375,7 @@
 .md-ghost { width: 60px; border-radius: 14px; border-color: rgba(245, 238, 244, 0.12); }
 
 .md-win { border-radius: 16px; border: 1px solid rgba(245, 238, 244, 0.14); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.1), 0 24px 60px rgba(0, 0, 0, 0.55); }
-.md-win.md-glass, .md-menu.md-glass, .md-glass { -webkit-backdrop-filter: blur(26px) saturate(140%); backdrop-filter: blur(26px) saturate(140%); }
+.md-win.md-glass, .md-menu.md-glass, .md-glass { -webkit-backdrop-filter: blur(24px) saturate(140%); backdrop-filter: blur(24px) saturate(140%); }
 .md-win header { height: 44px; padding: 0 10px 0 16px; }
 .md-win header b { font: 400 20px/1 var(--md-serif); letter-spacing: 0.01em; }
 .md-menu { border-radius: 14px; border-color: rgba(245, 238, 244, 0.14); }
