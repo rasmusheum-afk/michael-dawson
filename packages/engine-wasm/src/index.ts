@@ -44,6 +44,12 @@ interface Exports {
   md_chain_set_comp_detector(c: number, i: number, bypass: number, attackMs: number, releaseMs: number, outDb: number, windowMs: number, detector: number): number;
   md_chain_set_comp_node(c: number, i: number, k: number, n: number, inDb: number, outDb: number): void;
   md_chain_comp_gain(c: number, i: number): number;
+  md_chain_set_comp_loom(c: number, i: number, bypass: number, params: number, early: number): number;
+  md_loom_latency(rate: number, early: number): number;
+  md_chain_reorder(c: number, order: number, n: number): number;
+  md_loom_bins(n: number, rate: number): number;
+  md_loom_energy(l: number, r: number, n: number, rate: number, detector: number, e: number, cnt: number): number;
+  md_loom_view(l: number, r: number, n: number, rate: number, params: number, e: number, cnt: number, bins: number, auto: number, matchMax: number, out: number, stats: number): number;
   md_chain_set_auto_gain(c: number, i: number, on: number): void;
   md_chain_restart_auto_gain(c: number, i: number): void;
   md_chain_set_auto_gain_value(c: number, i: number, db: number, fixed: number): void;
@@ -373,6 +379,21 @@ export class Engine {
   }
 
   /** Clear one slot's state (a different module now sits there). */
+  /** Move a chain's slots into a new order: new slot `k` is old slot `order[k]`, or an empty one
+   *  where that is −1. Each slot moves with its state and auto-gain, so a module that moves plays
+   *  on without a gap. */
+  chainReorder(c: ChainHandle, order: readonly number[]): void {
+    const x = this.#x;
+    const n = Math.max(1, order.length);
+    const pp = x.md_alloc_f64(n);
+    try {
+      new Float64Array(x.memory.buffer, pp, n).set(order);
+      if (x.md_chain_reorder(c, pp, order.length) !== 1) throw new RangeError("A chain's order holds slot numbers, or −1 for an empty slot.");
+    } finally {
+      x.md_free_f64(pp, n);
+    }
+  }
+
   chainResetSlot(c: ChainHandle, slot: number): void {
     this.#x.md_chain_reset_slot(c, slot);
   }
@@ -483,6 +504,82 @@ export class Engine {
 
   chainComp(c: ChainHandle, slot: number, bypass: boolean, attackMs: number, releaseMs: number, outDb: number, windowMs: number, detector: "loudness" | "rms" | "peak" = "loudness"): void {
     if (this.#x.md_chain_set_comp_detector(c, slot, bypass ? 1 : 0, attackMs, releaseMs, outDb, windowMs, ["loudness", "rms", "peak"].indexOf(detector)) !== 1) throw new RangeError("The compressor reads loudness, RMS or peak.");
+  }
+
+  /** The Compressor after the owner's LUFS compressor and gate artifact in `slot`. `early` runs
+   *  it on time without lookahead (a group bus, whose lateness is not made up); otherwise the
+   *  chain is late by `loomLatency` more, whatever the lookahead. Every setting is taken in
+   *  place: the lookahead and dry/wet glide over 10 ms; only switching `early` starts it over. */
+  chainCompLoom(c: ChainHandle, slot: number, bypass: boolean, p: LoomParams, early: boolean): void {
+    const x = this.#x;
+    const pp = x.md_alloc_f64(16);
+    try {
+      new Float64Array(x.memory.buffer, pp, 16).set(loomValues(p));
+      if (x.md_chain_set_comp_loom(c, slot, bypass ? 1 : 0, pp, early ? 1 : 0) !== 1) throw new RangeError("The compressor's settings are out of range.");
+    } finally {
+      x.md_free_f64(pp, 16);
+    }
+  }
+
+  /** Samples the LUFS compressor is late by: the longest lookahead (100 ms) and two
+   *  milliseconds, plus one sample, whatever the lookahead is set to (none when early). */
+  loomLatency(rate: number, early = false): number {
+    return this.#x.md_loom_latency(rate, early ? 1 : 0);
+  }
+
+  /** Each millisecond's energy and sample count of the compressor's input, for `loomView`. */
+  loomEnergy(input: readonly EngineBuffer[], rate: number, detector: LoomParams["detector"]): LoomEnergy {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    const n = x.md_loom_bins(l.length, rate);
+    const ep = x.md_alloc_f64(Math.max(1, n));
+    const cp = x.md_alloc_f64(Math.max(1, n));
+    try {
+      if (x.md_loom_energy(l.ptr, r ? r.ptr : 0, l.length, rate, LOOM_DETECTORS.indexOf(detector), ep, cp) !== 1) throw new RangeError("The compressor reads loudness, RMS or peak.");
+      return { detector, e: new Float64Array(x.memory.buffer, ep, n).slice(), c: new Float64Array(x.memory.buffer, cp, n).slice() };
+    } finally {
+      x.md_free_f64(ep, Math.max(1, n));
+      x.md_free_f64(cp, Math.max(1, n));
+    }
+  }
+
+  /** The artifact's render of the compressor's input at these settings, for its window: the
+   *  levels in and out and the gain every millisecond, the waveform before and after, and the
+   *  figures. `auto` matches the output's loudness to the input's within ±`matchMax` dB. */
+  loomView(input: readonly EngineBuffer[], rate: number, p: LoomParams, energy: LoomEnergy, auto: boolean, matchMax: number): LoomView {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    const n = energy.e.length;
+    const pp = x.md_alloc_f64(16);
+    const ep = x.md_alloc_f64(Math.max(1, n));
+    const cp = x.md_alloc_f64(Math.max(1, n));
+    const op = x.md_alloc(7 * n + 1);
+    const sp = x.md_alloc_f64(8);
+    try {
+      new Float64Array(x.memory.buffer, pp, 16).set(loomValues(p));
+      new Float64Array(x.memory.buffer, ep, n).set(energy.e);
+      new Float64Array(x.memory.buffer, cp, n).set(energy.c);
+      if (energy.detector !== p.detector) throw new RangeError("The energies were measured for another detector.");
+      if (x.md_loom_view(l.ptr, r ? r.ptr : 0, l.length, rate, pp, ep, cp, n, auto ? 1 : 0, matchMax, op, sp) !== 1) throw new RangeError("The compressor's settings are out of range.");
+      const o = new Float32Array(x.memory.buffer, op, 7 * n + 1);
+      const st = new Float64Array(x.memory.buffer, sp, 8);
+      const part = (at: number, len: number) => o.slice(at, at + len);
+      return {
+        level: part(0, n), levelOut: part(n, n), gain: part(2 * n, n + 1),
+        inLo: part(3 * n + 1, n), inHi: part(4 * n + 1, n), outLo: part(5 * n + 1, n), outHi: part(6 * n + 1, n),
+        mean: st[0]!, deviation: st[1]!, meanOut: st[2]!, deviationOut: st[3]!, matchDb: st[4]!, reductionDb: st[5]!, peakDb: st[6]!, gainMax: st[7]!,
+      };
+    } finally {
+      x.md_free_f64(pp, 16);
+      x.md_free_f64(ep, Math.max(1, n));
+      x.md_free_f64(cp, Math.max(1, n));
+      x.md_free(op, 7 * n + 1);
+      x.md_free_f64(sp, 8);
+    }
   }
 
   chainCompNode(c: ChainHandle, slot: number, k: number, count: number, inDb: number, outDb: number): void {
@@ -1371,6 +1468,60 @@ export interface SatParams {
 
 function satValues(p: SatParams): number[] {
   return [p.amount, p.color, p.balance, p.mix, p.outDb, p.hardness, SAT_QUALITY.indexOf(p.quality), p.autoGain ? 1 : 0, p.calibrationDb];
+}
+
+/** The Compressor after the owner's LUFS compressor and gate artifact (its controls, in its
+ *  units: LUFS, or dBFS for RMS and peak; dB; ms; mix 0–1). */
+export interface LoomParams {
+  readonly threshold: number;
+  readonly ratio: number;
+  readonly knee: number;
+  readonly kneeQ: number;
+  readonly attackMs: number;
+  readonly releaseMs: number;
+  /** Whole milliseconds. */
+  readonly lookaheadMs: number;
+  readonly gate: { readonly threshold: number; readonly range: number; readonly knee: number; readonly attackMs: number; readonly releaseMs: number };
+  /** Whole milliseconds. */
+  readonly windowMs: number;
+  readonly mix: number;
+  readonly makeupDb: number;
+  readonly detector: "loudness" | "rms" | "peak";
+}
+
+export const LOOM_DETECTORS = ["loudness", "rms", "peak"] as const;
+
+function loomValues(p: LoomParams): number[] {
+  const g = p.gate;
+  return [p.threshold, p.ratio, p.knee, p.kneeQ, p.attackMs, p.releaseMs, p.lookaheadMs, g.threshold, g.range, g.knee, g.attackMs, g.releaseMs, p.windowMs, p.mix, p.makeupDb, LOOM_DETECTORS.indexOf(p.detector)];
+}
+
+/** The compressor's input measured every millisecond for one detector (`loomEnergy`). */
+export interface LoomEnergy {
+  readonly detector: LoomParams["detector"];
+  readonly e: Float64Array;
+  readonly c: Float64Array;
+}
+
+/** What the compressor's window shows (`loomView`): every millisecond, the input and output
+ *  levels and the gain applied (one more), channel 1's lowest and highest sample before and
+ *  after; then the figures under the lanes. */
+export interface LoomView {
+  readonly level: Float32Array;
+  readonly levelOut: Float32Array;
+  readonly gain: Float32Array;
+  readonly inLo: Float32Array;
+  readonly inHi: Float32Array;
+  readonly outLo: Float32Array;
+  readonly outHi: Float32Array;
+  readonly mean: number;
+  readonly deviation: number;
+  readonly meanOut: number;
+  readonly deviationOut: number;
+  readonly matchDb: number;
+  readonly reductionDb: number;
+  readonly peakDb: number;
+  readonly gainMax: number;
 }
 
 /** Saturation's settings resolved, for its window. */

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addModule, addSource, addTrack, createProject, placeClip, setCurve, setEqBands, type Edit, type Project } from "@md/project";
+import { addModule, addSource, addTrack, createProject, placeClip, setCompLoom, setEqBands, type Edit, type Project } from "@md/project";
 import { autoGainKey, measureAutoGains } from "./autogain.ts";
 import { LiveChains } from "./chains.ts";
 import { renderRange } from "./export.ts";
@@ -42,7 +42,7 @@ function setup(secs = 3) {
 /** A compressor that holds everything above −30 LUFS at 4:1, auto-gain on (a new one has it). */
 function squeezed(p: Project, track: string): { p: Project; id: string } {
   const c = addModule(p, track, "comp");
-  const q = ok(setCurve(ok(c), track, c.ok ? c.id! : "", [{ in: -60, out: -60 }, { in: -30, out: -30 }, { in: 0, out: -22.5 }]));
+  const q = ok(setCompLoom(ok(c), track, c.ok ? c.id! : "", { threshold: -30, ratio: 4, knee: 0 }));
   return { p: q, id: c.ok ? c.id! : "" };
 }
 

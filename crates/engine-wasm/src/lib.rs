@@ -313,8 +313,156 @@ pub unsafe extern "C" fn md_chain_set_comp_node(c: *mut Chain, i: usize, k: usiz
 pub unsafe extern "C" fn md_chain_comp_gain(c: *const Chain, i: usize) -> f64 {
     match c.as_ref().and_then(|c| c.slots.get(i)) {
         Some(modules::chain::Slot::Comp { comp, .. }) => comp.last_gain,
+        Some(modules::chain::Slot::Loom { comp, .. }) => comp.last_gain,
         _ => 0.0,
     }
+}
+
+/// The Compressor after the LUFS compressor and gate artifact, from 16 f64: threshold, ratio,
+/// knee, knee Q, attack ms, release ms, lookahead ms (whole), gate threshold, range, knee,
+/// attack ms, release ms, window ms (whole), mix 0–1, makeup dB, detector (0 loudness, 1 RMS,
+/// 2 peak). None when a value is out of the artifact's ranges.
+///
+/// # Safety
+/// `v` must point to 16 f64.
+unsafe fn loom_params(v: *const f64) -> Option<modules::loom_comp::Params> {
+    if v.is_null() {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(v, 16);
+    let whole = |x: f64| x.is_finite() && x >= 0.0 && x == libm::floor(x);
+    if !whole(v[6]) || !whole(v[12]) {
+        return None;
+    }
+    let p = modules::loom_comp::Params {
+        threshold: v[0],
+        ratio: v[1],
+        knee: v[2],
+        knee_q: v[3],
+        attack_ms: v[4],
+        release_ms: v[5],
+        lookahead_ms: v[6] as usize,
+        gate_threshold: v[7],
+        gate_range: v[8],
+        gate_knee: v[9],
+        gate_attack_ms: v[10],
+        gate_release_ms: v[11],
+        window_ms: v[12] as usize,
+        mix: v[13],
+        makeup_db: v[14],
+        detector: modules::loom_comp::Detector::from_code(v[15])?,
+    };
+    p.valid().then_some(p)
+}
+
+/// Set the LUFS compressor and gate in slot `i` from `params` (see `loom_params`). `early` runs
+/// it on time without lookahead (a group bus). Returns 1, or 0 when a value is out of range
+/// (nothing changes then).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`; `params` must point to 16 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_comp_loom(c: *mut Chain, i: usize, bypass: u32, params: *const f64, early: u32) -> i32 {
+    let Some(p) = loom_params(params) else { return 0 };
+    if let Some(c) = c.as_mut() {
+        c.set_comp_loom(i, p, bypass != 0, early != 0);
+    }
+    1
+}
+
+/// Move a chain's slots into a new order (`Chain::reorder`): `order` holds `n` old slot numbers,
+/// −1 for an empty slot.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`; `order` must point to `n` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_reorder(c: *mut Chain, order: *const f64, n: usize) -> i32 {
+    if order.is_null() || n > 4_096 {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(order, n);
+    if v.iter().any(|x| !x.is_finite() || *x != libm::floor(*x) || *x < -1.0) {
+        return 0;
+    }
+    let o: Vec<i64> = v.iter().map(|x| *x as i64).collect();
+    if let Some(c) = c.as_mut() {
+        c.reorder(&o);
+    }
+    1
+}
+
+/// Samples the LUFS compressor is late by, whatever its lookahead (0 when early).
+#[no_mangle]
+pub extern "C" fn md_loom_latency(rate: f64, early: u32) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::loom_comp::latency(rate, early != 0)
+}
+
+/// How many 1 ms bins `n` samples fill at `rate`.
+#[no_mangle]
+pub extern "C" fn md_loom_bins(n: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::loom_comp::bins(n, rate)
+}
+
+/// Each millisecond's energy and count of `l` (and `r`, when not null) for a detector (0
+/// loudness, 1 RMS, 2 peak), into `e` and `cnt` (`md_loom_bins(n, rate)` f64 each). Returns 1, or
+/// 0 for an unknown detector or rate.
+///
+/// # Safety
+/// `l` (and `r`) must point to `n` f32; `e` and `cnt` to `md_loom_bins(n, rate)` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_loom_energy(l: *const f32, r: *const f32, n: usize, rate: f64, detector: u32, e: *mut f64, cnt: *mut f64) -> i32 {
+    let Some(det) = modules::loom_comp::Detector::from_code(detector as f64) else { return 0 };
+    if l.is_null() || e.is_null() || cnt.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let mut chs: Vec<&[f32]> = vec![std::slice::from_raw_parts(l, n)];
+    if !r.is_null() {
+        chs.push(std::slice::from_raw_parts(r, n));
+    }
+    let (ev, cv) = modules::loom_comp::energy(&chs, rate, det);
+    let nb = ev.len();
+    std::slice::from_raw_parts_mut(e, nb).copy_from_slice(&ev);
+    std::slice::from_raw_parts_mut(cnt, nb).copy_from_slice(&cv);
+    1
+}
+
+/// The window's lanes and figures for the compressor's input (`l`, and `r` when not null) at
+/// `params`, from that input's energies `e` and `cnt` (`bins` long, for the detector in
+/// `params`). `out` gets, `bins` each: input level, output level, then `bins + 1` gains in dB,
+/// then channel 1's lowest and highest sample per millisecond before and after. `stats` gets
+/// 8: mean and average deviation in and out, gain-match dB, deepest reduction dB, output peak
+/// dBFS, largest |gain|. `auto` matches the loudness (within ±`match_max` dB) instead of the
+/// manual makeup. Returns 1, or 0 when a value is out of range.
+///
+/// # Safety
+/// `l` (and `r`) must point to `n` f32; `params` to 16 f64; `e` and `cnt` to `bins` f64; `out` to
+/// `7 * bins + 1` f32; `stats` to 8 f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_loom_view(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, e: *const f64, cnt: *const f64, bins: usize, auto: u32, match_max: f64, out: *mut f32, stats: *mut f64) -> i32 {
+    let Some(p) = loom_params(params) else { return 0 };
+    if l.is_null() || e.is_null() || cnt.is_null() || out.is_null() || stats.is_null() || !(8_000.0..=384_000.0).contains(&rate) || bins != modules::loom_comp::bins(n, rate) || !(match_max >= 0.0) {
+        return 0;
+    }
+    let mut chs: Vec<&[f32]> = vec![std::slice::from_raw_parts(l, n)];
+    if !r.is_null() {
+        chs.push(std::slice::from_raw_parts(r, n));
+    }
+    let v = modules::loom_comp::view(&chs, rate, &p, std::slice::from_raw_parts(e, bins), std::slice::from_raw_parts(cnt, bins), auto != 0, match_max);
+    let o = std::slice::from_raw_parts_mut(out, 7 * bins + 1);
+    let mut at = 0;
+    for part in [&v.l0, &v.l2, &v.s, &v.in_lo, &v.in_hi, &v.out_lo, &v.out_hi] {
+        o[at..at + part.len()].copy_from_slice(part);
+        at += part.len();
+    }
+    std::slice::from_raw_parts_mut(stats, 8).copy_from_slice(&[v.mean, v.mad, v.mean_out, v.mad_out, v.match_db, v.reduction_db, v.peak_db, v.gain_max]);
+    1
 }
 
 /// Switch auto-gain on or off after slot `i` (owner's notes, 2026-12-10).

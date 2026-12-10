@@ -110,19 +110,22 @@ test("a new Compressor and EQ have Auto-gain on, read its gain while playing, an
   await expect(win).toBeVisible();
   const box = win.getByTestId("auto-gain");
   await expect(box).toBeChecked();
-  await expect(win.getByTestId("auto-gain-db")).toHaveText(/dB$/);
-  // Turning the output up 12 dB is not heard as louder: auto-gain pulls it back while playing.
-  const out = win.getByRole("spinbutton", { name: "Output in dB" });
-  await out.fill("12");
-  await out.press("Enter");
-  await expect.poll(undo).toBe("Compressor output · Bass");
-  await page.getByRole("button", { name: "Play" }).click();
-  await expect.poll(async () => parseFloat((await win.getByTestId("auto-gain-db").innerText()).replace("−", "-")), { timeout: 6_000 }).toBeLessThan(-6);
-  await page.getByRole("button", { name: "Stop" }).click();
+  // On, it makes up what the compressor takes away, as the artifact's auto gain-match does:
+  // manual makeup waits, and the figures say what is applied.
+  const makeup = win.getByTestId("comp-makeupDb");
+  await expect(makeup).toBeDisabled();
+  const match = win.getByTestId("comp-stats").locator(".md-loom-t").nth(2);
+  await expect(match).toContainText("applied to the output", { timeout: 10_000 });
+  await expect.poll(async () => parseFloat((await match.locator("b").innerText()).replace("−", "-")), { timeout: 10_000 }).toBeGreaterThan(3);
+  // And playing, the chain holds the channel up by about as much.
+  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => { const s = (window as unknown as { mdSession: { project: { tracks: { id: string }[] }; autoGainDb(t: string, i: number): number } }).mdSession; return s.autoGainDb(s.project.tracks[0]!.id, 0); }), { timeout: 6_000 }).toBeGreaterThan(3);
+  await page.getByRole("button", { name: "Stop", exact: true }).first().click();
   await box.click();
   await expect.poll(undo).toBe("Auto-gain off · Compressor · Bass");
   await expect(box).not.toBeChecked();
-  await expect(win.getByTestId("auto-gain-db")).toHaveCount(0);
+  await expect(makeup).toBeEnabled();
+  await expect(match).toContainText("manual makeup");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(box).toBeChecked();
   await page.keyboard.press("Escape");
@@ -271,12 +274,13 @@ test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, o
   // Below the top bar: the status line stays in view.
   const bar = (await page.locator(".md-topbar").boundingBox())!;
   expect((await comp.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-  // ⌥⇧← in a number field is the field's; on the window it moves the window.
-  const attack = comp.getByRole("spinbutton", { name: "Attack in ms" });
+  // ⌥⇧← moves the window from anywhere in it but a text or number field, a slider too.
+  const attack = comp.getByRole("slider", { name: "Attack", exact: true });
   const x0 = (await comp.boundingBox())!.x;
   await attack.focus();
   await page.keyboard.press("Alt+Shift+ArrowLeft");
-  expect((await comp.boundingBox())!.x).toBe(x0);
+  expect((await comp.boundingBox())!.x).toBe(x0 - 24);
+  await expect(attack).toHaveAttribute("aria-valuenow", "30");
   // Esc gives focus back to the tile.
   await comp.focus();
   await page.keyboard.press("Escape");
@@ -308,6 +312,18 @@ test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, o
   await page.mouse.up();
   await page.setViewportSize({ width: 900, height: 640 });
   await expect.poll(async () => (await comp.boundingBox())!.x).toBeLessThanOrEqual(900 - 80);
+  // In a number field the keys are the field's (they select by word there): the window stays.
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "Saturation", exact: true }).click();
+  await page.getByRole("button", { name: "Saturation, Bass" }).click();
+  const sat = page.getByRole("dialog", { name: /^Saturation, channel/ });
+  const amount = sat.getByRole("spinbutton", { name: "Amount in %" });
+  const sx = (await sat.boundingBox())!.x;
+  await amount.focus();
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
+  expect((await sat.boundingBox())!.x).toBe(sx);
 });
 
 test("Ø Polarity goes to the selected copy, not the original: the FX card follows the selection", async ({ page }) => {

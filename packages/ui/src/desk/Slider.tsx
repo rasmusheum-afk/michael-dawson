@@ -21,6 +21,13 @@ export interface SliderProps {
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly children?: ReactNode;
+  /** The test hook (data-testid). */
+  readonly testId?: string;
+  /** Resting: it shows its value but takes no change, and `why` says why (its title). */
+  readonly disabled?: boolean;
+  readonly why?: string;
+  /** Called when a resting slider is pressed or its keys are used, to say why it takes no change. */
+  readonly onRefuse?: () => void;
   onPreview(v: number | null): void;
   onCommit(v: number): void;
 }
@@ -30,10 +37,16 @@ export function Slider(p: SliderProps) {
   const fromPos = p.fromPos ?? ((x: number) => p.min + x * (p.max - p.min));
   const drag = useRef<{ start: number; pos0: number; size: number; v0: number; v: number; moved: boolean } | null>(null);
   const clamp = (v: number) => Math.min(p.max, Math.max(p.min, v));
-  const round = (v: number) => Math.round(v / p.fine) * p.fine;
+  // On the fine grid, without the binary float's tail (0.1 × 31 is 3.1, not 3.1000000000000005).
+  const round = (v: number) => Number((Math.round(v / p.fine) * p.fine).toFixed(10));
 
   const down = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (p.disabled) {
+      e.currentTarget.focus();
+      p.onRefuse?.();
+      return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
@@ -65,6 +78,11 @@ export function Slider(p: SliderProps) {
     if (v === null) return;
     e.preventDefault();
     e.stopPropagation();
+    if (p.disabled) {
+      // A resting slider changes nothing and says why, once for each press.
+      if (!e.repeat) p.onRefuse?.();
+      return;
+    }
     const next = clamp(round(v));
     if (next !== p.value) p.onCommit(next);
   };
@@ -72,11 +90,14 @@ export function Slider(p: SliderProps) {
   const pos = toPos(p.value);
   return (
     <div
-      className={p.className}
+      className={p.disabled ? `${p.className ?? ""} md-rest` : p.className}
       style={{ ...p.style, ["--p" as string]: String(pos) }}
       role="slider"
       tabIndex={0}
       aria-label={p.label}
+      aria-disabled={p.disabled ? true : undefined}
+      title={p.disabled ? p.why : undefined}
+      data-testid={p.testId}
       data-guide={p.guide}
       aria-orientation={p.vertical ? "vertical" : "horizontal"}
       aria-valuemin={p.min}

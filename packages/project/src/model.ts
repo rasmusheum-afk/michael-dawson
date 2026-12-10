@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 26;
+export const PROJECT_FORMAT = 27;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -156,10 +156,13 @@ export interface CurveNode {
 export type CompMeasure = "momentary" | "short-term" | "rms-10" | "rms-50" | "rms-300" | "peak-1" | "peak-10" | "peak-100";
 export const COMP_MEASURES: readonly CompMeasure[] = ["momentary", "short-term", "rms-10", "rms-50", "rms-300", "peak-1", "peak-10", "peak-100"];
 
-export interface CompModule {
+/** The Compressor as the draft drew it (pp. 48–50): one curve of nodes. Projects from before
+ *  format 27 keep it, so they sound as they did. */
+export interface CompCurve {
   readonly id: string;
   readonly kind: "comp";
   readonly bypass: boolean;
+  readonly design?: undefined;
   /** Sorted by input; the first and last are the fixed end anchors (p. 49). */
   readonly nodes: readonly CurveNode[];
   readonly attackMs: number;
@@ -174,6 +177,60 @@ export interface CompModule {
    *  a new Compressor; absent (off) in older projects. */
   readonly autoGain?: boolean;
 }
+
+/** The Compressor after the owner's LUFS compressor and gate artifact (owner's notes,
+ *  2026-12-10; format 27): a compressor and a gate that listen in momentary loudness measured
+ *  every millisecond, with the artifact's controls and ranges. Beside loudness the detector can
+ *  read RMS or peak in dBFS (owner's notes, 2026-12-09). A new Compressor is this one. */
+export interface CompLoomModule {
+  readonly id: string;
+  readonly kind: "comp";
+  readonly bypass: boolean;
+  readonly design: "loom";
+  /** −60 to 0 LUFS (dBFS for RMS and peak). */
+  readonly threshold: number;
+  /** 1 to 20. */
+  readonly ratio: number;
+  /** Knee level (width), 0 to 24 LU. */
+  readonly knee: number;
+  /** Knee Q (curve shape), 1 to 4. */
+  readonly kneeQ: number;
+  /** 0 to 300 ms. */
+  readonly attackMs: number;
+  /** 5 to 1500 ms. */
+  readonly releaseMs: number;
+  /** 0 to 100 ms, whole. */
+  readonly lookaheadMs: number;
+  readonly gate: CompGate;
+  /** The measuring window: 50 to 400 ms for loudness (in 50s on its slider), 1 to 400 ms for RMS
+   *  and peak; whole. */
+  readonly windowMs: number;
+  readonly detector: CompDetector;
+  /** Dry/wet, 0 to 1. */
+  readonly mix: number;
+  /** Manual makeup, −12 to 18 dB: heard when auto-gain is off. */
+  readonly makeupDb: number;
+  /** Auto gain-match to the input loudness (the artifact's checkbox, on by default). */
+  readonly autoGain?: boolean;
+}
+
+export interface CompGate {
+  /** −80 to −20 LUFS (dBFS for RMS and peak). */
+  readonly threshold: number;
+  /** 0 to 80 dB. */
+  readonly range: number;
+  /** Knee width, 0 to 12 LU. */
+  readonly knee: number;
+  /** Opening, 0 to 200 ms. */
+  readonly attackMs: number;
+  /** Closing, 5 to 2000 ms. */
+  readonly releaseMs: number;
+}
+
+export type CompDetector = "loudness" | "rms" | "peak";
+export const COMP_DETECTORS: readonly CompDetector[] = ["loudness", "rms", "peak"];
+
+export type CompModule = CompCurve | CompLoomModule;
 
 /** The Space engine's captured spaces (the demo's library). */
 export type ReverbSpace = "stairwell" | "church" | "tunnel" | "tiled" | "cave";

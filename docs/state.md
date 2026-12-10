@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch after its artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch and the Compressor after their artifacts).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -176,9 +176,19 @@ Read at the start of every session; update at the end. Keep it short.
   and the four Pitch browser tests pass. Reviewed by dsp-reviewer and browser-verifier; their fixes
   are in, the rest is in gaps.md ("Pitch after the pitch graph artifact").
 
+- Owner's revision list of 2026-12-10 (part two): the Compressor rebuilt after the owner's LUFS
+  compressor and gate artifact (format 27; an older Compressor keeps its curve). Its render is
+  ported from the artifact's code and plays the artifact's samples once settled, live on the
+  channel, late by a fixed 102 ms so a new lookahead never moves the channel; the window has the
+  artifact's lanes, figures, transfer curve and controls, with X, B and D; modules move and bypass
+  without a gap; the master reads loudness only and has no auto gain-match. Cargo 37 + 2 + 128,
+  unit 497 and the Compressor, master, Desk, Guide and accessibility browser tests pass. Reviewed
+  by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("The
+  Compressor after the LUFS compressor and gate artifact").
+
 ## Next
-- The rest of the owner's list of 2026-12-10: every other FX against its artifact, in
-  processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: the Leveler and Bloom against their artifacts,
+  then every other FX, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -198,8 +208,8 @@ Read at the start of every session; update at the end. Keep it short.
 
 ## Waiting on the owner
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
-  auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch after its
-  artifact.
+  auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch and the
+  Compressor after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).

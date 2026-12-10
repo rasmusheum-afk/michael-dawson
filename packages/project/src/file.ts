@@ -8,9 +8,9 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPlace } from "./panplus.ts";
-import { COMP_MEASURES, PROJECT_FORMAT, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBand, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -309,6 +309,22 @@ function module(v: unknown): Module {
       if (why) throw new Bad(why);
     }
     return { id, kind, bypass, bands, ...(o.autoGain === true ? { autoGain: true } : {}) };
+  }
+  if (kind === "comp" && o.design !== undefined) {
+    oneOf(o.design, ["loom"] as const, "The compressor's design");
+    const g = obj(o.gate, "The gate");
+    const m: CompLoomModule = {
+      id, kind, bypass, design: "loom",
+      threshold: num(o.threshold, "The threshold"), ratio: num(o.ratio, "The ratio"), knee: num(o.knee, "The knee"), kneeQ: num(o.kneeQ, "Knee Q"),
+      attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), lookaheadMs: num(o.lookaheadMs, "Lookahead"),
+      gate: { threshold: num(g.threshold, "The gate's threshold"), range: num(g.range, "The gate's range"), knee: num(g.knee, "The gate's knee"), attackMs: num(g.attackMs, "The gate's attack"), releaseMs: num(g.releaseMs, "The gate's release") },
+      windowMs: num(o.windowMs, "The measuring window"), detector: oneOf(o.detector, COMP_DETECTORS, "What the compressor reads"),
+      mix: num(o.mix, "Dry/wet"), makeupDb: num(o.makeupDb, "Manual makeup"),
+      ...(o.autoGain === true ? { autoGain: true } : {}),
+    };
+    const why = checkCompLoom(m);
+    if (why) throw new Bad(why);
+    return m;
   }
   if (kind === "comp") {
     return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, COMP_MEASURES, "The measure"), ...(o.autoGain === true ? { autoGain: true } : {}) };
@@ -687,7 +703,14 @@ function from25(o: Obj): Obj {
   return { ...o, format: 26 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25 };
+/** Format 27 adds the Compressor after the owner's LUFS compressor and gate artifact
+ *  (`design: "loom"`, owner's notes 2026-12-10). Compressors already in a project keep the curve,
+ *  so they sound as they did. */
+function from26(o: Obj): Obj {
+  return { ...o, format: 27 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

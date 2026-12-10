@@ -212,29 +212,31 @@ test("Link off in the Maximizer, Master EQ and Master Compressor edits only the 
   await expect(win).toBeVisible();
   await win.getByRole("button", { name: /Turn Link off for Compressor/ }).click();
   await expect(win.getByRole("button", { name: /Turn Link on for Compressor/ })).toContainText("Unlinked · Stereo");
-  const rel = win.getByRole("spinbutton", { name: /Release/ });
-  const relBase = Number(await rel.inputValue());
-  await rel.fill("777");
-  await rel.press("Enter");
+  const rel = win.getByRole("slider", { name: "Release", exact: true });
+  const relBase = Number(await rel.getAttribute("aria-valuenow"));
+  await rel.focus();
+  // End takes a slider to its lowest: 5 ms.
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await modOf(page, "comp")).formats?.stereo?.releaseMs).toBe(5);
   let c = await modOf(page, "comp");
-  expect(c.formats!.stereo!.releaseMs).toBe(777);
+  expect(c.formats!.stereo!.releaseMs).toBe(5);
   expect(c.formats!.mono!.releaseMs).toBe(relBase);
   expect(c.formats!.binaural!.releaseMs).toBe(relBase);
   await page.getByTestId("bounce-binaural").click();
-  await expect(win.getByRole("spinbutton", { name: /Release/ })).toHaveValue(String(relBase));
+  await expect(win.getByRole("slider", { name: "Release", exact: true })).toHaveAttribute("aria-valuenow", String(relBase));
   await expect(win.getByRole("button", { name: /Turn Link on for Compressor/ })).toContainText("Unlinked · Binaural");
   await page.screenshot({ path: "test-results/link-comp-binaural.png" });
-  // Back to stereo, Link on keeps 777 for all three.
+  // Back to stereo, Link on keeps 5 ms for all three.
   await page.getByTestId("bounce-stereo").click();
   await win.getByRole("button", { name: /Turn Link on for Compressor/ }).click();
   c = await modOf(page, "comp");
   expect(c.formats).toBeUndefined();
-  expect(c.releaseMs).toBe(777);
+  expect(c.releaseMs).toBe(5);
   // Only stereo-unlinked edits: the other bounces stay solid after the Link-off edit is reflected.
   expect((await labels(page)).slice(-5)).toEqual(["Compressor · Link off", "Compressor release · Master", "Format · Binaural", "Format · Stereo", "Compressor · Link on"]);
   await page.keyboard.press("Control+KeyZ");
   await expect(page.getByTestId("status")).toContainText("Undid Compressor · Link on");
-  expect((await modOf(page, "comp")).formats?.stereo?.releaseMs).toBe(777);
+  expect((await modOf(page, "comp")).formats?.stereo?.releaseMs).toBe(5);
 });
 
 // Known defect (2026-12-08): the Maximizer window opens at x = innerWidth/2 − 330 and covers the

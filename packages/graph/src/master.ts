@@ -70,21 +70,31 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
       const chains = new LiveChains(engine, p.rate);
       const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [m], sends: [], lanes: [], clips: [], family: null, takes: [] };
       chains.sync({ ...p, tracks: [strip], auxes: [] });
+      // The LUFS compressor is late by its lookahead: it runs that far past the end, and its
+      // output is kept from there on, so the master stays on time and nothing is cut.
+      const lat = chains.latency(MASTER_ID);
+      const total = outL.length + lat;
       const bl = engine.alloc(BLOCK);
       const br = engine.alloc(BLOCK);
       const nl = new Float32Array(outL.length);
       const nr = new Float32Array(outR.length);
       try {
-        for (let at = 0; at < outL.length; at += BLOCK) {
-          const n = at + BLOCK <= outL.length ? BLOCK : outL.length - at;
+        for (let at = 0; at < total; at += BLOCK) {
+          const n = at + BLOCK <= total ? BLOCK : total - at;
           const zero = new Float32Array(BLOCK);
           engine.write(bl, zero);
           engine.write(br, zero);
-          engine.write(bl, outL.subarray(at, at + n));
-          engine.write(br, outR.subarray(at, at + n));
+          if (at < outL.length) {
+            engine.write(bl, outL.subarray(at, Math.min(outL.length, at + n)));
+            engine.write(br, outR.subarray(at, Math.min(outR.length, at + n)));
+          }
           chains.process(MASTER_ID, bl, br);
-          nl.set(engine.read(bl).subarray(0, n), at);
-          nr.set(engine.read(br).subarray(0, n), at);
+          // Output sample `at + i` belongs `lat` earlier.
+          const from = Math.max(0, lat - at);
+          if (from < n) {
+            nl.set(engine.read(bl).subarray(from, Math.min(n, outL.length + lat - at)), at + from - lat);
+            nr.set(engine.read(br).subarray(from, Math.min(n, outR.length + lat - at)), at + from - lat);
+          }
         }
       } finally {
         engine.free(bl);

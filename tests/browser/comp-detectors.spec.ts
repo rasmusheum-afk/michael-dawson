@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { sineWav } from "./support/wav.ts";
 
-// The compressor reads RMS or peak over a window as well as loudness (owner's notes, 2026-12-09).
+// The Compressor reads loudness, RMS or peak over its measuring window (owner's notes,
+// 2026-12-09), in the window laid out after the owner's LUFS compressor and gate artifact
+// (2026-12-10).
 
-type W = { mdSession: { project: { tracks: { modules: { kind: string; measure?: string }[] }[] }; history: { undoLabel: string | null } } };
+type M = { kind: string; detector?: string; windowMs?: number; threshold?: number };
+type W = { mdSession: { project: { tracks: { id: string; modules: M[] }[] }; history: { undoLabel: string | null }; compGain(trackId: string, index: number): number } };
 
-test("RMS and peak detectors: one step each, the axis in dBFS, and the gain moves while playing", async ({ page }) => {
+test("loudness, RMS and peak: one step each, the units follow, the window keeps to its range, and the gain moves while playing", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Tone");
@@ -13,27 +16,36 @@ test("RMS and peak detectors: one step each, the axis in dBFS, and the gain move
   await page.getByRole("button", { name: "Add module to Tone" }).click();
   await page.getByRole("menuitem", { name: "Compressor" }).click();
   await page.getByRole("button", { name: "Compressor, Tone" }).click();
-  const measure = page.getByRole("combobox", { name: "What the input axis measures" });
-  await expect(measure.locator("option")).toHaveText(["Loudness, momentary (400 ms)", "Loudness, short-term (3 s)", "RMS over 10 ms", "RMS over 50 ms", "RMS over 300 ms", "Peak over 1 ms", "Peak over 10 ms", "Peak over 100 ms"]);
-  await measure.selectOption("peak-10");
-  await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Compressor measure · Tone");
-  expect(await page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.modules[0]!.measure)).toBe("peak-10");
-  const curve = page.getByRole("img", { name: /^Compressor curve/ });
-  await expect(curve).toHaveAttribute("aria-label", /input against output in dBFS/);
-  // Hold everything above −20 dBFS there; a −6 dBFS peak sine is pulled down while playing.
-  const c = (await curve.boundingBox())!;
-  const px = (db: number) => c.x + 8 + ((db + 60) / 60) * (c.width - 16);
-  const py = (db: number) => c.y + c.height - 8 - ((db + 60) / 60) * (c.height - 16);
-  await page.mouse.dblclick(px(-20), py(-20));
-  await page.mouse.move(px(0), py(0));
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(px(0), py(0) + (i * (py(-20) - py(0))) / 8);
-  await page.mouse.up();
-  await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.getByTestId("gain-change")).not.toHaveText(/^Gain change\s*0\.0 dB$/, { timeout: 5_000 });
-  await page.getByRole("button", { name: "Stop" }).click();
-  await measure.selectOption("rms-300");
-  await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.modules[0]!.measure)).toBe("rms-300");
-  await measure.selectOption("momentary");
-  await expect(curve).toHaveAttribute("aria-label", /input against output in LUFS/);
+  const win = page.getByRole("dialog", { name: /^Compressor/ });
+  const undo = () => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
+  const mod = () => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.modules[0]!);
+  const reads = win.getByRole("combobox", { name: "What the compressor reads" });
+  await expect(reads.locator("option")).toHaveText(["Loudness (LUFS)", "RMS (dBFS)", "Peak (dBFS)"]);
+  await reads.selectOption("peak");
+  await expect.poll(undo).toBe("Compressor reads peak · Tone");
+  expect(await mod()).toMatchObject({ detector: "peak", windowMs: 200 });
+  const curve = win.getByTestId("comp-transfer");
+  await expect(curve).toHaveAttribute("aria-label", /threshold −24\.0 dBFS/);
+  // RMS and peak read from 1 ms, a millisecond a step.
+  const w = win.getByTestId("comp-windowMs");
+  await expect(w).toHaveAttribute("aria-valuemin", "1");
+  await w.focus();
+  await page.keyboard.press("End");
+  await expect.poll(undo).toBe("Compressor measuring window · Tone");
+  expect((await mod()).windowMs).toBe(1);
+  await reads.selectOption("rms");
+  await expect.poll(async () => (await mod()).detector).toBe("rms");
+  // Back on loudness, the window rounds to the artifact's 50 ms steps.
+  await reads.selectOption("loudness");
+  await expect.poll(async () => (await mod()).windowMs).toBe(50);
+  await expect(curve).toHaveAttribute("aria-label", /threshold −24\.0 LUFS/);
+  await expect(w).toHaveAttribute("aria-valuemin", "50");
+  // The threshold down to −40: the loud tone is turned down while playing.
+  const th = win.getByTestId("comp-threshold");
+  await th.focus();
+  for (let i = 0; i < 32; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await mod()).threshold).toBe(-40);
+  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => { const s = (window as unknown as W).mdSession; return s.compGain(s.project.tracks[0]!.id, 0); }), { timeout: 6_000 }).toBeLessThan(-6);
+  await page.getByRole("button", { name: "Stop", exact: true }).first().click();
 });

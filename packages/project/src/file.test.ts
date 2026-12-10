@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26]);
   });
 });
 
@@ -246,6 +246,8 @@ describe("format 22: the compressor's RMS and peak detectors", () => {
     p = t.ok ? t.project : p;
     const c = addModule(p, t.ok ? t.id! : "", "comp");
     p = c.ok ? c.project : p;
+    // The curve compressor, as projects before format 27 made it (they keep it).
+    p = { ...p, tracks: p.tracks.map((x) => ({ ...x, modules: x.modules.map((m) => ({ id: m.id, kind: "comp" as const, bypass: false, nodes: [{ in: -60, out: -60 }, { in: 0, out: 0 }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" as const })) })) };
     const s = setCompTiming(p, p.tracks[0]!.id, c.ok ? c.id! : "", { measure: "peak-10" });
     p = s.ok ? s.project : p;
     const text = JSON.stringify(projectFile("Song", 1, "", 1, p));
@@ -294,7 +296,7 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
     for (const m of old.project.tracks[0].modules) delete m.autoGain;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([24, 25]);
+    expect(r.migrated).toEqual([24, 25, 26]);
     expect(ag(r.value.project)).toEqual([undefined, undefined]);
     expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
   });
@@ -326,12 +328,94 @@ describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the 
     m.source = "chromatic";
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([25]);
+    expect(r.migrated).toEqual([25, 26]);
     expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
     // A curve out of order is refused in words.
     const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
     bad.project.tracks[0].clips[0].effects[0].curves[0][1].at = 1_000;
     const no = parseProjectFile(JSON.stringify(bad));
     expect(no.ok ? "" : no.reason).toContain("A curve's points go from left to right.");
+  });
+});
+
+describe("format 27: the Compressor after the LUFS compressor and gate artifact (owner's notes, 2026-12-10)", () => {
+  it("makes a new Compressor the artifact's, keeps it through save and open, and an older one keeps its curve", async () => {
+    const { setCompLoom, setCurve, COMP_LOOM_DEFAULTS } = await import("./desk.ts");
+    let p = createProject(48_000);
+    const t = addTrack(p, "Vox");
+    p = t.ok ? t.project : p;
+    const tid = t.ok ? t.id! : "";
+    const c = addModule(p, tid, "comp");
+    p = c.ok ? c.project : p;
+    const cid = c.ok ? c.id! : "";
+    // The artifact's controls at its defaults; auto-gain on, as on every new Compressor.
+    expect(p.tracks[0]!.modules[0]).toEqual({ id: cid, kind: "comp", bypass: false, design: "loom", ...COMP_LOOM_DEFAULTS, autoGain: true });
+    expect(COMP_LOOM_DEFAULTS).toEqual({ threshold: -24, ratio: 3, knee: 8, kneeQ: 2, attackMs: 30, releaseMs: 250, lookaheadMs: 20, gate: { threshold: -50, range: 30, knee: 3, attackMs: 10, releaseMs: 300 }, windowMs: 200, detector: "loudness", mix: 1, makeupDb: 0 });
+    const q = setCompLoom(p, tid, cid, { threshold: -30, gate: { range: 60 }, detector: "rms", windowMs: 10 });
+    if (!q.ok) throw new Error(q.reason);
+    expect(q.project.tracks[0]!.modules[0]).toMatchObject({ threshold: -30, gate: { threshold: -50, range: 60, knee: 3 }, detector: "rms", windowMs: 10 });
+    const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
+    expect(back.ok && back.value.project).toEqual(q.project);
+    // It has no curve of points to draw.
+    const curve = setCurve(p, tid, cid, [{ in: -60, out: -60 }, { in: 0, out: -10 }]);
+    expect(curve.ok ? "" : curve.reason).toContain("threshold, ratio and knee");
+    // A curve compressor saved before format 27 opens as it was, and keeps its curve.
+    const older = { id: cid, kind: "comp", bypass: false, nodes: [{ in: -60, out: -60 }, { in: -20, out: -20 }, { in: 0, out: -10 }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary", autoGain: true };
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, p)));
+    old.project.format = 26;
+    old.project.tracks[0].modules[0] = older;
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([26]);
+    expect(r.value.project.tracks[0]!.modules[0]).toEqual(older);
+    const no = setCompLoom(r.value.project, tid, cid, { threshold: -30 });
+    expect(no.ok ? "" : no.reason).toContain("older curve");
+  });
+
+  it("refuses settings outside the artifact's ranges in words, and a new detector keeps the window in its range", async () => {
+    const { setCompLoom } = await import("./desk.ts");
+    let p = createProject(48_000);
+    const t = addTrack(p, "Vox");
+    p = t.ok ? t.project : p;
+    const tid = t.ok ? t.id! : "";
+    const c = addModule(p, tid, "comp");
+    p = c.ok ? c.project : p;
+    const cid = c.ok ? c.id! : "";
+    const why = (patch: Parameters<typeof setCompLoom>[3]) => {
+      const e = setCompLoom(p, tid, cid, patch);
+      return e.ok ? "" : e.reason;
+    };
+    expect(why({ threshold: -61 })).toBe("The threshold goes from −60 to 0.");
+    expect(why({ ratio: 21 })).toBe("The ratio goes from 1:1 to 20:1.");
+    expect(why({ lookaheadMs: 2.5 })).toBe("Lookahead goes from 0 to 100 ms, in whole milliseconds.");
+    expect(why({ gate: { releaseMs: 1 } })).toBe("The gate closes in 5 to 2000 ms.");
+    expect(why({ windowMs: 30 })).toBe("The measuring window goes from 50 to 400 ms, in whole milliseconds.");
+    expect(why({ mix: 1.2 })).toBe("Dry/wet goes from 0 to 100%.");
+    // The Master Compressor reads loudness only (docs/spec/gaps.md).
+    const { addMasterModule } = await import("./master.ts");
+    const mc = addMasterModule(p, "comp");
+    if (!mc.ok) throw new Error(mc.reason);
+    const master = setCompLoom(mc.project, "master", mc.id!, { detector: "rms" });
+    expect(master.ok ? "" : master.reason).toBe("The Master Compressor reads loudness only: RMS and peak are for channels and group buses.");
+    expect(setCompLoom(mc.project, "master", mc.id!, { threshold: -30 }).ok).toBe(true);
+    // Nor has it auto gain-match: its whole-song measure is of what comes before the master.
+    // A master Compressor that has it (switched on before) can still switch it off.
+    const { setModuleAutoGain, MASTER_AUTO_GAIN_WHY } = await import("./desk.ts");
+    const ag = setModuleAutoGain(mc.project, "master", mc.id!, true);
+    expect(ag.ok ? "" : ag.reason).toBe(MASTER_AUTO_GAIN_WHY);
+    const had = { ...mc.project, master: { ...mc.project.master!, modules: mc.project.master!.modules.map((m) => (m.id === mc.id ? { ...m, autoGain: true } : m)) } };
+    const off = setModuleAutoGain(had, "master", mc.id!, false);
+    expect(off.ok && off.project.master!.modules.find((m) => m.id === mc.id)).not.toHaveProperty("autoGain");
+    expect(setModuleAutoGain(p, tid, cid, false).ok).toBe(true);
+    // RMS and peak read from 1 ms; back on loudness, the window rounds to the artifact's 50 ms steps.
+    const rms = setCompLoom(p, tid, cid, { detector: "peak", windowMs: 5 });
+    if (!rms.ok) throw new Error(rms.reason);
+    const loud = setCompLoom(rms.project, tid, cid, { detector: "loudness" });
+    expect(loud.ok && loud.project.tracks[0]!.modules[0]).toMatchObject({ detector: "loudness", windowMs: 50 });
+    // A file with a setting out of range, or a design it does not know, is refused in words.
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, p));
+    const bad = parseProjectFile(text.replace('"ratio":3', '"ratio":30'));
+    expect(bad.ok ? "" : bad.reason).toContain("The ratio goes from 1:1 to 20:1.");
+    expect(parseProjectFile(text.replace('"design":"loom"', '"design":"tube"')).ok).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
 // ridden is what Hold D plays.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addFaderLane, addModule, addSource, addTrack, createProject, CURVE_MAX, CURVE_MIN, findStrip, placeClip, samples, setCurve, setEventDepth, setLanePoints, setRider, type Edit, type Project, type RiderModule } from "@md/project";
+import { addFaderLane, addModule, addSource, addTrack, createProject, findStrip, placeClip, samples, setCompLoom, setEventDepth, setLanePoints, setRider, type Edit, type Project, type RiderModule } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { analyseRide, rideKey, ridesOf } from "./ride.ts";
 import { ProjectGraph, rideNode } from "./project-graph.ts";
@@ -46,8 +46,8 @@ function setup(withComp: boolean) {
     const c = addModule(p, strip, "comp");
     p = ok(c);
     comp = c.ok ? c.id! : "";
-    // A hard curve: everything above −30 LUFS comes out at about −30.
-    p = ok(setCurve(p, strip, comp, [{ in: CURVE_MIN, out: CURVE_MIN }, { in: -30, out: -30 }, { in: CURVE_MAX, out: -28 }]));
+    // Hard: everything above −30 LUFS comes out at about −30.
+    p = ok(setCompLoom(p, strip, comp, { threshold: -30, ratio: 15, knee: 0 }));
   }
   const r = addModule(p, strip, "rider");
   p = ok(r);
@@ -68,7 +68,7 @@ describe("Smart-rider on the graph", () => {
     // The key follows the Compressor, not Intensity.
     const t = squashed.p.tracks[0]!;
     const k = rideKey(squashed.p, t, engine.version);
-    const edited = ok(setCurve(squashed.p, squashed.strip, squashed.comp, [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }]));
+    const edited = ok(setCompLoom(squashed.p, squashed.strip, squashed.comp, { ratio: 1 }));
     expect(rideKey(edited, edited.tracks[0]!, engine.version)).not.toBe(k);
     const louder = ok(setRider(squashed.p, squashed.strip, squashed.rider, { intensity: 1.5 }));
     expect(rideKey(louder, louder.tracks[0]!, engine.version)).toBe(k);

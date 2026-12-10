@@ -5,8 +5,8 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
-import type { MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
+import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
@@ -22,6 +22,9 @@ export type MixRequest =
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
   /** Run a strip's Smart-rider analysis on the signal at its slot (pp. 67–69). */
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  /** The Compressor window's lanes and figures: the artifact's render of what the compressor
+   *  hears at its settings (owner's LUFS compressor artifact, 2026-12-10). */
+  | { readonly type: "compview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly project: Project }
   /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
@@ -54,6 +57,7 @@ export type MixReply =
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
+  | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
@@ -363,7 +367,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -392,12 +396,13 @@ function clearCaches(e: Engine): void {
   bins.clear();
   rideEvents.clear();
   solves.clear();
+  compInput = null;
   autoGainsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "binaural" | "sendcomp" | "master" | "autogain" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "binaural" | "sendcomp" | "master" | "autogain" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -414,6 +419,7 @@ function drain(): void {
   }
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
+  else if (m.type === "compview") runCompView(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
   else if (m.type === "sendcomp") runSendComp(engine, m);
   else if (m.type === "autogain") runAutoGain(engine, m);
@@ -475,6 +481,31 @@ function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: got.events } satisfies MixReply);
   } catch (err) {
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+/** The last compressor input rendered (one at a time: it is a whole channel), with its
+ *  measures per detector. */
+let compInput: { readonly key: string; readonly input: CompInput; readonly energy: Map<string, LoomEnergy> } | null = null;
+
+function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const s = t ? compSlot(t, m.module) : null;
+    const key = t ? compInputKey(m.project, t, m.module, e.version) : null;
+    if (!t || !s || key === null) throw new Error("That compressor is no longer on a channel.");
+    if (compInput?.key !== key) {
+      compInput = null;
+      const input = renderCompInput(e, m.project, t, m.module, sources);
+      if (!input) throw new Error("The channel has no audio to measure yet.");
+      compInput = { key, input, energy: new Map() };
+    }
+    const view = compView(e, compInput.input, m.project.rate, s.m, compInput.energy);
+    const bufs = [view.level, view.levelOut, view.gain, view.inLo, view.inHi, view.outLo, view.outHi].map((x) => x.buffer as ArrayBuffer);
+    self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: compInput.input.from, view } satisfies MixReply, bufs);
+  } catch (err) {
+    self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: 0, view: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 

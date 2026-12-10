@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
+import { compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum, type CompView, type CompAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1306,6 +1306,57 @@ export class Session {
     };
   };
 
+  /** The Compressor window's lanes and figures (owner's LUFS compressor artifact, 2026-12-10):
+   *  the artifact's render of what the compressor hears, made in the worker for the settings
+   *  shown (a drag's included). The last one stays on screen while the next is made. */
+  #compViews = new Map<string, { readonly key: string; readonly from: number; readonly view: import("@md/engine-wasm").LoomView }>();
+  #compAsked = new Map<string, string>();
+  #compFailed = new Map<string, { readonly key: string; readonly message: string }>();
+
+  compView = (stripId: string, m: CompLoomModule): CompView => {
+    const p = this.project;
+    const rate = p.rate;
+    const t = p.tracks.find((x) => x.id === stripId);
+    const empty = (message: string): CompView => ({ state: "empty", message, view: null, from: 0, rate });
+    if (!t) return empty(stripId === MASTER_ID ? "On the master the lanes are not drawn yet; the transfer curve and every control work." : "On a group bus the lanes are not drawn yet; the transfer curve and every control work.");
+    if (t.clips.length === 0 && t.takes.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
+    const inKey = compInputKey(p, t, m.id, this.engine.version);
+    if (inKey === null) return empty("That compressor is no longer on this channel.");
+    const key = `${inKey}|${compSettingsKey(m)}`;
+    const have = this.#compViews.get(m.id);
+    const failed = this.#compFailed.get(m.id);
+    if (failed?.key === key) return { state: "empty", message: `The loudness could not be measured: ${failed.message}`, view: have?.view ?? null, from: have?.from ?? 0, rate };
+    if (have?.key !== key && !this.#compAsked.has(m.id) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+      this.#compAsked.set(m.id, key);
+      // The worker reads the settings shown, a drag's included.
+      const q = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? { ...x, modules: x.modules.map((y) => (y.id === m.id ? m : y)) } : x)) };
+      this.#worker.postMessage({ type: "compview", id: ++this.#job, strip: stripId, module: m.id, key, project: q } satisfies MixRequest);
+    }
+    return { state: have?.key === key ? "ready" : "measuring", message: null, view: have?.view ?? null, from: have?.from ?? 0, rate };
+  };
+
+  #onCompView(m: Extract<MixReply, { type: "compview" }>): void {
+    if (this.#compAsked.get(m.module) === m.key) this.#compAsked.delete(m.module);
+    if (m.view) {
+      this.#compViews.set(m.module, { key: m.key, from: m.from, view: m.view });
+      this.#compFailed.delete(m.module);
+    } else this.#compFailed.set(m.module, { key: m.key, message: m.message ?? "the render failed" });
+    this.#changed();
+  }
+
+  /** What the Compressor's window plays: the channel with that compressor bypassed (Original, or
+   *  B held), or only what it changes (D held: the original minus the processed sound). View
+   *  state, never an undo step. */
+  compAudition: CompAudition | undefined = undefined;
+  /** The chains the original side of the Compressor's difference runs through while D is held. */
+  #compChains: LiveChains | null = null;
+  onCompAudition = (strip: string, module: string, mode: CompAudition["mode"] | null): void => {
+    const next = mode ? { strip, module, mode } : undefined;
+    if (next?.strip === this.compAudition?.strip && next?.module === this.compAudition?.module && next?.mode === this.compAudition?.mode) return;
+    this.compAudition = next;
+    this.#changed();
+  };
+
   /** A channel's long-term spectrum as its clips play, before its modules: the grey behind the
    *  EQ's curve (the Graph EQ demo). Display only; kept until the channel's clips change. */
   #eqSpectra = new Map<string, { key: string; v: EqSpectrum }>();
@@ -1822,6 +1873,7 @@ export class Session {
     if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
+    if (m.type === "compview") return this.#onCompView(m);
     if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "sendcomp") return this.#onSendComp(m);
     if (m.type === "autogain") return this.#onAutoGain(m);
@@ -1883,6 +1935,9 @@ export class Session {
     // Closing the Noise editor's window ends its audition.
     const a = this.noiseAudition;
     if (a && !next.some((w) => w.strip === a.host && w.key === a.module)) this.noiseAudition = undefined;
+    // And closing a Compressor's window its Original.
+    const ca = this.compAudition;
+    if (ca && !next.some((w) => w.strip === ca.strip && w.key === ca.module)) this.compAudition = undefined;
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -1919,6 +1974,9 @@ export class Session {
     if (this.project !== this.#watched) {
       this.#watched = this.project;
       this.#scheduleAutosave();
+      // A live module's edit (a Compressor added or changed) marks nothing to render, but
+      // auto-gain's whole-song measure follows it, so the window's number is the measured gain.
+      if (!marked.length && autoGainKey(this.project, this.engine.version) !== this.#autoGainAsked) this.#scheduleRenders();
     }
     this.version++;
     for (const fn of this.#listeners) fn();
@@ -2525,9 +2583,55 @@ export class Session {
       dryFor = [heard, a];
       return dryProject;
     };
+    // The Compressor window's Original: the same project with that compressor bypassed, made
+    // once per change so the chains are not pushed again every block.
+    let origFor: [Project, CompAudition] | null = null;
+    let origProject: Project | null = null;
+    const original = (p: Project, a: CompAudition): Project => {
+      if (origFor && origFor[0] === p && origFor[1] === a && origProject) return origProject;
+      const r = setModuleBypass(p, a.strip, a.module, true);
+      origProject = r.ok ? r.project : p;
+      origFor = [p, a];
+      return origProject;
+    };
+    // Its difference (D held) runs the original through chains of its own, so the two sides never
+    // share filter, envelope or delay state.
+    this.#compChains?.dispose();
+    this.#compChains = null;
+    let compSeen: ReadonlyMap<string, AutoGainValue> | null = null;
     const source = (at: number, n: number): Float32Array => {
       const peaks = new Map<string, [number, number]>();
-      const heard = mix ?? this.heard;
+      const ca = mix ? undefined : this.compAudition;
+      if (ca?.mode === "removed") {
+        const heard = mix ?? this.heard;
+        if (!this.#compChains) {
+          // Both sides start from silence at the same sample and use the measured auto-gains as
+          // they are, so the difference holds only what the compressor changes.
+          this.#compChains = new LiveChains(this.engine, this.project.rate);
+          compSeen = null;
+          chains.reset();
+        }
+        agSync(true, heard);
+        if (compSeen !== this.#autoGains) {
+          compSeen = this.#autoGains;
+          this.#compChains.useAutoGains(compSeen, heard, { fixedOnly: true });
+        }
+        const opts = { auxes: this.auxAudio, rides: this.ridesFor(heard), binaural: this.binsFor(heard), compensation: this.compFor(heard) };
+        const proc = renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, ...opts });
+        const orig = renderMix(this.engine, original(heard, ca), this.audio, from + at, n, { chains: this.#compChains, ...opts });
+        this.#meterQueue.push({ at: from + at, peaks });
+        const out = new Float32Array(n * 2);
+        for (let i = 0; i < n; i++) {
+          out[i * 2] = orig.l[i]! - proc.l[i]!;
+          out[i * 2 + 1] = orig.r[i]! - proc.r[i]!;
+        }
+        return out;
+      }
+      if (this.#compChains) {
+        this.#compChains.dispose();
+        this.#compChains = null;
+      }
+      const heard = ca ? original(mix ?? this.heard, ca) : (mix ?? this.heard);
       const a = mix ? undefined : this.noiseAudition;
       // Smart-rider's rides; hold B in its window to hear the channel without its ride, hold D to
       // hear only what the ride removed (dry minus ridden, p. 69).

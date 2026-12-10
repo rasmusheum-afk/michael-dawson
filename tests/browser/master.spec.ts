@@ -60,9 +60,23 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await master.getByRole("button", { name: /^Master Compressor/ }).click();
   const win = page.getByRole("dialog", { name: /^Compressor/ });
   await expect(win).toBeVisible();
-  const release = win.getByRole("spinbutton", { name: /Release/ });
-  await release.fill("300");
-  await release.press("Enter");
+  // The master has no lanes yet: the window says so, and its controls work as on a channel.
+  await expect(win.getByTestId("comp-status")).not.toBeEmpty();
+  // No hint promises lane keys or X, B and D here; X changes nothing on the master.
+  await expect(win.getByTestId("comp-hint")).toHaveCount(0);
+  await expect(win).toBeFocused();
+  await page.keyboard.press("x");
+  await expect(win.getByRole("radio", { name: "Original" })).toHaveAttribute("aria-checked", "false");
+  // Auto gain-match rests on the master, and says why when pressed.
+  const auto = win.getByTestId("auto-gain");
+  await expect(auto).not.toBeChecked();
+  await expect(auto).toHaveAttribute("aria-disabled", "true");
+  await auto.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("status")).toHaveText("On the master, auto gain-match has no whole-song measure yet: Manual makeup sets the Compressor's output level.");
+  await expect(auto).not.toBeChecked();
+  await win.getByRole("slider", { name: "Release", exact: true }).focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
   await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; releaseMs?: number }[] } } } }).mdSession.project.master?.modules[0]?.releaseMs)).toBe(300);
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
   await expect(win).toBeVisible();

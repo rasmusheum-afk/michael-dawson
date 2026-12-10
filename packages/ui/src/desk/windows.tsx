@@ -3,7 +3,7 @@
 // Esc closes it. Bodies: Utility (gain), Pan+ (format tabs, pan and the binaural scene), the EQ graph
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { besideStrip, frameFor, useMovable } from "./movable.ts";
+import { barBottom, besideStrip, frameFor, useMovable } from "./movable.ts";
 import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
@@ -11,7 +11,7 @@ import {
   MASTER_ID, PRESET_KINDS, type Module,
   removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setModuleAutoGain, setPan, setUtility, isRendered,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
-  type BandKind, type CompModule, type CurveNode, type EqBand, type EqModule, type Project, type Track,
+  type BandKind, type CompCurve, type CurveNode, type EqBand, type EqModule, type Project, type Track,
 } from "@md/project";
 import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
@@ -27,6 +27,7 @@ import { DitherBody, TapeBody } from "./ToolBodies.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { EqBody } from "./EqBody.tsx";
 import { ReverbBody } from "./ReverbBody.tsx";
+import { LoomCompBody } from "./LoomCompBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
 import { bandDb, dbAt, fmtDb, posOf } from "./taper.ts";
@@ -61,12 +62,15 @@ export function ModuleWindow(p: WinProps) {
   const box = useRef<HTMLDivElement>(null);
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
-  const big = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
+  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
+  // The Compressor (laid out as the owner's LUFS compressor and gate artifact) is as large, but
+  // opens beside its strip, as the module windows do, so the strip stays in reach.
+  const big = centred || (m?.kind === "comp" && m.design === "loom");
   // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
   const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
   const [frame] = useState(() => {
-    const f = frameFor(big ? "big" : small ? "small" : "module");
-    return big || p.host ? f : besideStrip(t.id, f);
+    const f = frameFor(centred ? "big" : big ? "large" : small ? "small" : "module");
+    return centred || p.host ? f : besideStrip(t.id, f);
   });
   const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
   const pos = mv.pos;
@@ -87,6 +91,24 @@ export function ModuleWindow(p: WinProps) {
     const grew = () => requestAnimationFrame(fit);
     el.addEventListener("toggle", grew, true);
     return () => el.removeEventListener("toggle", grew, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A large window follows a smaller browser back into the page; the Compressor's stays below the
+  // top bar, which can grow a row, so the status line (where a refusal is said) stays in view.
+  useEffect(() => {
+    if (!big) return;
+    const follow = () => {
+      const el = box.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const top = centred ? 8 : barBottom() + 6;
+      mv.setPos((q) => {
+        const x = Math.max(8, Math.min(q.x, window.innerWidth - 8 - r.width));
+        const y = Math.max(top, Math.min(q.y, window.innerHeight - 8 - r.height));
+        return x === q.x && y === q.y ? q : { x, y };
+      });
+    };
+    window.addEventListener("resize", follow);
+    return () => window.removeEventListener("resize", follow);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!name) return null;
   const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
@@ -147,9 +169,9 @@ export function ModuleWindow(p: WinProps) {
     <div
       ref={box}
       className={`md-win md-lv md-glass md-mwin${big ? " md-big" : ""}${off ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ...(big ? { width: frame.w, height: frame.h ?? undefined } : { minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` }), ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
+      style={{ left: pos.x, top: pos.y, ...(big ? { width: frame.w, height: frame.h ?? undefined, maxWidth: "calc(100vw - 16px)", maxHeight: centred ? "calc(100vh - 16px)" : `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` } : { minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` }), ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
       role="dialog"
-      aria-label={p.host ? `${name}, ${p.host} ${t.name}` : `${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
+      aria-label={p.host ? `${name}, ${p.host} ${t.name}` : t.id === MASTER_ID ? `${name}, the master` : (p.project.groups ?? []).some((g) => g.id === t.id) ? `${name}, group bus ${p.label} ${t.name}` : `${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
       tabIndex={-1}
       onKeyDownCapture={mv.moveKey}
       onKeyDown={key}
@@ -186,7 +208,8 @@ export function ModuleWindow(p: WinProps) {
         {p.win.key === "utility" && <UtilityBody {...p} />}
         {p.win.key === "pan" && <PanPlusBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
-        {m?.kind === "comp" && <CompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
+        {m?.kind === "comp" && m.design !== "loom" && <CompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
+        {m?.kind === "comp" && m.design === "loom" && <LoomCompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
@@ -362,7 +385,7 @@ function ratio(a: CurveNode, b: CurveNode): string {
 /** Auto-gain for a Desk EQ or Compressor (owner's notes, 2026-12-10): the module's output held as
  *  loud as its input, in momentary loudness, so a change is heard as a change of sound and never
  *  only as a change of level. On a clip or a set the FX card's own Auto-gain covers it. */
-export function AutoGainControl(p: WinProps & { m: EqModule | CompModule; index: number }) {
+export function AutoGainControl(p: WinProps & { m: EqModule | CompCurve; index: number }) {
   if (p.host) return null;
   const on = p.m.autoGain === true;
   const db = on ? (p.autoGainDb?.(p.track.id, p.index) ?? 0) : 0;
@@ -378,7 +401,7 @@ export function AutoGainControl(p: WinProps & { m: EqModule | CompModule; index:
   );
 }
 
-function CompBody(p: WinProps & { m: CompModule; index: number }) {
+function CompBody(p: WinProps & { m: CompCurve; index: number }) {
   const t = p.track;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [sel, setSel] = useState<number | null>(null);
@@ -562,7 +585,7 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
     <div className="md-comp">
       <div>
         <label className="md-axis">Input:{" "}
-          <select value={p.m.measure} aria-label="What the input axis measures" onChange={(e) => p.onEdit(`Compressor measure · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { measure: e.target.value as CompModule["measure"] }))}>
+          <select value={p.m.measure} aria-label="What the input axis measures" onChange={(e) => p.onEdit(`Compressor measure · ${t.name}`, (q) => setCompTiming(q, t.id, p.m.id, { measure: e.target.value as CompCurve["measure"] }))}>
             <optgroup label="Loudness (LUFS)">{COMP_MEASURES.filter((x) => !x.includes("-") || x === "short-term").map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>
             <optgroup label="RMS (dBFS)">{COMP_MEASURES.filter((x) => x.startsWith("rms")).map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>
             <optgroup label="Peak (dBFS)">{COMP_MEASURES.filter((x) => x.startsWith("peak")).map((x) => <option key={x} value={x}>{measureName(x)}</option>)}</optgroup>

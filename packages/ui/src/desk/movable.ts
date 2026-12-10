@@ -21,20 +21,26 @@ const vh = () => (typeof window === "undefined" ? 900 : window.innerHeight);
 
 /** The bottom of the top bar: windows open below it, so its buttons and the status line stay in
  *  view (the status line is where a refusal is said). */
-function barBottom(): number {
+export function barBottom(): number {
   const bar = typeof document === "undefined" ? null : document.querySelector(".md-topbar");
   return bar ? Math.round(bar.getBoundingClientRect().bottom) : 48;
 }
 
-/** Where a window opens and how big it is: `big` for the EQ and the Noise editor, `wide` for the
- *  Library, `small` for a window with one or two controls (Utility, Send, Tape, Dither),
- *  otherwise a large module window or History. Centred, below the top bar. The EQ and the Noise
- *  editor keep at least 75 % of the screen's area even on a short screen, covering the top bar's
- *  lower row only when they must. */
-export function frameFor(kind: "big" | "wide" | "module" | "history" | "small"): Frame {
+/** Where a window opens and how big it is: `big` for the EQ and the Noise editor, `large` for the
+ *  Compressor (as wide, and as tall as fits below the top bar), `wide` for the Library, `small`
+ *  for a window with one or two controls (Utility, Send, Tape, Dither), otherwise a large module
+ *  window or History. Centred, below the top bar. The EQ and the Noise editor keep at least 75 %
+ *  of the screen's area even on a short screen, covering the top bar's lower row only when they
+ *  must; the Compressor never covers it, so the status line stays in view. */
+export function frameFor(kind: "big" | "large" | "wide" | "module" | "history" | "small"): Frame {
   const W = vw();
   const H = vh();
   const top = barBottom() + 6;
+  if (kind === "large") {
+    const w = Math.round(W * BIG_SHARE);
+    const h = Math.round(Math.max(240, Math.min(H * BIG_SHARE, H - top - 8)));
+    return { x: Math.round((W - w) / 2), y: top, w, h };
+  }
   if (kind === "big" || kind === "wide") {
     const w = Math.round(W * BIG_SHARE);
     const room = H - top - 8;

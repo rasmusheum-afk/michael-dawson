@@ -18,3 +18,4 @@ export * from "./normalize.ts";
 export * from "./master.ts";
 export * from "./reverb.ts";
 export * from "./scope.ts";
+export * from "./compview.ts";

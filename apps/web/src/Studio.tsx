@@ -116,10 +116,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        // A tick box takes no typing, so ⌘Z and the other ⌘ commands still reach the project from
-        // it, and so do the keys that work everywhere: Y History, I the Library, H the Guide, @ the
-        // rooms, and the holds A, B, D and X.
-        const box = target.tagName === "INPUT" && ["checkbox", "radio"].includes((target as HTMLInputElement).type);
+        // A tick box or a slider takes no typing, so ⌘Z and the other ⌘ commands still reach the
+        // project from it, and so do the keys that work everywhere: Y History, I the Library, H
+        // the Guide, @ the rooms, and the holds A, B, D and X. A slider keeps its arrows.
+        const box = target.tagName === "INPUT" && ["checkbox", "radio", "range"].includes((target as HTMLInputElement).type);
         const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHI]$/.test(e.code) || e.key === "@");
         if (!(box && (e.metaKey || e.ctrlKey || everywhere))) {
           if (e.key === "Escape") target.blur();
@@ -515,6 +515,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
             presets={s.presets}
             riderView={s.riderView}
+            compView={s.compView}
+            {...(s.compAudition ? { compAudition: s.compAudition } : {})}
+            onCompAudition={s.onCompAudition}
+            onTogglePlay={() => void s.togglePlay()}
             eqSpectrum={s.eqSpectrum}
             panView={s.panView}
             sendCompView={s.sendCompView}

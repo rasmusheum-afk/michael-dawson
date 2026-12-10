@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addAux, addModule, addSource, addTrack, createProject, placeClip, setCurve, setSend, type Edit, type Project } from "@md/project";
+import { addAux, addModule, addSource, addTrack, createProject, placeClip, setCompLoom, setSend, type Edit, type Project } from "@md/project";
 import { exportEnd, interleave, renderAllAuxes, renderRange } from "./export.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 
@@ -25,7 +25,7 @@ function session() {
   p = ok(placeClip(p, id(t), id(s), 0));
   const c = addModule(p, id(t), "comp");
   p = ok(c);
-  p = ok(setCurve(p, id(t), id(c), [{ in: -60, out: -60 }, { in: -30, out: -30 }, { in: 0, out: -20 }]));
+  p = ok(setCompLoom(p, id(t), id(c), { threshold: -30, ratio: 3, knee: 0 }));
   const a = addAux(p);
   p = ok(a);
   p = ok(addModule(p, id(a), "reverb"));

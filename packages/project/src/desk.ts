@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
@@ -291,7 +291,8 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
   if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
-  return { id, kind, bypass: false, nodes: [{ in: CURVE_MIN, out: CURVE_MIN }, { in: CURVE_MAX, out: CURVE_MAX }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" } satisfies CompModule;
+  // A new Compressor is the LUFS compressor and gate (owner's artifact, 2026-12-10).
+  return { id, kind, bypass: false, design: "loom", ...COMP_LOOM_DEFAULTS } satisfies CompLoomModule;
 }
 
 /** Bloom's defaults (p. 58's dials and the Bloom demo). */
@@ -781,10 +782,16 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   return done(bump(replaceStrip(q, { ...track, modules })), id);
 }
 
-/** Switch a Desk EQ's or Compressor's auto-gain on or off (owner's notes, 2026-12-10). */
+/** What switching auto-gain on at the master says: its whole-song measure is of the channels,
+ *  group buses and auxes, which the master comes after. */
+export const MASTER_AUTO_GAIN_WHY = "On the master, auto gain-match has no whole-song measure yet: Manual makeup sets the Compressor's output level.";
+
+/** Switch a Desk EQ's or Compressor's auto-gain on or off (owner's notes, 2026-12-10). The
+ *  master's modules can only switch it off. */
 export function setModuleAutoGain(p: Project, trackId: string, moduleId: string, on: boolean): Edit {
   return withModule(p, trackId, moduleId, (m) => {
     if (m.kind !== "eq" && m.kind !== "comp") return m;
+    if (on && trackId === MASTER_HOST && m.autoGain !== true) return MASTER_AUTO_GAIN_WHY;
     if ((m.autoGain === true) === on) return m;
     const { autoGain: _a, ...rest } = m;
     return on ? { ...rest, autoGain: true } : rest;
@@ -857,14 +864,73 @@ export function setCurve(p: Project, trackId: string, moduleId: string, nodes: r
     if (i > 0 && n.in <= nodes[i - 1]!.in) return refuse("Points cannot pass their neighbours.");
     if (i > 0 && n.out < nodes[i - 1]!.out) return refuse("The curve must keep rising, so louder input never comes out quieter.");
   }
-  return withModule(p, trackId, moduleId, (m) => (m.kind === "comp" ? { ...m, nodes } : "That module is not a compressor."));
+  return withModule(p, trackId, moduleId, (m) => (m.kind !== "comp" ? "That module is not a compressor." : m.design === "loom" ? "This compressor has no curve of points: its threshold, ratio and knee shape it." : { ...m, nodes }));
 }
 
-export function setCompTiming(p: Project, trackId: string, moduleId: string, patch: Partial<Pick<CompModule, "attackMs" | "releaseMs" | "outDb" | "measure">>): Edit {
+export function setCompTiming(p: Project, trackId: string, moduleId: string, patch: Partial<Pick<CompCurve, "attackMs" | "releaseMs" | "outDb" | "measure">>): Edit {
   if (patch.attackMs !== undefined && !(patch.attackMs >= 0 && patch.attackMs <= 500)) return refuse("Attack goes from 0 to 500 ms.");
   if (patch.releaseMs !== undefined && !(patch.releaseMs >= 1 && patch.releaseMs <= 5000)) return refuse("Release goes from 1 to 5000 ms.");
   if (patch.outDb !== undefined && !(Math.abs(patch.outDb) <= 24)) return refuse("Output gain goes from −24 to +24 dB.");
-  return withModule(p, trackId, moduleId, (m) => (m.kind === "comp" ? { ...m, ...patch } : "That module is not a compressor."));
+  return withModule(p, trackId, moduleId, (m) => (m.kind !== "comp" ? "That module is not a compressor." : m.design === "loom" ? "That setting belongs to the older curve compressor." : { ...m, ...patch }));
+}
+
+/** The LUFS compressor and gate's settings (owner's artifact, 2026-12-10). */
+export type CompLoomSettings = Omit<CompLoomModule, "id" | "kind" | "bypass" | "design" | "autoGain">;
+
+/** The artifact's defaults. */
+export const COMP_LOOM_DEFAULTS: CompLoomSettings = {
+  threshold: -24, ratio: 3, knee: 8, kneeQ: 2, attackMs: 30, releaseMs: 250, lookaheadMs: 20,
+  gate: { threshold: -50, range: 30, knee: 3, attackMs: 10, releaseMs: 300 },
+  windowMs: 200, detector: "loudness", mix: 1, makeupDb: 0,
+};
+
+/** The lowest measuring window for a detector: the artifact's 50 ms for loudness, 1 ms for RMS
+ *  and peak (owner's notes, 2026-12-09). */
+export function compWindowMin(detector: CompLoomModule["detector"]): number {
+  return detector === "loudness" ? 50 : 1;
+}
+
+/** Why the LUFS compressor's settings cannot be kept, or null (the artifact's ranges). */
+export function checkCompLoom(m: CompLoomSettings): string | null {
+  const within = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!within(m.threshold, -60, 0)) return "The threshold goes from −60 to 0.";
+  if (!within(m.ratio, 1, 20)) return "The ratio goes from 1:1 to 20:1.";
+  if (!within(m.knee, 0, 24)) return "The knee goes from 0 to 24 LU.";
+  if (!within(m.kneeQ, 1, 4)) return "Knee Q goes from 1 to 4.";
+  if (!within(m.attackMs, 0, 300)) return "Attack goes from 0 to 300 ms.";
+  if (!within(m.releaseMs, 5, 1500)) return "Release goes from 5 to 1500 ms.";
+  if (!(Number.isInteger(m.lookaheadMs) && within(m.lookaheadMs, 0, 100))) return "Lookahead goes from 0 to 100 ms, in whole milliseconds.";
+  if (!within(m.gate.threshold, -80, -20)) return "The gate's threshold goes from −80 to −20.";
+  if (!within(m.gate.range, 0, 80)) return "The gate's range goes from 0 to 80 dB.";
+  if (!within(m.gate.knee, 0, 12)) return "The gate's knee goes from 0 to 12 LU.";
+  if (!within(m.gate.attackMs, 0, 200)) return "The gate opens in 0 to 200 ms.";
+  if (!within(m.gate.releaseMs, 5, 2000)) return "The gate closes in 5 to 2000 ms.";
+  if (!["loudness", "rms", "peak"].includes(m.detector)) return "The compressor reads loudness, RMS or peak.";
+  const lo = compWindowMin(m.detector);
+  if (!(Number.isInteger(m.windowMs) && within(m.windowMs, lo, 400))) return `The measuring window goes from ${lo} to 400 ms, in whole milliseconds.`;
+  if (!within(m.mix, 0, 1)) return "Dry/wet goes from 0 to 100%.";
+  if (!within(m.makeupDb, -12, 18)) return "Manual makeup goes from −12 to +18 dB.";
+  return null;
+}
+
+/** Some of the LUFS compressor and gate's settings, the gate's among them. */
+export type CompLoomPatch = Partial<Omit<CompLoomSettings, "gate">> & { readonly gate?: Partial<CompGate> };
+
+/** Change the LUFS compressor and gate's settings: one step. A new detector keeps the measuring
+ *  window where its range allows (loudness rounds it to the artifact's 50 ms steps). The Master
+ *  Compressor reads loudness only. */
+export function setCompLoom(p: Project, hostId: string, moduleId: string, patch: CompLoomPatch): Edit {
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "comp") return "That module is not a compressor.";
+    if (m.design !== "loom") return "This compressor is the older curve, from before format 27.";
+    if (hostId === MASTER_HOST && patch.detector !== undefined && patch.detector !== "loudness") return "The Master Compressor reads loudness only: RMS and peak are for channels and group buses.";
+    let next: CompLoomModule = { ...m, ...patch, gate: { ...m.gate, ...patch.gate } };
+    if (patch.detector !== undefined && patch.detector !== m.detector && patch.windowMs === undefined) {
+      const w = next.detector === "loudness" ? Math.min(400, Math.max(50, Math.round(next.windowMs / 50) * 50)) : next.windowMs;
+      next = { ...next, windowMs: w };
+    }
+    return checkCompLoom(next) ?? next;
+  });
 }
 
 export function setReverb(p: Project, trackId: string, moduleId: string, patch: Partial<Pick<ReverbModule, "decayS" | "density" | "predelayMs" | "mix">>): Edit {
@@ -933,19 +999,20 @@ export function setReverbQuad(p: Project, trackId: string, moduleId: string, qua
 
 /** The window length of the compressor's detector: loudness over 400 ms or 3 s (BS.1770), RMS
  *  or peak over the window its name gives. */
-export function measureWindowMs(m: Pick<CompModule, "measure">): number {
+export function measureWindowMs(m: Pick<CompCurve, "measure">): number {
   if (m.measure === "momentary") return 400;
   if (m.measure === "short-term") return 3_000;
   return Number(m.measure.slice(m.measure.indexOf("-") + 1));
 }
 
 /** What the compressor's detector reads: loudness (LUFS), RMS or peak (dBFS). */
-export function measureDetector(m: Pick<CompModule, "measure">): "loudness" | "rms" | "peak" {
+export function measureDetector(m: Pick<CompCurve, "measure">): "loudness" | "rms" | "peak" {
   return m.measure.startsWith("rms") ? "rms" : m.measure.startsWith("peak") ? "peak" : "loudness";
 }
 
 /** The detector's unit, for the curve's axes. */
-export function compUnit(m: Pick<CompModule, "measure">): "LUFS" | "dBFS" {
+export function compUnit(m: CompModule): "LUFS" | "dBFS" {
+  if (m.design === "loom") return m.detector === "loudness" ? "LUFS" : "dBFS";
   return measureDetector(m) === "loudness" ? "LUFS" : "dBFS";
 }
 

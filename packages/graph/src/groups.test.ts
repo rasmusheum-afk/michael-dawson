@@ -2,7 +2,7 @@
 // to it, runs its own chain and fader, and goes on to the master.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addGroup, addModule, addSource, addTrack, createProject, dbToGain, parseProject, placeClip, removeChannel, setFaderDb, setFormat, setOutput, type Edit, type LanePoint, type Project } from "@md/project";
+import { addGroup, addModule, addSource, addTrack, createProject, dbToGain, parseProject, placeClip, removeChannel, setCompLoom, setFaderDb, setFormat, setModuleAutoGain, setOutput, type Edit, type LanePoint, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { LiveChains } from "./chains.ts";
 
@@ -92,6 +92,31 @@ describe("group buses", () => {
     expect(addModule(q, gid, "reverb").ok).toBe(false);
     // Saturation is late by its oversampling, which a group does not make up yet.
     expect(addModule(q, gid, "sat").ok).toBe(false);
+  });
+
+  it("a group runs the Compressor on time, without its lookahead: fully dry, the group is its sum bit for bit", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    const routed = ok(setOutput(ok(g), ids[0]!, gid));
+    const c = addModule(routed, gid, "comp");
+    const cid = c.ok ? c.id! : "";
+    const dry = ok(setCompLoom(ok(c), gid, cid, { mix: 0 }));
+    const chains = new LiveChains(engine, RATE);
+    try {
+      const out = renderMix(engine, dry, sources, 0, N, { chains });
+      expect(chains.latency(gid)).toBe(0);
+      const plain = renderMix(engine, routed, sources, 0, N);
+      expect(engine.hash(out.l)).toBe(engine.hash(plain.l));
+      expect(engine.hash(out.r)).toBe(engine.hash(plain.r));
+    } finally {
+      chains.dispose();
+    }
+    // Wet, it turns the group down (auto-gain off, so the turn-down is heard).
+    const wet = renderMix(engine, ok(setModuleAutoGain(ok(setCompLoom(dry, gid, cid, { mix: 1, threshold: -40, ratio: 4, knee: 0 })), gid, cid, false)), sources, 0, N);
+    const plain = renderMix(engine, routed, sources, 0, N);
+    const peak = (x: Float32Array) => x.subarray(N / 2).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(20 * Math.log10(peak(wet.l) / peak(plain.l))).toBeLessThan(-3);
   });
 
   it("a muted group's chain keeps running, so unmuting it mid-play sounds as if it never was muted", () => {

@@ -415,6 +415,9 @@
 .md-mwin { display: flex; flex-direction: column; }
 .md-mwin > header { flex: none; }
 .md-mwin > .md-wbody { flex: 1 1 auto; min-height: 0; max-height: none; }
+/* A large window's size and its limits (100vw less 16 px) include its border, so it keeps its 8 px
+   from every edge. */
+.md-win.md-big { box-sizing: border-box; }
 .md-big > .md-wbody { display: flex; flex-direction: column; gap: 8px; }
 .md-big .md-eqbody, .md-big .md-noise { flex: 1 1 auto; min-height: 0; max-height: none; overflow: visible; display: flex; flex-direction: column; }
 .md-fill { position: relative; flex: 1 1 0; min-height: 200px; min-width: 0; }
@@ -462,3 +465,54 @@
 .md-pitch-pop .md-menu-head { flex: 1 0 100%; text-transform: none; letter-spacing: 0; font: 600 11px var(--md-sans); }
 .md-pitch-pop button { border: 1px solid var(--md-line); padding: 4px 9px; }
 .md-pitch-hint { margin: 0; }
+
+/* The Compressor after the owner's LUFS compressor and gate artifact: lanes, transport and
+   figures on the left, the transfer curve and the controls on the right. */
+.md-big .md-loom { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 30%, 340px); gap: 16px; }
+/* The left column scrolls rather than let the figures slide under the preset row on a short screen. */
+.md-loom-main { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; overflow-y: auto; }
+.md-loom-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--md-text-2); }
+.md-loom-legend { display: flex; gap: 14px; flex: none; }
+.md-loom-cvw { position: relative; flex: 1 1 auto; min-height: 200px; border-radius: 12px; overflow: hidden; }
+.md-loom-cvw canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: crosshair; }
+.md-loom-cvw canvas[role="img"] { cursor: default; }
+.md-loom-ph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--md-text); box-shadow: 0 0 10px var(--md-text); display: none; pointer-events: none; }
+.md-loom-tr { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.md-loom-ab { display: inline-flex; border: 1px solid var(--md-line); border-radius: 999px; padding: 2px; }
+.md-loom-ab button { border: 0; background: none; color: var(--md-text); padding: 4px 14px; border-radius: 999px; font: inherit; cursor: pointer; }
+.md-loom-ab button[aria-checked="true"] { background: var(--md-text); color: var(--md-bg); }
+.md-loom-ab button:disabled { opacity: 0.45; cursor: not-allowed; }
+.md-loom-ab button:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-loom-time { margin-left: auto; font: 12px var(--md-mono); color: var(--md-text-2); font-variant-numeric: tabular-nums; }
+.md-loom-hint { flex: 1 0 100%; margin: 0; font-size: 12px; color: var(--md-text-3); }
+/* The figures wrap onto a second row on a narrow window rather than cutting their values short. */
+.md-loom-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 12px; padding: 10px 0 2px; border-top: 1px solid var(--md-line); }
+.md-loom-t { display: flex; flex-direction: column; border-left: 3px solid var(--md-line); padding-left: 10px; min-width: 0; }
+.md-loom-t span { color: var(--md-text-2); font-size: 12px; }
+.md-loom-t b { font: 500 19px/1.25 var(--md-serif); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-loom-t i { font-style: normal; font-size: 12px; color: var(--md-teal); overflow-wrap: anywhere; }
+.md-loom-side { overflow-y: auto; min-height: 0; padding: 0 6px 6px 0; }
+.md-loom-tf { display: block; width: 100%; aspect-ratio: 1; border-radius: 12px; background: color-mix(in srgb, var(--md-line) 30%, transparent); }
+.md-loom-cap { font-size: 12px; color: var(--md-text-3); margin: 6px 0 2px; }
+.md-loom-side h3 { font: 600 12.5px var(--md-sans); letter-spacing: 0.03em; margin: 14px 0 6px; color: var(--md-pink); }
+.md-loom-row { margin-bottom: 7px; }
+.md-loom-rl { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.md-loom-rl output { color: var(--md-teal); font: 12px var(--md-mono); font-variant-numeric: tabular-nums; }
+.md-loom-row select { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 6px; }
+.md-loom-row select:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-loom-row option { background: var(--md-surface-1); color: var(--md-text); }
+.md-loom-row option:disabled { color: var(--md-text-3); }
+.md-hbar.md-loom-sl { width: 100%; height: 20px; margin-top: 2px; }
+.md-hbar.md-rest { opacity: 0.4; cursor: not-allowed; }
+/* Auto gain-match: a plum box, filled with a square when on (the shape, not only the colour). */
+.md-loom-chk { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 10px 0 4px; font-weight: 500; }
+.md-loom-chk label { display: inline-flex; gap: 8px; align-items: center; }
+.md-loom-chk input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid var(--md-text-2); border-radius: 4px; background: var(--md-surface-2); cursor: pointer; }
+.md-loom-chk input[type="checkbox"]:checked { background: var(--md-teal); border-color: var(--md-teal); box-shadow: inset 0 0 0 3px var(--md-surface-2); }
+.md-loom-chk input[type="checkbox"]:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-loom-chk b { flex: none; font: 12px var(--md-mono); color: var(--md-teal); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.md-loom-chk input[type="checkbox"][aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.md-loom-chk label:has(input[aria-disabled="true"]) { color: var(--md-text-3); }
+.md-loom-msg { margin: 8px 0 0; min-height: 18px; font-size: 12px; color: var(--md-text-3); }
+/* On a short screen the hint gives way (its keys are in the Guide and the lanes' name). */
+@media (max-height: 700px) { .md-loom-cvw { min-height: 140px; } .md-loom-t b { font-size: 16px; } .md-loom-hint { display: none; } }

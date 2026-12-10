@@ -1,8 +1,8 @@
 // Live module chains (docs/spec/rooms/desk.md; draft pp. 12–13, 40–50). Each channel strip runs
 // Utility, then its added modules, in the engine. A chain keeps its filter and envelope state
 // from one block to the next, so playback in chunks sounds the same as one long render. The
-// settings are pushed again only when the project changed; a module that stays the same kind in
-// the same place keeps its state.
+// settings are pushed again only when the project changed; a module keeps its state wherever it
+// moves on its strip.
 import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { isRendered, measureDetector, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
@@ -106,24 +106,34 @@ export class LiveChains {
         continue;
       }
       // Rendered modules (Reverb) run before playback; only live ones sit in the chain.
-      const before = (this.#from.get(t.id)?.modules ?? []).filter((m) => !isRendered(m));
+      const had = this.#from.get(t.id);
+      const before = (had?.modules ?? []).filter((m) => !isRendered(m));
       const live = t.modules.filter((m) => !isRendered(m));
       this.#from.set(t.id, t);
-      e.chainUtility(c, 0, t.utility.db, t.utility.bypass);
-      live.forEach((m, i) => {
-        push(e, c!, i + 1, m);
-        // A different module of the same kind now sits here: it starts from silence.
-        if (before[i] && before[i]!.id !== m.id) e.chainResetSlot(c!, i + 1);
-        // The same module with a new setting: until it is measured, the stand-in matches the
-        // new sound from here. (Compared by value: an audition makes new objects every block.)
-        else if (before[i] && before[i] !== m && autoGainSig(before[i]!) !== autoGainSig(m)) e.chainAutoGainRestart(c!, i + 1);
-        this.#value(c!, i + 1, m);
-      });
       // The compensation layer: an EQ slot with the three broad bands, then a Utility slot with
       // the offset, which ramps (p. 70: inserts → compensation layer → fader).
       const layer = comp?.get(t.id);
       const was = this.#layerAt.get(t.id) ?? -1;
       const slot = 1 + live.length;
+      // The chain's slots follow the modules first: each one keeps its state wherever it moves
+      // (one added or taken out before it, or dragged elsewhere), so it plays on without a gap,
+      // and the layer goes with its place after them. A module new to the strip gets an empty
+      // slot and starts from silence.
+      if (had) {
+        const order = [0, ...live.map((m) => 1 + before.findIndex((b) => b.id === m.id)).map((j) => (j >= 1 ? j : -1)), ...(layer ? (was >= 1 ? [was, was + 1] : [-1, -1]) : [])];
+        const held = 1 + before.length + (was >= 1 ? 2 : 0);
+        if (order.length !== held || order.some((o, k) => o !== k)) e.chainReorder(c, order);
+      }
+      e.chainUtility(c, 0, t.utility.db, t.utility.bypass);
+      const early = (project.groups ?? []).some((g) => g.id === t.id);
+      live.forEach((m, i) => {
+        push(e, c!, i + 1, m, early);
+        // The same module with a new setting: until it is measured, the stand-in matches the
+        // new sound from here. (Compared by value: an audition makes new objects every block.)
+        const old = before.find((b) => b.id === m.id);
+        if (old && old !== m && autoGainSig(old) !== autoGainSig(m)) e.chainAutoGainRestart(c!, i + 1);
+        this.#value(c!, i + 1, m);
+      });
       if (layer) {
         e.chainEq(c, slot, false);
         // The layer is never matched: a module's auto-gain once in this slot must not undo it.
@@ -134,19 +144,12 @@ export class LiveChains {
           e.chainEqBand(c, slot, k, 3, "peaking", b.freq, b.q, layer.gains[k]!, true);
           e.chainEqBandMore(c, slot, k);
         });
-        // Whatever sat in these slots before (a module, or the layer one place over) leaves no state.
-        if (was !== slot) {
-          e.chainResetSlot(c, slot);
-          e.chainResetSlot(c, slot + 1);
-        }
         this.#comp.set(t.id, `${layer.gains.join()}|${layer.offset}`);
         this.#layerAt.set(t.id, slot);
       } else {
         this.#comp.delete(t.id);
         this.#layerAt.delete(t.id);
       }
-      // A module now in a slot the layer held starts from silence.
-      if (was >= 1 && was !== (layer ? slot : -1)) for (let k = was; k < Math.min(was + 2, 1 + live.length); k++) e.chainResetSlot(c, k);
       e.chainTruncate(c, 1 + live.length + (layer ? 2 : 0));
       // A new latency (Saturation added, removed or at another quality) moves the chain's timing:
       // it starts over and fills again, rather than playing early or late.
@@ -310,7 +313,9 @@ export class LiveChains {
   }
 }
 
-export function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
+/** Put a live module into a chain's slot. `early`: the strip is a group bus, whose lateness is
+ *  not made up, so a module that would be late runs on time instead. */
+export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early = false): void {
   if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither") return;
   if (m.kind === "eq") {
     e.chainEq(c, slot, m.bypass);
@@ -328,6 +333,14 @@ export function push(e: Engine, c: ChainHandle, slot: number, m: Module): void {
     // Saturation matches itself (its own Auto-gain, after the Saturator demo).
     e.chainSat(c, slot, m.bypass, m);
     e.chainAutoGain(c, slot, false);
+    return;
+  }
+  if (m.design === "loom") {
+    // The LUFS compressor and gate (owner's artifact, 2026-12-10). On a group bus it runs on time
+    // without lookahead: a group's lateness is not made up yet. With auto-gain on, its manual
+    // makeup is not heard (the artifact greys it out); auto-gain matches instead.
+    e.chainCompLoom(c, slot, m.bypass, m.autoGain === true ? { ...m, makeupDb: 0 } : m, early);
+    e.chainAutoGain(c, slot, m.autoGain === true);
     return;
   }
   e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));

@@ -7,11 +7,11 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type RenderState } from "@md/graph";
+import { auxNode, sendNode, type LoomView, type RenderState } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type CompLoomModule,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -174,6 +174,27 @@ export interface RiderAudition {
   readonly mode: "bypass" | "removed";
 }
 
+/** The Compressor window's lanes and figures (owner's LUFS compressor artifact, 2026-12-10). */
+export interface CompView {
+  /** "ready": drawn for the settings shown; "measuring": a newer one is being made (the last
+   *  stays on screen); "empty": nothing to draw yet, `message` says why. */
+  readonly state: "ready" | "measuring" | "empty";
+  readonly message: string | null;
+  readonly view: LoomView | null;
+  /** The project sample where the view's first millisecond starts. */
+  readonly from: number;
+  readonly rate: number;
+}
+
+/** What the Compressor's window plays instead of the mix: the channel with that compressor
+ *  bypassed ("original": Original, or B held), or only what it changes ("removed": the original
+ *  minus the processed sound, D held). */
+export interface CompAudition {
+  readonly strip: string;
+  readonly module: string;
+  readonly mode: "original" | "removed";
+}
+
 /** An open window: a module (or Utility, Pan+ or Send) on a strip, or an effect tried on a clip
  *  or set. One is open at a time; it opens large and centred, where it can be moved. */
 export interface DeskWindow {
@@ -244,6 +265,13 @@ export interface DeskProps {
   /** Saturation's oscilloscope: the strip at the playhead into and out of the module. */
   satScope?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null;
   riderView?(stripId: string): RiderView | null;
+  /** The LUFS compressor's lanes and figures for the settings shown. */
+  compView?(stripId: string, m: CompLoomModule): CompView;
+  /** Which compressor is heard bypassed from its window, if any. View state. */
+  compAudition?: CompAudition;
+  onCompAudition?(stripId: string, moduleId: string, mode: CompAudition["mode"] | null): void;
+  /** Play or stop, as Space does. */
+  onTogglePlay?(): void;
   /** The channel's spectrum before its modules, behind the EQ's curve; null for an aux or master. */
   eqSpectrum?(stripId: string): EqSpectrum | null;
   riderAudition?: RiderAudition;

@@ -448,6 +448,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           engine.chainEqBand(chain, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
           engine.chainEqBandMore(chain, slot, k, b.place, b.dynamic ?? null);
         });
+      } else if (m.kind === "comp" && m.design === "loom") {
+        // Late by its lookahead: `flush` runs it past the clip's end and keeps it on time.
+        engine.chainCompLoom(chain, slot, false, m, false);
       } else if (m.kind === "comp") {
         engine.chainComp(chain, slot, false, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));
         m.nodes.forEach((nd, k) => engine.chainCompNode(chain, slot, k, m.nodes.length, nd.in, nd.out));

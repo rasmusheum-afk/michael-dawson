@@ -12,6 +12,7 @@ use dsp_core::biquad::{Coeffs, Kind, Params, Shape, State};
 use dsp_core::gain::db_to_lin;
 use dsp_core::loudness::{k_filters, lufs, KState};
 
+use crate::loom_comp::{Loom, Params as LoomParams};
 use crate::saturation::{Params as SatParams, Saturation};
 
 /// The EQ's eight points, plus one for the Sweep's imagined cut (design chat p. 110).
@@ -151,6 +152,10 @@ pub enum Slot {
     /// Saturation (draft pp. 50–52). It keeps running when bypassed and passes its input on late
     /// by its latency, so bypass neither moves the timing nor clicks back in.
     Sat { sat: alloc::boxed::Box<Saturation>, bypass: bool, old: Option<alloc::boxed::Box<Saturation>>, fade: usize },
+    /// The Compressor after the owner's LUFS compressor and gate artifact (`loom_comp`). Late by
+    /// its longest lookahead whatever the setting, bypassed or not, so neither a new lookahead
+    /// nor switching moves the timing; it glides in and out.
+    Loom { comp: alloc::boxed::Box<Loom>, bypass: bool },
 }
 
 pub struct Chain {
@@ -226,6 +231,17 @@ pub struct AutoGain {
     leave_glide: f64,
     /// Nothing has played since the last reset, so a value given now is where the gain starts.
     fresh: bool,
+    /// Samples the module's output is late by (its latency), and how many it has put out since
+    /// the last reset: its first `late` samples came from before its input began, so they are not
+    /// measured, and each block of output is measured against the block of input it came from.
+    pub late: usize,
+    out_n: usize,
+    /// The module is bypassed: nothing is measured and the gain glides out with the module's
+    /// own bypass glide (`b` from 1 to 0 over `b_left` more samples), and back in when it returns.
+    pub bypassed: bool,
+    b: f64,
+    b_step: f64,
+    b_left: usize,
 }
 
 impl AutoGain {
@@ -259,6 +275,12 @@ impl AutoGain {
             glide: coef(AUTO_GAIN_GLIDE_S * 1000.0, rate),
             leave_glide: coef(AG_LEAVE_S * 1000.0, rate),
             fresh: true,
+            late: 0,
+            out_n: 0,
+            bypassed: false,
+            b: 1.0,
+            b_step: 0.0,
+            b_left: 0,
         }
     }
 
@@ -282,6 +304,9 @@ impl AutoGain {
         self.settle = AG_SETTLE;
         self.all_in = 0.0;
         self.all_out = 0.0;
+        self.out_n = 0;
+        self.b = if self.bypassed { 0.0 } else { 1.0 };
+        self.b_left = 0;
         // A given value is kept (the same setting is still there); a stand-in starts over.
         if !self.fixed {
             self.target = 1.0;
@@ -345,6 +370,74 @@ impl AutoGain {
         20.0 * libm::log10(self.now)
     }
 
+    /// The module was bypassed or brought back: the gain glides out or in over `ramp` samples,
+    /// with the module's own bypass glide, from where it is. Back in, the measure starts again in
+    /// step with the module's lateness: what it heard before the bypass is not matched against
+    /// what comes out now.
+    pub fn follow_bypass(&mut self, bypassed: bool, ramp: usize) {
+        if bypassed == self.bypassed {
+            return;
+        }
+        self.bypassed = bypassed;
+        let to = if bypassed { 0.0 } else { 1.0 };
+        if self.fresh {
+            // Nothing has played since the last reset: there is nothing to glide from.
+            self.b = to;
+            self.b_left = 0;
+        } else {
+            let ramp = ramp.max(1);
+            self.b_step = (to - self.b) / ramp as f64;
+            self.b_left = ramp;
+        }
+        if !bypassed {
+            self.kin = [KState::default(); 2];
+            self.kout = [KState::default(); 2];
+            self.acc_in = 0.0;
+            self.n_in = 0;
+            self.acc_out = 0.0;
+            self.n_out = 0;
+            self.p_head = 0;
+            self.p_len = 0;
+            self.out_n = 0;
+        }
+    }
+
+    /// One sample's glide: `now` toward the target, the bypass glide on; the gain to apply.
+    #[inline]
+    fn step_gain(&mut self) -> f64 {
+        // Glide, never jump; within a millionth is exactly there, so unity is reached and left.
+        let k = if self.leaving { self.leave_glide } else { self.glide };
+        self.now = self.target + k * (self.now - self.target);
+        if libm::fabs(self.now - self.target) < 1e-6 {
+            self.now = self.target;
+        }
+        if self.b_left > 0 {
+            self.b_left -= 1;
+            self.b = if self.b_left == 0 { if self.bypassed { 0.0 } else { 1.0 } } else { self.b + self.b_step };
+        }
+        if self.b == 1.0 {
+            self.now
+        } else {
+            1.0 + self.b * (self.now - 1.0)
+        }
+    }
+
+    /// While the module is bypassed: nothing is measured, and the gain glides out; once it is
+    /// out, the output is not touched (bit-exact). It has played, so bringing the module back
+    /// glides the gain in.
+    pub fn hold(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
+        for i in 0..l.len() {
+            self.fresh = false;
+            let g = self.step_gain();
+            if g != 1.0 {
+                l[i] = (l[i] as f64 * g) as f32;
+                if let Some(rr) = r.as_deref_mut() {
+                    rr[i] = (rr[i] as f64 * g) as f32;
+                }
+            }
+        }
+    }
+
     /// Measure the module's input, before it runs.
     pub fn measure_in(&mut self, l: &[f32], r: Option<&[f32]>) {
         for i in 0..l.len() {
@@ -372,74 +465,74 @@ impl AutoGain {
     /// Measure the module's output and hold it as loud as its input, in place.
     pub fn apply(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
         for i in 0..l.len() {
-            let a = self.kout[0].step(&self.k, l[i] as f64);
-            let mut e = a * a;
-            if let Some(rr) = r.as_deref() {
-                let b = self.kout[1].step(&self.k, rr[i] as f64);
-                e += b * b;
-            }
-            self.acc_out += e;
-            self.all_out += e;
-            self.n_out += 1;
-            if self.n_out == self.hop {
-                let hop_in = if self.p_len > 0 {
-                    let v = self.pending[self.p_head];
-                    self.p_head = (self.p_head + 1) % AG_PENDING;
-                    self.p_len -= 1;
-                    v
-                } else {
-                    0.0
-                };
-                self.ring_in[self.ring_at] = hop_in;
-                self.ring_out[self.ring_at] = self.acc_out;
-                self.ring_at = (self.ring_at + 1) % AG_HOPS;
-                if self.filled < AG_HOPS {
-                    self.filled += 1;
+            if self.out_n < self.late {
+                // From before the module's input began (its latency): not measured.
+                self.out_n += 1;
+            } else {
+                let a = self.kout[0].step(&self.k, l[i] as f64);
+                let mut e = a * a;
+                if let Some(rr) = r.as_deref() {
+                    let b = self.kout[1].step(&self.k, rr[i] as f64);
+                    e += b * b;
                 }
-                self.acc_out = 0.0;
-                self.n_out = 0;
-                // In a fixed order: the window's hops, oldest first.
-                let (mut si, mut so) = (0.0, 0.0);
-                for k in 0..AG_HOPS {
-                    let j = (self.ring_at + k) % AG_HOPS;
-                    si += self.ring_in[j];
-                    so += self.ring_out[j];
-                }
-                let n = (self.filled * self.hop) as f64;
-                let (bi, bo) = (si / n, so / n);
-                // A block whose input is below the gate counts for nothing; an output held below
-                // it (a module that silenced it) is not made up.
-                let mut to = None;
-                if !self.fixed && lufs(bi) > -70.0 {
-                    if self.settle > 0 {
-                        self.settle -= 1;
-                        if lufs(bo) > -70.0 {
-                            to = Some(libm::sqrt(bi / bo));
-                        }
+                self.acc_out += e;
+                self.all_out += e;
+                self.n_out += 1;
+                if self.n_out == self.hop {
+                    let hop_in = if self.p_len > 0 {
+                        let v = self.pending[self.p_head];
+                        self.p_head = (self.p_head + 1) % AG_PENDING;
+                        self.p_len -= 1;
+                        v
                     } else {
-                        self.sum_in += bi;
-                        self.sum_out += bo;
-                        self.blocks += 1;
-                        if lufs(self.sum_out / self.blocks as f64) > -70.0 {
-                            to = Some(libm::sqrt(self.sum_in / self.sum_out));
+                        0.0
+                    };
+                    self.ring_in[self.ring_at] = hop_in;
+                    self.ring_out[self.ring_at] = self.acc_out;
+                    self.ring_at = (self.ring_at + 1) % AG_HOPS;
+                    if self.filled < AG_HOPS {
+                        self.filled += 1;
+                    }
+                    self.acc_out = 0.0;
+                    self.n_out = 0;
+                    // In a fixed order: the window's hops, oldest first.
+                    let (mut si, mut so) = (0.0, 0.0);
+                    for k in 0..AG_HOPS {
+                        let j = (self.ring_at + k) % AG_HOPS;
+                        si += self.ring_in[j];
+                        so += self.ring_out[j];
+                    }
+                    let n = (self.filled * self.hop) as f64;
+                    let (bi, bo) = (si / n, so / n);
+                    // A block whose input is below the gate counts for nothing; an output held below
+                    // it (a module that silenced it) is not made up.
+                    let mut to = None;
+                    if !self.fixed && lufs(bi) > -70.0 {
+                        if self.settle > 0 {
+                            self.settle -= 1;
+                            if lufs(bo) > -70.0 {
+                                to = Some(libm::sqrt(bi / bo));
+                            }
+                        } else {
+                            self.sum_in += bi;
+                            self.sum_out += bo;
+                            self.blocks += 1;
+                            if lufs(self.sum_out / self.blocks as f64) > -70.0 {
+                                to = Some(libm::sqrt(self.sum_in / self.sum_out));
+                            }
                         }
                     }
-                }
-                if let Some(t) = to {
-                    let lim = db_to_lin(AG_MAX_DB);
-                    self.target = t.clamp(1.0 / lim, lim);
+                    if let Some(t) = to {
+                        let lim = db_to_lin(AG_MAX_DB);
+                        self.target = t.clamp(1.0 / lim, lim);
+                    }
                 }
             }
             self.fresh = false;
-            // Glide, never jump; within a millionth is exactly there, so unity is reached and left.
-            let k = if self.leaving { self.leave_glide } else { self.glide };
-            self.now = self.target + k * (self.now - self.target);
-            if libm::fabs(self.now - self.target) < 1e-6 {
-                self.now = self.target;
-            }
-            l[i] = (l[i] as f64 * self.now) as f32;
+            let g = self.step_gain();
+            l[i] = (l[i] as f64 * g) as f32;
             if let Some(rr) = r.as_deref_mut() {
-                rr[i] = (rr[i] as f64 * self.now) as f32;
+                rr[i] = (rr[i] as f64 * g) as f32;
             }
         }
     }
@@ -783,6 +876,36 @@ impl Chain {
         self.gains.truncate(n);
     }
 
+    /// Move the slots into a new order, each with its state and auto-gain: new slot `k` is old
+    /// slot `order[k]`, or, where that is −1 (or out of range, or already taken), an empty one (a
+    /// Utility at unity, which touches nothing) for a new module to be set into. A module that
+    /// moves (one added or taken out before it, or dragged elsewhere) plays on without a gap:
+    /// its delay line, filters and envelopes go with it. This allocates: call it from the page.
+    pub fn reorder(&mut self, order: &[i64]) {
+        let mut old: Vec<Option<Slot>> = core::mem::take(&mut self.slots).into_iter().map(Some).collect();
+        let mut old_g = core::mem::take(&mut self.gains);
+        while old_g.len() < old.len() {
+            old_g.push(None);
+        }
+        let mut slots = Vec::with_capacity(order.len());
+        let mut gains = Vec::with_capacity(order.len());
+        for &o in order {
+            let at = if o >= 0 && (o as usize) < old.len() { Some(o as usize) } else { None };
+            match at.and_then(|j| old[j].take().map(|s| (j, s))) {
+                Some((j, s)) => {
+                    slots.push(s);
+                    gains.push(old_g[j].take());
+                }
+                None => {
+                    slots.push(Slot::Utility { gain: 1.0, now: 1.0, step: 0.0, left: 0, bypass: false });
+                    gains.push(None);
+                }
+            }
+        }
+        self.slots = slots;
+        self.gains = gains;
+    }
+
     /// Switch auto-gain on or off after slot `i` (owner's notes, 2026-12-10). Switched on, it
     /// starts from rest; off, it glides back to unity and is then gone, so the slot's output is
     /// not touched (bit-exact). A slot that is not there is left alone.
@@ -973,6 +1096,23 @@ impl Chain {
         }
     }
 
+    /// Set the Compressor after the LUFS compressor and gate artifact in slot `i`. `early` runs it
+    /// on time without lookahead (a group bus, whose lateness is not made up). Every setting is
+    /// taken in place (a new lookahead and dry/wet glide over 10 ms) and the chain's latency
+    /// stays; only switching `early` builds a new one. This may allocate: call it from the page,
+    /// never the AudioWorklet.
+    pub fn set_comp_loom(&mut self, i: usize, p: LoomParams, bypass: bool, early: bool) {
+        let rate = self.rate;
+        if let Some(Slot::Loom { comp, bypass: b }) = self.slots.get_mut(i) {
+            if comp.fits(&p, early) {
+                comp.set(p, bypass);
+                *b = bypass;
+                return;
+            }
+        }
+        self.place(i, Slot::Loom { comp: alloc::boxed::Box::new(Loom::new(rate, p, early, bypass)), bypass });
+    }
+
     /// Set the Saturation in slot `i`. A new quality builds a new one (its filters and latency
     /// change), which takes over the old one's histories and crossfades from it over 10 ms; any
     /// other change glides over 10 ms. This works out the curve and may allocate: call it from
@@ -1000,7 +1140,7 @@ impl Chain {
 
     /// How many samples late the chain's output is (Saturation's oversampling, bypassed or not).
     pub fn latency(&self) -> usize {
-        self.slots.iter().map(|s| if let Slot::Sat { sat, .. } = s { sat.latency() } else { 0 }).sum()
+        self.slots.iter().map(slot_latency).sum()
     }
 
     fn place(&mut self, i: usize, s: Slot) {
@@ -1070,6 +1210,7 @@ impl Chain {
                     *old = None;
                     *fade = 0;
                 }
+                Slot::Loom { comp, .. } => comp.reset(),
             }
         }
     }
@@ -1077,19 +1218,29 @@ impl Chain {
     /// Run the chain in place over a mono buffer, or a left and right pair.
     pub fn process(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
         let rate = self.rate;
+        let ramp = (libm::round(RAMP_MS / 1000.0 * rate) as usize).max(1);
         for (i, s) in self.slots.iter_mut().enumerate() {
-            let bypassed = matches!(s, Slot::Utility { .. }) || matches!(s, Slot::Eq { bypass: true, .. } | Slot::Comp { bypass: true, .. } | Slot::Sat { bypass: true, .. });
+            let bypassed = matches!(s, Slot::Utility { .. }) || matches!(s, Slot::Eq { bypass: true, .. } | Slot::Comp { bypass: true, .. } | Slot::Sat { bypass: true, .. } | Slot::Loom { bypass: true, .. });
             let mut gone = false;
             match self.gains.get_mut(i) {
-                Some(Some(g)) if !bypassed => {
-                    // Measured before and after the module, piece by piece, in step.
+                Some(Some(g)) => {
+                    // Measured before and after the module, piece by piece, in step: the output
+                    // as late as the module makes it. Bypassed, it glides out with the module and
+                    // measures nothing.
+                    g.late = slot_latency(s);
+                    g.follow_bypass(bypassed, ramp);
                     let n = l.len();
                     let mut a = 0;
                     while a < n {
                         let b = if a + AG_CHUNK < n { a + AG_CHUNK } else { n };
-                        g.measure_in(&l[a..b], r.as_deref().map(|x| &x[a..b]));
-                        run_slot(s, rate, &mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
-                        g.apply(&mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                        if bypassed {
+                            run_slot(s, rate, &mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                            g.hold(&mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                        } else {
+                            g.measure_in(&l[a..b], r.as_deref().map(|x| &x[a..b]));
+                            run_slot(s, rate, &mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                            g.apply(&mut l[a..b], r.as_deref_mut().map(|x| &mut x[a..b]));
+                        }
                         a = b;
                     }
                     gone = g.leaving && g.now == 1.0;
@@ -1101,6 +1252,16 @@ impl Chain {
                 self.gains[i] = None;
             }
         }
+    }
+}
+
+/// How many samples late one slot's output is (Saturation's oversampling, the Compressor's
+/// lookahead), bypassed or not.
+fn slot_latency(s: &Slot) -> usize {
+    match s {
+        Slot::Sat { sat, .. } => sat.latency(),
+        Slot::Loom { comp, .. } => comp.latency(),
+        _ => 0,
     }
 }
 
@@ -1152,6 +1313,8 @@ fn run_slot(s: &mut Slot, rate: f64, l: &mut [f32], mut r: Option<&mut [f32]>) {
             }
             _ => sat.process_as(l, r.as_deref_mut(), *bypass),
         },
+        // It reads its input bypassed too, and glides in and out by itself.
+        Slot::Loom { comp, .. } => comp.process(l, r.as_deref_mut()),
     }
 }
 
@@ -1174,6 +1337,240 @@ mod tests {
         let w: V<f64> = b.iter().map(|x| s.step(&k, *x as f64)).collect();
         let tail = &w[w.len() / 2..];
         lufs(tail.iter().map(|x| x * x).sum::<f64>() / tail.len() as f64)
+    }
+
+    #[test]
+    fn the_lufs_compressor_sits_in_the_chain_late_by_the_longest_lookahead() {
+        use crate::loom_comp::{latency, Params as P};
+        let mut c = Chain::new(RATE);
+        c.set_utility(0, 0.0, false);
+        c.set_comp_loom(1, P::DEFAULT, false, false);
+        assert_eq!(c.latency(), latency(RATE, false));
+        assert_eq!(c.latency(), 102 * 48 + 1);
+        // Every setting is taken in place, a new lookahead too: the timing never moves.
+        c.set_comp_loom(1, P { threshold: -30.0, ..P::DEFAULT }, false, false);
+        assert_eq!(c.latency(), 102 * 48 + 1);
+        c.set_comp_loom(1, P { lookahead_ms: 50, ..P::DEFAULT }, false, false);
+        assert_eq!(c.latency(), 102 * 48 + 1);
+        // On a group bus it runs on time.
+        c.set_comp_loom(1, P::DEFAULT, false, true);
+        assert_eq!(c.latency(), 0);
+        // A loud tone is turned down, and the strip can read how far.
+        let mut b = sine(1_000.0, 0.5, 96_000);
+        c.process(&mut b, None);
+        let g = match &c.slots[1] {
+            Slot::Loom { comp, .. } => comp.last_gain,
+            _ => 0.0,
+        };
+        assert!(g < -3.0, "gain {g}");
+        assert!(loudness(&b) < loudness(&sine(1_000.0, 0.5, 96_000)) - 3.0);
+        // Bypassed, it passes the tone through untouched (on time early, so sample for sample).
+        let src = sine(1_000.0, 0.5, 9_600);
+        let mut d = Chain::new(RATE);
+        d.set_comp_loom(0, P::DEFAULT, true, true);
+        let mut b = src.clone();
+        d.process(&mut b, None);
+        assert_eq!(b, src);
+    }
+
+    #[test]
+    fn auto_gain_measures_a_late_module_against_the_input_it_came_from() {
+        use crate::loom_comp::Params as P;
+        // A dry Compressor (0% wet) changes nothing but the timing, so its auto-gain, measuring
+        // each block of output against the block of input it came from, stays at unity: the
+        // output is the input, late by the lookahead, bit for bit, in any block size.
+        let src = sine(220.0, 0.4, 96_000);
+        for block in [128usize, 1_000, 96_000] {
+            let mut c = Chain::new(RATE);
+            c.set_comp_loom(0, P { mix: 0.0, ..P::DEFAULT }, false, false);
+            c.set_auto_gain(0, true);
+            let lat = c.latency();
+            let mut b = src.clone();
+            b.resize(96_000 + lat, 0.0);
+            for piece in b.chunks_mut(block) {
+                c.process(piece, None);
+            }
+            let differ = b[lat..].iter().zip(src.iter()).filter(|(a, s)| a.to_bits() != s.to_bits()).count();
+            assert_eq!(differ, 0, "block {block}: {differ} samples differ");
+            assert_eq!(c.auto_gain_db(0), 0.0);
+            // And after a reset, as at the start of a render, again.
+            c.reset();
+            let mut b = src.clone();
+            b.resize(96_000 + lat, 0.0);
+            c.process(&mut b, None);
+            let differ = b[lat..].iter().zip(src.iter()).filter(|(a, s)| a.to_bits() != s.to_bits()).count();
+            assert_eq!(differ, 0, "after a reset, block {block}: {differ} samples differ");
+        }
+    }
+
+    #[test]
+    fn auto_gain_glides_out_and_back_in_with_the_modules_bypass() {
+        use crate::loom_comp::Params as P;
+        // A dry Compressor with a given auto-gain of +6 dB: the output is the input, late, at
+        // twice the level. Bypassed, the gain glides to unity over the module's 10 ms and the
+        // output is then the input exactly; brought back, it glides up again.
+        let n = 48_000;
+        let src = sine(220.0, 0.2, n);
+        let dry = P { mix: 0.0, ..P::DEFAULT };
+        let mut c = Chain::new(RATE);
+        c.set_comp_loom(0, dry, false, false);
+        c.set_auto_gain(0, true);
+        c.set_auto_gain_value(0, 20.0 * libm::log10(2.0), true);
+        let lat = c.latency();
+        let ramp = 480;
+        let mut b = src.clone();
+        b.resize(n + lat, 0.0);
+        let (off, on) = (12_800usize, 25_600usize);
+        for (k, piece) in b.chunks_mut(128).enumerate() {
+            if k * 128 == off {
+                c.set_comp_loom(0, dry, true, false);
+            }
+            if k * 128 == on {
+                c.set_comp_loom(0, dry, false, false);
+            }
+            c.process(piece, None);
+        }
+        // Each sample's gain, where the input is loud enough to read it.
+        let gain = |i: usize, b: &[f32]| b[i] as f64 / src[i - lat] as f64;
+        let want = |i: usize| {
+            if i < off {
+                2.0
+            } else if i < off + ramp {
+                1.0 + (1.0 - (i - off + 1) as f64 / ramp as f64)
+            } else if i < on {
+                1.0
+            } else if i < on + ramp {
+                1.0 + (i - on + 1) as f64 / ramp as f64
+            } else {
+                2.0
+            }
+        };
+        for i in lat + 100..n {
+            if (src[i - lat] as f64).abs() > 0.02 {
+                assert!((gain(i, &b) - want(i)).abs() < 1e-5, "sample {i}: gain {} want {}", gain(i, &b), want(i));
+            }
+        }
+        // Out, the input exactly.
+        for i in off + ramp..on {
+            assert_eq!(b[i].to_bits(), src[i - lat].to_bits(), "sample {i}");
+        }
+        // Bypassed from the start (as on one side of a difference), nothing glides: the input
+        // exactly from the first sample, and after a reset too. Brought back after playing
+        // bypassed from a reset, it glides in: no step.
+        let mut c = Chain::new(RATE);
+        c.set_comp_loom(0, dry, true, false);
+        c.set_auto_gain(0, true);
+        c.set_auto_gain_value(0, 20.0 * libm::log10(2.0), true);
+        for round in 0..2 {
+            let mut b = src.clone();
+            b.resize(n + lat, 0.0);
+            for (k, piece) in b.chunks_mut(128).enumerate() {
+                if round == 1 && k * 128 == on {
+                    c.set_comp_loom(0, dry, false, false);
+                }
+                c.process(piece, None);
+            }
+            if round == 0 {
+                assert!((lat..n + lat).all(|i| b[i].to_bits() == src[i - lat].to_bits()));
+            } else {
+                for i in lat + 100..n {
+                    if (src[i - lat] as f64).abs() > 0.02 {
+                        let w = if i < on { 1.0 } else if i < on + ramp { 1.0 + (i - on + 1) as f64 / ramp as f64 } else { 2.0 };
+                        assert!((gain(i, &b) - w).abs() < 1e-5, "after a reset, sample {i}: gain {} want {w}", gain(i, &b));
+                    }
+                }
+            }
+            c.reset();
+            c.set_comp_loom(0, dry, true, false);
+        }
+    }
+
+    #[test]
+    fn auto_gain_measures_in_step_again_after_a_bypass() {
+        use crate::loom_comp::Params as P;
+        // The dry Compressor's stand-in auto-gain stays at unity through a bypass and back: the
+        // measure starts again in step with the lateness, so the output is the input, late, bit
+        // for bit throughout.
+        let n = 144_000;
+        let src = sine(220.0, 0.4, n);
+        let dry = P { mix: 0.0, ..P::DEFAULT };
+        for block in [128usize, 1_000] {
+            let mut c = Chain::new(RATE);
+            c.set_comp_loom(0, dry, false, false);
+            c.set_auto_gain(0, true);
+            let lat = c.latency();
+            let mut b = src.clone();
+            b.resize(n + lat, 0.0);
+            let mut at = 0;
+            for piece in b.chunks_mut(block) {
+                if at <= 40_000 && 40_000 < at + block {
+                    c.set_comp_loom(0, dry, true, false);
+                }
+                if at <= 70_000 && 70_000 < at + block {
+                    c.set_comp_loom(0, dry, false, false);
+                }
+                c.process(piece, None);
+                at += block;
+            }
+            let differ = b[lat..].iter().zip(src.iter()).filter(|(a, s)| a.to_bits() != s.to_bits()).count();
+            assert_eq!(differ, 0, "block {block}: {differ} samples differ");
+            assert_eq!(c.auto_gain_db(0), 0.0);
+        }
+    }
+
+    #[test]
+    fn a_module_moved_to_another_slot_plays_on_without_a_gap() {
+        use crate::loom_comp::Params as P;
+        // A dry Compressor plays the input late by its latency. An EQ put in before it mid-play
+        // moves it one slot down with its delay line: the output carries straight on, the same
+        // samples, with no silence. (Built afresh in its new slot, it would start silent.)
+        let n = 48_000;
+        let src = sine(220.0, 0.3, n);
+        let dry = P { mix: 0.0, ..P::DEFAULT };
+        for moved in [true, false] {
+            let mut c = Chain::new(RATE);
+            c.set_utility(0, 0.0, false);
+            c.set_comp_loom(1, dry, false, false);
+            let lat = c.latency();
+            let mut b = src.clone();
+            b.resize(n + lat, 0.0);
+            let cut = 24_000;
+            c.process(&mut b[..cut], None);
+            if moved {
+                c.reorder(&[0, -1, 1]);
+            } else {
+                c.truncate(1);
+            }
+            c.set_eq(1, false);
+            c.set_comp_loom(2, dry, false, false);
+            assert_eq!(c.latency(), lat);
+            c.process(&mut b[cut..], None);
+            let differ = (lat..n + lat).filter(|&i| b[i].to_bits() != src[i - lat].to_bits()).count();
+            if moved {
+                assert_eq!(differ, 0, "{differ} samples differ");
+            } else {
+                assert!(differ > lat / 2, "built afresh it starts silent ({differ})");
+            }
+        }
+        // Taking it out again and putting slots back in any order keeps each one's state and
+        // auto-gain; out-of-range and repeated places get an empty slot that touches nothing.
+        let mut c = Chain::new(RATE);
+        c.set_utility(0, 0.0, false);
+        c.set_comp_loom(1, dry, false, false);
+        c.set_auto_gain(1, true);
+        c.set_eq(2, false);
+        c.reorder(&[0, 2, 1, 7, 1]);
+        assert!(matches!(c.slots[1], Slot::Eq { .. }));
+        assert!(matches!(c.slots[2], Slot::Loom { .. }));
+        assert!(c.gains[2].is_some() && c.gains[1].is_none());
+        assert!(matches!(c.slots[3], Slot::Utility { gain, .. } if gain == 1.0));
+        assert!(matches!(c.slots[4], Slot::Utility { gain, .. } if gain == 1.0));
+        let mut a = sine(440.0, 0.3, 2_000);
+        let want = a.clone();
+        let mut u = Chain::new(RATE);
+        u.reorder(&[-1, -1]);
+        u.process(&mut a, None);
+        assert_eq!(a, want);
     }
 
     #[test]

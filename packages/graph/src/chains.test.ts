@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addModule, addSource, addTrack, createProject, parseProject, placeClip, setCurve, setEqBands, setModuleAutoGain, setModuleBypass, setUtility, type Edit, type Project } from "@md/project";
+import { addModule, addSource, addTrack, createProject, parseProject, placeClip, setCompLoom, setEqBands, setModuleAutoGain, setModuleBypass, setUtility, type Edit, type Project } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 
@@ -39,7 +39,7 @@ function withModules(p: Project, track: string): { p: Project; eq: string; comp:
   q = ok(setEqBands(q, track, e.ok ? e.id! : "", [{ kind: "peaking", freq: 3_000, q: 1, gainDb: 6, on: true }]));
   const c = addModule(q, track, "comp");
   q = ok(c);
-  q = ok(setCurve(q, track, c.ok ? c.id! : "", [{ in: -60, out: -60 }, { in: -20, out: -20 }, { in: 0, out: -13 }]));
+  q = ok(setCompLoom(q, track, c.ok ? c.id! : "", { threshold: -20, ratio: 3, knee: 0 }));
   return { p: q, eq: e.ok ? e.id! : "", comp: c.ok ? c.id! : "" };
 }
 
@@ -79,7 +79,7 @@ describe("auto-gain on the Desk (owner's notes, 2026-12-10)", () => {
   it("the compressor's auto-gain makes up what it takes away, and its window reads it back", () => {
     const { p, track, sources } = setup(RATE * 6);
     const c = addModule(p, track, "comp");
-    const q = ok(setCurve(ok(c), track, c.ok ? c.id! : "", [{ in: -60, out: -60 }, { in: -30, out: -30 }, { in: 0, out: -20 }]));
+    const q = ok(setCompLoom(ok(c), track, c.ok ? c.id! : "", { threshold: -30, ratio: 3, knee: 0 }));
     const chains = new LiveChains(engine, RATE);
     try {
       const out = renderMix(engine, q, sources, 0, RATE * 6, { chains });
@@ -112,6 +112,137 @@ describe("auto-gain on the Desk (owner's notes, 2026-12-10)", () => {
     } finally {
       chains.dispose();
     }
+  });
+});
+
+describe("the Compressor after the LUFS compressor and gate artifact (owner's notes, 2026-12-10)", () => {
+  it("plays in time on a channel: its lookahead is made up, so fully dry it is the mix bit for bit, from the start or from later", () => {
+    const { p, track, sources } = setup();
+    const c = addModule(p, track, "comp");
+    const id = c.ok ? c.id! : "";
+    expect(ok(c).tracks[0]!.modules[0]!).toMatchObject({ kind: "comp", design: "loom", lookaheadMs: 20 });
+    // Auto-gain is on, as on every new Compressor: it measures the output against the input it
+    // came from, so at 0% wet it stays at unity.
+    const dry = ok(setCompLoom(ok(c), track, id, { mix: 0 }));
+    expect(dry.tracks[0]!.modules[0]!).toMatchObject({ autoGain: true, mix: 0 });
+    const plain = renderMix(engine, p, sources, 0, RATE);
+    const whole = renderMix(engine, dry, sources, 0, RATE);
+    expect(engine.hash(whole.l)).toBe(engine.hash(plain.l));
+    expect(engine.hash(whole.r)).toBe(engine.hash(plain.r));
+    // Played in blocks from 0.3 s, as the worklet asks for them.
+    const chains = new LiveChains(engine, RATE);
+    try {
+      const from = Math.round(RATE * 0.3);
+      const l = new Float32Array(RATE - from);
+      for (let at = from; at < RATE; at += 128) l.set(renderMix(engine, dry, sources, at, Math.min(128, RATE - at), { chains }).l, at - from);
+      expect(chains.latency(track)).toBe(engine.loomLatency(RATE));
+      expect(engine.hash(l)).toBe(engine.hash(plain.l.slice(from)));
+    } finally {
+      chains.dispose();
+    }
+    // Wet, it brings the loud tones down (auto-gain off, so the turn-down is heard).
+    const wet = renderMix(engine, ok(setModuleAutoGain(ok(setCompLoom(dry, track, id, { mix: 1, threshold: -30, ratio: 4, knee: 0 })), track, id, false)), sources, 0, RATE);
+    const peak = (x: Float32Array) => x.subarray(RATE / 2).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(20 * Math.log10(peak(wet.l) / peak(plain.l))).toBeLessThan(-6);
+  });
+
+  it("a new lookahead, or any other change, keeps the chain's timing and the compressor's state", () => {
+    const { p, track, sources } = setup();
+    const c = addModule(p, track, "comp");
+    const id = c.ok ? c.id! : "";
+    const q = ok(setCompLoom(ok(c), track, id, { threshold: -30, ratio: 4 }));
+    const chains = new LiveChains(engine, RATE);
+    try {
+      renderMix(engine, q, sources, 0, RATE / 2, { chains });
+      const g = chains.compGain(track, 0);
+      expect(g).toBeLessThan(-3);
+      renderMix(engine, ok(setCompLoom(q, track, id, { ratio: 4.5 })), sources, RATE / 2, 128, { chains });
+      expect(Math.abs(chains.compGain(track, 0) - g)).toBeLessThan(1);
+      const later = ok(setCompLoom(q, track, id, { lookaheadMs: 50 }));
+      renderMix(engine, later, sources, RATE / 2 + 128, 128, { chains });
+      expect(chains.latency(track)).toBe(engine.loomLatency(RATE));
+      expect(chains.primed(track)).toBe(true);
+      expect(Math.abs(chains.compGain(track, 0) - g)).toBeLessThan(1);
+    } finally {
+      chains.dispose();
+    }
+  });
+
+  it("D, only what it changes: the original minus the processed mix, played in blocks through chains of its own, is the whole render's difference", () => {
+    const { p, track, sources } = setup();
+    const c = addModule(p, track, "comp");
+    const id = c.ok ? c.id! : "";
+    // As the session plays it while D is held: the mix through its chains, the same mix with this
+    // compressor bypassed through chains of its own, both from the same sample, subtracted.
+    const played = (q: Project, from: number) => {
+      const proc = new LiveChains(engine, RATE);
+      const orig = new LiveChains(engine, RATE);
+      const bypassed = ok(setModuleBypass(q, track, id, true));
+      const l = new Float32Array(RATE - from);
+      try {
+        for (let at = from; at < RATE; at += 128) {
+          const n = Math.min(128, RATE - at);
+          const a = renderMix(engine, q, sources, at, n, { chains: proc });
+          const b = renderMix(engine, bypassed, sources, at, n, { chains: orig });
+          for (let i = 0; i < n; i++) l[at - from + i] = b.l[i]! - a.l[i]!;
+        }
+      } finally {
+        proc.dispose();
+        orig.dispose();
+      }
+      return { l, whole: (() => { const a = renderMix(engine, q, sources, 0, RATE); const b = renderMix(engine, bypassed, sources, 0, RATE); return b.l.map((v, i) => v - a.l[i]!).slice(from); })() };
+    };
+    // A dry compressor changes nothing: the difference is silence, exactly.
+    const dry = played(ok(setCompLoom(ok(c), track, id, { mix: 0 })), Math.round(RATE * 0.3));
+    expect(dry.l.every((v) => v === 0)).toBe(true);
+    // A working one: the loud tone's turn-down is heard, block by block as in one render.
+    const wet = played(ok(setModuleAutoGain(ok(setCompLoom(ok(c), track, id, { threshold: -30, ratio: 4, knee: 0 })), track, id, false)), 0);
+    const peak = wet.l.subarray(RATE / 2).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(peak).toBeGreaterThan(0.1);
+    const apart = wet.l.reduce((m, v, i) => Math.max(m, Math.abs(v - wet.whole[i]!)), 0);
+    expect(apart).toBe(0);
+  });
+
+  it("an EQ put in before a playing compressor, or taken out again, leaves no gap", () => {
+    const { p, track, sources } = setup();
+    const c = addModule(p, track, "comp");
+    const id = c.ok ? c.id! : "";
+    // A dry compressor changes nothing but the timing, which the mix makes up, and a flat EQ
+    // changes nothing: played on through both edits, the mix is the plain mix, bit for bit.
+    const dry = ok(setCompLoom(ok(c), track, id, { mix: 0 }));
+    // A new EQ takes its place in the default order, before the Compressor.
+    const withEq = ok(addModule(dry, track, "eq"));
+    expect(withEq.tracks[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
+    const plain = renderMix(engine, p, sources, 0, RATE);
+    const chains = new LiveChains(engine, RATE);
+    try {
+      const l = new Float32Array(RATE);
+      for (let at = 0; at < RATE; at += 128) {
+        const now = at < RATE / 3 ? dry : at < (2 * RATE) / 3 ? withEq : dry;
+        l.set(renderMix(engine, now, sources, at, Math.min(128, RATE - at), { chains }).l, at);
+      }
+      const differ = l.reduce((n, v, i) => n + (v === plain.l[i] ? 0 : 1), 0);
+      expect(differ).toBe(0);
+    } finally {
+      chains.dispose();
+    }
+  });
+});
+
+describe("the older curve Compressor (projects before format 27 keep it)", () => {
+  it("still turns a loud tone down on a channel, and bypassed it leaves the mix bit-identical", () => {
+    const { p, track, sources } = setup();
+    const c = addModule(p, track, "comp");
+    const id = c.ok ? c.id! : "";
+    // As projects before format 27 made it: 4:1 above −30 LUFS, auto-gain absent (off).
+    const curve = (q: Project, bypass: boolean): Project => ({ ...q, tracks: q.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.id === id ? { id, kind: "comp" as const, bypass, nodes: [{ in: -60, out: -60 }, { in: -30, out: -30 }, { in: 0, out: -22.5 }], attackMs: 10, releaseMs: 100, outDb: 0, measure: "momentary" as const } : m)) })) });
+    const plain = renderMix(engine, p, sources, 0, RATE);
+    const on = renderMix(engine, curve(ok(c), false), sources, 0, RATE);
+    const peak = (x: Float32Array) => x.subarray(RATE / 2).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(20 * Math.log10(peak(on.l) / peak(plain.l))).toBeLessThan(-6);
+    const off = renderMix(engine, curve(ok(c), true), sources, 0, RATE);
+    expect(engine.hash(off.l)).toBe(engine.hash(plain.l));
+    expect(engine.hash(off.r)).toBe(engine.hash(plain.r));
   });
 });
 

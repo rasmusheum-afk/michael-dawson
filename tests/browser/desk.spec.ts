@@ -107,7 +107,7 @@ test("dragging a module tile moves it in one step and undo restores the chain", 
   expect((await tracks(page))[0]!.modules.map((m) => m.kind)).toEqual(["eq", "comp"]);
 });
 
-test("the EQ adds a point on double-click and the compressor curve takes a point; Utility trims", async ({ page }) => {
+test("the EQ adds a point on double-click and the Compressor's threshold moves its transfer curve; Utility trims", async ({ page }) => {
   await page.getByRole("button", { name: "New channel" }).click();
   for (const k of ["EQ", "Compressor"]) {
     await page.getByRole("button", { name: "Add module to Channel 1" }).click();
@@ -134,17 +134,14 @@ test("the EQ adds a point on double-click and the compressor curve takes a point
   await page.getByRole("button", { name: "Close EQ" }).click();
 
   await page.getByRole("button", { name: "Compressor, Channel 1" }).click();
-  const curve = page.getByRole("img", { name: /^Compressor curve/ });
-  const c = (await curve.boundingBox())!;
-  // Double-click at −20 in, −25 out: a point below the diagonal, so a compressor below and an expander above.
-  const px = (db: number) => c.x + 8 + ((db + 60) / 60) * (c.width - 16);
-  const py = (db: number) => c.y + c.height - 8 - ((db + 60) / 60) * (c.height - 16);
-  await page.mouse.dblclick(px(-20), py(-25));
-  const nodes = (await tracks(page))[0]!.modules[1]!.nodes!;
-  expect(nodes).toHaveLength(3);
-  expect(nodes[1]!.in).toBeCloseTo(-20, 0);
-  expect(nodes[1]!.out).toBeCloseTo(-25, 0);
-  await expect(curve).toHaveAttribute("aria-label", /Compressor from -60 to -20/);
+  const curve = page.getByRole("img", { name: /^Transfer curve/ });
+  await expect(curve).toHaveAttribute("aria-label", /threshold −24\.0 LUFS, ratio 3\.0 to 1/);
+  // A step down from the keyboard is one undo step, and the curve follows.
+  await page.getByRole("slider", { name: "Threshold", exact: true }).focus();
+  await page.keyboard.press("ArrowLeft");
+  expect((await tracks(page))[0]!.modules[1]! as unknown as { threshold: number }).toMatchObject({ threshold: -24.5 });
+  expect(await undoLabel(page)).toBe("Compressor threshold · Channel 1");
+  await expect(curve).toHaveAttribute("aria-label", /threshold −24\.5 LUFS/);
   await page.screenshot({ path: "test-results/desk-comp.png" });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -178,18 +175,16 @@ test("plays imported audio through the Desk with a compressor working and the me
   await page.getByRole("button", { name: "Add module to Tone" }).click();
   await page.getByRole("menuitem", { name: "Compressor" }).click();
   await page.getByRole("button", { name: "Compressor, Tone" }).click();
-  const curve = page.getByRole("img", { name: /^Compressor curve/ });
-  const c = (await curve.boundingBox())!;
-  const px = (db: number) => c.x + 8 + ((db + 60) / 60) * (c.width - 16);
-  const py = (db: number) => c.y + c.height - 8 - ((db + 60) / 60) * (c.height - 16);
-  await page.mouse.dblclick(px(-40), py(-40));
-  // Pull the right end point down: everything above −40 LUFS is now held there (a limiter).
-  await page.mouse.move(px(0), py(0));
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(px(0), py(0) + (i * (py(-40) - py(0))) / 8);
-  await page.mouse.up();
-  await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.getByTestId("gain-change")).not.toHaveText(/^Gain change\s*0\.0 dB$/, { timeout: 5_000 });
+  const win = page.getByRole("dialog", { name: /^Compressor/ });
+  // The lanes and figures are drawn from what the compressor hears.
+  await expect(win.getByTestId("comp-status")).toHaveText(/^Drawn for the settings shown/, { timeout: 10_000 });
+  await expect(win.getByTestId("comp-stats")).toContainText("LUFS");
+  // Threshold to −40 LUFS: the loud tone is held down while playing.
+  await win.getByTestId("comp-threshold").focus();
+  for (let i = 0; i < 32; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => ((await tracks(page))[0]!.modules[0]! as unknown as { threshold: number }).threshold).toBe(-40);
+  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => { const s = (window as unknown as { mdSession: { project: { tracks: { id: string }[] }; compGain(t: string, i: number): number } }).mdSession; return s.compGain(s.project.tracks[0]!.id, 0); }), { timeout: 6_000 }).toBeLessThan(-6);
   await expect(page.getByRole("img", { name: /^Tone level: left -/ })).toBeVisible({ timeout: 5_000 });
   await page.screenshot({ path: "test-results/desk-playing.png" });
   await page.keyboard.press("Escape");
