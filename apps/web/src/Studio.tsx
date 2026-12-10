@@ -125,7 +125,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
-      if (s.sheetOpen) return; // the sheet handles its own keys
+      // The sheet handles its own keys; Esc closes it even when the focus has left it.
+      if (s.sheetOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          s.toggleSheet(false);
+        }
+        return;
+      }
       if (e.key === "@" && !cmd) {
         // @ steps through the three rooms: Deck, Desk, Automation (owner's request, 2026-12-09).
         // On Windows and Linux layouts @ is ⇧2 or AltGr-2; e.key is "@" on all of them.
