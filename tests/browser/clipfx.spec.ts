@@ -17,7 +17,7 @@ const select = (page: Page, ids: string[], tier = 1) => page.evaluate(([x, t]) =
   s.setView({ ...s.view, selectedClips: x, tier: t, area: null });
 }, [ids, tier] as const);
 
-test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the clip; ⌘Z undoes", async ({ page }) => {
+test("the FX card tries one effect at a time on a clip; Reverb rings past the clip and renders with its tail; ⌘Z undoes", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Hits.wav", mimeType: "audio/wav", buffer: hitsWav(2, [0.1, 0.6, 1.1]) }]);
   await expect.poll(async () => (await state(page)).clips.length).toBe(1);
@@ -27,15 +27,21 @@ test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the c
   await expect(page.getByTestId("fx-card")).toContainText("Clip · Hits");
   await page.getByTestId("fx-add-eq").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add EQ · Hits");
-  await expect(page.getByRole("dialog", { name: "EQ, clip Hits" })).toBeVisible();
+  const eq = page.getByRole("dialog", { name: "EQ, clip Hits" });
+  await expect(eq).toBeVisible();
+  // While EQ is tried the other effects wait; Discard takes it off, one step, and its window goes.
+  await expect(page.getByTestId("fx-add-reverb")).toHaveCount(0);
+  await page.getByTestId("fx-discard").click();
+  await expect.poll(async () => (await state(page)).undo).toBe("Discard FX · Hits");
+  await expect(eq).toHaveCount(0);
   await page.getByTestId("fx-add-reverb").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add Reverb · Hits");
   const reverb = page.getByRole("dialog", { name: "Reverb, clip Hits" });
   await expect(reverb).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date");
-  // The clip's cache is its audio plus the reverb's tail.
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready");
+  // While it is tried, the clip is heard from its cache: its audio plus the reverb's tail.
   const s = await state(page);
-  expect(s.clips[0]!.effects.map((m) => m.kind)).toEqual(["eq", "reverb"]);
+  expect(s.clips[0]!.effects.map((m) => m.kind)).toEqual(["reverb"]);
   expect(s.fx[clip.id]).toBeGreaterThan(clip.length);
   // A change in the window is one step, and the cache follows it.
   await reverb.getByText("Detail", { exact: true }).click();
@@ -43,13 +49,28 @@ test("the Effects chip puts EQ and Reverb on a clip; the reverb rings past the c
   await decay.fill("1");
   await decay.press("Enter");
   await expect.poll(async () => (await state(page)).undo).toBe("Hall decay · Hits");
-  await expect(page.getByTestId("context-strip").getByText("FX · 2")).toBeVisible();
-  // Undo three times: the decay, the reverb, the EQ. The windows close with their modules.
+  await expect(page.getByTestId("context-strip").getByText("FX · 1")).toBeVisible();
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
+  const tried = (await state(page)).fx[clip.id]!;
+  // Undo three times: the decay, the reverb, the discard (EQ is back); a fourth takes EQ off.
   await page.locator("body").click({ position: { x: 5, y: 300 } });
   await select(page, [clip.id]);
   for (let i = 0; i < 3; i++) await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await state(page)).clips[0]!.effects.length).toBe(0);
+  await expect.poll(async () => (await state(page)).clips[0]!.effects.map((m) => m.kind)).toEqual(["eq"]);
   await expect(reverb).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await state(page)).clips[0]!.effects.length).toBe(0);
+  // Redo brings back the reverb as it was tried; Render puts it in with its whole tail.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(async () => (await state(page)).clips[0]!.effects.map((m) => m.kind)).toEqual(["reverb"]);
+  await select(page, [clip.id]);
+  // The card may still be open from before; F opens it if not.
+  if (!(await page.getByTestId("fx-card").isVisible())) await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
+  await page.getByTestId("fx-render").click();
+  await expect.poll(async () => (await state(page)).undo, { timeout: 30_000 }).toBe("Render Reverb · Hits");
+  const take = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { takes: { start: number; length: number }[] }[] } } }).mdSession.project.tracks[0]!.takes[0]!);
+  expect([take.start, take.length]).toEqual([clip.start, tried]);
+  expect((await state(page)).clips[0]!.effects).toEqual([]);
 });
 
 test("an effect on a set runs on every member with one setting", async ({ page }) => {

@@ -10,7 +10,8 @@
 //  2. Takes put into the channel override the clips, later takes on top. What lies beneath is cut
 //     at the take's edges; the piece that ends where the take begins keeps full level until the
 //     take's ramp starts and then crossfades with it for exactly that ramp, and the piece after it
-//     does the mirror image. A long fade on a take is a true crossfade, never a dip.
+//     does the mirror image. A long fade on a take is a true crossfade, never a dip. A take edge
+//     set to no fade (0) cuts what lies beneath exactly there.
 //  3. Every other edge gets the default 10 ms fade; a user-set fade replaces it.
 //  4. Where two pieces overlap by more than 1 ms, the first's fade-out and the second's fade-in
 //     both become the overlap: a crossfade of exactly the overlap.
@@ -63,13 +64,17 @@ export function resolveTrack(track: Track, rate: number): Piece[] {
   const fadeIn: number[] = [];
   const fadeOut: number[] = [];
   const root: boolean[] = [];
+  // A take whose edge is set to no fade is a render that already holds its clip's own fade there
+  // (owner's notes, 2026-12-10): fading it again would dip, so that edge plays as it is.
+  const takeIds = new Set(track.takes.map((k) => k.id));
   clips.forEach((c, k) => {
     const prev = clips[k - 1];
     const next = clips[k + 1];
+    const bare = takeIds.has(c.id);
     // A user-set fade replaces the default but never goes below it, so no edge clicks
     // (docs/spec/gaps.md, "Shortest fade").
-    fadeIn.push(prev !== undefined && joins(prev, c) ? 0 : Math.max(c.fadeIn ?? fade, fade));
-    fadeOut.push(next !== undefined && joins(c, next) ? 0 : Math.max(c.fadeOut ?? fade, fade));
+    fadeIn.push(prev !== undefined && joins(prev, c) ? 0 : bare && c.fadeIn === 0 ? 0 : Math.max(c.fadeIn ?? fade, fade));
+    fadeOut.push(next !== undefined && joins(c, next) ? 0 : bare && c.fadeOut === 0 ? 0 : Math.max(c.fadeOut ?? fade, fade));
     root.push(false);
   });
   // Overlaps become crossfades: each clip against the earlier clip that ends latest. Where that
@@ -117,8 +122,10 @@ function overlayTakes(clips: Clip[], takes: Clip[], fade: number): Clip[] {
     if (k.length <= 0) continue;
     const a = k.start;
     const b = k.start + k.length;
-    let fi = Math.max(k.fadeIn ?? fade, fade);
-    let fo = Math.max(k.fadeOut ?? fade, fade);
+    // A take edge set to no fade at all (a render that already holds its clip's own fade, owner's
+    // notes 2026-12-10) cuts what lies beneath right at the edge, with no crossfade.
+    let fi = k.fadeIn === 0 ? 0 : Math.max(k.fadeIn ?? fade, fade);
+    let fo = k.fadeOut === 0 ? 0 : Math.max(k.fadeOut ?? fade, fade);
     if (fi + fo > k.length) {
       const total = fi + fo;
       fi = Number((BigInt(fi) * BigInt(k.length)) / BigInt(total));

@@ -77,7 +77,7 @@ test("a copy with its polarity flipped cancels the original in the export", asyn
   const copy = q.tracks[1]!.clips.find((k) => k.length === c.length)!;
   expect(copy, "the copy landed on the second channel").toBeTruthy();
   expect(copy.start).toBe(c.start);
-  // Flip the copy's polarity from FX (F, then + Ø Polarity).
+  // Flip the copy's polarity from FX (F, then Ø Polarity): it renders in the copy's place.
   await page.evaluate((id) => {
     const m = (window as unknown as S).mdSession;
     m.setView({ ...m.view, selectedClips: [id] });
@@ -85,25 +85,26 @@ test("a copy with its polarity flipped cancels the original in the export", asyn
   await page.screenshot({ path: "test-results/null-before-chip.png" });
   await page.keyboard.press("f");
   await page.getByTestId("fx-add-polarity").click();
-  await expect(page.getByTestId("status")).toContainText("plays inverted");
-  await expect.poll(() => page.evaluate((id) => (window as unknown as { mdSession: { project: { tracks: { clips: { id: string; effects: { kind: string }[] }[] }[] } } }).mdSession.project.tracks[1]!.clips.find((k) => k.id === id)!.effects.map((m) => m.kind).join(), copy.id)).toBe("polarity");
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 15_000 }).catch(() => undefined);
+  await expect(page.getByTestId("status")).toContainText("Rendered Polarity", { timeout: 20_000 });
+  const takeOf = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { takes: { id: string; start: number; length: number }[] }[] } } }).mdSession.project.tracks[1]!.takes);
+  const ks = await takeOf();
+  expect(ks.length).toBe(1);
+  expect([ks[0]!.start, ks[0]!.length]).toEqual([copy.start, copy.length]);
+  // Only the copy changed: the original channel has no take.
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { takes: unknown[] }[] } } }).mdSession.project.tracks[0]!.takes.length)).toBe(0);
   for (const mix of ["Stereo", "Mono", "Binaural"] as const) {
     const peak = await peakOfExport(page, mix);
     console.log("PEAK", mix, peak);
     expect(peak, mix).toBe(0);
   }
-  // And without the polarity flip the two add up: the test can fail.
-  // The Export panel sits over the card's corner: close it first.
+  // And back on the original take (↑), the two add up: the test can fail.
   if (await page.getByRole("dialog", { name: "Export" }).isVisible()) await page.getByRole("button", { name: "Export", exact: true }).click();
-  if (!(await page.getByTestId("fx-card").isVisible())) {
-    await page.evaluate((id) => {
-      const m = (window as unknown as S).mdSession;
-      m.setView({ ...m.view, selectedClips: [id] });
-    }, copy.id);
-    await page.getByTestId("deck-canvas").focus();
-    await page.keyboard.press("f");
-  }
-  await page.getByTestId("fx-polarity").click();
+  await page.evaluate((id) => {
+    const m = (window as unknown as S).mdSession;
+    m.setView({ ...m.view, selectedClips: [id], area: null });
+  }, ks[0]!.id);
+  await page.getByTestId("deck-canvas").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await takeOf()).length).toBe(0);
   expect(await peakOfExport(page, "Stereo")).toBeGreaterThan(0.3);
 });

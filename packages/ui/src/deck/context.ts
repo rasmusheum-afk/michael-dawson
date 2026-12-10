@@ -54,8 +54,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     // The FX bracket (owner's notes, 2026-12-09): every effect, Tape start/stop, Reverse and
     // Polarity among them, works on the selection: one clip, a set, or several clips made a set.
     const host = t.set && t.set.tier === v.tier ? t.set : t.ids.length === 1 ? findClip(p, t.ids[0]!)?.clip : null;
-    chips.push(["fx", host?.effects.length ? `FX · ${host.effects.length}` : "FX", "F", host ? (t.set && t.set.tier === v.tier ? "Effects on the set: Tape start/stop, Reverse, Polarity, EQ and the rest. Each clip of the set runs them with one setting." : "Effects on this clip: Tape start/stop, Reverse, Polarity, EQ and the rest. They run before the channel's own modules.") : "Makes these clips a set and opens its effects, so one setting runs on all of them."]);
-    if (host && host.effects.length > 0) chips.push(["fx-take", host.original ? "Take: Original" : "Take: With FX", "", "Switches between the processed take and the original, which is always kept."]);
+    chips.push(["fx", host?.effects.length ? `FX · ${host.effects.length}` : "FX", "F", host ? (t.set && t.set.tier === v.tier ? "Effects for the set: try one, then Render puts the processed audio in over each clip of the set; the originals stay underneath as takes." : "Effects for this clip: try one, then Render puts the processed audio in its place; the original stays underneath as a take.") : "Makes these clips a set and opens the effects, so one render covers all of them."]);
     chips.push(["split", "Split", "⌘E", "Cuts the selected clips at the playhead. The pieces meet exactly, so it plays as before."]);
     if (t.ids.length >= 2 && t.rows.length === 1 && new Set(t.ids.map((id) => findClip(p, id)?.clip.source)).size === 1) chips.push(["merge", "Merge", "⌘J", "Makes the selected pieces of one recording one clip again; a gap between them is filled from the recording."]);
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
@@ -73,8 +72,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     }
   } else if (t.kind === "take") {
     const k = findTake(p, t.id)?.take;
-    chips.push(["fx", k?.effects.length ? `FX · ${k.effects.length}` : "FX", "F", "Effects on this take: Tape start/stop, Reverse, Polarity, EQ and the rest. They run before the channel's own modules."]);
-    if (k && k.effects.length > 0) chips.push(["fx-take", k.original ? "Take: Original" : "Take: With FX", "", "Switches between the processed take and the original, which is always kept."]);
+    chips.push(["fx", k?.effects.length ? `FX · ${k.effects.length}` : "FX", "F", "Effects for this take: try one, then Render puts the processed audio in its place; this take stays underneath."]);
     chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
     chips.push(["normalize", "Normalize", "L", "Sets how loud this is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
     if (hasTakes(p, t.row)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
@@ -85,7 +83,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     if (t.first === t.last) chips.push(["normalize", "Normalize", "L", "Sets how loud each clip the area touches is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
     if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
     chips.push(["split", "Split", "⌘E", "Cuts every clip the area touches at its two edges. It plays exactly as before."]);
-    chips.push(["fx", "FX", "F", "Cuts the clips at the area's edges, makes the pieces a set and opens its effects: Tape start/stop, Reverse, Polarity, EQ and the rest."]);
+    chips.push(["fx", "FX", "F", "Cuts the clips at the area's edges and opens the effects: Render puts the processed audio in over exactly the area; the original stays underneath as a take."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);
     if (t.first === t.last && armedRow === t.first) chips.push(["punch", "Punch in", "⇧R", "Records over the highlighted area on the armed channel."]);
   }

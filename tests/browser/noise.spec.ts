@@ -123,7 +123,7 @@ test("a long clip renders in the background: the page keeps answering while it r
   // While it renders, a frame still comes within a quarter second.
   const gap = await page.evaluate(() => new Promise<number>((r) => { const t = performance.now(); requestAnimationFrame(() => r(performance.now() - t)); }));
   expect(gap).toBeLessThan(250);
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 90_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 90_000 });
   await expect(win.getByTestId("noise-reduction")).not.toHaveText("—");
 });
 

@@ -32,7 +32,7 @@ test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie sp
   await expect.poll(undo).toBe("Add Chorus · Organ");
   const win = page.getByRole("dialog", { name: "Chorus, clip Organ" });
   await expect(win).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   const rate = await page.evaluate(() => (window as unknown as S).mdSession.project.rate);
   const n = await page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
   expect(n).toBe(clip.length + Math.round(0.12 * rate));
@@ -87,5 +87,5 @@ test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie sp
   await voices.press("Enter");
   await expect(page.getByTestId("status")).toContainText("The Choir has 2 to 32 voices.");
   await expect(voices).toHaveValue("8");
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
 });

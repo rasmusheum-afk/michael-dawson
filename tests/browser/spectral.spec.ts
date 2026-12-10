@@ -37,7 +37,7 @@ test("Spectral Attenuator on a clip: the display, the range edges, the knobs and
   await expect.poll(undo).toBe("Add Spectral Attenuator · Vox");
   const win = page.getByRole("dialog", { name: "Spectral Attenuator, clip Vox" });
   await expect(win).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   const n = await page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
   expect(n).toBe(clip.length);
   await expect(win.getByTestId("spectral-report")).toContainText("Last render");
@@ -102,7 +102,7 @@ test("Spectral Attenuator on a clip: the display, the range edges, the knobs and
   expect(await undo()).toBe("Spectral depth · Vox");
   // The old cut is hatched until the clip has rendered again.
   await expect(win.getByTestId("spectral-hatch")).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   await expect(win.getByTestId("spectral-hatch")).toHaveCount(0);
 
   // Digits stay in the window: the Deck's set tier does not change.
@@ -138,6 +138,6 @@ test("Spectral Attenuator on a clip: the display, the range edges, the knobs and
   const r = await mod();
   expect([r.depth, r.sensitivity, r.lo, r.hi, r.stereo]).toEqual([0.5, "medium", 2_500, 16_000, "coupled"]);
   expect(await undo()).toBe("Reset Spectral Attenuator · Vox");
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   await page.screenshot({ path: "test-results/spectral-window.png" });
 });

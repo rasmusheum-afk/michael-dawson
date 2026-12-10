@@ -35,7 +35,7 @@ async function importClip(page: import("@playwright/test").Page, seconds: number
 test("Settings shows the cache and storage, and Clear cache drops the renders and makes them again", async ({ page }) => {
   const id = await importClip(page, 4);
   await page.getByTestId("fx-add-delay").click();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 30_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 30_000 });
 
   await page.getByRole("button", { name: "Settings" }).click();
   const panel = page.getByRole("dialog", { name: "Settings" });
@@ -54,7 +54,7 @@ test("Settings shows the cache and storage, and Clear cache drops the renders an
   expect(await page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe(undoBefore);
   // The processed clip is made again from its recipe.
   await expect.poll(() => page.evaluate((id) => (window as unknown as { mdSession: { audio: Map<string, unknown> } }).mdSession.audio.has(`fx:${id}`), id), { timeout: 30_000 }).toBe(true);
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date");
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready");
 
   // Escape closes Settings and returns focus to its button.
   await panel.focus();
@@ -80,7 +80,7 @@ test("A long scripted session of effect edits stays inside memory and storage ce
     // Add an effect, change it once, let each version render, then take both steps back.
     const kind = ["delay", "chorus", "sat", "reverb"][i % 4]!;
     await page.getByTestId(`fx-add-${kind}`).click();
-    await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 30_000 });
+    await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 30_000 });
     await page.keyboard.press("Escape"); // close its window
     await page.evaluate(() => (window as unknown as S).mdSession.undo());
     await expect.poll(effects).toBe(0);

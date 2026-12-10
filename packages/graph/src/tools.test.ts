@@ -97,8 +97,8 @@ describe("the clip's small tools", () => {
     q = ok(addEffect(q, clip, "dither"));
     expect(q.tracks[0]!.clips[0]!.effects.map((m) => m.kind)).toEqual(["tape", "polarity", "eq", "dither"]);
     const tape = q.tracks[0]!.clips[0]!.effects[0]!;
-    const r = setTape(q, clip, tape.id, { stopMs: 5_000 });
-    expect(r.ok ? "" : r.reason).toBe("The tape stop takes 0 (off) to 4 000 ms.");
+    const r = setTape(q, clip, tape.id, { stopMs: 600_001 });
+    expect(r.ok ? "" : r.reason).toBe("The tape stop takes 0 (off) to 10 minutes.");
     const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q)));
     expect(back.ok && back.value.project.tracks[0]!.clips[0]!.effects).toEqual(q.tracks[0]!.clips[0]!.effects);
     expect(ok(removeModule(q, clip, tape.id)).tracks[0]!.clips[0]!.effects.length).toBe(3);

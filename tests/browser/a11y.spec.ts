@@ -78,11 +78,14 @@ test("Every control in every room and panel is named for screen readers and reac
   });
   await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await check("Effects card");
+  // One effect is tried at a time: each window is checked, then the try is discarded.
   for (const k of ["noise", "pitch", "eq", "spectral", "sat", "bloom", "chorus", "delay", "reverb", "dither"]) {
     await page.getByTestId(`fx-add-${k}`).click();
     await page.waitForTimeout(150);
     await check(`clip ${k} window`);
     await page.keyboard.press("Escape");
+    if (k === "noise") await check("Effects card while trying");
+    await page.getByTestId("fx-discard").click();
   }
   for (const panel of ["Export", "Settings", "Record", "History"]) {
     await page.getByRole("button", { name: panel, exact: true }).click();

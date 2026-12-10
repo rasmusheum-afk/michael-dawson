@@ -538,7 +538,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "punch") void s.punch();
             else if (id === "magic") s.magicCrossfade();
             else if (id === "fx") s.fxKey();
-            else if (id === "fx-take") s.chooseOriginal();
             else if (id === "split") s.split();
             else if (id === "merge") s.merge();
             else if (id === "in-library") s.showInLibrary();
@@ -548,7 +547,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           shake={s.shake}
           fxStale={s.fxStale}
           overlay={s.fxHost ? (
-            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onOriginal={(o) => s.chooseOriginal(o)} onClose={() => s.openFx(null)} />
+            <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onRender={() => void s.renderFx()} onDiscard={() => s.discardFx()} autoGain={s.fxAutoGain} onAutoGain={(on) => s.setFxAutoGain(on)} onClose={() => s.openFx(null)} />
           ) : null}
           sparkle={s.sparkle}
           magicNote={s.magicNote}

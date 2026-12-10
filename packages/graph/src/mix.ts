@@ -18,7 +18,8 @@ export interface RenderedTrack {
 }
 
 function isStereo(project: Project, track: Track, sources: ReadonlyMap<string, SourceAudio>): boolean {
-  if (track.clips.some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1)) return true;
+  // A take counts too: a render put in over a mono clip may be stereo (a reverb makes it so).
+  if ([...track.clips, ...track.takes].some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1)) return true;
   // A processed clip's cache, when it is heard, may be stereo (a reverb makes it so).
   return [...track.clips, ...track.takes].some((c) => (sources.get(fxSourceId(c.id))?.channels.length ?? 1) > 1 && effectsOf(project, c).length > 0);
 }

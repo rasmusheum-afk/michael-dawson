@@ -22,8 +22,13 @@ export interface FxCardProps {
   onReverse?(): void;
   /** Tape start/stop is added at the edge picked. */
   onTape?(edge: "start" | "stop"): void;
-  /** Choose the original take (true) or the processed one. */
-  onOriginal?(original: boolean): void;
+  /** Render the draft into the selection's place (owner's notes, 2026-12-10). */
+  onRender?(): void;
+  /** Take the draft off without rendering. */
+  onDiscard?(): void;
+  /** Auto-gain for renders, on by default. */
+  readonly autoGain?: boolean;
+  onAutoGain?(on: boolean): void;
   onClose(): void;
 }
 
@@ -66,48 +71,42 @@ export function FxCard(props: FxCardProps) {
         <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={props.onClose} aria-label="Close FX">Close</button>
       </header>
       {h.modules.length === 0 ? (
-        <p style={{ margin: "0 0 6px", color: "var(--md-text-3)", fontSize: 11.5 }}>No effects yet. {h.kind === "set" ? "An effect here runs on every clip of the set, with one setting." : "They run before the channel's own modules."}</p>
+        <p style={{ margin: "0 0 6px", color: "var(--md-text-3)", fontSize: 11.5 }}>Pick an effect. It is tried on exactly this selection, then Render puts the result in its place as a new clip; the original stays a take underneath (↑ ↓).</p>
       ) : (
-        <ol style={{ listStyle: "none", margin: "0 0 6px", padding: 0 }} aria-label="Effects in order">
-          {h.modules.map((m, i) => (
-            <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0" }}>
-              <span style={{ color: "var(--md-text-3)", fontSize: 11, width: 14 }}>{i + 1}</span>
-              {m.kind === "polarity" ? (
-                <button className="md-btn" data-testid="fx-polarity" style={{ padding: "2px 10px" }} onClick={() => props.onPolarity?.()} aria-label="Polarity flipped: flip it back">Polarity flipped · flip back</button>
-              ) : m.kind === "reverse" ? (
-                <button className="md-btn" data-testid="fx-reverse" style={{ padding: "2px 10px" }} onClick={() => props.onReverse?.()} aria-label="Reversed: play it forwards again">Reversed · play forwards</button>
-              ) : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}${m.bypass ? " (bypassed)" : ""}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
-              {m.bypass && <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>bypassed</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {h.modules.length > 0 && (
-        <div role="radiogroup" aria-label="Take" data-guide="fx-take" style={{ display: "flex", gap: 4, alignItems: "center", margin: "0 0 6px", fontSize: 12 }}>
-          <span style={{ color: "var(--md-text-3)" }}>Take</span>
-          {([[false, "With FX"], [true, "Original"]] as const).map(([o, label]) => (
-            <button key={label} role="radio" aria-checked={h.original === o} tabIndex={h.original === o ? 0 : -1} className="md-wb" data-testid={`fx-take-${o ? "original" : "fx"}`}
-              onKeyDown={(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); props.onOriginal?.(!h.original); } }}
-              onClick={() => h.original !== o && props.onOriginal?.(o)}>{label}</button>
-          ))}
+        <div data-testid="fx-draft" style={{ margin: "0 0 8px" }}>
+          <ol style={{ listStyle: "none", margin: "0 0 6px", padding: 0 }} aria-label="Trying">
+            {h.modules.map((m) => (
+              <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0" }}>
+                <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>Trying</span>
+                {m.kind === "polarity" || m.kind === "reverse" ? <b style={{ fontSize: 12 }}>{MODULE_NAMES[m.kind]}</b> : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
+              </li>
+            ))}
+          </ol>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginBottom: 6 }} title="Matches the render to the selection's own loudness, so it never sounds better only for being louder.">
+            <input type="checkbox" data-testid="fx-autogain" checked={props.autoGain ?? true} onChange={(e) => props.onAutoGain?.(e.currentTarget.checked)} /> Auto-gain
+          </label>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="md-btn md-primary" data-testid="fx-render" onClick={() => props.onRender?.()} title="Write the processed selection to a new file in the channel's Library folder and put it in its place. ⌘Z undoes.">Render</button>
+            <button className="md-btn" data-testid="fx-discard" onClick={() => props.onDiscard?.()}>Discard</button>
+            {props.state && <span role="status" data-testid="fx-state" style={{ marginLeft: "auto", alignSelf: "center", fontSize: 11, color: props.state === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{props.state === "solid" ? "preview ready" : STATE_WORDS[props.state]}</span>}
+          </div>
         </div>
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6 }} role="group" aria-label="Add a tool">
-        {!h.modules.some((m) => m.kind === "tape") && (
+      {h.modules.length === 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6 }} role="group" aria-label="Add a tool">
+        {(
           <>
-            <button className="md-btn" data-testid="fx-add-tape-start" style={{ padding: "2px 10px" }} onClick={() => props.onTape?.("start")} title="Speed and pitch rise from rest, then the audio plays in time.">+ Tape start</button>
-            <button className="md-btn" data-testid="fx-add-tape-stop" style={{ padding: "2px 10px" }} onClick={() => props.onTape?.("stop")} title="Speed and pitch fall to rest, as a tape machine stopping.">+ Tape stop</button>
+            <button className="md-btn" data-testid="fx-add-tape-start" style={{ padding: "2px 10px" }} onClick={() => props.onTape?.("start")} title="Over the whole selection, speed and pitch rise from rest.">Tape start</button>
+            <button className="md-btn" data-testid="fx-add-tape-stop" style={{ padding: "2px 10px" }} onClick={() => props.onTape?.("stop")} title="Over the whole selection, speed and pitch fall to rest, as a tape machine stopping.">Tape stop</button>
           </>
         )}
-        {!h.modules.some((m) => m.kind === "reverse") && <button className="md-btn" data-testid="fx-add-reverse" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("reverse")} title="Plays the selection backwards.">+ Reverse</button>}
-        {!h.modules.some((m) => m.kind === "polarity") && <button className="md-btn" data-testid="fx-add-polarity" style={{ padding: "2px 10px" }} onClick={() => props.onPolarity?.()} aria-label="Add polarity flip" aria-description="Flips the sign of every sample, for a mic facing the other way or a null test." title="Flips the sign of every sample, for a mic facing the other way or a null test.">+ Ø Polarity</button>}
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} role="group" aria-label="Add an effect">
+        <button className="md-btn" data-testid="fx-add-reverse" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("reverse")} title="Renders the selection backwards, in its place.">Reverse</button>
+        <button className="md-btn" data-testid="fx-add-polarity" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("polarity")} aria-label="Ø Polarity" aria-description="Renders the selection with every sample's sign flipped, in its place." title="Renders the selection with every sample's sign flipped, in its place.">Ø Polarity</button>
+      </div>}
+      {h.modules.length === 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} role="group" aria-label="Try an effect">
         {CLIP_EFFECTS.map((k) => (
-          <button key={k} className="md-btn" data-testid={`fx-add-${k}`} style={{ padding: "2px 10px" }} onClick={() => props.onAdd(k)}>+ {MODULE_NAMES[k]}</button>
+          <button key={k} className="md-btn" data-testid={`fx-add-${k}`} style={{ padding: "2px 10px" }} onClick={() => props.onAdd(k)}>{MODULE_NAMES[k]}</button>
         ))}
-        {props.state && h.modules.length > 0 && <span role="status" data-testid="fx-state" style={{ marginLeft: "auto", fontSize: 11, color: props.state === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{STATE_WORDS[props.state]}</span>}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -533,13 +533,16 @@ export function setDelay(p: Project, hostId: string, moduleId: string, patch: Pa
 
 /** How long a tape start or stop takes when its chip turns it on, ms. */
 export const TAPE_DEFAULT_MS = 500;
-export const TAPE_MAX_MS = 4_000;
+/** A tape start or stop now runs over a whole selection (owner's notes, 2026-12-10), up to ten
+ *  minutes. */
+export const TAPE_MAX_MS = 600_000;
+export const TAPE_RENDER_MAX_MS = TAPE_MAX_MS;
 
 /** Why tape start and stop cannot be kept, or null. */
 export function checkTape(m: { startMs: number; stopMs: number }): string | null {
   const ok = (v: number) => typeof v === "number" && v >= 0 && v <= TAPE_MAX_MS;
-  if (!ok(m.startMs)) return "The tape start takes 0 (off) to 4 000 ms.";
-  if (!ok(m.stopMs)) return "The tape stop takes 0 (off) to 4 000 ms.";
+  if (!ok(m.startMs)) return "The tape start takes 0 (off) to 10 minutes.";
+  if (!ok(m.stopMs)) return "The tape stop takes 0 (off) to 10 minutes.";
   return null;
 }
 

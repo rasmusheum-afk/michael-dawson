@@ -66,7 +66,7 @@ test("A Delay's settings are saved as a preset in the Library's Presets/Delay fo
   await win.getByTestId("preset-load").click();
   await expect.poll(undo).toBe("Load preset Slap · Delay · Snare");
   expect(await fb()).toBeCloseTo(0.6, 6);
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   // Loading the same settings again is refused in words and changes nothing.
   await win.getByTestId("preset-load").click();
   await expect(page.getByTestId("status")).toContainText("Delay already has these settings.");

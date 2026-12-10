@@ -2,11 +2,11 @@
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
-import { Player } from "@md/audio";
+import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { renderFxSelection, autoGainApplies, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
+import { renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -38,7 +38,7 @@ export interface ExportState {
 }
 
 const MIX_NAMES: Readonly<Record<OutFormat, string>> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
-import { decodeAt, Workspace, type LibraryFile } from "../workspace/workspace.ts";
+import { decodeAt, folderNameProblem, Workspace, type LibraryFile } from "../workspace/workspace.ts";
 import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
 import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
 
@@ -1521,16 +1521,23 @@ export class Session {
   addTapeFx(edge: "start" | "stop"): void {
     const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
     if (!h) return this.say("Select a clip or a set first.", true);
+    if (h.modules.length > 0) return this.say(`Render or discard ${h.modules.map((m) => MODULE_NAMES[m.kind]).join(" + ")} first: one effect at a time is tried on the selection.`, true);
     let id = "";
+    // A tape start or stop runs over the whole selection (owner's notes, 2026-12-10): from rest
+    // at its start to full speed at its end, or from full speed to rest.
+    const span = this.#hostSpan(h.id);
+    const ms = span ? Math.max(1, Math.min(TAPE_RENDER_MAX_MS, Math.round(((span.to - span.from) * 1000) / this.project.rate))) : 500;
     const r = this.history.apply(`Add Tape ${edge} · ${h.name}`, (q) => {
       const e = addTape(q, h.id, edge);
-      if (e.ok) id = e.id!;
-      return e;
+      if (!e.ok) return e;
+      id = e.id!;
+      const t = setTape(e.project, h.id, id, edge === "start" ? { startMs: ms } : { stopMs: ms });
+      return t.ok ? { ...t, id } : e;
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
     this.openFxWindow(id);
-    this.say(`Tape ${edge} on ${h.kind} ${h.name}: ${edge === "start" ? "speed and pitch rise from rest" : "speed and pitch fall to rest"} over 500 ms.`);
+    this.say(`Tape ${edge} on ${h.kind} ${h.name}: ${edge === "start" ? "speed and pitch rise from rest" : "speed and pitch fall to rest"} over the whole selection. Render puts it in.`);
   }
 
   /** The FX card's Reversed entry: plays the selection forwards again. One step. */
@@ -1558,11 +1565,102 @@ export class Session {
     this.say(want ? `${h.name} plays the original; its effects are kept for when you switch back.` : `${h.name} plays with its effects again.`);
   }
 
+  /** Auto-gain for FX renders (owner's notes, 2026-12-10): on unless switched off on the FX card. */
+  fxAutoGain = true;
+
+  setFxAutoGain(on: boolean): void {
+    this.fxAutoGain = on;
+    this.say(on ? "Auto-gain on: each render is matched to the selection's own loudness, so it never sounds better only for being louder." : "Auto-gain off: a render keeps the level its effects give it.");
+    this.#changed();
+  }
+
+  /** Render the FX card's draft into the channels (owner's notes, 2026-12-10): the processed
+   *  selection is written to a new file in the channel's Library folder and put in over exactly
+   *  the selection as a take; the original is the take underneath (↑ ↓). One step. */
+  async renderFx(draft?: (q: Project) => Edit, hostId?: string): Promise<void> {
+    const host = hostId ?? this.fxHost;
+    if (!host) return this.say("Select clips, a set or an area and press F first.", true);
+    // A tool with no settings (Reverse, Polarity) is added and rendered in the same step.
+    const p = this.project;
+    const d = draft ? draft(p) : null;
+    if (d && !d.ok) return this.say(d.reason, true);
+    const pd = d && d.ok ? d.project : p;
+    const h = hostOf(pd, host);
+    if (!h || h.modules.length === 0) return this.say("Pick an effect on the FX card first, then Render.", true);
+    const fxName = h.modules.map((m) => (m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind])).join(" + ");
+    this.say(`Rendering ${fxName}…`);
+    let made: ReturnType<typeof renderFxSelection>;
+    try {
+      made = renderFxSelection(this.engine, pd, h.id, this.audio, this.fxAutoGain);
+    } catch (e) {
+      return this.say(`${fxName} could not be rendered: ${e instanceof Error ? e.message : String(e)} Nothing changed.`, true);
+    }
+    if (made.length === 0) return this.say("The selection holds no audio to render. Nothing changed.", true);
+    const ws = this.workspace ?? (this.workspace = await Workspace.private());
+    const files: { trackId: string; name: string; path: string; fingerprint: string; length: number; channels: number; origin: number; spans: { from: number; to: number }[]; audio: Float32Array<ArrayBuffer>[] }[] = [];
+    for (const m of made) {
+      const t = p.tracks.find((x) => x.id === m.trackId);
+      if (!t) continue;
+      const stem = `${t.name} · ${fxName}`.replace(/[\\/:*?"<>|]/g, "-");
+      const folder = folderNameProblem(t.name) ? "" : t.name;
+      const stereo = m.channels.length > 1;
+      const inter = stereo ? interleave(m.channels[0]!, m.channels[1]!) : m.channels[0]!;
+      const bytes = wavFile(p.rate, stereo ? 2 : 1, 32, new Uint8Array(inter.buffer, inter.byteOffset, inter.byteLength));
+      const imp = await ws.import(new File([bytes], `${stem}.wav`, { type: "audio/wav" }), folder);
+      if (!imp.ok) return this.say(`${imp.reason} Nothing changed.`, true);
+      files.push({ trackId: t.id, name: stem, path: imp.file.name, fingerprint: imp.file.fingerprint, length: m.channels[0]!.length, channels: m.channels.length, origin: m.origin, spans: [...m.spans], audio: [...m.channels] });
+    }
+    if (this.project !== p) return this.say("The project changed while rendering, so nothing was put in. The file stays in the Library.", true);
+    let ids: readonly string[] = [];
+    const r = this.history.apply(`Render ${fxName} · ${h.name}`, (q) => {
+      const withDraft = draft ? draft(q) : { ok: true as const, project: q };
+      if (!withDraft.ok) return withDraft;
+      const e = renderFxInto(withDraft.project, h.id, files);
+      if (e.ok) ids = e.ids ?? [];
+      return e;
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    for (const f of files) {
+      const src = this.project.pool.find((x) => x.fingerprint === f.fingerprint);
+      if (!src || this.audio.has(src.id)) continue;
+      this.audio.set(src.id, { channels: f.audio.map((c) => this.engine.load(c)) });
+      this.#worker.postMessage({ type: "source", id: src.id, channels: f.audio } satisfies MixRequest);
+      this.peaks.set(src.id, computePeaks(f.audio));
+      this.files.set(src.id, f.path);
+      this.peaksVersion++;
+    }
+    // The effect windows go with the draft; the new takes are selected, ready for the next one.
+    this.setWindows(this.windows.filter((w) => w.strip !== h.id));
+    this.openFx(null);
+    this.view = { ...this.view, area: null, selectedClips: [...ids] };
+    const gain = made.flatMap((m) => m.gains).find((g) => g !== 1);
+    const matched = gain !== undefined ? ` Auto-gain ${gain >= 1 ? "+" : "−"}${Math.abs(20 * Math.log10(gain)).toFixed(1)} dB.` : "";
+    if (this.libraryOpen) void this.refreshLibrary();
+    this.say(`Rendered ${fxName} into ${files.map((f) => f.path).join(", ")} and put it in over the selection.${matched} The original is the take underneath: ↑ ↓ on the selection. ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  /** The FX card's Discard: the draft effects come off the selection. One step. */
+  discardFx(): void {
+    const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
+    if (!h || h.modules.length === 0) return;
+    const r = this.history.apply(`Discard FX · ${h.name}`, (q) => {
+      const e = withHostModules(q, h.id, []);
+      return { ok: true, project: { ...e, version: e.version + 1 } };
+    }, now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.setWindows(this.windows.filter((w) => w.strip !== h.id));
+    this.say(`${h.name} plays as it was; nothing was rendered.`);
+    this.#changed();
+  }
+
   /** The Polarity chip: flipped, or flipped back. One step. */
   togglePolarity(hostId?: string): void {
     const id = hostId ?? this.#chipHost();
     const h = id ? hostOf(this.project, id) : null;
     if (!h) return this.say("Select one clip or a set first.", true);
+    // Polarity is rendered into the selection's place, like every FX (owner's notes, 2026-12-10).
+    if (!h.modules.some((m) => m.kind === "polarity")) return void this.renderFx((q) => togglePolarity(q, h.id), h.id);
     const was = h.modules.some((m) => m.kind === "polarity");
     const r = this.history.apply(`${was ? "Polarity back" : "Flip polarity"} · ${h.name}`, (q) => togglePolarity(q, h.id), now());
     if (!r.ok) return this.say(r.reason, true);
@@ -1575,6 +1673,8 @@ export class Session {
     const h = this.fxHost ? hostOf(this.project, this.fxHost) : null;
     if (!h) return this.say("Select a clip or a set first.", true);
     if (kind === "tape") return this.addTapeFx("start");
+    if (kind === "reverse" || kind === "polarity") return void this.renderFx((q) => (kind === "polarity" ? togglePolarity(q, h.id) : addEffect(q, h.id, kind)));
+    if (h.modules.length > 0) return this.say(`Render or discard ${h.modules.map((m) => MODULE_NAMES[m.kind]).join(" + ")} first: one effect at a time is tried on the selection.`, true);
     const name = MODULE_NAMES[kind];
     let id = "";
     const r = this.history.apply(`Add ${name} · ${h.name}`, (q) => {
@@ -1584,9 +1684,8 @@ export class Session {
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
-    // Reverse has no settings, so no window.
-    if (kind !== "reverse") this.openFxWindow(id);
-    this.say(kind === "reverse" ? `${h.name} plays backwards.` : `Added ${name} to ${h.name.toLowerCase().startsWith(h.kind) ? "" : `${h.kind} `}${h.name}.`);
+    this.openFxWindow(id);
+    this.say(`Trying ${name} on ${h.name.toLowerCase().startsWith(h.kind) ? "" : `${h.kind} `}${h.name}. Render puts it in; Discard takes it off.`);
   }
 
   /** Open an effect's window beside the Effects card. */

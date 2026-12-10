@@ -75,10 +75,12 @@ function nextName(p: Project): string {
  * which none of the clips is in a set yet; in a higher tier it is made there, taking its clips out
  * of any other set of that tier. Named Set 1, Set 2 and so on.
  */
-export function makeSet(p: Project, ids: readonly string[], tier: number, name?: string): Edit & { readonly tier?: number } {
+export function makeSet(p: Project, ids: readonly string[], tier: number, name?: string, takesToo = false): Edit & { readonly tier?: number } {
   const unique = [...new Set(ids)];
   if (unique.length < 2) return refuse("Select two or more clips to make a set.");
   const all = clipIds(p);
+  // FX on an area may hold the takes playing there as well (owner's notes, 2026-12-10).
+  if (takesToo) for (const t of p.tracks) for (const k of t.takes) all.add(k.id);
   if (unique.some((id) => !all.has(id))) return refuse("A set holds clips, not takes put into a channel.");
   let at = tier;
   if (tier < 2) {

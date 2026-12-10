@@ -100,7 +100,7 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Add Saturation · Bass");
   const win = page.getByRole("dialog", { name: "Saturation, clip Bass" });
   await expect(win).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 15_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 15_000 });
   // Latency is made up inside the cache: same length as the clip, nothing added, nothing cut.
   const n = await page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
   expect(n).toBe(clip.length);
@@ -123,7 +123,7 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
   await expect(match).toHaveValue("short-term");
   await match.selectOption("whole");
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Saturation loudness match · Bass");
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 15_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 15_000 });
   await win.getByTestId("sat-autogain").click();
   await expect(match).toBeDisabled();
   await expect(win.getByTestId("sat-match-why")).toHaveText("Turn auto-gain on to match loudness.");

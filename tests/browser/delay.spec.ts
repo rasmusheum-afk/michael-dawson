@@ -33,7 +33,7 @@ test("Delay on a clip: mode, tempo notes, ms, feedback and cuts, each one step, 
   await expect.poll(undo).toBe("Add Delay · Snare");
   const win = page.getByRole("dialog", { name: "Delay, clip Snare" });
   await expect(win).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   expect(await cacheLen()).toBeGreaterThan(clip.length);
   expect(await win.getByTestId("delay-repeat").count()).toBeGreaterThan(3);
   await expect(win.getByTestId("delay-left-words")).toContainText("1/4 at the clip's tempo");
@@ -79,7 +79,7 @@ test("Delay on a clip: mode, tempo notes, ms, feedback and cuts, each one step, 
   await page.keyboard.press("3");
   expect(await page.evaluate(() => (window as unknown as S).mdSession.view.tier)).toBe(tier);
 
-  await expect(page.getByTestId("fx-state")).toHaveText("up to date", { timeout: 20_000 });
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   await page.screenshot({ path: "test-results/delay-window.png" });
   const wb = (await win.boundingBox())!;
   expect(wb.y + wb.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);

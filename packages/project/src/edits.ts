@@ -375,10 +375,23 @@ export function setFromArea(p: Project, first: number, last: number, from: numbe
 export function fxHostFromArea(p: Project, first: number, last: number, from: number, to: number, tier: number): Edit & { readonly tier?: number } {
   const cut = cutArea(p, first, last, from, to);
   if (!cut.ok) return cut;
-  if (cut.ids.length === 0) return refuse("The area holds no audio to process.");
-  // One clip exactly covered needs no cut: the caller opens its FX without an undo step.
-  if (cut.ids.length === 1) return cut.project === p ? refuse(`NOCUT:${cut.ids[0]!}`) : done(bump(cut.project), cut.ids[0]!);
-  return makeSet(cut.project, cut.ids, tier);
+  // A clip piece that a take covers all the way is not heard there: what is heard is the take.
+  const q = cut.project;
+  const heard = cut.ids.filter((id) => {
+    const f = findClip(q, id);
+    if (!f) return true;
+    const takes = f.track.takes.filter((k) => k.start < clipEnd(f.clip) && clipEnd(k) > f.clip.start).sort((a, b) => a.start - b.start);
+    let at: number = f.clip.start;
+    for (const k of takes) {
+      if (k.start > at) break;
+      at = Math.max(at, clipEnd(k));
+    }
+    return at < clipEnd(f.clip);
+  });
+  if (heard.length === 0) return refuse("The area holds no audio to process.");
+  // One clip or take exactly covered needs no cut: the caller opens its FX without an undo step.
+  if (heard.length === 1) return q === p ? refuse(`NOCUT:${heard[0]!}`) : done(bump(q), heard[0]!);
+  return makeSet(q, heard, tier, undefined, true);
 }
 
 /** Cut every clip an area touches at its edges; the ids of the pieces inside. */
@@ -405,8 +418,46 @@ function cutArea(p: Project, first: number, last: number, from: number, to: numb
       }
       inner.push(id);
     }
+    // A take plays over the clips beneath it, so FX on an area must reach the take too: it is
+    // cut at the area's edges in the same way, and its inside piece joins the selection (owner's
+    // notes, 2026-12-10: an effect can be rendered again over a rendered take).
+    for (const k of [...q.tracks[ti]!.takes]) {
+      const end = clipEnd(k);
+      if (end <= from || k.start >= to) continue;
+      let id = k.id;
+      if (k.start < from) {
+        const r = splitTake(q, ti, id, from);
+        if (!r.ok) return no(r.reason);
+        q = r.project;
+        id = r.id!;
+      }
+      if (end > to) {
+        const r = splitTake(q, ti, id, to);
+        if (!r.ok) return no(r.reason);
+        q = r.project;
+      }
+      inner.push(id);
+    }
   }
   return { ok: true, project: q, ids: inner };
+}
+
+/** Cut a take in two at `at`: the left piece keeps the id and the right one gets a new id, both
+ *  inside the same fence; the pieces meet exactly, as a cut clip's do. */
+function splitTake(p: Project, ti: number, takeIdToCut: string, at: number): Edit {
+  const t = p.tracks[ti]!;
+  const ki = t.takes.findIndex((k) => k.id === takeIdToCut);
+  const k = t.takes[ki];
+  if (!k) return refuse("That take is no longer in the channel.");
+  if (at <= k.start || at >= clipEnd(k)) return refuse(`The cut must fall inside ${k.name}.`);
+  if (at - k.start < minClip(p) || clipEnd(k) - at < minClip(p)) return refuse(`Both pieces of ${k.name} must be at least ${MIN_CLIP_MS} ms long.`);
+  const left = at - k.start;
+  const [id, q] = takeId(p, "k");
+  const a = fitFades({ ...k, length: samples(left), fadeOut: null, fadeOutOffset: samples(0), joinNext: null });
+  const b = fitFades({ ...k, id, start: samples(at), sourceStart: samples(k.sourceStart + left), length: samples(k.length - left), fadeIn: null, fadeInOffset: samples(0) });
+  const takes = t.takes.slice();
+  takes.splice(ki, 1, a as typeof k, b as typeof k);
+  return done(bump(replaceTrack(q, ti, { ...q.tracks[ti]!, takes })), id);
 }
 
 /** Set (or clear, with null) the clip's anchor, the hit Snap places on the grid (p. 25). */

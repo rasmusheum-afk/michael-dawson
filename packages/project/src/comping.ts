@@ -137,9 +137,18 @@ export function originalFor(p: Project, ti: number, from: number, to: number): E
 export function stepTake(p: Project, ti: number, from: number, to: number, dir: 1 | -1): { edit: Edit; label: string; entry: TakeEntry | null } {
   const t = p.tracks[ti];
   if (!t) return { edit: refuse("That channel is no longer in the project."), label: "", entry: null };
-  const entries = takeEntries(p, ti);
-  if (!entries || entries.length < 2) return { edit: refuse(`${t.name} has no other takes. Recording over it with ⇧R makes one.`), label: "", entry: null };
-  const cur = takeAt(p, ti, from, to);
+  // Only the takes that cover the whole strip take part (owner's notes, 2026-12-10): a take that
+  // has no audio for some of it is left out of the cycle there.
+  const all = takeEntries(p, ti);
+  const covers = (e: TakeEntry) => {
+    if (e.kind === "original") return true;
+    const s = findSource(p, e.source);
+    return !!s && s.origin - s.syncOffset <= from && s.origin - s.syncOffset + s.length >= to;
+  };
+  const entries = all ? all.filter(covers) : null;
+  if (!entries || entries.length < 2) return { edit: refuse(`${t.name} has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one.`), label: "", entry: null };
+  const at = takeAt(p, ti, from, to);
+  const cur = at < 0 ? -1 : entries.indexOf(all![at]!);
   const idx = cur < 0 ? (dir > 0 ? 1 : 0) : (cur + dir + entries.length) % entries.length;
   const e = entries[idx]!;
   if (e.kind === "original") {
