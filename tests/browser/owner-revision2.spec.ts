@@ -73,7 +73,7 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   await expect(strip("Channel 1, Kick").getByTestId("strip-out")).toHaveText("→ G1");
   // The group takes the live modules only.
   await strip("Group bus G1, Group 1").getByRole("button", { name: /Add module to Group 1/ }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["EQ", "Compressor", "Saturation"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["EQ", "Compressor"]);
   await page.keyboard.press("Escape");
   // ⌘Z undoes the routing as one step.
   await page.keyboard.press("ControlOrMeta+z");

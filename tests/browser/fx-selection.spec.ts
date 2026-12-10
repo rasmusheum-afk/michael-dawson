@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
 });
 
-type K = { id: string; start: number; length: number; source: string; fadeIn: number | null };
+type K = { id: string; start: number; length: number; source: string; sourceStart: number; fadeIn: number | null; held?: { in?: number; out?: number } };
 const takes = (page: Page, ti = 0) => page.evaluate((t) => (window as unknown as { mdSession: { project: { tracks: { takes: K[] }[] } } }).mdSession.project.tracks[t]?.takes ?? [], ti);
 
 test("F on an area inside one clip, then Reverse: rendered in its place as a new clip; the original is a take", async ({ page }) => {
@@ -81,8 +81,9 @@ test("F on two clips makes them a set; Ø Polarity renders each channel's clip i
   await expect.poll(() => undo(page), { timeout: 20_000 }).toBe("Render Polarity · Set 1");
   expect((await takes(page, 0)).length).toBe(1);
   expect((await takes(page, 1)).length).toBe(1);
-  // Each render holds its clip's own fades, so its edges are not faded again.
-  expect((await takes(page, 0))[0]!.fadeIn).toBe(0);
+  // Each render holds its clip's own fades, so its edges are marked held and not faded again.
+  const k = (await takes(page, 0))[0]!;
+  expect(k.held).toEqual({ in: k.sourceStart, out: k.sourceStart + k.length });
   // Nothing selected: F refuses in words and changes nothing.
   await page.evaluate(() => { const s = (window as unknown as S).mdSession; s.setView({ ...s.view, selectedClips: [], area: null }); });
   await page.keyboard.press("f");

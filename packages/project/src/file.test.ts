@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22]);
+    expect(r.migrated).toEqual([20, 21, 22, 23]);
   });
 });
 

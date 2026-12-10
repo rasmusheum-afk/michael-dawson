@@ -10,8 +10,10 @@
 //  2. Takes put into the channel override the clips, later takes on top. What lies beneath is cut
 //     at the take's edges; the piece that ends where the take begins keeps full level until the
 //     take's ramp starts and then crossfades with it for exactly that ramp, and the piece after it
-//     does the mirror image. A long fade on a take is a true crossfade, never a dip. A take edge
-//     set to no fade (0) cuts what lies beneath exactly there.
+//     does the mirror image. A long fade on a take is a true crossfade, never a dip. Two takes of
+//     one source that meet exactly (a take cut in two) are a join, as in rule 1. A held edge (an
+//     FX render that already holds its clip's own fade there) cuts what lies beneath exactly
+//     there, with no ramp.
 //  3. Every other edge gets the default 10 ms fade; a user-set fade replaces it.
 //  4. Where two pieces overlap by more than 1 ms, the first's fade-out and the second's fade-in
 //     both become the overlap: a crossfade of exactly the overlap.
@@ -42,6 +44,16 @@ export function ms(rate: number, milliseconds: number): number {
   return Math.round((milliseconds / 1000) * rate);
 }
 
+/** Whether a clip's edge plays as rendered: its audio already holds the fade there (`held`), the
+ *  edge has not moved off it, and no fade or offset was set on it since. */
+export function heldIn(c: Clip): boolean {
+  return c.held?.in !== undefined && c.held.in === c.sourceStart && c.fadeInOffset === 0 && !c.fadeIn;
+}
+
+export function heldOut(c: Clip): boolean {
+  return c.held?.out !== undefined && c.held.out === c.sourceStart + c.length && c.fadeOutOffset === 0 && !c.fadeOut;
+}
+
 function joins(a: Clip, b: Clip): boolean {
   if (a.fadeOutOffset !== 0 || b.fadeInOffset !== 0 || a.start + a.length !== b.start) return false;
   // Tied clips (a magic crossfade and its neighbours, p. 30) touch with no fade.
@@ -64,17 +76,14 @@ export function resolveTrack(track: Track, rate: number): Piece[] {
   const fadeIn: number[] = [];
   const fadeOut: number[] = [];
   const root: boolean[] = [];
-  // A take whose edge is set to no fade is a render that already holds its clip's own fade there
-  // (owner's notes, 2026-12-10): fading it again would dip, so that edge plays as it is.
-  const takeIds = new Set(track.takes.map((k) => k.id));
   clips.forEach((c, k) => {
     const prev = clips[k - 1];
     const next = clips[k + 1];
-    const bare = takeIds.has(c.id);
     // A user-set fade replaces the default but never goes below it, so no edge clicks
-    // (docs/spec/gaps.md, "Shortest fade").
-    fadeIn.push(prev !== undefined && joins(prev, c) ? 0 : bare && c.fadeIn === 0 ? 0 : Math.max(c.fadeIn ?? fade, fade));
-    fadeOut.push(next !== undefined && joins(c, next) ? 0 : bare && c.fadeOut === 0 ? 0 : Math.max(c.fadeOut ?? fade, fade));
+    // (docs/spec/gaps.md, "Shortest fade"). A held edge (an FX render, owner's notes 2026-12-10)
+    // already holds its clip's own fade: fading it again would dip, so it plays as it is.
+    fadeIn.push((prev !== undefined && joins(prev, c)) || heldIn(c) ? 0 : Math.max(c.fadeIn ?? fade, fade));
+    fadeOut.push((next !== undefined && joins(c, next)) || heldOut(c) ? 0 : Math.max(c.fadeOut ?? fade, fade));
     root.push(false);
   });
   // Overlaps become crossfades: each clip against the earlier clip that ends latest. Where that
@@ -122,10 +131,11 @@ function overlayTakes(clips: Clip[], takes: Clip[], fade: number): Clip[] {
     if (k.length <= 0) continue;
     const a = k.start;
     const b = k.start + k.length;
-    // A take edge set to no fade at all (a render that already holds its clip's own fade, owner's
-    // notes 2026-12-10) cuts what lies beneath right at the edge, with no crossfade.
-    let fi = k.fadeIn === 0 ? 0 : Math.max(k.fadeIn ?? fade, fade);
-    let fo = k.fadeOut === 0 ? 0 : Math.max(k.fadeOut ?? fade, fade);
+    // A held edge (a render that already holds its clip's own fade, owner's notes 2026-12-10), or
+    // one where another take of the same source carries on exactly (a take cut in two), cuts
+    // what lies beneath right at the edge, with no crossfade.
+    let fi = heldIn(k) || takes.some((j) => j !== k && j.length > 0 && joins(j, k)) ? 0 : Math.max(k.fadeIn ?? fade, fade);
+    let fo = heldOut(k) || takes.some((j) => j !== k && j.length > 0 && joins(k, j)) ? 0 : Math.max(k.fadeOut ?? fade, fade);
     if (fi + fo > k.length) {
       const total = fi + fo;
       fi = Number((BigInt(fi) * BigInt(k.length)) / BigInt(total));

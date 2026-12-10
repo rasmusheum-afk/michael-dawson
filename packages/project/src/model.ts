@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 23;
+export const PROJECT_FORMAT = 24;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -62,6 +62,11 @@ export interface Clip {
   /** The original take is chosen over the processed one (owner's notes, 2026-12-09): the clip's
    *  effects stay in its recipe but are not heard. Absent is false. */
   readonly original?: boolean;
+  /** Where the clip's audio already holds its own fade (an FX render put in as a take, owner's
+   *  notes 2026-12-10): the source sample of each such edge. While the clip's edge is still
+   *  there, with no fade or offset set on it, resolve adds no fade, so the render plays exactly
+   *  as rendered. A trim or a cut moves the edge off it and the default micro-fade is back. */
+  readonly held?: { readonly in?: Samples; readonly out?: Samples };
 }
 
 /** One of the two clips a magic crossfade joined, as it was (p. 30). */

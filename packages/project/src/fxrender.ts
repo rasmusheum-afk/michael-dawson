@@ -3,10 +3,11 @@
 // channel's Library folder, and that file is put in as a take over exactly the selection, so the
 // channel plays it in place and the original stays underneath as a take (↑ ↓). Nothing says the
 // effect is "on" afterwards; it can be rendered again over the result, as often as wanted.
-import { addSource, setFade } from "./edits.ts";
+import { addSource } from "./edits.ts";
 import { putTake } from "./comping.ts";
 import { hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, type Edit, type Project } from "./model.ts";
+import { samples } from "./samples.ts";
 
 /** One channel's render: its new file and the stretches it is put in over. */
 export interface RenderedChannel {
@@ -43,14 +44,17 @@ export function renderFxInto(p: Project, hostId: string, made: readonly Rendered
     if (!s.ok) return s;
     q = s.project;
     for (const sp of m.spans) {
-      const put = putTake(q, ti, sp.from, sp.to, s.id!);
+      // Placed by this render's own origin: the same audio may already be in the Library from a
+      // render at another place, and then the source's synced place is that one.
+      const put = putTake(q, ti, sp.from, sp.to, s.id!, undefined, m.origin);
       if (!put.ok) return put;
       q = put.project;
-      for (const [which, join] of [["in", sp.joinIn], ["out", sp.joinOut]] as const) {
-        if (join) continue;
-        const f = setFade(q, put.id!, which, 0);
-        if (f.ok) q = f.project;
-      }
+      // Where nothing plays on across an edge, the render already holds the clip's own fade there.
+      const tt = q.tracks[ti]!;
+      const kk = tt.takes.findIndex((k) => k.id === put.id);
+      const k = tt.takes[kk]!;
+      const held = { ...(sp.joinIn ? {} : { in: k.sourceStart }), ...(sp.joinOut ? {} : { out: samples(k.sourceStart + k.length) }) };
+      if (!sp.joinIn || !sp.joinOut) q = replaceTrack(q, ti, { ...tt, takes: tt.takes.map((x, i) => (i === kk ? { ...x, held } : x)) });
       ids.push(put.id!);
     }
   }

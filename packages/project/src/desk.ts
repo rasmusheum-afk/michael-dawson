@@ -28,10 +28,11 @@ const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", 
 export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
- *  auxes, and the live modules (EQ, Compressor, Saturation) on a group bus, which treat all of its
- *  channels together. */
+ *  auxes, and EQ and Compressor on a group bus, which treat all of its channels together.
+ *  Saturation waits on groups: its oversampling makes it late, and a group's lateness is not
+ *  made up yet (docs/spec/gaps.md, "Group buses"). */
 export function modulesFor(aux: boolean, group = false): readonly Module["kind"][] {
-  if (group) return ["eq", "comp", "sat"];
+  if (group) return ["eq", "comp"];
   return aux ? ["reverb"] : ["eq", "comp", "rider", "sat"];
 }
 
@@ -728,7 +729,7 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
   const found = findStrip(p, trackId);
   if (!found) return refuse("That strip is no longer in the project.");
-  if (!modulesFor(found.aux, found.group).includes(kind)) return refuse(found.group ? `A group bus holds the live modules: EQ, Compressor and Saturation.` : found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
+  if (!modulesFor(found.aux, found.group).includes(kind)) return refuse(found.group ? (kind === "sat" ? "Saturation is not on group buses yet: its oversampling makes it late, and a group does not make that up yet. Put it on the channels." : "A group bus holds EQ and Compressor.") : found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const track = found.strip;

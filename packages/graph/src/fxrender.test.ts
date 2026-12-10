@@ -3,8 +3,8 @@
 // can be rendered again over the result; auto-gain matches each stretch's loudness.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, placeClip, renderFxInto, setEqBands, stepTake, togglePolarity, type Edit, type Project } from "@md/project";
-import { renderMix, type SourceAudio } from "./mix.ts";
+import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, putTake, resolveTrack, setFade, placeClip, renderFxInto, setEqBands, stepTake, togglePolarity, type Edit, type Project } from "@md/project";
+import { freeTrack, renderMix, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderFxSelection } from "./fxrender.ts";
 import { renderClipFx } from "./clipfx.ts";
 
@@ -126,10 +126,92 @@ describe("FX rendered into the channel", () => {
     const { q: r } = commit(ok(togglePolarity(q, copy)), copy, sources);
     const take = r.tracks[1]!.takes[0]!;
     // Nothing plays across its edges, so the take adds no fade: the render holds the clip's own.
-    expect([take.fadeIn, take.fadeOut]).toEqual([0, 0]);
+    expect(take.held).toEqual({ in: take.sourceStart, out: take.sourceStart + take.length });
     const mix = renderMix(engine, r, sources, 0, N);
     expect(mix.l.reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBe(0);
     void clip;
+  });
+
+  it("a take's fade pulled to nothing keeps the micro-fade; only a render's held edge plays as it is", () => {
+    const { p, sources } = setup();
+    const s2 = addSource(p, { name: "Keys 2", fingerprint: "keys2", length: N as never, channels: 1, family: p.tracks[0]!.family ?? p.tracks[0]!.id, origin: 0, synced: true });
+    let q = ok(s2);
+    const k = putTake(q, 0, RATE / 4, RATE, s2.ok ? s2.id! : "");
+    q = ok(k);
+    const kid = k.ok ? k.id! : "";
+    const micro = RATE / 100;
+    const fadeOf = (x: Project) => resolveTrack(x.tracks[0]!, RATE).find((c) => c.clip === kid)!.fadeIn;
+    // A recorded take pulled to no fade still gets the default, so its edge cannot click.
+    const pulled = ok(setFade(q, kid, "in", 0));
+    expect(fadeOf(pulled)).toBe(micro);
+    // A render's held edge already holds the fade: none is added while the edge stays put.
+    const take = pulled.tracks[0]!.takes[0]!;
+    const held = { ...pulled, tracks: [{ ...pulled.tracks[0]!, takes: [{ ...take, held: { in: take.sourceStart } }] }] };
+    expect(fadeOf(held)).toBe(0);
+    // Trimmed, the edge moves off the held point and the micro-fade is back.
+    const trimmed = { ...held, tracks: [{ ...held.tracks[0]!, takes: [{ ...held.tracks[0]!.takes[0]!, start: (take.start + 100) as never, sourceStart: (take.sourceStart + 100) as never, length: (take.length - 100) as never }] }] };
+    expect(fadeOf(trimmed)).toBe(micro);
+  });
+
+  it("F on an area inside a take changes nothing until something is rendered: the cut take joins exactly", () => {
+    const { p, sources } = setup();
+    const s2 = addSource(p, { name: "Keys 2", fingerprint: "keys2", length: N as never, channels: 1, family: p.tracks[0]!.family ?? p.tracks[0]!.id, origin: 0, synced: true });
+    let q = ok(s2);
+    const b = new Float32Array(N);
+    for (let i = 0; i < N; i++) b[i] = 0.2 * engine.sine(i, 660, RATE);
+    sources.set(s2.ok ? s2.id! : "", { channels: [engine.load(b)] });
+    q = ok(putTake(q, 0, RATE / 4, (3 * RATE) / 2, s2.ok ? s2.id! : ""));
+    const before = renderMix(engine, q, sources, 0, N);
+    const host = fxHostFromArea(q, 0, 0, RATE / 2, RATE, 1);
+    const cut = host.ok ? host.project : q;
+    expect(cut.tracks[0]!.takes.length).toBeGreaterThan(1);
+    const after = renderMix(engine, cut, sources, 0, N);
+    expect(engine.hash(after.l)).toBe(engine.hash(before.l));
+  });
+
+  it("the same audio rendered at another place goes in at its own place, not where the Library first had it", () => {
+    const { p, sources } = setup();
+    // A second channel playing the same recording one second later.
+    const t2 = addTrack(p, "Copy");
+    let q = ok(t2);
+    const c2 = placeClip(q, t2.ok ? t2.id! : "", q.pool[0]!.id, RATE);
+    q = ok(c2);
+    const first = commit(ok(togglePolarity(q, q.tracks[0]!.clips[0]!.id)), q.tracks[0]!.clips[0]!.id, sources, true, "same");
+    // Rendered again on the copy, the audio is the same file, already in the Library at 0.
+    const copy = c2.ok ? c2.id! : "";
+    const second = commit(ok(togglePolarity(first.q, copy)), copy, sources, true, "same");
+    const take = second.q.tracks[1]!.takes[0]!;
+    expect([take.start, take.sourceStart, take.length]).toEqual([RATE, 0, N]);
+  });
+
+  it("auto-gain scales only the selection's processed audio: a clip under the tail keeps its own level", () => {
+    const { p, clip, sources } = setup();
+    // Another recording right after the clip, not selected; the reverb's tail rings over it.
+    const s2 = addSource(p, { name: "Pad", fingerprint: "pad", length: N as never, channels: 1 });
+    let q = ok(s2);
+    q = ok(placeClip(q, q.tracks[0]!.id, s2.ok ? s2.id! : "", N));
+    const b = new Float32Array(N);
+    for (let i = 0; i < N; i++) b[i] = 0.2 * engine.sine(i, 660, RATE);
+    sources.set(s2.ok ? s2.id! : "", { channels: [engine.load(b)] });
+    const withFx = ok(addEffect(q, clip, "reverb"));
+    const made = renderFxSelection(engine, withFx, clip, sources, true)[0]!;
+    const g = made.gains[0]!;
+    expect(g).not.toBe(1);
+    expect(made.spans[0]!.to).toBeGreaterThan(N);
+    // Expected: the clip's processed audio times the gain, and the next clip exactly as it was.
+    const t = withFx.tracks[0]!;
+    const wet = renderClipFx(engine, withFx, t, t.clips.find((c) => c.id === clip)!, sources)!;
+    const tried = new Map(sources);
+    tried.set(fxSourceId(clip), { channels: wet.map((x) => engine.load(x.map((v) => v * g))) });
+    const want = renderTrack(engine, withFx, t, tried, made.origin, made.channels[0]!.length);
+    try {
+      const wl = engine.read(want.l);
+      let worst = 0;
+      for (let i = 0; i < wl.length; i++) worst = Math.max(worst, Math.abs(made.channels[0]![i]! - wl[i]!));
+      expect(worst).toBeLessThan(1e-6);
+    } finally {
+      freeTrack(engine, want);
+    }
   });
 
   it("a reverb's tail after the clip is rendered too: the take runs to the tail's end and plays what was tried", () => {

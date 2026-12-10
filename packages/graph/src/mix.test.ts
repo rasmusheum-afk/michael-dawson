@@ -216,12 +216,13 @@ describe("overlaps", () => {
       for (let c = 40_320; c < 86_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
     });
 
-    it("neighbouring takes in a comp join with the 10 ms fades and no dip", () => {
+    it("neighbouring takes of one recording meet as a join: no fade between them and no dip", () => {
       const { p: base, sources, take } = withFamily();
       let p = ok(putTake(base, 0, 24_000, 48_000, take));
       p = ok(putTake(p, 0, 48_000, 72_000, take));
       const pieces = resolveTrack(p.tracks[0]!, RATE);
-      for (const x of pieces.filter((x) => x.clip.startsWith("k"))) expect([x.fadeIn, x.fadeOut]).toEqual([480, 480]);
+      // Their source windows meet exactly, so they play as one take: 10 ms at the outer edges only.
+      expect(pieces.filter((x) => x.clip.startsWith("k")).map((x) => [x.fadeIn, x.fadeOut])).toEqual([[480, 0], [0, 480]]);
       const out = renderMix(engine, p, sources, 0, RATE * 2).l;
       const at = peaks(out);
       const steady = at(9_600);

@@ -184,7 +184,10 @@ Read at the start of every session; update at the end. Keep it short.
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
   crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
-  the source fingerprint (docs/decisions.md).
+  the source fingerprint (docs/decisions.md). Version 2 also covers two changes that make some
+  existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
+  plays both sides, and two takes of one recording that meet exactly now join with no fade.
+  Until it is bumped, Clear cache in Settings drops any render made before them.
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
 - Phase 1 checks still open: Edge, and Windows.

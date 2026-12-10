@@ -86,21 +86,18 @@ export function freeTrack(engine: Engine, t: RenderedTrack): void {
 }
 
 /** Which channels are heard: solo wins over everything else, then mute (p. 24). A soloed group
- *  bus solos the channels it sums; a muted one silences them. */
-export function audible(project: Project): Track[] {
+ *  bus solos the channels it sums; a muted one silences them. With `throughMutedGroups`, the
+ *  channels a muted group silences count too: they still feed that group's chain, unheard, so
+ *  unmuting it never brings back stale state. */
+export function audible(project: Project, throughMutedGroups = false): Track[] {
   const groups = project.groups ?? [];
   const soloedGroup = new Set(groups.filter((g) => g.solo).map((g) => g.id));
   const muted = new Set(groups.filter((g) => g.mute).map((g) => g.id));
   const soloed = project.tracks.some((t) => t.solo) || project.auxes.some((a) => a.solo) || soloedGroup.size > 0;
   return project.tracks.filter((t) => {
-    if (t.out !== undefined && muted.has(t.out)) return false;
+    if (!throughMutedGroups && t.out !== undefined && muted.has(t.out)) return false;
     return soloed ? t.solo || (t.out !== undefined && soloedGroup.has(t.out)) : !t.mute;
   });
-}
-
-/** The group buses that are there and heard, in Desk order. */
-function liveGroups(project: Project): Track[] {
-  return (project.groups ?? []).filter((g) => !g.mute);
 }
 
 export interface MixOptions {
@@ -177,9 +174,11 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   chains.sync(project, comp ? new Map([...comp].map(([id, x]) => [id, { gains: x.gainsDb, offset: x.offsetDb }])) : undefined);
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
-  // Each group bus sums its channels here, then runs its chain and fader into the mix.
+  // Each group bus sums its channels here, then runs its chain and fader into the mix. Holding
+  // D (only what a ride removed) leaves the groups out, as it does the auxes and the master.
   const groupBufs = new Map<string, [EngineBuffer, EngineBuffer]>();
-  for (const g of liveGroups(project)) groupBufs.set(g.id, [engine.alloc(length), engine.alloc(length)]);
+  const groups = options.rideRemoved !== undefined ? [] : (project.groups ?? []);
+  for (const g of groups) groupBufs.set(g.id, [engine.alloc(length), engine.alloc(length)]);
   const busOf = (t: Track): [EngineBuffer, EngineBuffer] => (t.out !== undefined ? groupBufs.get(t.out) : undefined) ?? [mixL, mixR];
   const format = formatOf(project);
   // A pan lane, when one plays, takes the pan's place, sample by sample (pp. 78–79).
@@ -190,13 +189,17 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   };
   try {
     const heard = new Set(audible(project).map((t) => t.id));
+    // A channel a muted group silences still feeds that group's chain, unheard.
+    const feeds = new Set(audible(project, true).map((t) => t.id));
     for (const track of project.tracks) {
       // Every strip's chain runs, heard or not, so unmuting never brings back stale state.
-      if (!heard.has(track.id) && track.modules.length === 0) continue;
+      if (!feeds.has(track.id) && track.modules.length === 0) continue;
       const t = renderChannel(engine, project, track, sources, chains, from, length);
       const [busL, busR] = busOf(track);
       try {
-        if (!heard.has(track.id)) continue;
+        if (!feeds.has(track.id)) continue;
+        // Unheard here means only its muted group silences it: it goes into the group, unmetered.
+        const metered = heard.has(track.id) ? options.peaks : undefined;
         // A fader lane, when one plays, takes the fader's place (pp. 78–79).
         const lane = activePoints(track);
         const gain = lane.length ? 1 : track.gain;
@@ -238,7 +241,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
               const offset = comp?.get(track.id)?.offsetDb ?? 0;
               if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
               engine.addChannel(busL, busR, bl, br, gain, 0, true);
-              if (options.peaks) options.peaks.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
+              if (metered) metered.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
             } finally {
               engine.free(bl);
               engine.free(br);
@@ -255,7 +258,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           try {
             engine.standinAdd(chains.standin(track.id, from, length), sl, sr, t.l, gain, from, pathOf(track));
             engine.addChannel(busL, busR, sl, sr, 1, 0, true);
-            if (options.peaks) options.peaks.set(track.id, [peakOf(engine, sl, 1), peakOf(engine, sr, 1)]);
+            if (metered) metered.set(track.id, [peakOf(engine, sl, 1), peakOf(engine, sr, 1)]);
           } finally {
             engine.free(sl);
             engine.free(sr);
@@ -264,22 +267,26 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         }
         if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
         add(busL, busR, t.l, t.r, gain, track, t.stereo);
-        if (options.peaks) {
+        if (metered) {
           const pl = peakOf(engine, t.l, gain);
-          options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
+          metered.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
         }
       } finally {
         freeTrack(engine, t);
       }
     }
-    // Group buses, in Desk order: their chain (live modules), their fader and lane, their pan.
-    for (const g of liveGroups(project)) {
+    // Group buses, in Desk order: their chain (live modules), their fader and lane, their pan. A
+    // muted group's chain runs too, on what its channels send it; only its output is left out.
+    // In Binaural the channels are already placed around the head, so a group adds no pan.
+    for (const g of groups) {
       const [gl, gr] = groupBufs.get(g.id)!;
       chains.process(g.id, gl, gr);
+      if (g.mute) continue;
       const lane = activePoints(g);
       const gain = lane.length ? 1 : g.gain;
       if (lane.length) engine.gainLane(gl, gr, from, lane);
-      add(mixL, mixR, gl, gr, gain, g, true);
+      if (format === "binaural") engine.addChannel(mixL, mixR, gl, gr, gain, 0, true);
+      else add(mixL, mixR, gl, gr, gain, g, true);
       if (options.peaks) options.peaks.set(g.id, [peakOf(engine, gl, gain), peakOf(engine, gr, gain)]);
     }
     for (const aux of options.rideRemoved !== undefined ? [] : audibleAuxes(project)) {

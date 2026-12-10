@@ -106,7 +106,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "deck-hint": { name: "Hint line", does: "Says what a drag in the zone under the pointer would do." },
   // The Desk
   "add-channel": { name: "New channel", does: "Adds an empty channel strip." },
-  "add-group": { name: "New group bus", does: "Adds a group bus (G1, G2…) between the master and the auxes, with a blue-teal fader. Send channels to it from their → M button; it sums them, runs its own EQ, Compressor or Saturation on all of them together, and goes on to the master.", keys: ["⌘Z undo"], tip: "Mute or solo the group to mute or solo every channel it sums." },
+  "add-group": { name: "New group bus", does: "Adds a group bus (G1, G2…) between the master and the auxes, with a blue-teal fader. Send channels to it from their → M button; it sums them, runs its own EQ or Compressor on all of them together, and goes on to the master.", keys: ["⌘Z undo"], tip: "Mute or solo the group to mute or solo every channel it sums." },
   "output": { name: "Output", does: "Where this channel goes: → M straight to the master, or → G1 into a group bus. Shown once there is a group bus.", keys: ["Enter opens the list", "Esc closes it"] },
   "add-aux": { name: "New aux", does: "Adds an aux strip. Channels feed it through their Send tile, and its reverb is rendered rather than run live." },
   "remove-strip": { name: "Remove strip", does: "Removes the strip and what feeds it. One step, so ⌘Z brings it back." },

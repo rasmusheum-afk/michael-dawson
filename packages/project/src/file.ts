@@ -94,7 +94,13 @@ function clip(v: unknown): Clip {
     magic: o.magic === null ? null : magic(o.magic),
     effects: arr(o.effects, "A clip's effects").map(module),
     ...(o.original === true ? { original: true } : {}),
+    ...(o.held !== undefined ? { held: held(o.held) } : {}),
   };
+}
+
+function held(v: unknown): NonNullable<Clip["held"]> {
+  const o = obj(v, "A clip's held edges");
+  return { ...(o.in !== undefined ? { in: pos(o.in, "A held fade-in edge") } : {}), ...(o.out !== undefined ? { out: pos(o.out, "A held fade-out edge") } : {}) };
 }
 
 function magicSide(v: unknown): MagicSide {
@@ -635,7 +641,13 @@ function from22(o: Obj): Obj {
   return { ...o, format: 23 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22 };
+/** Format 24 marks the edges where an FX render already holds its own fade (owner's notes,
+ *  2026-12-10); older files have no renders, so every edge keeps its fade as before. */
+function from23(o: Obj): Obj {
+  return { ...o, format: 24 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

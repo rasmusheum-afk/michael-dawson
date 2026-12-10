@@ -87,13 +87,16 @@ export function windowAt(s: Source, t: number, win = 0): number {
  * and the take's source window is the strip's start plus the take's own sync offset (p. 31). Where
  * the take has no audio for part of the strip, it goes in for the part it has.
  */
-export function putTake(p: Project, ti: number, from: number, to: number, sourceId: string, fence?: { from: number; to: number }): Edit {
+export function putTake(p: Project, ti: number, from: number, to: number, sourceId: string, fence?: { from: number; to: number }, at?: number): Edit {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from) return refuse("Highlight a stretch on one channel, or select a clip, first.");
   if (!p.tracks[ti]) return refuse("That channel is no longer in the project.");
   const s = findSource(p, sourceId);
   if (!s) return refuse("That take is no longer in the Audio Library.");
-  const a = Math.max(from, s.origin - s.syncOffset);
-  const b = Math.min(to, s.origin - s.syncOffset + s.length);
+  // `at`: where the source's first sample sits this time, when it is not the source's own synced
+  // place (an FX render whose audio the Library already held from a render elsewhere).
+  const zero = at ?? s.origin - s.syncOffset;
+  const a = Math.max(from, zero);
+  const b = Math.min(to, zero + s.length);
   if (b <= a) return refuse(`${s.name} has no audio for that stretch.`);
   let q = cutTakes(p, ti, from, to);
   const [id, r] = takeId(q, "k");
@@ -102,7 +105,7 @@ export function putTake(p: Project, ti: number, from: number, to: number, source
     id,
     name: s.name,
     source: s.id,
-    sourceStart: samples(windowAt(s, a)),
+    sourceStart: samples(at === undefined ? windowAt(s, a) : a - at),
     start: samples(a),
     length: samples(b - a),
     gain: 1,
