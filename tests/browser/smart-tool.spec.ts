@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { BAR1, clipX, setPlayhead, timeX } from "./support/deck.ts";
 import { sineWav } from "./support/wav.ts";
 
-// The Deck's smart tool from the Clip Desk demo (owner's notes, 2026-12-09): ⌘E split, ⌘J merge,
+// The Deck's smart tool from the Clip Desk demo (owner's notes, 2026-12-09): Split (a chip since
+// 2026-12-10), ⌘J merge,
 // the clip magnet (⌘ slides freely), the crossfade zone, the grabber on a highlight and the
 // drawn cursors. Real pointer and key events; the session is only read.
 
@@ -27,14 +28,16 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
 });
 
-test("⌘E splits at the playhead, the crossfade zone overlaps the pieces, ⌘J merges them back", async ({ page }) => {
+test("Split at playhead on the context strip, the crossfade zone overlaps the pieces, ⌘J merges them back", async ({ page }) => {
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   // Select Gtr with a click in its upper half, then put the playhead 2 s in.
   await canvas.click({ position: { x: await clipX(page, 0, 0.1), y: 58 + 14 } });
   await setPlayhead(page, BAR1 + 2 * R);
-  await expect(page.getByTestId("context-strip").getByRole("button", { name: /^Split/ })).toBeVisible();
+  // Split is a chip (owner's notes, 2026-12-10); ⌘E no longer splits.
   await page.keyboard.press("ControlOrMeta+e");
+  expect((await clips(page)).length).toBe(1);
+  await page.getByTestId("context-strip").getByRole("button", { name: "Split at playhead" }).click();
   await expect(page.getByTestId("status")).toContainText("Split · Gtr");
   let cs = await clips(page);
   expect(cs.map((c) => [c.start, c.length])).toEqual([[BAR1, 2 * R], [BAR1 + 2 * R, 4 * R]]);
@@ -128,6 +131,38 @@ test("the lower half of a highlight lifts that stretch out and moves it, one ste
   const moved = cs.find((c) => c.sourceStart === area.from - BAR1)!;
   expect(moved.start).toBeGreaterThan(area.from);
   expect(moved.length).toBe(area.to - area.from);
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await clips(page)).toHaveLength(1);
+});
+
+test("Split on a highlight makes the highlighted audio a clip of its own and selects it; the playhead chip only inside the selection", async ({ page }) => {
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const strip = page.getByTestId("context-strip");
+  // Selected Gtr with the playhead outside it: no Split at playhead.
+  await canvas.click({ position: { x: await clipX(page, 0, 0.1), y: 58 + 14 } });
+  await setPlayhead(page, BAR1 + 7 * R);
+  await expect(strip.getByRole("button", { name: "FX, F" })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Split at playhead" })).toHaveCount(0);
+  // Inside Gtr the chip appears; with nothing selected it goes, since only the selection is cut.
+  await setPlayhead(page, BAR1 + 1 * R);
+  await expect(strip.getByRole("button", { name: "Split at playhead" })).toBeVisible();
+  await page.evaluate(() => { const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession; s.setView({ ...s.view, selectedClips: [] }); });
+  await expect(strip.getByRole("button", { name: "Split at playhead" })).toHaveCount(0);
+  // Highlight 1.2 s to 2.4 s of Gtr, then Split: three pieces, the middle one selected.
+  const y = box.y + 58 + 14;
+  await page.mouse.move(box.x + (await timeX(page, BAR1 + 1.2 * R)), y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + (await timeX(page, BAR1 + 2.4 * R)), y, { steps: 6 });
+  await page.mouse.up();
+  const area = await page.evaluate(() => (window as unknown as { mdSession: { view: { area: { from: number; to: number } } } }).mdSession.view.area);
+  await strip.getByRole("button", { name: "Split", exact: true }).click();
+  await expect(page.getByTestId("status")).toContainText("Split · area: the highlighted audio is a clip of its own");
+  const cs = await clips(page);
+  expect(cs.map((c) => [c.start, c.length])).toEqual([[BAR1, area.from - BAR1], [area.from, area.to - area.from], [area.to, BAR1 + 6 * R - area.to]]);
+  const sel = await page.evaluate(() => (window as unknown as W).mdSession.view.selectedClips);
+  expect(sel).toEqual([cs[1]!.id]);
+  expect(await clips(page, 1)).toHaveLength(1);
   await page.keyboard.press("ControlOrMeta+z");
   expect(await clips(page)).toHaveLength(1);
 });

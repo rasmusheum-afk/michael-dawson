@@ -215,11 +215,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.pasteTileSettings();
           return;
         }
-        // ⌘E splits, ⌘J merges clips on the Deck (owner's notes, 2026-12-09).
-        if (s.room === "deck" && (e.code === "KeyE" || e.code === "KeyJ") && !e.shiftKey && !e.altKey) {
+        // ⌘J merges clips on the Deck (owner's notes, 2026-12-09). Split is a chip on the context
+        // strip, not ⌘E (owner's notes, 2026-12-10).
+        if (s.room === "deck" && e.code === "KeyJ" && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          if (e.code === "KeyE") s.split();
-          else s.merge();
+          s.merge();
           return;
         }
         // ⌘G makes a set, ⇧⌘G breaks it (p. 33).

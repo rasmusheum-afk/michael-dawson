@@ -3450,14 +3450,14 @@ export class Session {
 
   /** ⌘G: make a set of the selected clips, or of the pieces of a highlighted area (pp. 33–34). A
    *  selection that already is a set switches to its tier instead. */
-  /** ⌘E split (owner's notes, 2026-12-09): a highlighted area cuts the clips at its edges;
-   *  otherwise the selected clips (or the selected channel's clip) are cut at the playhead. */
+  /** The Split chip (owner's notes, 2026-12-09 and 2026-12-10): a highlighted area becomes a clip
+   *  of its own, cut at the area's edges and selected; otherwise the selected clip, or the set's
+   *  clips, are cut in two at the playhead. Only the selection is ever cut. */
   split(): void {
     const v = this.view;
     const p = this.project;
-    let ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
-    if (ids.length === 0 && !v.area && v.selectedTrack) ids = p.tracks.find((t) => t.id === v.selectedTrack)?.clips.filter((c) => c.start < v.playhead && clipEnd(c) > v.playhead).map((c) => c.id) ?? [];
-    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then press ⌘E.", true);
+    const ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
+    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then click Split on the context strip.", true);
     const names = v.area ? "the highlighted area" : [...new Set(ids.map((id) => anyClip(p, id)!.name))].join(", ");
     let made: readonly string[] = [];
     const label = `Split · ${v.area ? "area" : names}`;
@@ -3467,9 +3467,11 @@ export class Session {
       return e;
     }, now());
     if (!r.ok) return this.say(r.reason, true);
+    // An area's audio is now a clip of its own and stays selected; a cut at the playhead selects
+    // both pieces.
     this.view = { ...this.view, selectedClips: [...made], area: null };
     this.#prune();
-    this.say(`${label}: it plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.`);
+    this.say(v.area ? `${label}: the highlighted audio is a clip of its own and plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.` : `${label}: it plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.`);
     this.#changed();
   }
 
