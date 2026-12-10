@@ -132,6 +132,8 @@ export class Session {
   #player: Player | null = null;
   #context: AudioContext | null = null;
   #playFrom = 0;
+  /** Where the playhead was last set before playing: Space past the end goes back to it. */
+  #cue = 0;
   #playAt = 0;
   #raf = 0;
   #listeners = new Set<() => void>();
@@ -2287,11 +2289,14 @@ export class Session {
     if (this.playing) return this.stop();
     let end = projectLength(this.project);
     for (const a of this.project.auxes) end = Math.max(end, this.auxAudio.get(a.id)?.l.length ?? 0);
-    const from = this.view.playhead;
+    let from = this.view.playhead;
+    if (end === 0) return this.say("There is nothing to play yet. Import audio first.", true);
+    // Past the end, Space plays from where the playhead was last set (owner's notes, 2026-12-10).
     if (from >= end) {
-      this.say(end === 0 ? "There is nothing to play yet. Import audio first." : "The playhead is past the end. Click the ruler to move it.", true);
-      return;
+      from = this.#cue < end ? this.#cue : Math.min(barOneTime(this.project), projectStart(this.project));
+      this.view = { ...this.view, playhead: from };
     }
+    this.#cue = from;
     await this.#play(from, end);
   }
 

@@ -3,7 +3,7 @@
 // EQ, Master Compressor, Maximizer, Metering; provisional), then the fader with an amber knob and
 // larger meters. No Send tile and no Pan+. Its modules render over the whole song (rendered
 // path): the strip says whether the render is out of date, rendering or ready.
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
   addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass,
   FADER_MIN_DB, type Edit, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
@@ -55,6 +55,15 @@ const TILE: Record<MasterModule["kind"], { h: number; s: number; logo: string; g
   comp: { h: 24, s: 78, logo: "MC", guide: "tile:mcomp" },
   maximizer: { h: 40, s: 70, logo: "MAX", guide: "tile:maximizer" },
   metrics: { h: 48, s: 60, logo: "METER", guide: "tile:metrics" },
+};
+
+/** The format switch draws its three choices (owner's notes, 2026-12-10): one speaker for Mono,
+ *  two for Stereo, headphones for Binaural. Their names stay on the buttons for screen readers. */
+const SPEAKER = (x: number) => <><path d={`M${x} 9h3l4-3.5v13L${x + 3} 15h-3z`} /></>;
+const FORMAT_ICON: Record<OutFormat, ReactNode> = {
+  mono: <>{SPEAKER(5)}<path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 7a7 7 0 0 1 0 10" /></>,
+  stereo: <><path d="M1.5 9.5h2.5l3.5-3v11l-3.5-3H1.5z" /><path d="M22.5 9.5H20l-3.5-3v11l3.5-3h2.5z" /><path d="M10.2 10.2a2.6 2.6 0 0 1 0 3.6M13.8 10.2a2.6 2.6 0 0 0 0 3.6" /></>,
+  binaural: <><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4" height="6.5" rx="1.6" /><rect x="17" y="14" width="4" height="6.5" rx="1.6" /></>,
 };
 
 export function MasterStrip(p: MasterProps) {
@@ -173,7 +182,7 @@ export function MasterStrip(p: MasterProps) {
               onClick={() => fmt !== f && p.onEdit(`Format · ${word}`, (q) => setFormat(q, f))}
             >
               {st !== "none" && <span className={`md-dot md-dot-${st}`} aria-hidden="true">{st === "solid" ? "●" : st === "progress" ? "◐" : "○"}</span>}
-              {f === "binaural" ? "Bin" : word}
+              <svg viewBox="0 0 24 24" aria-hidden="true">{FORMAT_ICON[f]}</svg>
             </button>
           );
         })}

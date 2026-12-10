@@ -101,8 +101,8 @@ function GridNumber({ value, label, width, step, onCommit, testid }: { value: nu
 }
 
 /** The grid's readout at the left of the tempo lane (owner's notes, 2026-12-09): what the grid
- *  follows, its tempo at the playhead, the metre, the key and the swing, each typed by hand, and
- *  Bar 1 here. */
+ *  follows, its tempo at the playhead, the metre, the key and the swing, each typed by hand. The
+ *  pre-roll before bar 1 is simply there (owner's notes, 2026-12-10: no Bar 1 button). */
 function GridInfo(props: DeckProps) {
   const p = props.project;
   const g = p.grid;
@@ -132,7 +132,6 @@ function GridInfo(props: DeckProps) {
       <label style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>swing
         <GridNumber value={Math.round(g.swing * 1000) / 10} label="Swing in %, 50 straight to 75" width={36} step={0.5} testid="grid-swing" onCommit={(v) => e({ swing: v })} />%
       </label>
-      <button className="md-mini" data-testid="bar-one" style={{ ...GRID_BTN }} title="Bar 1 starts on the beat nearest the playhead; the bars before it are the pre-roll (0, −1, −2…)" onClick={() => e({ barOne: true })}>Bar 1 here</button>
     </div>
   );
 }

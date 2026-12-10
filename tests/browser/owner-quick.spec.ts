@@ -55,12 +55,12 @@ test("@ cycles Deck, Desk and Automation; S and M solo and mute the selected Dec
   await expect.poll(async () => (await ses(page)).tracks[0]).toEqual({ mute: false, solo: false });
 });
 
-test("the Deck lanes are #141413, a plain vertical wheel zooms, and the Record panel opens", async ({ page }) => {
+test("the Deck lanes are the plum #271126 again, a plain vertical wheel zooms, and the Record panel opens", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Long.wav", mimeType: "audio/wav", buffer: sineWav(20, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Long");
   await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
-  expect(await page.getByTestId("channel-0").evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(20, 20, 19)");
+  expect(await page.getByTestId("channel-0").evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(39, 17, 38)");
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   // A pixel of an empty lane, right of the clip's end, under the first channel.
