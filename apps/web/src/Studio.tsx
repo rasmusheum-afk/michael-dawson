@@ -2,6 +2,9 @@
 // time readout, Undo and Redo and the status pill, then the room. One keydown handler decides
 // every key in a fixed order (p. 36): text fields first, then Space, ⌘ combinations, ⌥
 // combinations, then plain keys.
+import OFL_MANROPE from "./fonts/OFL-Manrope.txt?raw";
+import OFL_MONO from "./fonts/OFL-DM-Mono.txt?raw";
+import OFL_SERIF from "./fonts/OFL-Instrument-Serif.txt?raw";
 import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
@@ -411,9 +414,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       <Opening />
       <header className="md-topbar" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }} aria-label="Top bar">
         <Mark size={18} />
-        <h1 style={{ fontSize: 15, margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
+        <h1 className="md-wordmark" style={{ margin: "0 6px 0 0" }} title={`Build ${build}`}>Michael Dawson</h1>
         <button className="md-btn md-project" title={`${s.projectName ?? "Untitled"}${s.versionFile ? ` (${s.versionFile})` : ""}`} data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
-          <b>{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
+          <b className="md-project-title">{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
         </button>
         <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
           {(["deck", "desk", "automation"] as const).map((r) => (
@@ -750,10 +753,21 @@ function SettingsPanel({ s }: { s: Session }) {
           <button className="md-btn" data-guide="clear-cache" onClick={() => void s.clearCache()}>Clear cache</button>
           <button className="md-btn" onClick={() => void s.refreshCache()}>Measure again</button>
         </div>
+        <h3 style={{ margin: "14px 0 6px", fontSize: 13 }}>Fonts</h3>
+        <p className="md-export-note" data-testid="font-licences">Instrument Serif, Manrope and DM Mono, inlined in this file, each under the SIL Open Font License 1.1. {FONT_COPYRIGHTS.join(" ")}</p>
+        <details>
+          <summary className="md-export-note" style={{ cursor: "pointer" }}>The licence</summary>
+          <pre style={{ whiteSpace: "pre-wrap", font: "11px/1.4 var(--md-mono)", maxHeight: 220, overflow: "auto", color: "var(--md-text-2)" }}>{OFL_TEXT}</pre>
+        </details>
       </div>
     </div>
   );
 }
+
+/** The fonts' copyright lines, from their licence files (each font also keeps them in its names). */
+const FONT_COPYRIGHTS = [OFL_SERIF, OFL_MANROPE, OFL_MONO].map((t) => t.split("\n")[0]!.trim() + ".");
+/** The SIL Open Font License 1.1, the same text for all three (from its first line after the notice). */
+const OFL_TEXT = OFL_MANROPE.slice(OFL_MANROPE.indexOf("This Font Software"));
 
 /** Audio input: what opened, which inputs a take records, the round trip and the input meters. */
 function InputPanel({ s }: { s: Session }) {

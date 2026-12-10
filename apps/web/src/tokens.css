@@ -1,6 +1,7 @@
 /* Design tokens (docs/spec/systems/interface.md; build prompt §8). The main background is
-   #271126 and the app is dark only; every colour derives from it. Fonts: system stacks until
-   the subsetted Manrope and DM Mono files are added (docs/spec/gaps.md, "Fonts"). */
+   #271126 and the app is dark only; every colour derives from it. Fonts: Manrope, DM Mono and
+   Instrument Serif, inlined (fonts.css); the system stacks behind them only cover characters the
+   subsets leave out. */
 :root {
   color-scheme: dark;
   --md-bg: #271126;
@@ -43,6 +44,8 @@
   --md-hue-7: #3FD18A;
   --md-sans: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif;
   --md-mono: "DM Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* The display serif, used sparingly (p. 7): the wordmark, project titles, window titles. */
+  --md-serif: "Instrument Serif", "Didot", "Bodoni 72", Georgia, serif;
 }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-sans); }
@@ -67,11 +70,11 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-ctx .md-input { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 6px; padding: 1px 6px; box-sizing: border-box; }
 .md-tier[aria-pressed="true"] { background: var(--md-text-2); color: var(--md-bg); }
 
-/* The opening card: two seconds, then a 0.4 s fade. The serif is a system serif drawn condensed
-   (no font is downloaded; docs/spec/gaps.md, "Opening card type"). */
+/* The opening card: two seconds, then a 0.4 s fade, the name in the inlined display serif
+   (Instrument Serif, condensed by design). */
 .md-opening { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; justify-items: center; gap: 22px; pointer-events: none; transition: opacity 0.4s ease; }
 .md-opening[data-phase="fading"] { opacity: 0; }
-.md-opening-name { color: #fff; font-family: "Didot", "Bodoni 72", "Bodoni MT", "Iowan Old Style", "Libre Caslon Text", Georgia, "Times New Roman", serif; font-weight: 500; font-stretch: condensed; font-size: 34px; letter-spacing: 0.04em; transform: scaleX(0.84); }
+.md-opening-name { color: #fff; font-family: var(--md-serif); font-weight: 400; font-size: 32px; letter-spacing: 0.02em; }
 
 /* The grid readout in the tempo lane: small fields that read as text until touched. */
 .md-grid-info { background: color-mix(in srgb, var(--md-bg) 92%, transparent); border-radius: 9px; padding: 0 6px; }

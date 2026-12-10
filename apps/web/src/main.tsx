@@ -8,6 +8,7 @@ import { registerOffline } from "./offline.ts";
 import { BUILD } from "./build.ts";
 import { Studio } from "./Studio.tsx";
 import { Session } from "./session/session.ts";
+import "./fonts.css";
 import "./tokens.css";
 import "./desk.css";
 

@@ -254,7 +254,6 @@
 .md-desk-master { display: flex; flex: none; padding: 0 6px; border-left: 1px solid var(--md-line); border-right: 1px solid var(--md-line); }
 .md-master { width: 118px; border-top-color: var(--md-amber); background: linear-gradient(var(--md-surface-2), var(--md-surface-1)); }
 .md-master .md-plate { background: color-mix(in srgb, var(--md-amber) 6%, transparent); border-radius: 8px; }
-.md-master .md-cap { background: linear-gradient(#ffe6a0, var(--md-amber) 42%, #b98a18); border-color: #8a6610; }
 .md-master .md-name { text-align: center; font-weight: 700; color: var(--md-text-1); }
 .md-max-logo { font: 800 9px var(--md-mono); letter-spacing: 0.05em; color: var(--md-text-1); }
 .md-master-state { font: 500 10px/1.3 var(--md-mono); color: var(--md-amber); text-align: center; padding: 2px; }
@@ -378,7 +377,7 @@
 .md-win { border-radius: 16px; border: 1px solid rgba(245, 238, 244, 0.14); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.1), 0 24px 60px rgba(0, 0, 0, 0.55); }
 .md-win.md-glass, .md-menu.md-glass, .md-glass { -webkit-backdrop-filter: blur(26px) saturate(140%); backdrop-filter: blur(26px) saturate(140%); }
 .md-win header { height: 44px; padding: 0 10px 0 16px; }
-.md-win header b { font: 600 15px var(--md-sans); letter-spacing: 0.01em; }
+.md-win header b { font: 400 20px/1 var(--md-serif); letter-spacing: 0.01em; }
 .md-menu { border-radius: 14px; border-color: rgba(245, 238, 244, 0.14); }
 
 /* ---- Strip kinds by colour (owner's notes, 2026-12-10) ----
@@ -439,3 +438,7 @@
    "Low shelf" and "High shelf" whole. */
 .md-mwin .md-row > .md-hbar { flex: 1 1 auto; width: auto; min-width: 200px; }
 .md-eqbody .md-panel select { width: auto; min-width: 112px; }
+
+/* The display serif (draft p. 7): the wordmark and the project title in the top bar. */
+.md-wordmark { font: 400 20px/1 var(--md-serif) !important; letter-spacing: 0.01em; }
+.md-project-title { font: 400 16px/1 var(--md-serif); letter-spacing: 0.01em; }

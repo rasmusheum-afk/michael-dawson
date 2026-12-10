@@ -52,6 +52,8 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   const cap = (sel: string) => page.locator(`${sel} .md-cap`).first().evaluate((e) => getComputedStyle(e).getPropertyValue("--c").trim().toLowerCase());
   expect(await cap('[aria-label^="Channel 1"]')).toBe("#f3eef2");
   expect(await cap(".md-master")).toBe("#e0284f");
+  // The master's cap is painted in it, light and shade in its own hue (an older amber rule won).
+  expect(await page.locator(".md-master .md-cap").first().evaluate((e) => getComputedStyle(e).backgroundImage)).toBe("linear-gradient(rgb(245, 112, 141), rgb(224, 40, 79) 46%, rgb(181, 28, 62))");
   expect(await cap('[aria-label^="Group bus G1"]')).toBe("#22b8c8");
   expect(await cap('[aria-label^="Aux A1"]')).toBe("#3fd18a");
   const strip = (name: string) => page.getByRole("listitem", { name });

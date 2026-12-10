@@ -1,6 +1,6 @@
 # Interface system
 
-**Status:** Phase 0: background token only (`apps/web/src/tokens.css`). Phase 1 builds the tokens and a specimen sheet for the owner, before any room. Owner's notes, 2026-12-10: one menu at a time, opening large and below the top bar, moved by the header or ⌥⇧ and the arrows; the EQ and the Noise editor over 75 % of the screen (`tests/browser/owner-revision2.spec.ts`; choices and departures in gaps, "One menu at a time").
+**Status:** Phase 0: background token only (`apps/web/src/tokens.css`). Phase 1 builds the tokens and a specimen sheet for the owner, before any room. Owner's notes, 2026-12-10: one menu at a time, opening large and below the top bar, moved by the header or ⌥⇧ and the arrows; the EQ and the Noise editor over 75 % of the screen (`tests/browser/owner-revision2.spec.ts`; choices and departures in gaps, "One menu at a time"). Type: Instrument Serif, Manrope and DM Mono inlined as subsetted WOFF2 (2026-12-10; the serif on the wordmark, project title, window titles and opening card; licences in Settings, not an About card yet; gaps, "Fonts").
 **Sources:** draft pp. 5–8, 16; build prompt §8; revision plan, "Three colour layers", "One app frame".
 
 ## Purpose

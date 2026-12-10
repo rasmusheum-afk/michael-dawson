@@ -1,0 +1,14 @@
+/* The three inlined families (draft p. 7, "Type: chic, sleek, inlined"; build prompt §8): an
+   editorial serif for the few big moments, a sleek sans for everything read, a mono for numbers.
+   Subsetted to basic Latin, Latin-1, Latin Extended-A, punctuation, the true minus, infinity and
+   arrows, as WOFF2; the one-file build inlines them as data (font-src data:). Each is under the
+   SIL Open Font License 1.1, with its copyright notice and licence kept in the font's own names
+   and shown in Settings (fonts/OFL-*.txt):
+   Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+   Copyright 2020 The DM Mono Project Authors (https://www.github.com/googlefonts/dm-mono)
+   Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif) */
+@font-face { font-family: "Manrope"; src: url("./fonts/manrope.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: block; }
+@font-face { font-family: "DM Mono"; src: url("./fonts/dm-mono-400.woff2") format("woff2"); font-weight: 300 400; font-style: normal; font-display: block; }
+@font-face { font-family: "DM Mono"; src: url("./fonts/dm-mono-500.woff2") format("woff2"); font-weight: 500 800; font-style: normal; font-display: block; }
+@font-face { font-family: "Instrument Serif"; src: url("./fonts/instrument-serif.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "Instrument Serif"; src: url("./fonts/instrument-serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: block; }
