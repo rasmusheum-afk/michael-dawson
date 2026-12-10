@@ -4,14 +4,15 @@
 // panel holds Type, Acts on, Frequency, Gain, Q, Static or Dynamic with Louder or Quieter,
 // Threshold and Range, and a dynamic band's "active x% of the song". Readouts come from the
 // last master render. Every change is one named step.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
   EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, setMasterBypass, removeMasterModule, setMasterEqBands,
   type BandKind, type BandPath, type Edit, type MasterEqBand, type MasterEqModule, type Project,
 } from "@md/project";
-import { bandDb, fmtDb } from "./taper.ts";
+import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
+import { frameFor, useFill, useMovable } from "./movable.ts";
 
 /** What the Master EQ reports after a master render (p. 75, Readouts). */
 export interface MasterEqReadout {
@@ -32,6 +33,8 @@ interface Props {
   /** Play a drag's project while it lasts (null ends it); the step is recorded on release. */
   onPreview(p: Project | null): void;
   onClose(): void;
+  /** The window covers the master strip, so its header carries the format switch too. */
+  readonly formats?: ReactNode;
 }
 
 /** The Add buttons (p. 74), in the draft's words, with where a new band starts. */
@@ -47,8 +50,10 @@ export function MasterEqWindow(p: Props) {
   const bands = mod.bands;
   const rate = p.project.rate;
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState({ x: Math.max(8, window.innerWidth / 2 - 280), y: 56 });
+  // An EQ takes most of the screen (owner's notes, 2026-12-10); its graph fills what is left.
+  const [frame] = useState(() => frameFor("big"));
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
+  const [fill, size] = useFill<HTMLDivElement>({ w: frame.w - 26, h: 300 }, { w: 440, h: 200 });
   const [sel, setSel] = useState<number | null>(null);
   const [draft, setDraft] = useState<readonly MasterEqBand[] | null>(null);
   const grab = useRef<{ i: number; x0: number; y0: number; fx0: number; gy0: number; moved: boolean } | null>(null);
@@ -75,8 +80,8 @@ export function MasterEqWindow(p: Props) {
   };
 
   // The graph.
-  const W = 440;
-  const H = 200;
+  const W = size.w;
+  const H = size.h;
   const lx = (f: number) => (Math.log(f / 20) / Math.log(20_000 / 20)) * W;
   const fx = (x: number) => 20 * 1000 ** (x / W);
   const gy = (db: number) => H / 2 - (db / EQ_MAX_DB) * (H / 2 - 10);
@@ -141,6 +146,27 @@ export function MasterEqWindow(p: Props) {
     setDraft(null);
   };
   // Scroll over a handle to change its width (p. 74).
+  // The wheel over a band changes its width and nothing else: the window never scrolls under it.
+  // React's wheel listener is passive, so this one is the browser's own.
+  const graph = useRef<SVGSVGElement>(null);
+  const overBand = useRef<(e: WheelEvent) => boolean>(() => false);
+  overBand.current = (e) => {
+    const el = graph.current;
+    if (!el) return false;
+    const [x, y] = at(e, el);
+    return hit(x, y) >= 0;
+  };
+  useEffect(() => {
+    const el = graph.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => {
+      if (overBand.current(e)) e.preventDefault();
+    };
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
+  // The width a wheel gesture has reached, unrounded, so a trackpad's small steps add up.
+  const wheelQ = useRef<{ i: number; q: number } | null>(null);
   const wheel = (e: React.WheelEvent<SVGSVGElement>) => {
     const [x, y] = at(e, e.currentTarget);
     const i = hit(x, y);
@@ -148,11 +174,15 @@ export function MasterEqWindow(p: Props) {
     const base = draft ?? bands;
     const cur = base[i]!;
     const next = base.slice();
-    next[i] = { ...cur, q: Math.round(Math.min(18, Math.max(0.1, cur.q * (e.deltaY > 0 ? 0.92 : 1.087) ** (e.altKey ? 0.25 : 1))) * 100) / 100 };
+    const from = wheelQ.current?.i === i ? wheelQ.current.q : cur.q;
+    const q = Math.min(18, Math.max(0.1, from * wheelFactor(e, e.altKey)));
+    wheelQ.current = { i, q };
+    next[i] = { ...cur, q: Math.round(q * 100) / 100 };
     setSel(i);
     preview(next);
     window.clearTimeout(wheelTimer.current);
     wheelTimer.current = window.setTimeout(() => {
+      wheelQ.current = null;
       p.onPreview(null);
       commit(next, "width");
       setDraft(null);
@@ -199,11 +229,12 @@ export function MasterEqWindow(p: Props) {
   return (
     <div
       ref={box}
-      className={`md-win md-lv md-glass md-meqwin${mod.bypass ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ["--h" as string]: 32, ["--s" as string]: 74, width: 560 }}
+      className={`md-win md-lv md-glass md-mwin md-big md-meqwin${mod.bypass ? " md-off" : ""}`}
+      style={{ left: mv.pos.x, top: mv.pos.y, ["--h" as string]: 32, ["--s" as string]: 74, width: frame.w, height: frame.h ?? undefined }}
       role="dialog"
       aria-label="Master EQ, Master"
       tabIndex={-1}
+      onKeyDownCapture={mv.moveKey}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -213,25 +244,20 @@ export function MasterEqWindow(p: Props) {
         if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
       }}
     >
-      <header
-        onPointerDown={(e: RPointerEvent<HTMLElement>) => {
-          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-        }}
-        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
-        onPointerUp={() => (drag.current = null)}
-      >
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>Master EQ</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
+        {p.formats}
         <LinkButton project={p.project} id={mod.id} name="Master EQ" onEdit={p.onEdit} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Switch Master EQ back on" : "Bypass Master EQ"} onClick={() => p.onEdit(`Master EQ · ${mod.bypass ? "on" : "bypass"}`, (q) => setMasterBypass(q, mod.id, !mod.bypass))}>{mod.bypass ? "Bypassed" : "On"}</button>
         <button className="md-wb" aria-label="Remove Master EQ" onClick={() => { p.onEdit("Remove · Master EQ · Master", (q) => removeMasterModule(q, mod.id)); p.onClose(); }}>Remove</button>
         <button className="md-wb" aria-label="Close Master EQ" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
+        <div ref={fill} className="md-fill">
         <svg
+          ref={graph}
           className="md-meq-graph"
           viewBox={`0 0 ${W} ${H}`}
           width={W}
@@ -267,6 +293,7 @@ export function MasterEqWindow(p: Props) {
             );
           })}
         </svg>
+        </div>
         <div className="md-meq-add" role="group" aria-label="Add a band">
           {ADD.map(([k, l, f]) => <button key={k} className="md-wb" onClick={() => add(k, f)}>+ {l}</button>)}
         </div>

@@ -192,7 +192,9 @@ test("Link off in the Maximizer, Master EQ and Master Compressor edits only the 
   expect(e.formats!.mono!.bands!.length).toBe(1);
   expect(e.formats!.stereo!.bands!.length).toBe(0);
   expect(e.formats!.binaural!.bands!.length).toBe(0);
-  await page.getByTestId("bounce-stereo").click();
+  // The Master EQ covers the strip: its header carries the format switch too.
+  await win.getByTestId("win-bounce-stereo").click();
+  await expect(page.getByTestId("bounce-stereo")).toHaveAttribute("aria-checked", "true");
   await expect(win.getByRole("button", { name: /^Band 1:/ })).toHaveCount(0);
   await page.screenshot({ path: "test-results/link-meq-stereo.png" });
   // Link on from Stereo keeps stereo's (no bands) for all three.

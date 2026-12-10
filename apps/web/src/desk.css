@@ -297,9 +297,9 @@
 .md-reverb select { background: var(--md-bg); color: var(--md-text); border: 1px solid var(--md-line); border-radius: 4px; }
 
 /* The Audio Library panel (draft pp. 10–12). */
-.md-library { right: 16px; top: 100px; width: min(720px, calc(100vw - 260px)); }
+.md-library { display: flex; flex-direction: column; }
 .md-lib-where { font: 11px var(--md-mono); color: var(--md-text-3); margin-left: 10px; }
-.md-lib-body { display: grid; grid-template-columns: 230px 1fr; min-height: 320px; max-height: min(62vh, 620px); }
+.md-lib-body { display: grid; grid-template-columns: minmax(230px, 26%) 1fr; flex: 1 1 auto; min-height: 0; }
 .md-lib-tree { border-right: 1px solid var(--md-line); padding: 8px 6px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .md-lib-tree ul { list-style: none; margin: 0; padding: 0; }
 .md-lib-folder { display: flex; flex-direction: column; align-items: flex-start; width: 100%; background: none; border: 0; border-radius: 6px; padding: 5px 8px; color: var(--md-text); text-align: left; cursor: pointer; }
@@ -409,3 +409,33 @@
 .md-out:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-out-menu { left: 0; top: 26px; min-width: 150px; }
 .md-desk-groups { border-left: 0; padding-left: 0; }
+
+/* One menu at a time, large and movable (owner's notes, 2026-12-10). A window is a column: its
+   header stays, its body scrolls only when the screen is too small. The EQ and the Noise editor
+   (md-big) take most of the screen and their graph (md-fill) takes what the controls leave. */
+.md-mwin { display: flex; flex-direction: column; }
+.md-mwin > header { flex: none; }
+.md-mwin > .md-wbody { flex: 1 1 auto; min-height: 0; max-height: none; }
+.md-big > .md-wbody { display: flex; flex-direction: column; gap: 8px; }
+.md-big .md-eqbody, .md-big .md-noise { flex: 1 1 auto; min-height: 0; max-height: none; overflow: visible; display: flex; flex-direction: column; }
+.md-fill { position: relative; flex: 1 1 0; min-height: 200px; min-width: 0; }
+.md-fill > canvas, .md-fill > svg { position: absolute; left: 0; top: 0; }
+.md-eq-lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.md-eq-lower > :only-child { grid-column: 1 / -1; }
+.md-eq-lower > .md-panel, .md-eq-lower > section { margin: 0; }
+.md-fx-state { font: 500 12px var(--md-sans); color: var(--md-text-2); }
+.md-fx-state.md-busy { color: var(--md-amber); }
+.md-fx-ag { display: inline-flex; align-items: center; gap: 6px; font: 500 12.5px var(--md-sans); color: var(--md-text); cursor: pointer; }
+.md-win header .md-wb.md-primary { color: #1b0d1a; background: var(--md-blue); border-color: var(--md-blue); font-weight: 700; }
+.md-win header .md-wb.md-primary:hover { background: #9bbaff; color: #1b0d1a; }
+.md-mwin .md-side { width: auto; min-width: 240px; flex: 1 1 auto; }
+.md-comp .md-autogain label { display: inline-flex; margin: 0; font-size: 12.5px; }
+/* The Master EQ's band panel keeps its room, so the graph does not jump as a band is picked. */
+.md-meqwin.md-big .md-panel { min-height: 88px; align-content: flex-start; box-sizing: border-box; }
+.md-meqwin.md-big .md-meq-chips { min-height: 30px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.md-formats.md-formats-head { margin: 0; flex: none; }
+.md-formats-head .md-fmt { flex: none; padding: 3px 8px; }
+/* In the larger windows a gain slider runs the width of its row, and the EQ's Shape menu shows
+   "Low shelf" and "High shelf" whole. */
+.md-mwin .md-row > .md-hbar { flex: 1 1 auto; width: auto; min-width: 200px; }
+.md-eqbody .md-panel select { width: auto; min-width: 112px; }

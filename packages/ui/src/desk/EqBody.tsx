@@ -12,7 +12,8 @@ import type { WinProps } from "./windows.tsx";
 import type { EqSpectrum } from "./Desk.tsx";
 import { AutoGainControl, NumberField, paintSetup } from "./windows.tsx";
 import { rove } from "./BloomBody.tsx";
-import { bandDb, fmtDb } from "./taper.ts";
+import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
+import { frameFor, useFill } from "./movable.ts";
 
 const KINDS: readonly [BandKind, string][] = [["peaking", "Bell"], ["lowshelf", "Low shelf"], ["highshelf", "High shelf"], ["highpass", "High-pass"], ["lowpass", "Low-pass"]];
 
@@ -111,10 +112,11 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const drag = useRef<{ i: number; sign: 1 | -1; fx: number; gy: number; x0: number; y0: number; moved: boolean } | null>(null);
   const wheelTimer = useRef(0);
   const bands = draft ?? p.m.bands;
-  // The Graph EQ demo's large graph, as wide as the screen allows (owner's notes, 2026-12-09).
-  // A clip's or set's EQ sits beside the FX card on the Deck, so it stays narrower.
-  const [W] = useState(() => Math.round(Math.min(p.host ? 420 : 860, Math.max(420, (typeof window === "undefined" ? 1440 : window.innerWidth) - 220))));
-  const H = p.host ? 200 : 300;
+  // The Graph EQ demo's large graph, filling what the window leaves after its rows of controls:
+  // the EQ's window takes most of the screen (owner's notes, 2026-12-10), on a strip, a clip or a set.
+  const [fill, size] = useFill<HTMLDivElement>({ w: frameFor("big").w - 26, h: 300 }, { w: 420, h: 200 });
+  const W = size.w;
+  const H = size.h;
   /** The graph's dB range (view only, like the demo's ±6 to ±36): never part of the recipe. */
   const [range, setRange] = useState<number>(EQ_MAX_DB);
   const spectrum = p.aux || p.host ? null : p.eqSpectrum?.(t.id) ?? null;
@@ -397,24 +399,46 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
     commit([...bands, nb], view === "stereo" ? "add point" : `add ${VIEW_NAMES[view]} pair`);
     setSel(bands.length);
   };
+  // The width a wheel gesture has reached, unrounded, so a trackpad's small steps add up.
+  const wheelQ = useRef<{ i: number; q: number } | null>(null);
   const wheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const [x, y] = at(e);
     const h = hit(x, y);
     if (!h) return;
     const next = bands.slice();
     const b = next[h.i]!;
-    next[h.i] = { ...b, q: Math.round(Math.min(18, Math.max(0.1, b.q * (e.deltaY > 0 ? 0.92 : 1.087) ** (e.shiftKey ? 0.25 : 1))) * 100) / 100 };
+    const from = wheelQ.current?.i === h.i ? wheelQ.current.q : b.q;
+    const q = Math.min(18, Math.max(0.1, from * wheelFactor(e, e.shiftKey)));
+    wheelQ.current = { i: h.i, q };
+    next[h.i] = { ...b, q: Math.round(q * 100) / 100 };
     setSel(h.i);
     setDraft(next);
     const r = setEqBands(p.project, t.id, p.m.id, next);
     if (r.ok) p.onPreview(r.project);
     window.clearTimeout(wheelTimer.current);
     wheelTimer.current = window.setTimeout(() => {
+      wheelQ.current = null;
       p.onPreview(null);
       commit(next, "width");
       setDraft(null);
     }, 400);
   };
+  // The wheel over a point changes its width and nothing else: the window never scrolls under it
+  // (owner's notes, 2026-12-10). React's wheel listener is passive, so this one is the browser's own.
+  const overPoint = useRef<(e: WheelEvent) => boolean>(() => false);
+  overPoint.current = (e) => {
+    const [x, y] = at(e);
+    return hit(x, y) !== null;
+  };
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const on = (e: WheelEvent) => {
+      if (overPoint.current(e)) e.preventDefault();
+    };
+    c.addEventListener("wheel", on, { passive: false });
+    return () => c.removeEventListener("wheel", on);
+  }, []);
   const keys = (e: KeyboardEvent<HTMLCanvasElement>) => {
     // From the keyboard alone: Enter adds a point at 1 kHz, 0 dB (as the New points row says);
     // Page Down and Page Up pick the next and previous point.
@@ -490,7 +514,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const sweepF = (v: number) => Math.round(20 * 1000 ** (v / 1000));
 
   return (
-    <div className="md-eqbody" style={{ width: W + 24, maxWidth: W + 24 }}>
+    <div className="md-eqbody">
       <div className="md-row" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
         <span className="md-hint">New points</span>
         <span role="radiogroup" aria-label="What a new point becomes" data-guide="eq-view" style={{ display: "inline-flex", gap: 4 }}>
@@ -514,6 +538,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
           </select>
         </label>
       </div>
+      <div ref={fill} className="md-fill">
       <canvas
         ref={canvas}
         className="md-graph"
@@ -530,6 +555,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
         onWheel={wheel}
         onKeyDown={keys}
       />
+      </div>
       <div className="md-eq-regions" role="group" aria-label="Room for a region: click one to give it more room" data-guide="eq-room" style={{ width: W }}>
         {REGIONS.map((r, k) => (
           <button key={r} className="md-eq-region" data-testid={`eq-region-${k}`} aria-pressed={room === k}
@@ -538,6 +564,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
             onClick={() => setRoom(room === k ? null : k)}>{widthOf(k) * W > 46 ? r : r.slice(0, 4)}</button>
         ))}
       </div>
+      <div className="md-eq-lower">
       <div className="md-panel">
         {!b ? (
           <span className="md-hint" aria-live="polite">{bands.length === 0 ? `Double-click the graph, or press Return on it, to add a point${view === "stereo" ? "" : ` (a ${VIEW_NAMES[view]} pair)`}.` : "Drag a point to move it, scroll over it to change its width. Either dot of a pair moves both."}</span>
@@ -600,6 +627,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
           <span className="md-hint">Nothing is added to the EQ until you make it a cut; the point gets exactly the width and depth you heard.</span>
         </section>
       )}
+      </div>
     </div>
   );
 }

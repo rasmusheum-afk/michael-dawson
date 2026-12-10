@@ -2,8 +2,9 @@
 // song as the master's modules leave it, before the master fader. It never judges: numbers only,
 // no pass or fail. Version one reads loudness, true peak, DC offset and mono-fold loss, with the
 // tiles the draft lists beside them and the level-and-balance relatives.
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { removeMasterModule, setMasterBypass, type Edit, type MetricsModule, type Project } from "@md/project";
+import { useEffect, useRef, useState } from "react";
+import { besideStrip, frameFor, useMovable } from "./movable.ts";
+import { MASTER_ID, removeMasterModule, setMasterBypass, type Edit, type MetricsModule, type Project } from "@md/project";
 
 /** What Master Metrics reads (the engine's report). */
 export interface MetricsReadout {
@@ -36,8 +37,8 @@ const dc = (v: number) => (Math.abs(v) < 1e-6 ? "none" : `${signed(v * 100, 2)}%
 
 export function MetricsWindow(p: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState({ x: Math.max(8, window.innerWidth / 2 - 200), y: 64 });
+  const [frame] = useState(() => besideStrip(MASTER_ID, frameFor("module")));
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
   useEffect(() => box.current?.focus(), []);
   const r = p.report;
   const rows: [string, string, string][] = r
@@ -59,11 +60,12 @@ export function MetricsWindow(p: Props) {
   return (
     <div
       ref={box}
-      className={`md-win md-lv md-glass md-metwin${p.mod.bypass ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ["--h" as string]: 48, ["--s" as string]: 60, width: 440 }}
+      className={`md-win md-lv md-glass md-mwin md-metwin${p.mod.bypass ? " md-off" : ""}`}
+      style={{ left: mv.pos.x, top: mv.pos.y, ["--h" as string]: 48, ["--s" as string]: 60, minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)` }}
       role="dialog"
       aria-label="Master Metrics, Master"
       tabIndex={-1}
+      onKeyDownCapture={mv.moveKey}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -72,15 +74,7 @@ export function MetricsWindow(p: Props) {
         if (!e.metaKey && !e.ctrlKey && ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) e.stopPropagation();
       }}
     >
-      <header
-        onPointerDown={(e: RPointerEvent<HTMLElement>) => {
-          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-        }}
-        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 300, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
-        onPointerUp={() => (drag.current = null)}
-      >
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>Master Metrics</b>
         <span className="md-chip">Master · Whole song</span>
         <span style={{ flex: 1 }} />

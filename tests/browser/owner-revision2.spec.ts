@@ -115,3 +115,141 @@ test("a new Compressor and EQ have Auto-gain on, read its gain while playing, an
   await page.getByRole("button", { name: "EQ, Bass" }).click();
   await expect(page.getByRole("dialog", { name: /^EQ/ }).getByTestId("auto-gain")).toBeChecked();
 });
+
+test("one menu at a time: large windows that move; the EQ and the Noise editor over 75% of the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  await page.keyboard.press("@");
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "EQ", exact: true }).click();
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "Compressor", exact: true }).click();
+
+  // The EQ takes at least 75% of the screen, and its graph fills most of it.
+  await page.getByRole("button", { name: "EQ, Bass" }).click();
+  const eq = page.getByRole("dialog", { name: /^EQ, channel/ });
+  const e = (await eq.boundingBox())!;
+  expect(e.width * e.height).toBeGreaterThanOrEqual(0.75 * 1280 * 800);
+  const g = (await page.getByTestId("eq-graph").boundingBox())!;
+  expect(g.width).toBeGreaterThan(e.width - 40);
+  expect(g.height).toBeGreaterThan(280);
+  // The window's body does not scroll, so the wheel over a point is only ever its width.
+  expect(await eq.locator(".md-wbody").evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+
+  // Its header drags it; ⌥⇧ and an arrow move it 24 px.
+  await page.mouse.move(e.x + e.width / 2, e.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(e.x + e.width / 2 - 60, e.y + 50, { steps: 4 });
+  await page.mouse.up();
+  const moved = (await eq.boundingBox())!;
+  expect(Math.round(moved.x - e.x)).toBe(-60);
+  expect(Math.round(moved.y - e.y)).toBe(30);
+  await page.getByTestId("eq-graph").focus();
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  expect(Math.round((await eq.boundingBox())!.x - moved.x)).toBe(24);
+
+  // The EQ covers the Desk: Esc closes it. A module window leaves the strip in view, and opening
+  // another module from there closes it; History closes a window, the Library closes History,
+  // and History closes the Library.
+  await page.keyboard.press("Escape");
+  await expect(eq).toHaveCount(0);
+  await page.getByRole("button", { name: "Compressor, Bass" }).click();
+  const comp = page.getByRole("dialog", { name: /^Compressor, channel/ });
+  await expect(comp).toBeVisible();
+  expect((await comp.boundingBox())!.width).toBeGreaterThan(0.6 * 1280);
+  await page.getByRole("button", { name: "EQ, Bass" }).click();
+  await expect(comp).toHaveCount(0);
+  await expect(eq).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Compressor, Bass" }).click();
+  await expect(comp).toBeVisible();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(comp).toHaveCount(0);
+  const hist = page.getByTestId("history");
+  await expect(hist).toBeVisible();
+  expect((await hist.boundingBox())!.width).toBeGreaterThan(600);
+  await page.getByTestId("library-button").click();
+  await expect(hist).toHaveCount(0);
+  const lib = page.getByRole("dialog", { name: "Audio Library" });
+  await expect(lib).toBeVisible();
+  expect((await lib.boundingBox())!.width).toBeGreaterThanOrEqual(0.75 * 1280);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(lib).toHaveCount(0);
+  await expect(hist).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hist).toHaveCount(0);
+
+  // On the Deck, a clip's Noise editor is as large, and Render and Discard sit in its header
+  // while the FX card steps aside.
+  await page.getByRole("tab", { name: "Deck" }).click();
+  await page.evaluate(() => {
+    const s = (window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] }; view: object; setView(v: unknown): void } }).mdSession;
+    s.setView({ ...s.view, selectedClips: [s.project.tracks[0]!.clips[0]!.id], tier: 1, area: null });
+  });
+  await page.keyboard.press("f");
+  await expect(page.getByTestId("fx-card")).toBeVisible();
+  await page.getByTestId("fx-add-noise").click();
+  const noise = page.getByRole("dialog", { name: /^Noise editor, clip/ });
+  await expect(noise).toBeVisible();
+  const n = (await noise.boundingBox())!;
+  expect(n.width * n.height).toBeGreaterThanOrEqual(0.75 * 1280 * 800);
+  expect((await page.getByTestId("noise-spectrogram").boundingBox())!.height).toBeGreaterThan(250);
+  await expect(page.getByTestId("fx-card")).toBeHidden();
+  await noise.getByTestId("fx-discard").click();
+  await expect(noise).toHaveCount(0);
+  await expect(page.getByTestId("fx-card")).toBeVisible();
+});
+
+test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, on screen after a resize", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  await page.keyboard.press("@");
+  await page.getByRole("button", { name: "Add module to Bass" }).click();
+  await page.getByRole("menuitem", { name: "Compressor", exact: true }).click();
+  const tile = page.getByRole("button", { name: "Compressor, Bass" });
+  await tile.click();
+  const comp = page.getByRole("dialog", { name: /^Compressor, channel/ });
+  await expect(comp).toBeFocused();
+  // Below the top bar: the status line stays in view.
+  const bar = (await page.locator(".md-topbar").boundingBox())!;
+  expect((await comp.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  // ⌥⇧← in a number field is the field's; on the window it moves the window.
+  const attack = comp.getByRole("spinbutton", { name: "Attack in ms" });
+  const x0 = (await comp.boundingBox())!.x;
+  await attack.focus();
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
+  expect((await comp.boundingBox())!.x).toBe(x0);
+  // Esc gives focus back to the tile.
+  await comp.focus();
+  await page.keyboard.press("Escape");
+  await expect(comp).toHaveCount(0);
+  await expect(tile).toBeFocused();
+  // I from inside a window opens the Library in its place; Y from a History switch closes History.
+  await tile.click();
+  await expect(comp).toBeFocused();
+  await page.keyboard.press("i");
+  await expect(comp).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Audio Library" })).toBeVisible();
+  await page.keyboard.press("y");
+  const hist = page.getByTestId("history");
+  await expect(hist).toBeVisible();
+  await hist.getByRole("switch").first().focus();
+  await page.keyboard.press("y");
+  await expect(hist).toHaveCount(0);
+  // Esc closes the open window even with the focus outside it.
+  await tile.click();
+  await page.getByRole("tab", { name: "Desk" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(comp).toHaveCount(0);
+  // Dragged to the right edge, then the browser window shrinks: the window comes back within reach.
+  await tile.click();
+  const b = (await comp.boundingBox())!;
+  await page.mouse.move(b.x + 40, b.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(1270, b.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await page.setViewportSize({ width: 900, height: 640 });
+  await expect.poll(async () => (await comp.boundingBox())!.x).toBeLessThanOrEqual(900 - 80);
+});

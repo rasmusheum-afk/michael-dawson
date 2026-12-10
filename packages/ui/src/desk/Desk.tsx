@@ -10,7 +10,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEven
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
-  addAux, addChannel, addGroup, allStrips, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
+  addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
@@ -169,11 +169,11 @@ export interface RiderAudition {
   readonly mode: "bypass" | "removed";
 }
 
+/** An open window: a module (or Utility, Pan+ or Send) on a strip, or an effect tried on a clip
+ *  or set. One is open at a time; it opens large and centred, where it can be moved. */
 export interface DeskWindow {
   readonly strip: string;
   readonly key: string;
-  readonly x: number;
-  readonly y: number;
 }
 
 export interface PresetsApi {
@@ -318,13 +318,10 @@ export function Desk(props: DeskProps) {
   const [preview, setPreview] = useState<{ strip: string; db: number } | null>(null);
 
   const isOpen = (strip: string, key: string) => windows.some((w) => w.strip === strip && w.key === key);
-  const toggle = (strip: string, key: string, anchor: HTMLElement) => {
+  // One menu at a time (owner's notes, 2026-12-10): opening a window closes the one before it.
+  const toggle = (strip: string, key: string) => {
     if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
-    const r = anchor.getBoundingClientRect();
-    // Smart-rider's and Pan+'s windows are tall: they open near the top so all of them stays on screen.
-    const big = key === "pan" || allStrips(project).find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
-    const x = Math.min(window.innerWidth - (big ? 660 : 460), r.right + 10);
-    props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: big ? 56 : Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
+    props.onWindows([{ strip, key }]);
   };
 
   const strip = (t: Track, label: string, aux: boolean, group = false) => (
@@ -338,7 +335,7 @@ export function Desk(props: DeskProps) {
             menuOpen={menu === t.id}
             setMenu={(open) => setMenu(open ? t.id : null)}
             isOpen={(k) => isOpen(t.id, k)}
-            toggle={(k, el) => toggle(t.id, k, el)}
+            toggle={(k) => toggle(t.id, k)}
             faderPreview={preview?.strip === t.id ? preview.db : null}
             setFaderPreview={(db) => setPreview(db === null ? null : { strip: t.id, db })}
           />
@@ -354,7 +351,7 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} masterMetrics={props.masterMetrics ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} masterMetrics={props.masterMetrics ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)} />
         </div>
       )}
       <div className="md-desk-side md-desk-groups" role="list" aria-label="Group buses">
@@ -398,7 +395,7 @@ interface StripProps extends DeskProps {
   readonly menuOpen: boolean;
   setMenu(open: boolean): void;
   isOpen(key: string): boolean;
-  toggle(key: string, anchor: HTMLElement): void;
+  toggle(key: string): void;
   readonly faderPreview: number | null;
   setFaderPreview(db: number | null): void;
 }
@@ -446,7 +443,7 @@ function Strip(p: StripProps) {
       if (e.altKey) {
         if (m) p.onEdit(bypassLabel(MODULE_NAMES[m.kind], !m.bypass), (q) => setModuleBypass(q, t.id, m.id, !m.bypass));
         else if (key === "utility") p.onEdit(bypassLabel("Utility", !t.utility.bypass), (q) => setUtility(q, t.id, { bypass: !t.utility.bypass }));
-      } else p.toggle(key, e.currentTarget);
+      } else p.toggle(key);
     }
   };
 
@@ -503,7 +500,7 @@ function Strip(p: StripProps) {
     }
     // Hold A and click the pan arms its lane (on pointer down) and opens nothing.
     if (key === "pan" && p.aHeld) return;
-    p.toggle(key, e.currentTarget);
+    p.toggle(key);
   };
 
   const STATE_WORDS: Record<RenderState, string> = { hatched: "out of date", progress: "rendering", outlined: "draft", solid: "" };
@@ -518,6 +515,7 @@ function Strip(p: StripProps) {
         className={`md-mod md-lv md-p-${l.p}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
         style={{ ["--h" as string]: l.h, ["--s" as string]: l.s, transform: dy ? `translateY(${dy}px)` : undefined }}
         data-module={m ? m.id : undefined}
+        data-key={key}
         data-guide={`tile:${kind}`}
         aria-label={`${name}, ${t.name}`}
         aria-pressed={p.isOpen(key)}

@@ -84,7 +84,6 @@ interface SyncPlanned {
 }
 
 /** The Audio Library panel's width on the Deck, with its margin (desk.css, .md-library). */
-const LIBRARY_W = 736;
 
 export class Session {
   readonly engine: Engine;
@@ -304,8 +303,20 @@ export class Session {
 
   toggleLibrary(open = !this.libraryOpen): void {
     this.libraryOpen = open;
-    if (open) void this.refreshLibrary();
+    if (open) {
+      // One menu at a time (owner's notes, 2026-12-10).
+      this.#closeMenus("library");
+      void this.refreshLibrary();
+    }
     this.#changed();
+  }
+
+  /** One menu at a time (owner's notes, 2026-12-10): opening the Library, History or a window
+   *  closes the others. */
+  #closeMenus(keep: "library" | "history" | "window"): void {
+    if (keep !== "library") this.libraryOpen = false;
+    if (keep !== "history") this.historyOpen = false;
+    if (keep !== "window" && this.windows.length) this.setWindows([]);
   }
 
   async refreshLibrary(): Promise<void> {
@@ -459,9 +470,8 @@ export class Session {
     const c = t ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
     if (!t || !c) return this.say("That use is no longer in the project.", true);
     if (this.room !== "deck") this.setRoom("deck");
-    // With the Library open on the right, the use fills the part of the Deck left of it.
-    const free = this.libraryOpen ? Math.max(200, this.width - LIBRARY_W) : this.width;
-    this.setView({ ...fillWith(this.project, this.view, c.start, c.length, free), selectedClips: [clipId], selectedTrack: t.id, area: null, tier: 1 });
+    // The Library is a window that can be moved aside: the use fills the whole Deck behind it.
+    this.setView({ ...fillWith(this.project, this.view, c.start, c.length, this.width), selectedClips: [clipId], selectedTrack: t.id, area: null, tier: 1 });
     this.say(`${t.name}: ${c.name} at bar ${barAndBeat(this.project, c.start).bar}, selected.`);
   }
 
@@ -1715,10 +1725,10 @@ export class Session {
     const host = this.fxHost;
     if (!host) return;
     if (this.windows.some((w) => w.strip === host && w.key === moduleId)) return;
-    const n = this.windows.length;
-    // The Noise editor is large: it opens near the top left so all of it stays on screen.
     const tall = hostOf(this.project, host)?.modules.find((m) => m.id === moduleId)?.kind === "noise";
-    this.windows = [...this.windows, { strip: host, key: moduleId, x: (tall ? 40 : 460) + 24 * n, y: (tall ? 50 : 330) + 24 * n }];
+    // One window at a time, large and centred (owner's notes, 2026-12-10).
+    this.#closeMenus("window");
+    this.setWindows([{ strip: host, key: moduleId }]);
     // The Noise editor plays the selected audio as it opens (owner's notes, 2026-12-09).
     const span = tall ? this.#hostSpan(host) : null;
     if (span && span.to > span.from) {
@@ -1859,6 +1869,14 @@ export class Session {
   }
 
   setWindows(next: readonly DeskWindow[]): void {
+    // One menu at a time (owner's notes, 2026-12-10): a window that opens closes the others, the
+    // Library and History with them.
+    const opened = next.filter((w) => !this.windows.some((o) => o.strip === w.strip && o.key === w.key));
+    if (opened.length) {
+      next = [opened[opened.length - 1]!];
+      this.libraryOpen = false;
+      this.historyOpen = false;
+    }
     this.windows = next;
     // Closing the Noise editor's window ends its audition.
     const a = this.noiseAudition;
@@ -1959,6 +1977,7 @@ export class Session {
 
   toggleHistory(): void {
     this.historyOpen = !this.historyOpen;
+    if (this.historyOpen) this.#closeMenus("history");
     this.#changed();
   }
 
@@ -3674,6 +3693,7 @@ export class Session {
     this.tourStep = n;
     if (n === 14) {
       this.historyOpen = true;
+      this.#closeMenus("history");
       this.room = "deck";
       this.say(this.history.entries.length ? "History is open. Switch one step off with its switch; the steps after it keep their effect." : "History is open. Make an edit or two first, then switch one off.");
       return;

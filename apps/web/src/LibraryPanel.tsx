@@ -3,6 +3,7 @@
 // in the open project. Edits never make library entries: they are recorded on the uses.
 import { useMemo, useState, type DragEvent, type KeyboardEvent } from "react";
 import { countText, folderTotal, libraryList, libraryUses, takeOwner, type LibraryFilter, type LibrarySort } from "@md/project";
+import { frameFor, useMovable } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { usePanelFocus } from "./Studio.tsx";
 
@@ -14,6 +15,9 @@ const depth = (path: string) => path.split("/").length;
 
 export function LibraryPanel({ s }: { s: Session }) {
   const ref = usePanelFocus<HTMLDivElement>();
+  // One menu at a time, large and movable (owner's notes, 2026-12-10).
+  const [frame] = useState(() => frameFor("wide"));
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
   const p = s.project;
   const tree = s.libraryTree;
   const [search, setSearch] = useState("");
@@ -91,6 +95,8 @@ export function LibraryPanel({ s }: { s: Session }) {
       aria-label="Audio Library"
       data-guide="library"
       data-testid="library"
+      style={{ left: mv.pos.x, top: mv.pos.y, width: frame.w, height: frame.h ?? undefined, maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)` }}
+      onKeyDownCapture={mv.moveKey}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -99,7 +105,7 @@ export function LibraryPanel({ s }: { s: Session }) {
         }
       }}
     >
-      <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window" style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)" }}>
         <b>Audio Library</b>
         <span className="md-lib-where">{s.workspace?.kind === "folder" ? `${s.workspace.name}/AudioLibrary` : "AudioLibrary, in this browser"}</span>
         <span style={{ flex: 1 }} />

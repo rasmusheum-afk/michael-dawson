@@ -1,9 +1,10 @@
-// The History window (Y) (draft pp. 34–35; docs/spec/panels/history.md): a 340 px floating
-// window, edits newest first, each with a switch, its label, a category badge, its number and
+// The History window (Y) (draft pp. 34–35; docs/spec/panels/history.md): a large floating
+// window, one menu at a time (owner's notes, 2026-12-10), moved by its header; edits newest first, each with a switch, its label, a category badge, its number and
 // how long ago it happened; on hover, a button that goes back to just before it. In order, By
 // kind or By channel; category filters; a note line saying what the last switch did.
-import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Category, Entry } from "@md/project";
+import { frameFor, useMovable } from "../desk/movable.ts";
 
 export interface HistoryWindowProps {
   readonly entries: readonly Entry[];
@@ -39,8 +40,17 @@ type Order = "order" | "kind" | "channel";
 export function HistoryWindow(props: HistoryWindowProps) {
   const [order, setOrder] = useState<Order>("order");
   const [filter, setFilter] = useState<readonly Category[]>([]);
-  const [pos, setPos] = useState<{ top: number; right: number }>({ top: 96, right: 18 });
-  const dragFrom = useRef<{ x: number; y: number; top: number; right: number } | null>(null);
+  const [frame] = useState(() => frameFor("history"));
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
+  const box = useRef<HTMLElement>(null);
+  // Focus moves into the window as it opens, so Esc closes it and the arrows move it; closing it
+  // from inside gives focus back to the History button.
+  useEffect(() => box.current?.focus(), []);
+  const close = () => {
+    const inside = box.current?.contains(document.activeElement) ?? false;
+    props.onClose();
+    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-guide="history"]')?.focus());
+  };
   const listed = props.entries.map((e, i) => ({ e, n: i + 1 })).filter((x) => x.e.listed);
   const shown = listed.filter((x) => filter.length === 0 || filter.includes(x.e.category)).reverse();
 
@@ -51,28 +61,28 @@ export function HistoryWindow(props: HistoryWindowProps) {
         ? CATEGORIES.map((c) => ({ title: c, rows: shown.filter((x) => x.e.category === c) })).filter((g) => g.rows.length > 0)
         : [...new Set(shown.flatMap((x) => x.e.channels))].map((ch) => ({ title: props.channelName(ch), rows: shown.filter((x) => x.e.channels.includes(ch)) }));
 
-  function onTitleDown(e: RPointerEvent) {
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    dragFrom.current = { x: e.clientX, y: e.clientY, ...pos };
-  }
-  function onTitleMove(e: RPointerEvent) {
-    const d = dragFrom.current;
-    if (d) setPos({ top: Math.max(0, d.top + e.clientY - d.y), right: Math.max(0, d.right - (e.clientX - d.x)) });
-  }
-
   return (
     <section
       role="dialog"
       aria-label="History"
       data-guide="history-window"
       data-testid="history"
-      className="md-glass"
-      style={{ background: "rgba(50, 29, 49, 0.97)", position: "fixed", top: pos.top, right: pos.right, width: 340, maxHeight: "72vh", display: "flex", flexDirection: "column", border: "1px solid var(--md-line)", borderRadius: 12, zIndex: 20, boxShadow: "0 12px 40px rgba(20, 6, 19, 0.6)" }}
+      ref={box}
+      className="md-glass md-history"
+      tabIndex={-1}
+      onKeyDownCapture={mv.moveKey}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          close();
+        }
+      }}
+      style={{ background: "rgba(50, 29, 49, 0.97)", position: "fixed", left: mv.pos.x, top: mv.pos.y, width: frame.w, maxWidth: "calc(100vw - 16px)", height: "min(80vh, 760px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)`, display: "flex", flexDirection: "column", border: "1px solid var(--md-line)", borderRadius: 14, zIndex: 30, boxShadow: "0 24px 60px rgba(20, 6, 19, 0.6)", outline: "none" }}
     >
-      <header onPointerDown={onTitleDown} onPointerMove={onTitleMove} onPointerUp={() => (dragFrom.current = null)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", cursor: "move", borderBottom: "1px solid var(--md-line)" }}>
-        <strong style={{ fontSize: 13 }}>History</strong>
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", cursor: "grab", touchAction: "none", userSelect: "none", borderBottom: "1px solid var(--md-line)" }}>
+        <strong style={{ fontSize: 15 }}>History</strong>
         <span style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{listed.length} edits</span>
-        <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={props.onClose} aria-label="Close History">Close</button>
+        <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={close} aria-label="Close History">Close</button>
       </header>
       <div style={{ display: "flex", gap: 4, padding: "6px 10px", flexWrap: "wrap" }} role="group" aria-label="Order">
         {(["order", "kind", "channel"] as const).map((o) => (

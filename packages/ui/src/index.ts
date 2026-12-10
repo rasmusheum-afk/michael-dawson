@@ -11,6 +11,7 @@ export { HistoryWindow, type HistoryWindowProps } from "./history/HistoryWindow.
 export { Desk, type DeskProps, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseStats, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "./desk/Desk.tsx";
 export { zoneOf } from "./desk/windows.tsx";
 export * from "./desk/taper.ts";
+export { BIG_SHARE, frameFor, useFill, useMovable, type Frame } from "./desk/movable.ts";
 export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./export/ExportPanel.tsx";
 export * from "./guide/entries.ts";
 export * from "./guide/resolve.ts";

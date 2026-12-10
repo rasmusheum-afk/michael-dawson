@@ -16,7 +16,8 @@ test("⌥⌘N opens the notes bank and Return appends the note with its context"
   await page.getByRole("button", { name: "Add module to Channel 1" }).click();
   await page.getByRole("menuitem", { name: "Compressor" }).click();
   await page.getByRole("button", { name: "Compressor, Channel 1" }).click();
-  await page.getByRole("button", { name: "New channel" }).hover();
+  // The Compressor's window opens beside its strip, over the + buttons: point at a tile instead.
+  await page.getByRole("button", { name: "Utility, Channel 1" }).hover();
   await page.keyboard.press("ControlOrMeta+Alt+KeyN");
   const card = page.getByRole("textbox", { name: "Note" });
   await expect(card).toBeFocused();
@@ -49,7 +50,7 @@ test("⌥⌘N opens the notes bank and Return appends the note with its context"
   expect(md).toContain("The compressor curve needs bigger points");
   expect(md).toContain("- Room: Desk");
   expect(md).toContain("- Open modules: comp on Channel 1:");
-  expect(md).toContain("- Under the pointer: New channel");
+  expect(md).toContain("- Under the pointer: Utility, Channel 1");
   expect(md).toContain("- Last steps: Add channel → Add Compressor · Channel 1");
   expect(md.indexOf("Second note")).toBeLessThan(md.indexOf("Third note"));
   // Esc closes the card without writing.

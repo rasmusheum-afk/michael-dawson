@@ -15,6 +15,7 @@ import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
 import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
 import { MetricsWindow, type MetricsReadout } from "./MetricsWindow.tsx";
+import { besideStrip, frameFor, useMovable } from "./movable.ts";
 
 export type { MasterEqReadout, MetricsReadout };
 
@@ -43,7 +44,7 @@ export interface MasterProps {
   onPreview(p: Project | null): void;
   /** The Desk's own module windows, for the modules that share a channel module's window. */
   isOpen(key: string): boolean;
-  toggle(key: string, anchor: HTMLElement): void;
+  toggle(key: string): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -71,17 +72,17 @@ export function MasterStrip(p: MasterProps) {
   const mods = masterModulesFor(p.project);
   const fmt = formatOf(p.project);
   const [menu, setMenu] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const db = preview ?? gainToDb(m.gain);
   const max = mods.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
   const meq = mods.find((x): x is MasterEqModule => x.kind === "meq") ?? null;
   const met = mods.find((x): x is MetricsModule => x.kind === "metrics") ?? null;
   const busy = p.masterState === "hatched" || p.masterState === "progress";
-  // Closing a window gives focus back to its tile.
-  const close = (guide: string) => {
+  // The master's windows are the Desk's windows too, so one menu is open at a time. Closing one
+  // gives focus back to its tile.
+  const close = (id: string, guide: string) => {
     document.querySelector<HTMLElement>(`[data-strip="${MASTER_ID}"] [data-guide="${guide}"]`)?.focus();
-    setOpen(null);
+    if (p.isOpen(id)) p.toggle(id);
   };
   return (
     <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
@@ -91,24 +92,25 @@ export function MasterStrip(p: MasterProps) {
           // The Master EQ and the Maximizer have windows of their own; the Master Compressor
           // shares the Compressor's.
           const isMax = mod.kind !== "comp";
-          const shown = isMax ? open === mod.id : p.isOpen(mod.id);
+          const shown = p.isOpen(mod.id);
           const name = MASTER_NAMES[mod.kind];
           const flip = () => p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · ${name} · Master`, (q) => (isMax ? setMasterBypass(q, mod.id, !mod.bypass) : setModuleBypass(q, MASTER_ID, mod.id, !mod.bypass)));
           const remove = () => {
             p.onEdit(`Remove · ${name} · Master`, (q) => (isMax ? removeMasterModule(q, mod.id) : removeModule(q, MASTER_ID, mod.id)));
-            if (isMax) setOpen(null);
+            if (isMax && p.isOpen(mod.id)) p.toggle(mod.id);
           };
-          const show = (el: HTMLElement) => (isMax ? setOpen(open === mod.id ? null : mod.id) : p.toggle(mod.id, el));
+          const show = () => p.toggle(mod.id);
           return (
             <button
               key={mod.id}
               className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${shown ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
               style={{ ["--h" as string]: TILE[mod.kind].h, ["--s" as string]: TILE[mod.kind].s }}
               data-guide={TILE[mod.kind].guide}
+              data-key={mod.id}
               aria-label={`${name}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
               aria-pressed={shown}
               title={`${name}: click opens, ⌥-click bypasses, Delete removes`}
-              onPointerUp={(e) => (e.altKey ? flip() : show(e.currentTarget))}
+              onPointerUp={(e) => (e.altKey ? flip() : show())}
               onKeyDown={(e) => {
                 if (e.key === "Delete" || e.key === "Backspace") {
                   e.preventDefault();
@@ -118,7 +120,7 @@ export function MasterStrip(p: MasterProps) {
                   e.preventDefault();
                   e.stopPropagation();
                   if (e.altKey) flip();
-                  else show(e.currentTarget);
+                  else show();
                 }
               }}
             >
@@ -143,50 +145,7 @@ export function MasterStrip(p: MasterProps) {
         <div className="md-grow" />
         {p.masterState !== "none" && <div className="md-master-state" role="status" data-testid="master-state">{STATE_WORDS[p.masterState]}</div>}
       </div>
-      <div
-        className="md-formats"
-        role="radiogroup"
-        aria-label="Format: what is heard and what Export bounces"
-        data-guide="master-format"
-        onKeyDown={(e) => {
-          // The radio pattern: Space or Enter picks the focused one, arrows move and pick.
-          const list = ["mono", "stereo", "binaural"] as const;
-          const at = list.indexOf(((e.target as HTMLElement).dataset.testid ?? "").replace("bounce-", "") as OutFormat);
-          if (at < 0) return;
-          let to = -1;
-          if (e.key === " " || e.key === "Enter") to = at;
-          else if (e.key === "ArrowRight" || e.key === "ArrowDown") to = (at + 1) % 3;
-          else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = (at + 2) % 3;
-          else return;
-          e.preventDefault();
-          e.stopPropagation();
-          const f = list[to]!;
-          if (f !== fmt) p.onEdit(`Format · ${f[0]!.toUpperCase()}${f.slice(1)}`, (q) => setFormat(q, f));
-          (e.currentTarget.querySelector(`[data-testid="bounce-${f}"]`) as HTMLElement | null)?.focus();
-        }}
-      >
-        {(["mono", "stereo", "binaural"] as const).map((f) => {
-          const st = p.bounceStates?.[f] ?? "none";
-          const word = f[0]!.toUpperCase() + f.slice(1);
-          return (
-            <button
-              key={f}
-              role="radio"
-              aria-checked={fmt === f}
-              tabIndex={fmt === f ? 0 : -1}
-              className={`md-fmt${fmt === f ? " md-on" : ""}`}
-              data-testid={`bounce-${f}`}
-              data-state={st}
-              aria-label={`${word}${st === "none" ? "" : `, ${BOUNCE_WORDS[st]}`}`}
-              title={`${word}${st === "none" ? "" : `: ${BOUNCE_WORDS[st]}`}`}
-              onClick={() => fmt !== f && p.onEdit(`Format · ${word}`, (q) => setFormat(q, f))}
-            >
-              {st !== "none" && <span className={`md-dot md-dot-${st}`} aria-hidden="true">{st === "solid" ? "●" : st === "progress" ? "◐" : "○"}</span>}
-              <svg viewBox="0 0 24 24" aria-hidden="true">{FORMAT_ICON[f]}</svg>
-            </button>
-          );
-        })}
-      </div>
+      <FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} />
       <div className="md-fbox">
         <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
         <div className="md-fx">
@@ -221,21 +180,74 @@ export function MasterStrip(p: MasterProps) {
         </div>
       </div>
       <div className="md-name" aria-hidden="true">Master</div>
-      {open && max && open === max.id && <MaximizerWindow {...p} mod={max} onClose={() => close("tile:maximizer")} />}
-      {open && met && open === met.id && <MetricsWindow mod={met} report={p.masterMetrics ?? null} rendering={busy} onEdit={p.onEdit} onClose={() => close("tile:metrics")} />}
-      {open && meq && open === meq.id && <MasterEqWindow project={p.project} mod={meq} report={p.masterEqReport ?? null} rendering={busy} onEdit={p.onEdit} onPreview={p.onPreview} onClose={() => close("tile:meq")} />}
+      {max && p.isOpen(max.id) && <MaximizerWindow {...p} mod={max} onClose={() => close(max.id, "tile:maximizer")} />}
+      {met && p.isOpen(met.id) && <MetricsWindow mod={met} report={p.masterMetrics ?? null} rendering={busy} onEdit={p.onEdit} onClose={() => close(met.id, "tile:metrics")} />}
+      {meq && p.isOpen(meq.id) && <MasterEqWindow project={p.project} mod={meq} report={p.masterEqReport ?? null} rendering={busy} onEdit={p.onEdit} onPreview={p.onPreview} onClose={() => close(meq.id, "tile:meq")} formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />} />}
     </section>
   );
 }
 
 const fmt = (v: number, d = 1) => (v <= -199 ? "—" : `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(d)}`);
 
+/** The format switch (Mono, Stereo, Bin): what is heard and what Export bounces, each choice one
+ *  step. It sits above the master fader, and again in the Master EQ's header, since that window
+ *  covers the strip (owner's notes, 2026-12-10). */
+export function FormatSwitch(p: { project: Project; bounceStates?: Readonly<Record<OutFormat, MasterState>>; onEdit: MasterProps["onEdit"]; inHeader?: boolean }) {
+  const fmt = formatOf(p.project);
+  return (
+    <div
+        className={p.inHeader ? "md-formats md-formats-head" : "md-formats"}
+        role="radiogroup"
+        aria-label="Format: what is heard and what Export bounces"
+        data-guide="master-format"
+        onKeyDown={(e) => {
+          // The radio pattern: Space or Enter picks the focused one, arrows move and pick.
+          const list = ["mono", "stereo", "binaural"] as const;
+          const at = list.indexOf(((e.target as HTMLElement).dataset.testid ?? "").replace(/^(win-)?bounce-/, "") as OutFormat);
+          if (at < 0) return;
+          let to = -1;
+          if (e.key === " " || e.key === "Enter") to = at;
+          else if (e.key === "ArrowRight" || e.key === "ArrowDown") to = (at + 1) % 3;
+          else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = (at + 2) % 3;
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+          const f = list[to]!;
+          if (f !== fmt) p.onEdit(`Format · ${f[0]!.toUpperCase()}${f.slice(1)}`, (q) => setFormat(q, f));
+          (e.currentTarget.querySelector(`[data-testid="${p.inHeader ? "win-" : ""}bounce-${f}"]`) as HTMLElement | null)?.focus();
+        }}
+      >
+        {(["mono", "stereo", "binaural"] as const).map((f) => {
+          const st = p.bounceStates?.[f] ?? "none";
+          const word = f[0]!.toUpperCase() + f.slice(1);
+          return (
+            <button
+              key={f}
+              role="radio"
+              aria-checked={fmt === f}
+              tabIndex={fmt === f ? 0 : -1}
+              className={`md-fmt${fmt === f ? " md-on" : ""}`}
+              data-testid={`${p.inHeader ? "win-" : ""}bounce-${f}`}
+              data-state={st}
+              aria-label={`${word}${st === "none" ? "" : `, ${BOUNCE_WORDS[st]}`}`}
+              title={`${word}${st === "none" ? "" : `: ${BOUNCE_WORDS[st]}`}`}
+              onClick={() => fmt !== f && p.onEdit(`Format · ${word}`, (q) => setFormat(q, f))}
+            >
+              {st !== "none" && <span className={`md-dot md-dot-${st}`} aria-hidden="true">{st === "solid" ? "●" : st === "progress" ? "◐" : "○"}</span>}
+              <svg viewBox="0 0 24 24" aria-hidden="true">{FORMAT_ICON[f]}</svg>
+            </button>
+          );
+        })}
+      </div>
+  );
+}
+
 /** The Maximizer's window (pp. 75–76): the curve, the three stage panels and the readouts. */
 function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): void }) {
   const mod = p.mod;
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState({ x: Math.max(8, Math.min(window.innerWidth - 668, (document.querySelector(`[data-strip="${MASTER_ID}"]`)?.getBoundingClientRect().right ?? 0) + 12)), y: 56 });
+  const [frame] = useState(() => besideStrip(MASTER_ID, { ...frameFor("module"), w: Math.max(660, frameFor("module").w) }));
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
   useEffect(() => box.current?.focus(), []);
   const set = (label: string, patch: Partial<MaximizerModule>) => p.onEdit(`Maximizer · ${label}`, (q) => setMaximizer(q, mod.id, patch));
   const num = (k: keyof typeof MAXIMIZER_RANGES, unit: string) => {
@@ -249,11 +261,12 @@ function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): voi
   return (
     <div
       ref={box}
-      className={`md-win md-lv md-glass md-maxwin${mod.bypass ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ["--h" as string]: 40, ["--s" as string]: 70, width: 660 }}
+      className={`md-win md-lv md-glass md-mwin md-maxwin${mod.bypass ? " md-off" : ""}`}
+      style={{ left: mv.pos.x, top: mv.pos.y, ["--h" as string]: 40, ["--s" as string]: 70, minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)` }}
       role="dialog"
       aria-label="Maximizer, Master"
       tabIndex={-1}
+      onKeyDownCapture={mv.moveKey}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -263,15 +276,7 @@ function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): voi
         if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
       }}
     >
-      <header
-        onPointerDown={(e: RPointerEvent<HTMLElement>) => {
-          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-        }}
-        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.max(48, e.clientY - drag.current.y) })}
-        onPointerUp={() => (drag.current = null)}
-      >
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>Maximizer</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />

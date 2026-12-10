@@ -14,6 +14,7 @@ import { auxNode } from "@md/graph";
 import { NOISE_DEFAULTS, NOISE_RANGES, samples, setNoise, setNoiseAreas, type NoiseArea, type NoiseModule } from "@md/project";
 import type { NoiseAudition, NoiseView } from "./Desk.tsx";
 import { NumberField, paintSetup, STATE_TEXT, type WinProps } from "./windows.tsx";
+import { frameFor, useFill } from "./movable.ts";
 
 /** Pointer travel below which a press is a click, not a drag. */
 const CLICK_PX = 4;
@@ -38,11 +39,11 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
   const meta = p.noiseView?.(t.id) ?? null;
   // A set's window shows the whole set; a clip's the whole clip.
   const whole = p.host === "set" ? "set" : "clip";
-  const [size] = useState(() => ({
-    W: Math.round(Math.min(1100, Math.max(560, window.innerWidth - 160))),
-    H: Math.round(Math.min(420, Math.max(200, window.innerHeight * 0.4))),
-  }));
-  const { W, H } = size;
+  // The Noise editor takes most of the screen (owner's notes, 2026-12-10): the spectrogram fills
+  // what its window leaves after the rows of controls.
+  const [fill, size] = useFill<HTMLDivElement>({ w: frameFor("big").w - 26, h: 320 }, { w: 560, h: 200 });
+  const W = size.w;
+  const H = size.h;
   const fTop = meta ? meta.fmax : 22_000;
   const [range, setRange] = useState<Range | null>(null);
   // A zoom left outside the audio (the clip was trimmed or the set changed) falls back to the
@@ -447,7 +448,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
   const viewText = `${secs(r.t0).toFixed(2)}–${secs(r.t1).toFixed(2)} s, ${Math.round(r.f0)} Hz–${(r.f1 / 1000).toFixed(1)} kHz`;
 
   return (
-    <div className="md-noise" style={{ width: W }}>
+    <div className="md-noise">
       <div className="md-row md-noise-bar">
         <span className="md-row" role="group" aria-label="What a drag draws">
           <button type="button" className="md-wb" aria-pressed={tool === "noise"} onClick={() => setTool("noise")}>Noise sample</button>
@@ -470,6 +471,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
       </div>
       <canvas ref={over} className="md-noise-strip" style={{ width: W, height: 26 }} data-testid="noise-overview" role="img" aria-label={`The whole ${whole}, ${clipSecs.toFixed(1)} seconds; in view ${viewText}. Drag to move the view.`} onPointerDown={overDrag} onPointerMove={overDrag} />
       <canvas ref={ruler} className="md-noise-strip" style={{ width: W, height: 20 }} data-testid="noise-ruler" role="img" aria-label={`Time ruler: click to move the playhead; double-click to see the whole ${whole}.`} onPointerDown={seekRuler} onDoubleClick={resetTime} />
+      <div ref={fill} className="md-fill">
       <canvas
         ref={canvas}
         className="md-graph"
@@ -489,6 +491,7 @@ export function NoiseBody(p: WinProps & { m: NoiseModule }) {
         }}
         onKeyDown={key}
       />
+      </div>
       <p className="md-hint md-noise-view" data-testid="noise-view">In view: {viewText}. ⌘ or Ctrl + wheel zooms time, ⌥ + wheel zooms pitch, ⇧ + wheel scrolls time.</p>
       {!hasNoise && <p className="md-hint" data-testid="noise-empty">Draw a noise sample over a stretch where only the noise is heard.</p>}
       <div className="md-noise-lower">

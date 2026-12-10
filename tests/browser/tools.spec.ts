@@ -53,8 +53,10 @@ test("F opens FX: Tape stop over the whole selection, its window, then Render; P
   expect(await undo()).toBe("Tape start · Gtr");
   expect((await fx())[0]).toMatchObject({ startMs: 1_200, stopMs: 0 });
 
-  // Render: a new clip in its place, no effect left on the clip.
-  await card.getByTestId("fx-render").click();
+  // Render, in the window's header (the card steps aside while the window is open): a new clip
+  // in its place, no effect left on the clip.
+  await expect(card).toBeHidden();
+  await win.getByTestId("fx-render").click();
   await expect.poll(undo, { timeout: 20_000 }).toBe("Render Tape start · Gtr");
   expect(await fx()).toEqual([]);
   const ks = await takes();

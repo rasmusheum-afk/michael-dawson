@@ -60,3 +60,12 @@ export function bandDb(b: Pick<EqBand, "kind" | "freq" | "q" | "gainDb">, f: num
   const di = -(a1 * Math.sin(w) + a2 * Math.sin(2 * w));
   return 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
 }
+
+/** How much one wheel event changes an EQ point's width (owner's notes, 2026-12-10): a mouse
+ *  notch (about 100 px) multiplies Q by 0.92 or 1.087, as before; a trackpad's many small events
+ *  each by as little as their distance asks, so a gesture no longer races. ⌥ or ⇧ is finer. */
+export function wheelFactor(e: { readonly deltaY: number; readonly deltaMode: number }, fine: boolean): number {
+  const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
+  const step = Math.max(-1, Math.min(1, px / 100));
+  return Math.exp(-Math.log(1.087) * step * (fine ? 0.25 : 1));
+}

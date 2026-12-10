@@ -65,13 +65,24 @@ test("folders on disk, uses, Go →, drag a file onto a channel, and a file as a
   await lib.getByTestId("lib-folder-Drums").click();
   const at = 240_000 + 48_000;
   const x = await timeX(page, at);
-  // The panel sits on the right of the Deck: drop to the left of it.
+  // The Library is a large window (owner's notes, 2026-12-10): move it aside by its header, so
+  // Snare's row shows, then drop to the left of it.
+  const lb = (await lib.boundingBox())!;
+  await page.mouse.move(lb.x + lb.width / 2, lb.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(lb.x + lb.width / 2 + 400, lb.y + 20, { steps: 5 });
+  await page.mouse.up();
+  expect((await lib.boundingBox())!.x).toBeGreaterThan(lb.x + 350);
   await lib.getByTestId("lib-file-Kick.wav").dragTo(page.getByTestId("deck-canvas"), { targetPosition: { x: Math.min(Math.max(x, 20), 250), y: 58 + 64 + 20 } });
   await expect.poll(async () => (await session(page)).tracks[1]!.clips.map((c) => c.source)).toEqual(["Snare", "Kick"]);
   let st = await session(page);
   await expect(lib.getByTestId("lib-uses-Kick.wav")).toHaveText("2 uses");
   await expect(page.getByTestId("status")).toContainText("use 2 of 2");
 
+  // ⌥⇧ and the arrows move the window back from the keyboard.
+  await lib.getByTestId("lib-list").focus();
+  for (let i = 0; i < 17; i++) await page.keyboard.press("Alt+Shift+ArrowLeft");
+  await expect.poll(async () => (await lib.boundingBox())!.x).toBeLessThan(lb.x + 10);
   // Expand Kick: both uses, each with Go →, which selects the use.
   await lib.getByRole("button", { name: "Show the uses of Kick.wav" }).click();
   await expect(lib.getByRole("list", { name: "Uses of Kick.wav" }).getByRole("listitem")).toHaveCount(2);
@@ -82,6 +93,9 @@ test("folders on disk, uses, Go →, drag a file onto a channel, and a file as a
   // Imports go into the open folder. Kick 2 becomes one of Kick's takes from the Library.
   await page.getByTestId("import-input").setInputFiles([{ name: "Kick 2.wav", mimeType: "audio/wav", buffer: sineWav(1, 64) }]);
   await expect.poll(() => onDisk(page)).toContain("Drums/Kick 2.wav");
+  // Nudge the Library right so the channels' names show beside it.
+  await lib.getByTestId("lib-list").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Alt+Shift+ArrowRight");
   await page.getByTestId("channel-0").click();
   await lib.getByTestId("lib-file-Kick 2.wav").click();
   await lib.getByTestId("lib-take").click();

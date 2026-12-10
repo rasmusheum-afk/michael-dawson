@@ -3,6 +3,7 @@
 // Esc closes it. Bodies: Utility (gain), Pan+ (format tabs, pan and the binaural scene), the EQ graph
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { besideStrip, frameFor, useMovable } from "./movable.ts";
 import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
@@ -37,6 +38,20 @@ export interface WinProps extends DeskProps {
   readonly aux: boolean;
   /** The window belongs to a clip or a set (the Effects chip), not a strip. */
   readonly host?: "clip" | "set";
+  /** A clip's or set's try: Render and Discard sit in the window's header, so the FX card can
+   *  stay out of the way while the window is open (owner's notes, 2026-12-10). */
+  readonly fx?: FxBar;
+}
+
+export interface FxBar {
+  /** The preview's state in words, such as "preview ready" or "rendering", or null. */
+  readonly state: string | null;
+  readonly ready: boolean;
+  /** The selection's auto-gain, or null when nothing tried here can change its loudness. */
+  readonly autoGain: boolean | null;
+  onRender(): void;
+  onDiscard(): void;
+  onAutoGain(on: boolean): void;
 }
 
 export function ModuleWindow(p: WinProps) {
@@ -44,45 +59,60 @@ export function ModuleWindow(p: WinProps) {
   const m = t.modules.find((x) => x.id === p.win.key) ?? null;
   const name = p.win.key === "utility" ? "Utility" : p.win.key === "pan" ? "Pan+" : p.win.key === "send" ? "Send" : m ? MODULE_NAMES[m.kind] : null;
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState({ x: p.win.x, y: p.win.y });
+  // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
+  // editor take most of the screen; the others open large. Every window moves by its header.
+  const big = m?.kind === "eq" || m?.kind === "noise";
+  // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
+  const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
+  const [frame] = useState(() => {
+    const f = frameFor(big ? "big" : small ? "small" : "module");
+    return big || p.host ? f : besideStrip(t.id, f);
+  });
+  const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
+  const pos = mv.pos;
   useEffect(() => box.current?.focus(), []);
   // A tall window opens high enough to fit the page, and moves up again when Detail opens; it can still be dragged anywhere.
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || big) return;
     const fit = () => {
       const r = el.getBoundingClientRect();
       const over = r.bottom - (window.innerHeight - 8);
-      if (over > 0) setPos((q) => ({ ...q, y: Math.max(48, q.y - over) }));
+      if (over > 0) mv.setPos((q) => ({ ...q, y: Math.max(8, q.y - over) }));
       const wide = r.right - (window.innerWidth - 8);
-      if (wide > 0) setPos((q) => ({ ...q, x: Math.max(8, q.x - wide) }));
+      if (wide > 0) mv.setPos((q) => ({ ...q, x: Math.max(8, q.x - wide) }));
     };
     fit();
     // A <details> does not bubble its toggle: listen in the capture phase.
     const grew = () => requestAnimationFrame(fit);
     el.addEventListener("toggle", grew, true);
     return () => el.removeEventListener("toggle", grew, true);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!name) return null;
   const off = p.win.key === "utility" ? t.utility.bypass : (m?.bypass ?? false);
   const close = () => {
-    // A clip's or set's window hands focus back to the Effects card's entry, or to the Deck.
-    if (p.host && box.current?.contains(document.activeElement)) {
-      const back = (m && document.querySelector<HTMLElement>(`[data-testid="fx-open-${m.kind}"]`)) ?? document.querySelector<HTMLElement>('[data-testid="deck-canvas"]');
-      if (back && back.tabIndex < 0 && !back.hasAttribute("tabindex")) back.tabIndex = -1;
-      back?.focus();
-    }
+    const inside = box.current?.contains(document.activeElement) ?? false;
     p.onWindows(p.windows.filter((w) => w !== p.win));
+    if (!inside) return;
+    // Focus goes back to what opened the window once it has gone: a strip's tile (or the strip,
+    // when the module was removed), or the FX card's entry (the card comes back as the window
+    // goes), or the Deck.
+    const host = p.host;
+    const kind = m?.kind;
+    const strip = t.id;
+    const key = p.win.key;
+    requestAnimationFrame(() => {
+      const back = host
+        ? (kind && document.querySelector<HTMLElement>(`[data-testid="fx-open-${kind}"]`)) ?? document.querySelector<HTMLElement>('[data-testid="fx-card"]') ?? document.querySelector<HTMLElement>('[data-testid="deck-canvas"]')
+        : document.querySelector<HTMLElement>(`[data-strip="${CSS.escape(strip)}"] [data-key="${CSS.escape(key)}"]`) ?? document.querySelector<HTMLElement>(`[data-strip="${CSS.escape(strip)}"] button`);
+      if (!back) return;
+      if (back.tabIndex < 0 && !back.hasAttribute("tabindex")) back.tabIndex = -1;
+      back.focus();
+    });
   };
   const bypass = () => {
     if (p.win.key === "utility") p.onEdit(`${!off ? "Bypass" : "Unbypass"} · Utility · ${t.name}`, (q) => setUtility(q, t.id, { bypass: !off }));
     else if (m) p.onEdit(`${!off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`, (q) => setModuleBypass(q, t.id, m.id, !off));
-  };
-  const head = (e: RPointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -98,13 +128,15 @@ export function ModuleWindow(p: WinProps) {
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     // Digits belong to the window too (views, solos): they never change the Deck's set tier.
     const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea, select") !== null;
-    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^(Digit|Numpad)[0-9]$/.test(e.code) && !typing) {
+    // (⇧ and a digit is left alone: ⇧2 is @ on many keyboards, which switches rooms.)
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^(Digit|Numpad)[0-9]$/.test(e.code) && !typing) {
       e.stopPropagation();
       return;
     }
     // Bare letters belong to the window as well (Q would quantize the clip behind it), except the
-    // keys that work everywhere: A arms, B holds, D the difference, X compares, Y History, H the Guide.
-    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^Key[A-Z]$/.test(e.code) && !"ABDXYH".includes(e.code.slice(3))) {
+    // keys that work everywhere: A arms, B holds, D the difference, X compares, Y History, H the
+    // Guide, I the Library.
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^Key[A-Z]$/.test(e.code) && !"ABDXYHI".includes(e.code.slice(3))) {
       e.stopPropagation();
       return;
     }
@@ -114,19 +146,16 @@ export function ModuleWindow(p: WinProps) {
   return (
     <div
       ref={box}
-      className={`md-win md-lv md-glass${off ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
+      className={`md-win md-lv md-glass md-mwin${big ? " md-big" : ""}${off ? " md-off" : ""}`}
+      style={{ left: pos.x, top: pos.y, ...(big ? { width: frame.w, height: frame.h ?? undefined } : { minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` }), ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
       role="dialog"
       aria-label={p.host ? `${name}, ${p.host} ${t.name}` : `${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
       tabIndex={-1}
+      onKeyDownCapture={mv.moveKey}
       onKeyDown={key}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
     >
-      <header
-        onPointerDown={head}
-        onPointerMove={(e) => drag.current && setPos({ x: Math.max(8 - 380, e.clientX - drag.current.x), y: Math.min(window.innerHeight - 40, Math.max(48, e.clientY - drag.current.y)) })}
-        onPointerUp={() => (drag.current = null)}
-      >
+      <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>{name}</b>
         <span className="md-chip">{p.label} · {t.name}</span>
         <span style={{ flex: 1 }} />
@@ -134,7 +163,18 @@ export function ModuleWindow(p: WinProps) {
         {p.win.key !== "pan" && p.win.key !== "send" && (
           <button className="md-wb" aria-pressed={off} aria-label={off ? `Switch ${name} back on` : `Bypass ${name}`} title="Bypass (⌥-click the tile)" onClick={bypass}>{off ? "Bypassed" : "On"}</button>
         )}
-        {m && (
+        {p.fx ? (
+          <>
+            {p.fx.state && <span data-testid="fx-state" aria-live="polite" className={p.fx.ready ? "md-fx-state" : "md-fx-state md-busy"}>{p.fx.state}</span>}
+            {p.fx.autoGain !== null && (
+              <label className="md-fx-ag" title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
+                <input type="checkbox" data-testid="fx-autogain" checked={p.fx.autoGain} onChange={(e) => p.fx!.onAutoGain(e.currentTarget.checked)} /> Auto-gain
+              </label>
+            )}
+            <button className="md-wb md-primary" data-testid="fx-render" title="Write the processed selection to a new file in the channel's Library folder and put it in its place. ⌘Z undoes." onClick={p.fx.onRender}>Render</button>
+            <button className="md-wb" data-testid="fx-discard" title="Take the effect off without rendering" onClick={p.fx.onDiscard}>Discard</button>
+          </>
+        ) : m && (
           <button className="md-wb" aria-label={`Remove ${name}`} title="Remove (Delete on the tile)" onClick={() => {
             p.onEdit(`Remove · ${name} · ${t.name}`, (q) => removeModule(q, t.id, m.id));
             close();
@@ -142,7 +182,7 @@ export function ModuleWindow(p: WinProps) {
         )}
         <button className="md-wb" aria-label={`Close ${name}`} title="Close (Esc)" onClick={close}>×</button>
       </header>
-      <div className="md-wbody" style={{ maxHeight: `max(120px, calc(100vh - ${Math.round(pos.y) + 130}px))` }}>
+      <div className="md-wbody">
         {p.win.key === "utility" && <UtilityBody {...p} />}
         {p.win.key === "pan" && <PanPlusBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
@@ -345,7 +385,8 @@ function CompBody(p: WinProps & { m: CompModule; index: number }) {
   const [draft, setDraft] = useState<readonly CurveNode[] | null>(null);
   const drag = useRef<{ i: number; moved: boolean } | null>(null);
   const nodes = draft ?? p.m.nodes;
-  const S = 260;
+  // The curve grows with the screen: the window is large (owner's notes, 2026-12-10).
+  const [S] = useState(() => Math.round(Math.min(440, Math.max(260, (typeof window === "undefined" ? 900 : window.innerHeight) * 0.48))));
   const PAD = 8;
   const span = CURVE_MAX - CURVE_MIN;
   const px = (db: number) => PAD + ((db - CURVE_MIN) / span) * (S - 2 * PAD);

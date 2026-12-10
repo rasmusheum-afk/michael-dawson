@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { AUTO_GAIN_SKIPS, CLIP_EFFECTS, hostOf, MODULE_NAMES, tapeEdge, type Module, type Project, type Track } from "@md/project";
 import type { RenderState } from "@md/graph";
 import type { DeskProps, DeskWindow } from "../desk/Desk.tsx";
-import { ModuleWindow } from "../desk/windows.tsx";
+import { ModuleWindow, type FxBar } from "../desk/windows.tsx";
 
 const STATE_WORDS: Record<RenderState, string> = { hatched: "out of date", progress: "rendering", outlined: "draft", solid: "up to date" };
 
@@ -112,18 +112,39 @@ export function FxCard(props: FxCardProps) {
   );
 }
 
+export interface FxWindowsProps extends Omit<DeskProps, "selected" | "meters" | "aHeld" | "armed" | "onArm" | "onRide" | "onSelect" | "onTrack" | "compGain"> {
+  /** Render, Discard and Auto-gain for the try, in the window's header. */
+  readonly fx?: {
+    state(hostId: string): RenderState | null;
+    onRender(): void;
+    onDiscard(): void;
+    onAutoGain(on: boolean): void;
+  };
+}
+
 /** A clip's or set's effect windows, the Desk's own module windows over the Deck. */
-export function FxWindows(props: Omit<DeskProps, "selected" | "meters" | "aHeld" | "armed" | "onArm" | "onRide" | "onSelect" | "onTrack" | "compGain">) {
+export function FxWindows(props: FxWindowsProps) {
+  const { fx, ...rest } = props;
   return (
     <>
       {props.windows.map((w: DeskWindow) => {
         const h = hostOf(props.project, w.strip);
         if (!h) return null;
+        const st = fx?.state(h.id) ?? null;
+        const bar: FxBar | undefined = fx && {
+          state: st === null ? null : st === "solid" ? "preview ready" : STATE_WORDS[st],
+          ready: st === "solid",
+          autoGain: h.modules.some((m) => !AUTO_GAIN_SKIPS.includes(m.kind)) ? h.autoGain : null,
+          onRender: fx.onRender,
+          onDiscard: fx.onDiscard,
+          onAutoGain: fx.onAutoGain,
+        };
         const track: Track = { id: h.id, name: h.name, hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: h.modules, sends: [], lanes: [], clips: [], family: null, takes: [] };
         return (
           <ModuleWindow
             key={`${w.strip}:${w.key}`}
-            {...props}
+            {...rest}
+            {...(bar ? { fx: bar } : {})}
             selected={h.id}
             meters={new Map()}
             compGain={() => 0}

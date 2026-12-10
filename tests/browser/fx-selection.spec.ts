@@ -96,13 +96,18 @@ test("an effect with settings is tried first: EQ opens its window, Discard takes
   await page.keyboard.press("f");
   await page.getByTestId("fx-add-eq").click();
   expect(await undo(page)).toBe("Add EQ · Gtr");
-  await expect(page.getByRole("dialog", { name: "EQ, clip Gtr" })).toBeVisible();
-  await expect(page.getByTestId("fx-draft")).toContainText("Trying");
+  const eqWin = page.getByRole("dialog", { name: "EQ, clip Gtr" });
+  await expect(eqWin).toBeVisible();
+  // One menu at a time (owner's notes, 2026-12-10): the card steps aside while the window is
+  // open, and Render and Discard sit in the window's header.
+  await expect(page.getByTestId("fx-card")).toBeHidden();
+  await expect(eqWin.getByTestId("fx-render")).toBeVisible();
   // Other effects wait until this one is rendered or discarded.
   await expect(page.getByTestId("fx-add-reverb")).toHaveCount(0);
-  await page.getByTestId("fx-discard").click();
+  await eqWin.getByTestId("fx-discard").click();
   expect(await undo(page)).toBe("Discard FX · Gtr");
-  await expect(page.getByRole("dialog", { name: "EQ, clip Gtr" })).toBeHidden();
+  await expect(eqWin).toBeHidden();
+  await expect(page.getByTestId("fx-card")).toBeVisible();
   expect((await clips(page))[0]!.effects).toEqual([]);
   await page.getByTestId("fx-add-eq").click();
   await expect(page.getByTestId("fx-autogain")).toBeChecked();

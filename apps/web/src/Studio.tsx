@@ -113,9 +113,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        // A tick box takes no typing, so ⌘Z and the other ⌘ commands still reach the project from it.
+        // A tick box takes no typing, so ⌘Z and the other ⌘ commands still reach the project from
+        // it, and so do the keys that work everywhere: Y History, I the Library, H the Guide, @ the
+        // rooms, and the holds A, B, D and X.
         const box = target.tagName === "INPUT" && ["checkbox", "radio"].includes((target as HTMLInputElement).type);
-        if (!(box && (e.metaKey || e.ctrlKey))) {
+        const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHI]$/.test(e.code) || e.key === "@");
+        if (!(box && (e.metaKey || e.ctrlKey || everywhere))) {
           if (e.key === "Escape") target.blur();
           return;
         }
@@ -346,7 +349,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.toggleHistory();
           break;
         case "Escape":
-          if (s.fxHost) s.openFx(null);
+          // Esc closes the open menu first, wherever the focus is (one menu at a time).
+          if (s.windows.length) s.setWindows([]);
+          else if (s.historyOpen) s.toggleHistory();
+          else if (s.libraryOpen) s.toggleLibrary(false);
+          else if (s.fxHost) s.openFx(null);
           else if (s.playing) s.stop();
           else s.setView({ ...v, selectedClips: [], area: null });
           break;
@@ -551,7 +558,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           }}
           shake={s.shake}
           fxStale={s.fxStale}
-          overlay={s.fxHost ? (
+          // The FX card steps aside while its effect's window is open: Render and Discard are in
+          // the window's header (one menu at a time, owner's notes, 2026-12-10).
+          overlay={s.fxHost && !s.windows.some((w) => w.strip === s.fxHost) ? (
             <FxCard project={p} host={s.fxHost} state={s.fxState(s.fxHost)} onAdd={(k) => s.addFx(k)} onOpen={(m) => s.openFxWindow(m)} onPolarity={() => s.togglePolarity(s.fxHost ?? undefined)} onReverse={() => s.removeReverse()} onTape={(e) => s.addTapeFx(e)} onRender={() => void s.renderFx()} onDiscard={() => s.discardFx()} onAutoGain={(on) => s.setFxAutoGain(on)} onClose={() => s.openFx(null)} />
           ) : null}
           sparkle={s.sparkle}
@@ -594,6 +603,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onPreview={(q) => s.preview(q)}
             onWindows={(w) => s.setWindows(w)}
             presets={s.presets}
+            fx={{ state: (h) => s.fxState(h), onRender: () => void s.renderFx(), onDiscard: () => s.discardFx(), onAutoGain: (on) => s.setFxAutoGain(on) }}
           />
         )}
         {s.historyOpen && (

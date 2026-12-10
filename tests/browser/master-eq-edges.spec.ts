@@ -12,9 +12,10 @@ const state = (page: Page) => page.evaluate(() => {
   return { bands: m?.bands ?? [], bypass: m?.bypass ?? null, undo: s.history.undoLabel, n: s.history.entries.length, clips: s.project.tracks.reduce((a, t) => a + t.clips.length, 0), sel: s.view.selectedClips };
 });
 
-// The graph's drawing size (MasterEqWindow.tsx): 440 × 200, ±18 dB, 20 Hz to 20 kHz.
-const GW = 440;
-const GH = 200;
+// The graph's drawing size (MasterEqWindow.tsx): it fills what the large window leaves (owner's
+// notes, 2026-12-10), so it is measured when the window opens; ±18 dB, 20 Hz to 20 kHz.
+let GW = 440;
+let GH = 200;
 const xOf = (f: number) => (Math.log(f / 20) / Math.log(1000)) * GW;
 const yOf = (db: number) => GH / 2 - (db / 18) * (GH / 2 - 10);
 
@@ -40,14 +41,19 @@ async function open(page: Page): Promise<{ win: Locator; master: Locator; graph:
   await master.getByRole("button", { name: /^Master EQ/ }).click();
   const win = page.getByRole("dialog", { name: "Master EQ, Master" });
   await expect(win).toBeVisible();
-  return { win, master, graph: page.getByTestId("meq-graph") };
+  const graph = page.getByTestId("meq-graph");
+  const gb = (await graph.boundingBox())!;
+  GW = gb.width;
+  GH = gb.height;
+  return { win, master, graph };
 }
 
 test("meq: double-click on the graph adds a bell where clicked, one named step", async ({ page }) => {
   const { win, graph } = await open(page);
   const before = await state(page);
   const box = (await graph.boundingBox())!;
-  expect.soft(box.width).toBeCloseTo(GW, 0);
+  // The Master EQ takes most of the screen (owner's notes, 2026-12-10).
+  expect(box.width).toBeGreaterThan(0.7 * page.viewportSize()!.width);
   await page.mouse.dblclick(box.x + xOf(2000) * (box.width / GW), box.y + yOf(6) * (box.height / GH));
   await expect(page.getByTestId("status")).toContainText("Master EQ · add Bell");
   const s = await state(page);
