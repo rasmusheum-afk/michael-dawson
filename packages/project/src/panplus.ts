@@ -13,6 +13,16 @@ export const DEFAULT_DIST = 1.2;
 /** The largest error a dropped point may leave when a recorded motion is thinned. */
 export const MOTION_TOLERANCE = { az: 2, el: 2, dist: 0.05 } as const;
 
+/** A stereo channel is placed as two virtual speakers (design chat, PAN+: "Binaural 360 (as two
+ *  virtual speakers)"), its left side at the angle minus half the spread and its right side at the
+ *  angle plus half. The spread is the PAN+ artifact's default, 60°, until the pair's handles exist. */
+export const PAIR_SPREAD = 60;
+
+/** A path turned by `deg` degrees: one side of a stereo pair. */
+export function turnPath(path: readonly PlacePoint[], deg: number): PlacePoint[] {
+  return path.map((q) => ({ ...q, az: q.az + deg }));
+}
+
 /** Letting go of the puck while recording: it glides back to the existing path over about half a
  *  second (p. 72). */
 export const MOTION_GLIDE_MS = 500;

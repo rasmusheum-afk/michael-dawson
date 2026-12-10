@@ -1,11 +1,11 @@
 // PAN+'s binaural bounce on the render graph (docs/spec/modules/pan-plus.md; draft pp. 71–72;
 // build prompt §7, "Binaural is a bounce"). In the Binaural format each channel is rendered for
-// headphones on the rendered path: its clips through its live chain (before the fader), summed to
-// mono, placed along its position path. The fader, its lane and Smart-rider's ride are gains, so
+// headphones on the rendered path: its clips through its live chain (before the fader), placed
+// along its position path; a stereo channel as two virtual speakers either side of it. The fader, its lane and Smart-rider's ride are gains, so
 // they are applied to the render at playback and never re-render it. Until a channel's render is
 // ready it plays a stand-in (time and level differences with head shadow), and the status line says so.
 import type { Engine } from "@md/engine-wasm";
-import { formatOf, pathOf, placeAt, projectLength, resolveTrack, type PlacePoint, type Project, type Track } from "@md/project";
+import { formatOf, PAIR_SPREAD, pathOf, placeAt, projectLength, resolveTrack, turnPath, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderChannel, freeTrack, type SourceAudio } from "./mix.ts";
@@ -26,7 +26,8 @@ export function binauralKey(p: Project, t: Track, engineVersion: number): string
   return JSON.stringify({ v: engineVersion, rate: p.rate, length: projectLength(p), pieces, fx, utility: t.utility, live, path: pathOf(t) });
 }
 
-/** A channel's binaural render over the whole song: its chain's output summed to mono, placed. */
+/** A channel's binaural render over the whole song: its chain's output placed (a stereo channel as
+ *  two virtual speakers, PAIR_SPREAD apart). */
 export function renderBinaural(engine: Engine, p: Project, t: Track, sources: ReadonlyMap<string, SourceAudio>): BinauralAudio {
   // The song's length and this channel's own processed-clip tails, both read by the key, so one
   // key always names one length.
@@ -38,8 +39,23 @@ export function renderBinaural(engine: Engine, p: Project, t: Track, sources: Re
   const ol = engine.alloc(total);
   const or = engine.alloc(total);
   try {
-    if (tr.stereo) engine.monoFold(tr.l, tr.r);
-    engine.binauralRender(tr.l, p.rate, pathOf(t), ol, or);
+    const path = pathOf(t);
+    if (tr.stereo) {
+      // A stereo channel as two virtual speakers (design chat, PAN+), each side at its own angle,
+      // summed at the ears.
+      engine.binauralRender(tr.l, p.rate, turnPath(path, -PAIR_SPREAD / 2), ol, or);
+      const pl = engine.alloc(total);
+      const pr = engine.alloc(total);
+      try {
+        engine.binauralRender(tr.r, p.rate, turnPath(path, PAIR_SPREAD / 2), pl, pr);
+        engine.addChannel(ol, or, pl, pr, 1, 0, true);
+      } finally {
+        engine.free(pl);
+        engine.free(pr);
+      }
+    } else {
+      engine.binauralRender(tr.l, p.rate, path, ol, or);
+    }
     return { l: engine.read(ol), r: engine.read(or) };
   } finally {
     freeTrack(engine, tr);

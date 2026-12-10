@@ -2,8 +2,8 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
-import { LiveChains } from "./chains.ts";
+import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, PAIR_SPREAD, turnPath, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { LiveChains, type Rendering } from "./chains.ts";
 import type { BinauralAudio } from "./binaural.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
@@ -251,43 +251,67 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         }
         if (format === "binaural") {
           const b = options.binaural?.get(track.id);
-          if (b && b.l.length > 0) {
-            // The render, with the fader, its lane and the ride applied as gains.
-            const bl = engine.alloc(length);
-            const br = engine.alloc(length);
-            try {
-              if (from < b.l.length) {
-                const end = from + length < b.l.length ? from + length : b.l.length;
-                engine.write(bl, b.l.subarray(from, end));
-                engine.write(br, b.r.subarray(from, end));
+          const now = b && b.l.length > 0 ? b : null;
+          // One rendering of this channel for the block, after its fader, into (ol, or): its render
+          // with the fader, its lane and the ride applied as gains, or the stand-in.
+          const play = (r: Rendering | null, ol: EngineBuffer, or: EngineBuffer) => {
+            if (r) {
+              const bl = engine.alloc(length);
+              const br = engine.alloc(length);
+              try {
+                if (from < r.l.length) {
+                  const end = from + length < r.l.length ? from + length : r.l.length;
+                  engine.write(bl, r.l.subarray(from, end));
+                  engine.write(br, r.r.subarray(from, end));
+                }
+                if (lane.length) engine.gainLane(bl, br, from, lane);
+                if (ride?.length) engine.gainLane(bl, br, from, ride);
+                // The bounce is rendered without the compensation layer; its offset is applied here.
+                const offset = comp?.get(track.id)?.offsetDb ?? 0;
+                if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
+                engine.addChannel(ol, or, bl, br, gain, 0, true);
+              } finally {
+                engine.free(bl);
+                engine.free(br);
               }
-              if (lane.length) engine.gainLane(bl, br, from, lane);
-              if (ride?.length) engine.gainLane(bl, br, from, ride);
-              // The bounce is rendered without the compensation layer; its offset is applied here.
-              const offset = comp?.get(track.id)?.offsetDb ?? 0;
-              if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
-              engine.addChannel(busL, busR, bl, br, gain, 0, true);
-              if (metered) metered.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
-            } finally {
-              engine.free(bl);
-              engine.free(br);
+              return;
             }
-            continue;
-          }
-          // The stand-in: the time and level differences between the ears with head shadow
-          // (design chat p. 80), following the path sample by sample.
-          options.standins?.add(track.id);
-          if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
-          if (t.stereo) engine.monoFold(t.l, t.r);
-          const sl = engine.alloc(length);
-          const sr = engine.alloc(length);
+            // The stand-in: the time and level differences between the ears with head shadow
+            // (design chat p. 80), following the path sample by sample; a stereo channel as two
+            // virtual speakers, as its render places it.
+            if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
+            const path = pathOf(track);
+            if (t.stereo) {
+              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain, from, turnPath(path, -PAIR_SPREAD / 2));
+              engine.standinAdd(chains.standin(track.id, from, length, 1), ol, or, t.r, gain, from, turnPath(path, PAIR_SPREAD / 2));
+            } else {
+              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain, from, path);
+            }
+          };
+          if (now === null) options.standins?.add(track.id);
+          // A switch (the stand-in to the render, or one render to the next) fades over 20 ms
+          // (owner's notes, 2026-12-10: "glitchy").
+          const sw = chains.binauralSwitch(track.id, from, length, now, engine.switchLength(project.rate));
+          const ol = engine.alloc(length);
+          const or = engine.alloc(length);
+          const xl = sw ? engine.alloc(length) : null;
+          const xr = sw ? engine.alloc(length) : null;
           try {
-            engine.standinAdd(chains.standin(track.id, from, length), sl, sr, t.l, gain, from, pathOf(track));
-            engine.addChannel(busL, busR, sl, sr, 1, 0, true);
-            if (metered) metered.set(track.id, [peakOf(engine, sl, 1), peakOf(engine, sr, 1)]);
+            play(now, ol, or);
+            let [hl, hr] = [ol, or];
+            if (sw && xl && xr) {
+              play(sw.prev, xl, xr);
+              engine.switchFade(xl, ol, from, sw.at, project.rate);
+              engine.switchFade(xr, or, from, sw.at, project.rate);
+              [hl, hr] = [xl, xr];
+            }
+            engine.addChannel(busL, busR, hl, hr, 1, 0, true);
+            if (metered) metered.set(track.id, [peakOf(engine, hl, 1), peakOf(engine, hr, 1)]);
           } finally {
-            engine.free(sl);
-            engine.free(sr);
+            engine.free(ol);
+            engine.free(or);
+            if (xl) engine.free(xl);
+            if (xr) engine.free(xr);
           }
           continue;
         }

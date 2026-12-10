@@ -99,6 +99,8 @@ interface Exports {
   md_standin_reset(s: number): void;
   md_standin_add(s: number, mixL: number, mixR: number, x: number, n: number, gain: number, from: number, path: number, count: number): void;
   md_mono_fold(l: number, r: number, n: number): void;
+  md_switch_fade(old: number, neu: number, n: number, from: number, at: number, rate: number): void;
+  md_switch_len(rate: number): number;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
@@ -1160,6 +1162,17 @@ export class Engine {
     } finally {
       if (count) e.md_free_f64(pp, count * 4);
     }
+  }
+
+  /** Pass a channel from one binaural rendering to another while it plays: `old`, which starts at
+   *  project sample `from`, becomes `neu` over the switch time (20 ms) from project sample `at`. */
+  switchFade(old: EngineBuffer, neu: EngineBuffer, from: number, at: number, rate: number): void {
+    this.#x.md_switch_fade(old.ptr, neu.ptr, Math.min(old.length, neu.length), from, at, rate);
+  }
+
+  /** How many samples a binaural switch takes at a rate. */
+  switchLength(rate: number): number {
+    return this.#x.md_switch_len(rate);
   }
 
   /** Fold a stereo pair to mono in place (the Mono format). */

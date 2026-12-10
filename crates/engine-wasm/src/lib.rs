@@ -1209,6 +1209,29 @@ pub unsafe extern "C" fn md_standin_add(s: *mut modules::binaural::Standin, mix_
     s.add(std::slice::from_raw_parts(x, n), std::slice::from_raw_parts_mut(mix_l, n), std::slice::from_raw_parts_mut(mix_r, n), gain as f64, &pts, from);
 }
 
+/// Pass a channel from one binaural rendering to another while it plays (the stand-in to its
+/// render, or one render to the next): `old` (starting at project sample `from`) becomes `new` on
+/// a raised-cosine curve over the switch time from project sample `at`.
+///
+/// # Safety
+/// `old` and `new` must point to `n` f32 samples each, and must not overlap.
+#[no_mangle]
+pub unsafe extern "C" fn md_switch_fade(old: *mut f32, new: *const f32, n: usize, from: f64, at: f64, rate: f64) {
+    if old.is_null() || new.is_null() || n == 0 || !from.is_finite() || !at.is_finite() || !rate.is_finite() || rate <= 0.0 {
+        return;
+    }
+    modules::binaural::switch_fade(std::slice::from_raw_parts_mut(old, n), std::slice::from_raw_parts(new, n), from, at, md_switch_len(rate));
+}
+
+/// How many samples a binaural switch takes at `rate` (20 ms).
+#[no_mangle]
+pub extern "C" fn md_switch_len(rate: f64) -> f64 {
+    if !rate.is_finite() || rate <= 0.0 {
+        return 1.0;
+    }
+    libm::fmax(libm::round(modules::binaural::SWITCH_MS * rate / 1000.0), 1.0)
+}
+
 /// Fold a stereo pair to mono in place: both sides become their mean (the Mono format).
 ///
 /// # Safety

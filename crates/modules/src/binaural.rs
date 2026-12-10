@@ -6,13 +6,22 @@
 //! measured elevations and, on each, the two nearest azimuths; it is normalised against a mix of
 //! the frontal and the diffuse-field response (colour 0.4) and tapered outside 100 Hz to 20 kHz;
 //! the near-field level cue grows inside 1 m and air absorption softens the top with distance;
-//! each ear's response is made minimum-phase (cepstral folding) and placed at half the interaural
-//! delay either side of a fixed base delay, with an 8-tap windowed sinc; the pair is normalised to
-//! unit energy and scaled by 1 / distance (from 0.3 m). Everything the demo states at 48 kHz is
-//! rescaled to the project's rate (engine rule 1).
+//! each ear's response is made minimum-phase (cepstral folding); the pair is normalised to unit
+//! energy. The nearer ear is placed on the dry signal and the further ear the interaural delay
+//! later (the demo centres the two on it), with an 8-tap windowed sinc, so the render and the
+//! stand-in line up. Everything the demo states at 48 kHz is rescaled to the project's rate
+//! (engine rule 1).
 //!
-//! Moving: the input is cut into 20 ms blocks; each block is filtered by the response for the
-//! position at its centre (overlap-add, so a block's tail keeps the response it started with).
+//! Distance keeps the level (owner's notes, 2026-12-10: "Distance corresponds to unwanted
+//! gain-changes"): the demo's 1 / distance gain is left out, as its loudness match to the stereo
+//! mix takes it out again on the demo's own page, and the pair is normalised before air
+//! absorption, so air only takes off the top; distance is heard as the top softening and, inside
+//! 1 m, the ears' level difference growing.
+//!
+//! Moving (owner's notes, 2026-12-10: "glitchy"): the input is cut into 20 ms blocks that
+//! overlap by half under a squared-sine window (the windows sum to one), and each block is
+//! filtered by the response for the position at its centre; the overlapping blocks cross-fade
+//! from one response to the next, so a moving source never switches response at a block edge.
 //! The base delay is taken off again, so the direct sound lines up with the dry signal.
 #![allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 extern crate alloc;
@@ -176,7 +185,7 @@ impl Set {
     }
 
     /// Both ears' magnitudes (dB, 48 kHz bins) and the interaural delay (samples at 48 kHz) for a
-    /// place, with the demo's default listener settings.
+    /// place, with the demo's default listener settings, before air absorption.
     fn shape(&self, p: Place) -> (Vec<f64>, Vec<f64>, f64) {
         let mut l = vec![0f64; NB];
         let mut r = vec![0f64; NB];
@@ -199,25 +208,35 @@ impl Set {
             l[k] = (l[k] - reference) * taper;
             r[k] = (r[k] - reference) * taper;
         }
-        // The near-field level cue (inside 1 m) and air absorption (both on with the distance cue).
+        // The near-field level cue (inside 1 m); air absorption follows in `air`.
         let d2r = PI / 180.0;
         let side = libm::fabs(libm::sin(p.az * d2r) * libm::cos(el * d2r));
         if p.dist < 1.0 {
             let g = 1.0 + 0.9 * (1.0 - libm::fmax(p.dist, 0.25)) * side;
             for k in 0..NB {
+                // The ears' difference grows as in the demo; their summed power at this frequency
+                // is kept, so coming close moves level from one ear to the other and adds none.
                 let (m, d) = ((l[k] + r[k]) / 2.0, (l[k] - r[k]) / 2.0);
-                l[k] = m + g * d;
-                r[k] = m - g * d;
+                let p0 = libm::pow(10.0, (m + d) / 10.0) + libm::pow(10.0, (m - d) / 10.0);
+                let d2 = g * d;
+                let m2 = 10.0 * libm::log10(p0 / (libm::pow(10.0, d2 / 10.0) + libm::pow(10.0, -d2 / 10.0)));
+                l[k] = m2 + d2;
+                r[k] = m2 - d2;
             }
         }
-        let fc = 22_000.0 / (1.0 + 0.25 * p.dist);
-        for k in 0..NB {
-            let f = k as f64 * FSR / NFFT as f64;
-            let cut = 10.0 * libm::log10(1.0 + (f / fc) * (f / fc));
-            l[k] -= cut;
-            r[k] -= cut;
-        }
         (l, r, clamp(itd, -72.0, 72.0))
+    }
+}
+
+/// Air absorption (the demo's distance cue): a gentle low-pass whose corner falls with distance,
+/// 22 kHz / (1 + d / 4), on both ears.
+fn air(l: &mut [f64], r: &mut [f64], dist: f64) {
+    let fc = 22_000.0 / (1.0 + 0.25 * dist);
+    for k in 0..NB {
+        let f = k as f64 * FSR / NFFT as f64;
+        let cut = 10.0 * libm::log10(1.0 + (f / fc) * (f / fc));
+        l[k] -= cut;
+        r[k] -= cut;
     }
 }
 
@@ -230,6 +249,8 @@ pub struct Renderer {
     /// The length of one ear's response (with the delays).
     lh: usize,
     block: usize,
+    /// The squared-sine window over one block: w[i] + w[i + block / 2] = 1.
+    win: Vec<f64>,
     n: usize,
     fft: Fft,
     cep: Fft,
@@ -240,29 +261,42 @@ impl Renderer {
         let lir = (libm::round(LIR_MS * rate / 1000.0) as usize).max(16);
         let base = libm::round(BASE_48 * rate / FSR);
         let lh = lir + base as usize + libm::ceil(72.0 * rate / FSR) as usize + 16;
-        let block = (libm::round(BLOCK_MS * rate / 1000.0) as usize).max(64);
+        // Even, so two half-overlapping windows sum to exactly one.
+        let block = ((libm::round(BLOCK_MS * rate / 2000.0) as usize) * 2).max(64);
         let mut n = 1;
         while n < block + lh {
             n <<= 1;
         }
-        Renderer { set: kemar(), rate, lir, base, lh, block, n, fft: Fft::new(n), cep: Fft::new(NFFT) }
+        let win = (0..block).map(|i| libm::pow(libm::sin(PI * (i as f64 + 0.5) / block as f64), 2.0)).collect();
+        Renderer { set: kemar(), rate, lir, base, lh, block, win, n, fft: Fft::new(n), cep: Fft::new(NFFT) }
     }
 
     /// The pair of responses for a place (left, right), each `lh` long, as the demo builds them.
     pub fn responses(&self, p: Place) -> (Vec<f64>, Vec<f64>) {
-        let (l, r, itd48) = self.set.shape(p);
+        let (mut l, mut r, itd48) = self.set.shape(p);
+        // The pair is brought to unit energy before air absorption, so distance never changes the
+        // level: air only takes off the top, and inside 1 m the near-field cue only moves level
+        // from one ear to the other.
+        let mut e = 0.0;
+        {
+            let (il, ir) = (self.min_phase(&l), self.min_phase(&r));
+            for i in 0..self.lir {
+                e += il[i] * il[i] + ir[i] * ir[i];
+            }
+        }
+        let g = if e > 0.0 { 1.0 / libm::sqrt(e) } else { 1.0 };
+        air(&mut l, &mut r, p.dist);
         let il = self.min_phase(&l);
         let ir = self.min_phase(&r);
-        let mut e = 0.0;
-        for i in 0..self.lir {
-            e += il[i] * il[i] + ir[i] * ir[i];
-        }
-        let g = (if e > 0.0 { 1.0 / libm::sqrt(e) } else { 1.0 }) / libm::fmax(p.dist, 0.3);
+        // The nearer ear hears the direct sound in line with the dry signal and the further ear
+        // the interaural delay later, as the stand-in places them, so the two pass into each other
+        // without combing.
         let itd = itd48 * self.rate / FSR;
+        let (dl, dr) = if itd >= 0.0 { (0.0, itd) } else { (-itd, 0.0) };
         let mut hl = vec![0f64; self.lh];
         let mut hr = vec![0f64; self.lh];
-        add_ir(&mut hl, &il, self.base - itd / 2.0, g);
-        add_ir(&mut hr, &ir, self.base + itd / 2.0, g);
+        add_ir(&mut hl, &il, self.base + dl, g);
+        add_ir(&mut hr, &ir, self.base + dr, g);
         (hl, hr)
     }
 
@@ -314,9 +348,13 @@ impl Renderer {
         let len = input.len();
         let n = self.n;
         let base = self.base as usize;
-        // Only the stretch the current block still adds to is kept: tail[i] is position start + i.
-        // Each position sums its blocks' parts in block order, so the bits are those of a
-        // whole-song accumulator, without holding the whole song twice in f64.
+        let b = self.block;
+        let hop = b / 2;
+        // The squared-sine window: w[i] + w[i + hop] = 1, so the blocks add back to the input.
+        let win = &self.win;
+        // Only the stretch the current block still adds to is kept: tail[i] is position start + i,
+        // where start runs from −hop in steps of hop. Each position sums its blocks' parts in block
+        // order, so the bits are those of a whole-song accumulator.
         let mut tail_l = vec![0f64; n];
         let mut tail_r = vec![0f64; n];
         let mut re = vec![0f64; n];
@@ -324,39 +362,45 @@ impl Renderer {
         let mut hre = vec![0f64; n];
         let mut him = vec![0f64; n];
         let mut last: Option<Place> = None;
-        let emit = |pos: usize, l: f64, r: f64, out_l: &mut [f32], out_r: &mut [f32]| {
-            if pos >= base && pos - base < len {
-                out_l[pos - base] = l as f32;
-                out_r[pos - base] = r as f32;
+        let emit = |pos: i64, l: f64, r: f64, out_l: &mut [f32], out_r: &mut [f32]| {
+            let at = pos - base as i64;
+            if at >= 0 && (at as usize) < len && (at as usize) < out_l.len() && (at as usize) < out_r.len() {
+                out_l[at as usize] = l as f32;
+                out_r[at as usize] = r as f32;
             }
         };
-        let mut start = 0;
-        while start < len {
-            let end = (start + self.block).min(len);
-            let place = quantise(place_at(path, (start + end) as f64 / 2.0));
-            if last != Some(place) {
-                // One packed spectrum holds both ears: H = H_L + i·H_R.
-                let (hl, hr) = self.responses(place);
-                hre.iter_mut().for_each(|v| *v = 0.0);
-                him.iter_mut().for_each(|v| *v = 0.0);
-                hre[..self.lh].copy_from_slice(&hl);
-                him[..self.lh].copy_from_slice(&hr);
-                self.fft.run(&mut hre, &mut him, false);
-                last = Some(place);
-            }
+        let mut start: i64 = -(hop as i64);
+        while start < len as i64 {
+            let place = quantise(place_at(path, start as f64 + b as f64 / 2.0));
             re.iter_mut().for_each(|v| *v = 0.0);
             im.iter_mut().for_each(|v| *v = 0.0);
-            for i in start..end {
-                re[i - start] = input[i] as f64;
+            let mut any = false;
+            for i in 0..b {
+                let at = start + i as i64;
+                if at >= 0 && (at as usize) < len {
+                    let v = input[at as usize] as f64 * win[i];
+                    re[i] = v;
+                    any |= v != 0.0;
+                }
             }
-            if re.iter().any(|&v| v != 0.0) {
+            if any {
+                if last != Some(place) {
+                    // One packed spectrum holds both ears: H = H_L + i·H_R.
+                    let (hl, hr) = self.responses(place);
+                    hre.iter_mut().for_each(|v| *v = 0.0);
+                    him.iter_mut().for_each(|v| *v = 0.0);
+                    hre[..self.lh].copy_from_slice(&hl);
+                    him[..self.lh].copy_from_slice(&hr);
+                    self.fft.run(&mut hre, &mut him, false);
+                    last = Some(place);
+                }
                 self.fft.run(&mut re, &mut im, false);
                 // X is real, so X·H = X·H_L + i·X·H_R, and its inverse holds the left ear in the real
                 // part and the right in the imaginary part.
                 for k in 0..n {
-                    let (a, b) = (re[k], im[k]);
-                    re[k] = a * hre[k] - b * him[k];
-                    im[k] = a * him[k] + b * hre[k];
+                    let (a, c) = (re[k], im[k]);
+                    re[k] = a * hre[k] - c * him[k];
+                    im[k] = a * him[k] + c * hre[k];
                 }
                 self.fft.run(&mut re, &mut im, true);
                 for i in 0..n {
@@ -365,20 +409,19 @@ impl Renderer {
                 }
             }
             // Positions before the next block's start are final.
-            let step = end - start;
-            for i in 0..step {
-                emit(start + i, tail_l[i], tail_r[i], out_l, out_r);
+            for i in 0..hop {
+                emit(start + i as i64, tail_l[i], tail_r[i], out_l, out_r);
             }
-            tail_l.copy_within(step.., 0);
-            tail_r.copy_within(step.., 0);
-            for i in n - step..n {
+            tail_l.copy_within(hop.., 0);
+            tail_r.copy_within(hop.., 0);
+            for i in n - hop..n {
                 tail_l[i] = 0.0;
                 tail_r[i] = 0.0;
             }
-            start = end;
+            start += hop as i64;
         }
         for i in 0..n {
-            emit(start + i, tail_l[i], tail_r[i], out_l, out_r);
+            emit(start + i as i64, tail_l[i], tail_r[i], out_l, out_r);
         }
     }
 }
@@ -449,10 +492,11 @@ fn add_ir(tgt: &mut [f64], ir: &[f64], delay: f64, gain: f64) {
 /// between the ears, with simple head-shadow filtering"). A spherical head (radius 8.75 cm,
 /// sound at 343 m/s): the far ear is delayed by Woodworth's interaural delay for the lateral
 /// angle, and each ear goes through Brown and Duda's one-pole, one-zero head-shadow filter for
-/// its angle to the source (α from 2 facing the ear to 0.1 at 150° away). Height only narrows
-/// the lateral angle; front and back are alike. Level follows 1 / distance (from 0.3 m), as the
-/// final render does; the pair keeps one energy in every direction, scaled so a source ahead
-/// matches the final render.
+/// its angle to the source (α from 2 facing the ear to 0.1 at 150° away). Height narrows the
+/// lateral angle. A source behind is shaded at the top in both ears (owner's notes, 2026-12-10:
+/// the head shadow was "applied indiscriminately from direction"), as the final render's measured
+/// head shades it, so front and back differ. Distance keeps the level, as in the final render; the
+/// pair keeps one energy in every direction, scaled so a source ahead matches the final render.
 /// It keeps its delay line and filter state across blocks; parameters are read every 0.667 ms
 /// on the project's clock and glide in between, so block size never changes the result.
 pub struct Standin {
@@ -471,9 +515,15 @@ const SOUND_SPEED: f64 = 343.0;
 const SHADOW_MIN: f64 = 0.1;
 const SHADOW_MIN_DEG: f64 = 150.0;
 /// Calibrated against the final render: ahead at 1.2 m, broad signal, same total level.
-const STANDIN_SCALE: f64 = 1.175;
+const STANDIN_SCALE: f64 = 0.944;
 /// How often the place is read (0.667 ms: 32 samples at 48 kHz); the settings glide in between.
 const STANDIN_STEP_MS: f64 = 32.0 / 48.0;
+/// How much a source straight behind loses at the top, in dB, in both ears (scaled by how far
+/// behind it is). Calibrated against the final render: 150° against 30°, 4 to 8 kHz.
+const REAR_DB: f64 = 6.0;
+/// How long a channel takes to pass from the stand-in to its render, or from one render to the
+/// next, when one replaces the other during playback (the render's own block length).
+pub const SWITCH_MS: f64 = BLOCK_MS;
 
 /// The stand-in's settings for a place: each ear's delay in samples, each ear's shadow α, and the
 /// level.
@@ -494,8 +544,10 @@ pub fn standin_params(p: Place, rate: f64) -> StandinParams {
         let theta = libm::acos(clamp(cos_to_ear, -1.0, 1.0)) * 180.0 / PI;
         (1.0 + SHADOW_MIN / 2.0) + (1.0 - SHADOW_MIN / 2.0) * libm::cos(theta / SHADOW_MIN_DEG * PI)
     };
-    let dist = if p.dist.is_finite() { libm::fmax(p.dist, 0.3) } else { 1.0 };
-    let (alpha_l, alpha_r) = (alpha(-x), alpha(x));
+    // Behind: 1 straight behind at ear height, 0 anywhere ahead of the ears' line.
+    let rear = libm::fmax(0.0, -libm::cos(p.az * PI / 180.0) * libm::cos(p.el * PI / 180.0));
+    let shade = libm::pow(10.0, -REAR_DB * rear / 20.0);
+    let (alpha_l, alpha_r) = (alpha(-x) * shade, alpha(x) * shade);
     // The pair keeps the same energy in every direction, as the final render's pair does: the
     // shadow's power averaged over 24 frequencies spaced evenly in pitch from 100 Hz to 12 kHz.
     let mut e = 0.0;
@@ -511,7 +563,7 @@ pub fn standin_params(p: Place, rate: f64) -> StandinParams {
         delay_r: if x < 0.0 { tau } else { 0.0 },
         alpha_l,
         alpha_r,
-        gain: STANDIN_SCALE * norm / dist,
+        gain: STANDIN_SCALE * norm,
     }
 }
 
@@ -573,6 +625,20 @@ impl Standin {
     }
 }
 
+/// Pass from one rendering of a channel to another while it plays: `old` becomes `new` over `len`
+/// samples from project sample `at`, on a raised-cosine curve (the two are the same source, so
+/// their gains sum to one). `old` starts at project sample `from`; before `at` it is kept, after
+/// `at + len` it is `new`.
+pub fn switch_fade(old: &mut [f32], new: &[f32], from: f64, at: f64, len: f64) {
+    let n = old.len().min(new.len());
+    let len = if len.is_finite() && len >= 1.0 { len } else { 1.0 };
+    for i in 0..n {
+        let u = clamp((from + i as f64 - at) / len, 0.0, 1.0);
+        let w = 0.5 - 0.5 * libm::cos(PI * u);
+        old[i] = (old[i] as f64 * (1.0 - w) + new[i] as f64 * w) as f32;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -593,6 +659,141 @@ mod tests {
         x.iter().position(|v| v.abs() > peak * 0.2).unwrap_or(0)
     }
 
+    /// The power of x between two frequencies, in dB (whole-signal FFT).
+    fn band_db(x: &[f32], rate: f64, lo: f64, hi: f64) -> f64 {
+        let mut n = 1;
+        while n < x.len() {
+            n <<= 1;
+        }
+        let f = crate::noise::Fft::new(n);
+        // A Hann window, so a tone's own leakage does not read as clicks.
+        let m = x.len() as f64;
+        let mut re: Vec<f64> = x.iter().enumerate().map(|(i, &v)| v as f64 * (0.5 - 0.5 * libm::cos(2.0 * PI * (i as f64 + 0.5) / m))).collect();
+        re.resize(n, 0.0);
+        let mut im = vec![0f64; n];
+        f.run(&mut re, &mut im, false);
+        let mut e = 1e-30;
+        for k in 1..n / 2 {
+            let fk = k as f64 * rate / n as f64;
+            if fk >= lo && fk < hi {
+                e += re[k] * re[k] + im[k] * im[k];
+            }
+        }
+        10.0 * libm::log10(e)
+    }
+
+    fn sine(f: f64, n: usize, rate: f64) -> Vec<f32> {
+        (0..n).map(|i| (0.25 * libm::sin(2.0 * PI * f * i as f64 / rate)) as f32).collect()
+    }
+
+    /// Energy of both ears summed in a band, in dB.
+    fn ears_db(l: &[f32], r: &[f32], rate: f64, lo: f64, hi: f64) -> f64 {
+        10.0 * libm::log10(libm::pow(10.0, band_db(l, rate, lo, hi) / 10.0) + libm::pow(10.0, band_db(r, rate, lo, hi) / 10.0))
+    }
+
+    fn render_at(r: &Renderer, x: &[f32], path: &[Point]) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut rr) = (vec![0f32; x.len()], vec![0f32; x.len()]);
+        r.render(x, path, &mut l, &mut rr);
+        (l, rr)
+    }
+
+    // Owner's notes, 2026-12-10: "Binaural audio rendering is glitchy". A 500 Hz tone swept from
+    // ahead to behind in 2 s: before the overlapping blocks, each 20 ms block switched response
+    // at its edge and the energy above 4 kHz stood at -61.5 dB of the whole (-150 dB still).
+    #[test]
+    fn a_moving_source_renders_without_clicks() {
+        for rate in [44_100.0, 48_000.0] {
+            let r = Renderer::new(rate);
+            let n = (2.0 * rate) as usize;
+            let x = sine(500.0, n, rate);
+            let moving = [Point { at: 0.0, place: Place { az: 0.0, el: 0.0, dist: 1.2 } }, Point { at: n as f64, place: Place { az: 180.0, el: 0.0, dist: 1.2 } }];
+            let (l, rr) = render_at(&r, &x, &moving);
+            let (a, b) = (n / 20, n - n / 20);
+            let hf = ears_db(&l[a..b], &rr[a..b], rate, 4_000.0, 20_000.0) - ears_db(&l[a..b], &rr[a..b], rate, 20.0, rate / 2.0);
+            std::println!("REPORT clicks at {rate}: energy above 4 kHz, moving, {hf:.1} dB of the whole");
+            assert!(hf < -100.0, "moving leaves {hf:.1} dB above 4 kHz at {rate}");
+        }
+    }
+
+    // Owner's notes, 2026-12-10: "Distance corresponds to unwanted gain-changes". Before, the
+    // level fell as 1 / distance: +12.1 dB at 0.3 m, -18.4 dB at 10 m against 1.2 m.
+    #[test]
+    fn distance_keeps_the_level_and_softens_the_top() {
+        let rate = 48_000.0;
+        let r = Renderer::new(rate);
+        let nz = noise(48_000, 9);
+        let at = |d: f64| render_at(&r, &nz, &[Point { at: 0.0, place: Place { az: 30.0, el: 0.0, dist: d } }]);
+        let (l0, r0) = at(1.2);
+        // Below the air's cut-off the level holds at every distance (the review found the top
+        // that air took off coming back as gain everywhere below it: +2.8 dB at 100 Hz to 1 kHz
+        // at 10 m).
+        for d in [0.3, 0.6, 3.0, 10.0] {
+            let (l, rr) = at(d);
+            let cols: Vec<f64> = [(100.0, 1_000.0), (1_000.0, 2_000.0), (2_000.0, 4_000.0)].iter().map(|&(lo, hi)| ears_db(&l, &rr, rate, lo, hi) - ears_db(&l0, &r0, rate, lo, hi)).collect();
+            std::println!("REPORT distance {d} m against 1.2 m, 100 Hz-1k, 1-2k, 2-4k: {:+.2} {:+.2} {:+.2} dB", cols[0], cols[1], cols[2]);
+            assert!(cols[0].abs() < 0.3 && cols[1].abs() < 0.3, "{d} m changes the level below 2 kHz: {cols:?}");
+        }
+        // Air: the top softens with distance (the demo's distance cue), and the level is kept.
+        let (l, rr) = at(10.0);
+        let top = |l: &[f32], r: &[f32]| ears_db(l, r, rate, 8_000.0, 16_000.0) - ears_db(l, r, rate, 20.0, 24_000.0);
+        let soft = top(&l, &rr) - top(&l0, &r0);
+        std::println!("REPORT air: 10 m against 1.2 m above 8 kHz, {soft:+.1} dB of the whole");
+        assert!(soft < -1.0, "10 m against 1.2 m above 8 kHz: {soft:.1} dB");
+        // The stand-in keeps its level too.
+        let s = |d: f64| {
+            let (l, rr) = standin(&nz, &[Point { at: 0.0, place: Place { az: 30.0, el: 0.0, dist: d } }], rate, &[128]);
+            energy(&l) + energy(&rr)
+        };
+        let sd = 10.0 * libm::log10(s(10.0) / s(0.3));
+        assert!(sd.abs() < 0.1, "the stand-in from 0.3 m to 10 m: {sd:.2} dB");
+    }
+
+    // Owner's notes, 2026-12-10: the head shadow was "applied indiscriminately from direction".
+    // Before, the stand-in played 150° exactly as 30° (0.0 dB in every band).
+    #[test]
+    fn front_and_back_differ_in_the_render_and_the_stand_in() {
+        let rate = 48_000.0;
+        let r = Renderer::new(rate);
+        let nz = noise(48_000, 9);
+        let place = |az: f64| [Point { at: 0.0, place: Place { az, el: 0.0, dist: 1.2 } }];
+        for (name, use_standin) in [("final", false), ("stand-in", true)] {
+            let get = |az: f64| if use_standin { standin(&nz, &place(az), rate, &[128]) } else { render_at(&r, &nz, &place(az)) };
+            let ((fl, fr), (bl, br)) = (get(30.0), get(150.0));
+            let cols: Vec<f64> = [(200.0, 1_000.0), (1_000.0, 4_000.0), (4_000.0, 8_000.0), (8_000.0, 16_000.0)].iter().map(|&(lo, hi)| ears_db(&bl, &br, rate, lo, hi) - ears_db(&fl, &fr, rate, lo, hi)).collect();
+            std::println!("REPORT front/back ({name}, 150° against 30°, 200 Hz-1k, 1-4k, 4-8k, 8-16k): {:+.1} {:+.1} {:+.1} {:+.1} dB", cols[0], cols[1], cols[2], cols[3]);
+            assert!(cols[2] < -2.0, "{name}: behind is darker at 4 to 8 kHz: {:.1} dB", cols[2]);
+        }
+        // Ahead, the stand-in stays close to the final render's tone.
+        let (sl, sr) = standin(&nz, &place(0.0), rate, &[128]);
+        let (fl, fr) = render_at(&r, &nz, &place(0.0));
+        for (lo, hi) in [(200.0, 1_000.0), (1_000.0, 4_000.0), (4_000.0, 8_000.0), (8_000.0, 16_000.0)] {
+            let d = ears_db(&sl, &sr, rate, lo, hi) - ears_db(&fl, &fr, rate, lo, hi);
+            std::println!("REPORT stand-in against final ahead, {lo}-{hi} Hz: {d:+.1} dB");
+            assert!(d.abs() < 2.0, "{lo}-{hi} Hz: {d:.1} dB");
+        }
+    }
+
+    #[test]
+    fn a_switch_fades_from_one_rendering_to_the_other_in_any_blocks() {
+        let old: Vec<f32> = (0..2_000).map(|i| (i % 7) as f32 * 0.1).collect();
+        let new: Vec<f32> = (0..2_000).map(|i| -((i % 5) as f32) * 0.1).collect();
+        // Whole, from project sample 10 000; the switch at 10 500 over 960 samples.
+        let mut a = old.clone();
+        switch_fade(&mut a, &new, 10_000.0, 10_500.0, 960.0);
+        assert_eq!(&a[..500], &old[..500]);
+        assert_eq!(&a[1_460..], &new[1_460..]);
+        assert!(a[500..1_460].iter().zip(&old[500..1_460]).any(|(x, y)| x != y));
+        // In blocks of 128 it is the same.
+        let mut b = old.clone();
+        let mut at = 0;
+        while at < b.len() {
+            let n = 128.min(b.len() - at);
+            switch_fade(&mut b[at..at + n], &new[at..at + n], 10_000.0 + at as f64, 10_500.0, 960.0);
+            at += n;
+        }
+        assert_eq!(a, b);
+    }
+
     #[test]
     fn a_source_on_the_right_is_louder_and_earlier_in_the_right_ear_at_both_rates() {
         for rate in [44_100.0, 48_000.0] {
@@ -608,12 +809,13 @@ mod tests {
             // About 0.65 ms of interaural delay at 90°.
             let itd_ms = (tl - tr) as f64 * 1000.0 / rate;
             assert!(itd_ms > 0.4 && itd_ms < 0.9, "ITD {itd_ms} ms at {rate}");
-            // The two ears straddle the dry click (the base delay is taken off; each ear is half
-            // the interaural delay either side).
-            let mid = (tl + tr) / 2;
-            assert!((1995..=2005).contains(&mid), "the ears' middle at {mid}");
-            // Unit energy at 1 m.
-            assert!((energy(&l) + energy(&rr) - 1.0).abs() < 0.1, "{}", energy(&l) + energy(&rr));
+            // The nearer ear hears it on the dry click (the base delay is taken off), as the
+            // stand-in places it.
+            std::println!("REPORT onsets at {rate}: near {tr}, far {tl}");
+            assert!((1998..=2004).contains(&tr), "the near ear at {tr}");
+            // Unit energy before air absorption, which only takes a little off the top at 1 m.
+            let e = energy(&l) + energy(&rr);
+            assert!(e > 0.7 && e <= 1.0, "{e}");
         }
     }
 

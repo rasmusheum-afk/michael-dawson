@@ -25,6 +25,12 @@ export function autoGained(m: Module): boolean {
   return (m.kind === "eq" || m.kind === "comp") && m.autoGain === true;
 }
 
+/** A channel's binaural render as the mixer reads it. */
+export interface Rendering {
+  readonly l: Float32Array;
+  readonly r: Float32Array;
+}
+
 export class LiveChains {
   /** The measured values new chains start with. The render worker sets these for each job from
    *  its last whole-song measure (`measureAutoGains`); the page gives its own chains theirs with
@@ -44,10 +50,15 @@ export class LiveChains {
   readonly #primed = new Set<string>();
   /** Each chain's latency when it was last set, so a change starts it over. */
   readonly #latency = new Map<string, number>();
-  /** Each channel's binaural stand-in state, made the first time it plays the stand-in. */
-  readonly #standins = new Map<string, StandinHandle>();
+  /** Each channel's binaural stand-in states (one per side of a stereo pair), made the first time
+   *  it plays the stand-in, with the strip they belong to. */
+  readonly #standins = new Map<string, { readonly strip: string; readonly h: StandinHandle }>();
   /** The sample each stand-in expects next; any other start clears it first. */
   readonly #standinNext = new Map<string, number>();
+  /** What each channel played last in Binaural (its render, or null for the stand-in), the sample
+   *  its last switch happened at, what it played before that switch, and the sample it expects
+   *  next (owner's notes, 2026-12-10: "glitchy"). */
+  readonly #binaural = new Map<string, { cur: Rendering | null; prev: Rendering | null | undefined; at: number; next: number }>();
   /** Measured auto-gain by module id, and whether to use them whatever the setting now (both
    *  sides of a difference must match exactly, so neither runs a stand-in of its own). */
   #values: ReadonlyMap<string, AutoGainValue> = LiveChains.autoGains;
@@ -76,12 +87,15 @@ export class LiveChains {
         this.#latency.delete(id);
       }
     }
-    for (const [id, h] of this.#standins) {
-      if (!strips.some((t) => t.id === id)) {
-        e.standinFree(h);
-        this.#standins.delete(id);
-        this.#standinNext.delete(id);
+    for (const [key, v] of this.#standins) {
+      if (!strips.some((t) => t.id === v.strip)) {
+        e.standinFree(v.h);
+        this.#standins.delete(key);
+        this.#standinNext.delete(key);
       }
+    }
+    for (const id of this.#binaural.keys()) {
+      if (!strips.some((t) => t.id === id)) this.#binaural.delete(id);
     }
     for (const t of strips) {
       let c = this.#chains.get(t.id);
@@ -185,8 +199,9 @@ export class LiveChains {
   /** Clear every chain's state, as at the start of a render or after a jump. */
   reset(): void {
     for (const c of this.#chains.values()) this.#engine.chainReset(c);
-    for (const h of this.#standins.values()) this.#engine.standinReset(h);
+    for (const v of this.#standins.values()) this.#engine.standinReset(v.h);
     this.#standinNext.clear();
+    this.#binaural.clear();
     this.#primed.clear();
   }
 
@@ -194,16 +209,50 @@ export class LiveChains {
    *  blocks like its chain. A block that does not follow the last one it played (a jump, or the
    *  channel muted, auditioned or rendered in between) starts from silence, so no stale tail is
    *  heard. */
-  standin(trackId: string, from: number, length: number): StandinHandle {
-    let h = this.#standins.get(trackId);
-    if (h === undefined) {
-      h = this.#engine.standinNew(this.#rate);
-      this.#standins.set(trackId, h);
-    } else if (this.#standinNext.get(trackId) !== from) {
-      this.#engine.standinReset(h);
+  standin(trackId: string, from: number, length: number, side: 0 | 1 = 0): StandinHandle {
+    const key = side ? `${trackId} right` : trackId;
+    let v = this.#standins.get(key);
+    if (v === undefined) {
+      v = { strip: trackId, h: this.#engine.standinNew(this.#rate) };
+      this.#standins.set(key, v);
+    } else if (this.#standinNext.get(key) !== from) {
+      this.#engine.standinReset(v.h);
     }
-    this.#standinNext.set(trackId, from + length);
-    return h;
+    this.#standinNext.set(key, from + length);
+    return v.h;
+  }
+
+  /** Which binaural rendering a channel plays in [from, from + length) (`now`: its render, or
+   *  null for the stand-in), and, while a switch is still fading, the one it is leaving and the
+   *  sample the switch happened at. A switch fades over `fade` samples (20 ms), so the stand-in
+   *  passes into the render, and one render into the next, without a click. A block that does not
+   *  follow the last one starts clean, with nothing to fade from. */
+  binauralSwitch(trackId: string, from: number, length: number, now: Rendering | null, fade: number): { readonly prev: Rendering | null; readonly at: number } | null {
+    const s = this.#binaural.get(trackId);
+    if (!s || s.next !== from) {
+      this.#binaural.set(trackId, { cur: now, prev: undefined, at: from, next: from + length });
+      return null;
+    }
+    if (s.cur !== now) {
+      if (s.prev !== undefined && now === s.prev && from < s.at + fade) {
+        // Back to what was fading out (an edit undone while playing): the fade turns round where
+        // it stands. The curve is symmetric, w(1 − u) = 1 − w(u), so the blend carries on.
+        s.prev = s.cur;
+        s.cur = now;
+        s.at = 2 * from - s.at - fade;
+      } else {
+        s.prev = s.cur;
+        s.cur = now;
+        s.at = from;
+      }
+    }
+    s.next = from + length;
+    if (s.prev === undefined) return null;
+    if (from >= s.at + fade) {
+      s.prev = undefined;
+      return null;
+    }
+    return { prev: s.prev, at: s.at };
   }
 
   /** Samples a strip's chain output is late by (Saturation's oversampling). */
@@ -248,9 +297,10 @@ export class LiveChains {
 
   dispose(): void {
     for (const c of this.#chains.values()) this.#engine.chainFree(c);
-    for (const h of this.#standins.values()) this.#engine.standinFree(h);
+    for (const v of this.#standins.values()) this.#engine.standinFree(v.h);
     this.#standins.clear();
     this.#standinNext.clear();
+    this.#binaural.clear();
     this.#chains.clear();
     this.#from.clear();
     this.#comp.clear();
