@@ -184,6 +184,48 @@ describe("fades pulled inwards, under other edits", () => {
   });
 });
 
+describe("trimming outwards (interface review, 2026-12-10)", () => {
+  it("reveals the audio: a fade at the edge moves with it, so no offset and no silence appear", () => {
+    let p = createProject(48_000);
+    const s = addSource(p, { name: "A", fingerprint: "a", length: 96_000 as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "A");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0);
+    p = ok(c);
+    const id = c.ok ? c.id! : "";
+    p = ok(trimStart(p, id, 28_800));
+    p = ok(trimEnd(p, id, 60_000));
+    // In, then out again: the clip plays from its new edges.
+    p = ok(trimStart(p, id, 14_400));
+    p = ok(trimEnd(p, id, 80_000));
+    expect(findClip(p, id)!.clip).toMatchObject({ start: 14_400, sourceStart: 14_400, length: 65_600, fadeInOffset: 0, fadeOutOffset: 0 });
+  });
+
+  it("keeps a fade pulled in where it is on the timeline when its edge is trimmed outwards", () => {
+    let p = createProject(48_000);
+    const s = addSource(p, { name: "A", fingerprint: "a", length: 96_000 as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "A");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0);
+    p = ok(c);
+    const id = c.ok ? c.id! : "";
+    p = ok(trimStart(p, id, 4_800));
+    p = ok(pullFade(p, id, "in", "outer", 9_600));
+    p = ok(trimStart(p, id, 0));
+    let clip = findClip(p, id)!.clip;
+    expect(clip.start).toBe(0);
+    expect(clip.start + clip.fadeInOffset).toBe(9_600);
+    p = ok(trimEnd(p, id, 90_000));
+    p = ok(pullFade(p, id, "out", "outer", 86_400));
+    p = ok(trimEnd(p, id, 96_000));
+    clip = findClip(p, id)!.clip;
+    expect(clip.start + clip.length).toBe(96_000);
+    expect(clip.start + clip.length - clip.fadeOutOffset).toBe(86_400);
+  });
+});
+
 describe("split and merge (owner's notes, 2026-12-09)", () => {
   it("⌘E splits the selected clip at the playhead; ⌘J merges the pieces back exactly", async () => {
     const { splitClips, mergeClips } = await import("./edits.ts");

@@ -51,6 +51,26 @@ describe("rendering the mix", () => {
     expect(bits(renderMix(engine, healed, sources, 0, RATE * 2).l)).toBe(bits(before.l));
   });
 
+  it("a clip trimmed in and out again plays its revealed audio, not silence (interface review, 2026-12-10)", () => {
+    const { p, clip, sources } = setup();
+    const back = ok(trimStart(ok(trimStart(p, clip, 28_800)), clip, 14_400));
+    const once = ok(trimStart(p, clip, 14_400));
+    const y = renderMix(engine, back, sources, 0, RATE * 2).l;
+    // The same bits as a clip trimmed straight to that edge, and the revealed stretch is heard.
+    expect(bits(y)).toBe(bits(renderMix(engine, once, sources, 0, RATE * 2).l));
+    let e = 0;
+    for (let i = 15_000; i < 28_800; i++) e += y[i]! * y[i]!;
+    expect(Math.sqrt(e / (28_800 - 15_000))).toBeGreaterThan(0.2);
+  });
+
+  it("a cut piece trimmed in and back out to its cut is a join again: the same bits as the uncut clip (rule 3)", () => {
+    const { p, clip, sources } = setup();
+    const before = renderMix(engine, p, sources, 0, RATE * 2);
+    const q = ok(cutClip(p, clip, 31_234));
+    const back = ok(trimEnd(ok(trimEnd(q, clip, 20_000)), clip, 31_234));
+    expect(bits(renderMix(engine, back, sources, 0, RATE * 2).l)).toBe(bits(before.l));
+  });
+
   it("a magic crossfade's three tied clips meet sample-exactly with no fade: the same bits as one clip (p. 30)", () => {
     const { p, clip, sources } = setup();
     const c = p.tracks[0]!.clips[0]!;

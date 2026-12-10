@@ -129,7 +129,8 @@ export function trimStart(p: Project, clipId: string, start: number): Edit {
     if (sourceStart < 0) return `${c.name} has no audio before that point.`;
     if (c.length - delta < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
     // A fade pulled inwards keeps its place on the timeline, so its ramp stays on the same audio.
-    const fadeInOffset = samples(Math.max(0, c.fadeInOffset - delta));
+    // A fade at the edge moves with it: trimming outwards reveals audio, never silence.
+    const fadeInOffset = samples(c.fadeInOffset > 0 ? Math.max(0, c.fadeInOffset - delta) : 0);
     return fitFades({ ...c, start: samples(start), sourceStart: samples(sourceStart), length: samples(c.length - delta), fadeInOffset });
   });
 }
@@ -145,7 +146,7 @@ export function trimEnd(p: Project, clipId: string, end: number): Edit {
     const length = end - c.start;
     if (length < minClip(p)) return `A clip must be at least ${MIN_CLIP_MS} ms long.`;
     if (src && c.sourceStart + length > src.length) return `${c.name} has no audio after that point.`;
-    const fadeOutOffset = samples(Math.max(0, c.fadeOutOffset + length - c.length));
+    const fadeOutOffset = samples(c.fadeOutOffset > 0 ? Math.max(0, c.fadeOutOffset + length - c.length) : 0);
     return fitFades({ ...c, length: samples(length), fadeOutOffset });
   });
 }
