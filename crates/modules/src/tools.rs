@@ -25,8 +25,28 @@ pub fn tape_spans(n: usize, start: usize, stop: usize) -> (usize, usize) {
     (a, n - a)
 }
 
+/// How sharply a tape edge bends (owner's notes, 2026-12-10): the speed changes exponentially, so
+/// pitch and speed spend more of the edge in the audible range. A stop falls slowly, then fast; a
+/// start rises fast, then slowly (the stop played backwards in time).
+pub const TAPE_CURVE: f64 = 4.0;
+
+/// A tape stop's speed at `u` (0 to 1 across the edge): 1 at the start, 0 at the end,
+/// (e^k − e^(k·u)) / (e^k − 1).
+pub fn tape_stop_speed(u: f64) -> f64 {
+    let ek = libm::exp(TAPE_CURVE);
+    (ek - libm::exp(TAPE_CURVE * u)) / (ek - 1.0)
+}
+
+/// How far a tape stop has carried the tape by `u`, in edge lengths: the integral of its speed,
+/// (e^k · u − (e^(k·u) − 1) / k) / (e^k − 1).
+fn tape_stop_travel(u: f64) -> f64 {
+    let ek = libm::exp(TAPE_CURVE);
+    (ek * u - (libm::exp(TAPE_CURVE * u) - 1.0) / TAPE_CURVE) / (ek - 1.0)
+}
+
 /// Tape start over the first `start` samples and tape stop over the last `stop` samples of `x`,
-/// into `out` (as long as `x`). Between them the clip is copied exactly.
+/// into `out` (as long as `x`). Between them the clip is copied exactly. The read position is the
+/// integral of the speed, so speed and pitch move together; the level follows the speed.
 pub fn tape(x: &[f32], start: usize, stop: usize, out: &mut [f32]) {
     let n = x.len().min(out.len());
     out[..n].copy_from_slice(&x[..n]);
@@ -37,22 +57,22 @@ pub fn tape(x: &[f32], start: usize, stop: usize, out: &mut [f32]) {
     let src: Vec<f64> = x[..n].iter().map(|v| *v as f64).collect();
     let sinc = Sinc::new();
     if s0 > 0 {
-        // pos(t) = t² / 2S + S/2: at rest at S/2, in step with the clip from S on.
+        // The start is the stop backwards in time: speed v(u) = stop speed at 1 − u. It lands in
+        // step with the clip at S: pos(t) = S − S · travel_stop(1 − u), so pos(S) = S.
         let s = s0 as f64;
         for t in 0..s0 {
-            let tf = t as f64;
-            let v = tf / s;
-            out[t] = (v * sinc.read(&src, tf * tf / (2.0 * s) + s / 2.0)) as f32;
+            let u = t as f64 / s;
+            let v = tape_stop_speed(1.0 - u);
+            out[t] = (v * sinc.read(&src, s - s * tape_stop_travel(1.0 - u))) as f32;
         }
     }
     if s1 > 0 {
-        // From n − S the speed falls to rest: pos = a + u − u² / 2S.
+        // From n − S the speed falls to rest: pos = a + S · travel_stop(u).
         let s = s1 as f64;
         let a = (n - s1) as f64;
         for t in n - s1..n {
-            let u = (t - (n - s1)) as f64;
-            let v = 1.0 - u / s;
-            out[t] = (v * sinc.read(&src, a + u - u * u / (2.0 * s))) as f32;
+            let u = (t - (n - s1)) as f64 / s;
+            out[t] = (tape_stop_speed(u) * sinc.read(&src, a + s * tape_stop_travel(u))) as f32;
         }
     }
 }
@@ -123,6 +143,46 @@ mod tests {
         // Nothing asked, nothing changed.
         tape(&x, 0, 0, &mut y);
         assert_eq!(y, x);
+    }
+
+    #[test]
+    fn the_tape_speed_bends_exponentially_slow_then_fast_down_and_fast_then_slow_up() {
+        // A stop: full speed at the start, rest at the end, and slow to fall at first.
+        assert!((tape_stop_speed(0.0) - 1.0).abs() < 1e-12);
+        assert!(tape_stop_speed(1.0).abs() < 1e-12);
+        // Half way through a stop the tape still runs near full speed; a linear stop is at 0.5.
+        assert!(tape_stop_speed(0.5) > 0.85);
+        // Within an octave of the clip's pitch for about four fifths of the stop.
+        assert!(tape_stop_speed(0.8) > 0.5);
+        assert!(tape_stop_speed(0.85) < 0.5);
+        // The travel is the integral of the speed (trapezoids over 10 000 steps).
+        let steps = 10_000;
+        let mut area = 0.0;
+        for i in 0..steps {
+            let (a, b) = (i as f64 / steps as f64, (i + 1) as f64 / steps as f64);
+            area += 0.5 * (tape_stop_speed(a) + tape_stop_speed(b)) / steps as f64;
+        }
+        assert!((area - tape_stop_travel(1.0)).abs() < 1e-6);
+        // Read from the audio: the pitch stays up longer than a linear stop's. Count zero
+        // crossings in each quarter of a one-second stop of a 440 Hz tone.
+        let rate = 48_000.0;
+        let x = sine(48_000, 440.0, rate);
+        let mut y = vec![0f32; x.len()];
+        tape(&x, 0, 48_000, &mut y);
+        let crossings = |a: &[f32]| a.windows(2).filter(|w| (w[0] >= 0.0) != (w[1] >= 0.0)).count() as f64;
+        let quarter = |k: usize| crossings(&y[k * 12_000..(k + 1) * 12_000]);
+        // A quarter at full pitch holds 220 crossings; linear would give about 192 in the second.
+        assert!(quarter(1) > 200.0, "second quarter {}", quarter(1));
+        assert!(quarter(3) < 0.5 * quarter(2), "the last quarter falls fast: {} vs {}", quarter(3), quarter(2));
+        // A start lands in step with the clip at its end, and rises fast first.
+        let mut z = vec![0f32; x.len()];
+        tape(&x, 24_000, 0, &mut z);
+        assert_eq!(&z[24_000..], &x[24_000..]);
+        let zc = |k: usize| crossings(&z[k * 6_000..(k + 1) * 6_000]);
+        // Its second quarter runs at about three quarters of full pitch (85 of 110 crossings);
+        // a linear start would be at three eighths (about 41).
+        assert!(zc(1) > 70.0, "a start's second quarter is well up: {}", zc(1));
+        assert!(zc(0) < zc(1) && zc(1) < zc(3), "and it keeps rising: {} {} {}", zc(0), zc(1), zc(3));
     }
 
     #[test]

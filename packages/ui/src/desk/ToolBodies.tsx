@@ -26,7 +26,7 @@ export function TapeBody(p: WinProps & { m: TapeModule }) {
         <NumberField label="Length" unit="ms" name={`Tape ${edge} length`} value={len} min={1} max={TAPE_MAX_MS} refuse onCommit={(x) => (x < 1 ? p.onEdit(`Tape ${edge}`, () => refuse(`The tape ${edge} takes 1 ms to 10 minutes. To take the effect off, use Discard on the FX card.`)) : set(`Tape ${edge}`, edge === "start" ? { startMs: x } : { stopMs: x }))} />
       </div>
       <p className="md-dim" data-testid="tape-words" style={{ fontSize: 12, margin: "6px 0 0" }}>
-        {edge === "start" ? `The selection spins up from rest over its first ${m.startMs} ms, speed and pitch rising together, and lands in time.` : `The selection slows to a stop over its last ${m.stopMs} ms, speed, pitch and level falling together.`}
+        {edge === "start" ? `The selection spins up from rest over its first ${m.startMs} ms: speed and pitch rise fast, then settle slowly, and it lands in time.` : `The selection slows to a stop over its last ${m.stopMs} ms: speed and pitch fall slowly, then fast, and the level falls with them.`}
         {both ? ` This older effect also has a ${m.stopMs} ms stop; picking Start or Stop keeps one.` : ""}
       </p>
     </div>
