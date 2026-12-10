@@ -13,6 +13,11 @@ const R = 48_000;
 /** Imports land on bar 1 after two bars of pre-roll: 4.8 s at 100 bpm. */
 const BAR1 = 230_400;
 const P = BAR1 + 5 * R;
+/** An eighth at 100 bpm: a paste keeps the copy's distance from its nearest eighth (owner's
+ *  notes, 2026-12-10) and lands by the eighth nearest the playhead. */
+const E = 14_400;
+const eighth = (t: number) => Math.round(t / E) * E;
+const land = (at: number, from: number) => eighth(at - (from - eighth(from))) + (from - eighth(from));
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/?spike");
@@ -48,13 +53,16 @@ test("⌘C copies an area, ⌘V pastes it at the playhead as a take, ⌘D duplic
   await page.evaluate((t) => { const s = (window as unknown as { mdSession: { setView(v: unknown): void; view: object } }).mdSession; s.setView({ ...s.view, playhead: t }); }, P);
   await page.keyboard.press("Control+KeyV");
   let st = await state(page);
-  expect(st.tracks[1]!.takes).toEqual([{ start: P, length: a.to - a.from, sourceStart: a.from - BAR1, fence: { from: P, to: P + a.to - a.from } }]);
+  const L = land(P, a.from);
+  expect(Math.abs(L - P)).toBeLessThanOrEqual(E / 2);
+  expect(st.tracks[1]!.takes).toEqual([{ start: L, length: a.to - a.from, sourceStart: a.from - BAR1, fence: { from: L, to: L + a.to - a.from } }]);
   expect(st.tracks[1]!.clips).toEqual([[BAR1, 8 * R]]);
-  expect(st.area).toEqual({ from: P, to: P + a.to - a.from, first: 1, last: 1 });
+  expect(st.area).toEqual({ from: L, to: L + a.to - a.from, first: 1, last: 1 });
+  await expect(page.getByTestId("status")).toContainText(/Paste · Gtr at .*(an eighth of the grid, as the copy was)/);
   // ⌘D duplicates the highlighted paste right after itself.
   await page.keyboard.press("Control+KeyD");
   st = await state(page);
-  expect(st.tracks[1]!.takes.map((k) => k.start)).toEqual([P, P + a.to - a.from]);
+  expect(st.tracks[1]!.takes.map((k) => k.start)).toEqual([L, L + a.to - a.from]);
   // Two undo steps take both back; the clip under them was never touched.
   await page.keyboard.press("Control+KeyZ");
   await page.keyboard.press("Control+KeyZ");

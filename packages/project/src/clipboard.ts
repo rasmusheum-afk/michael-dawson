@@ -3,10 +3,12 @@
 // clips) and cut to the span, as a list of pieces with source, window and gain. A paste puts the
 // pieces in as takes with a fence equal to the pasted span, covering what is under them, so
 // everything pasted can be moved, resized, faded and taken out again without harming what it
-// covered.
+// covered. A paste keeps where the copy sat against the grid (owner's notes, 2026-12-10): it lands
+// as far from the eighth nearest the playhead as the copy was from its own eighth.
 import { cutTakes } from "./comping.ts";
+import { eighthLine, type Timed } from "./grid.ts";
 import { bump, clipEnd, done, refuse, replaceTrack, takeId, type Edit, type Module, type Project, type Take } from "./model.ts";
-import { resolveTrack, ms, DEFAULT_FADE_MS } from "./resolve.ts";
+import { heldIn, heldOut, resolveTrack, ms, DEFAULT_FADE_MS } from "./resolve.ts";
 import { samples } from "./samples.ts";
 
 export interface CopiedPiece {
@@ -20,6 +22,10 @@ export interface CopiedPiece {
   /** null where the span cut the piece: the paste gives that edge the default fade. */
   readonly fadeIn: number | null;
   readonly fadeOut: number | null;
+  /** The edge is a render's own (its audio already holds the fade there): pasted, it stays so,
+   *  with no second fade on top. */
+  readonly heldIn?: boolean;
+  readonly heldOut?: boolean;
   readonly effects: readonly Module[];
 }
 
@@ -27,6 +33,9 @@ export interface Clipboard {
   readonly length: number;
   /** Where the copy came from, for paste in place (⇧⌘V). */
   readonly from: number;
+  /** How far the copy's start lies from the eighth of the grid nearest to it, in samples
+   *  (negative before it). A paste keeps it (owner's notes, 2026-12-10). */
+  readonly offset: number;
   /** One row per copied channel, top first; empty rows keep the channel spacing. */
   readonly rows: readonly (readonly CopiedPiece[])[];
 }
@@ -55,7 +64,10 @@ export function copyArea(p: Project, first: number, last: number, from: number, 
       if (prev && pc.fadeIn === 0 && prev.fadeOut === 0 && prev.source === pc.source && prev.start + prev.length === a - from && prev.sourceStart + prev.length === pc.sourceStart + (a - pc.start) && prev.gain === pc.gain) {
         row[row.length - 1] = { ...prev, length: prev.length + (b - a), fadeOut: b === end ? pc.fadeOut : null };
       } else {
-        row.push({ name: c?.name ?? "Pasted", source: pc.source, sourceStart: pc.sourceStart + (a - pc.start), start: a - from, length: b - a, gain: pc.gain, fadeIn: a === pc.start ? pc.fadeIn : null, fadeOut: b === end ? pc.fadeOut : null, effects: c?.effects ?? [] });
+        // A render's held edge copies as held; any other edge the span did not cut keeps its fade.
+        const hIn = a === pc.start && pc.fadeIn === 0 && !!c && heldIn(c) && pc.sourceStart === c.sourceStart;
+        const hOut = b === end && pc.fadeOut === 0 && !!c && heldOut(c) && pc.sourceStart + pc.length === c.sourceStart + c.length;
+        row.push({ name: c?.name ?? "Pasted", source: pc.source, sourceStart: pc.sourceStart + (a - pc.start), start: a - from, length: b - a, gain: pc.gain, fadeIn: a === pc.start ? pc.fadeIn : null, fadeOut: b === end ? pc.fadeOut : null, ...(hIn ? { heldIn: true } : {}), ...(hOut ? { heldOut: true } : {}), effects: c?.effects ?? [] });
       }
       any = true;
     }
@@ -64,7 +76,19 @@ export function copyArea(p: Project, first: number, last: number, from: number, 
     rows.push(row.filter((x, i) => !row.some((y, j) => j !== i && y.start <= x.start && y.start + y.length >= x.start + x.length && (y.length > x.length || j > i))));
   }
   if (!any) return { ok: false, reason: "There is no audio there to copy." };
-  return { ok: true, clipboard: { length: to - from, from, rows } };
+  return { ok: true, clipboard: { length: to - from, from, offset: from - eighthLine(p, from), rows } };
+}
+
+/**
+ * Where a paste near `at` (the playhead) lands (owner's notes, 2026-12-10: "near the same nearest
+ * beat or subdivision"): as far from an eighth of the grid as the copy was from its own nearest
+ * eighth, at the eighth that puts it nearest to `at`. Eighths are the magnet's grid (p. 21), so
+ * swing and the tempo map are followed. Never before the session's start.
+ */
+export function pastePoint(p: Timed, cb: Pick<Clipboard, "offset">, at: number): number {
+  const off = cb.offset;
+  const t = eighthLine(p, at - off) + off;
+  return t >= 0 ? t : eighthLine(p, Math.max(0, -off), "later") + off;
 }
 
 /** The span from the earliest start to the latest end of clips, and the channels they are on. */
@@ -126,6 +150,7 @@ export function pasteAt(p: Project, cb: Clipboard, ti: number, at: number): Edit
         effects: pc.effects,
         fence: { from: samples(from), to: samples(to) },
         win: 0,
+        ...(pc.heldIn || pc.heldOut ? { held: { ...(pc.heldIn ? { in: samples(pc.sourceStart) } : {}), ...(pc.heldOut ? { out: samples(pc.sourceStart + pc.length) } : {}) } } : {}),
       });
     }
     const t = q.tracks[k]!;

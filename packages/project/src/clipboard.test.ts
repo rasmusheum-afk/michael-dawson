@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, createProject, cutClip, placeClip, removeTake, resolveTrack, type Edit, type Project } from "./index.ts";
-import { clipsExtent, copyArea, pasteAt } from "./clipboard.ts";
+import { clipsExtent, copyArea, pasteAt, pastePoint } from "./clipboard.ts";
 
 function ok<T extends Edit>(e: T): Project {
   if (!e.ok) throw new Error(e.reason);
@@ -67,5 +67,37 @@ describe("copy and paste (p. 32)", () => {
   it("the extent of selected clips spans their channels and times", () => {
     const p = setup();
     expect(clipsExtent(p, [p.tracks[0]!.clips[0]!.id, p.tracks[1]!.clips[0]!.id])).toEqual({ first: 0, last: 1, from: 0, to: 11 * R });
+  });
+});
+
+describe("a paste keeps the copy's place against the grid (owner's notes, 2026-12-10)", () => {
+  // 100 bpm at 48 kHz: a beat is 28 800 samples, an eighth 14 400.
+  const E = 14_400;
+  it("lands as far from an eighth as the copy was from its own, at the eighth nearest the playhead", () => {
+    const p = createProject(R);
+    const cb = { offset: 576 }; // 12 ms after an eighth
+    expect(pastePoint(p, cb, 40 * E + 3_000)).toBe(40 * E + 576);
+    // Nearer the next eighth: that one.
+    expect(pastePoint(p, cb, 40 * E + 10_000)).toBe(41 * E + 576);
+    // A copy that started 20 ms before its eighth lands 20 ms before one.
+    expect(pastePoint(p, { offset: -960 }, 40 * E + 2_000)).toBe(40 * E - 960);
+    // On the grid stays on the grid.
+    expect(pastePoint(p, { offset: 0 }, 40 * E + 7_100)).toBe(40 * E);
+    expect(pastePoint(p, { offset: 0 }, 40 * E + 7_300)).toBe(41 * E);
+  });
+  it("follows a swung grid's off-beat eighth", () => {
+    const base = createProject(R);
+    const p = { ...base, grid: { ...base.grid, swing: 2 / 3 } };
+    const beat = 2 * E;
+    // The off-beat eighth sits two thirds into the beat.
+    expect(pastePoint(p, { offset: 100 }, 10 * beat + Math.round((2 / 3) * beat) + 500)).toBe(10 * beat + Math.round((2 / 3) * beat) + 100);
+  });
+  it("copyArea records the offset, and never pastes before the start", () => {
+    const p = setup();
+    const from = 3 * E + 700;
+    const c = copyArea(p, 0, 0, from, from + R);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.clipboard.offset).toBe(700);
+    expect(pastePoint(p, { offset: -960 }, 100)).toBe(E - 960);
   });
 });

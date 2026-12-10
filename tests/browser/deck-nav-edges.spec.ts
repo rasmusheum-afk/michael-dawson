@@ -217,7 +217,10 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   await page.keyboard.press("Control+KeyV");
   expect(await undoLabel(page)).toBe("Paste · Gtr");
   const tr = await tracks(page);
-  expect(tr[1]!.takes[0]!.start).toBe(ph);
+  // It lands by the playhead as far from an eighth (14 400 samples at 100 bpm) as the copy was
+  // from its own (owner's notes, 2026-12-10).
+  const off = await page.evaluate(() => (window as unknown as { mdSession: { clipboard: { offset: number } } }).mdSession.clipboard.offset);
+  expect(tr[1]!.takes[0]!.start).toBe(Math.round((ph - off) / 14_400) * 14_400 + off);
   await page.screenshot({ path: "test-results/clip-edges-paste.png" });
   // ⌘D on a selected clip (Vox's second piece after the cut) duplicates it right after itself.
   await page.keyboard.press("Escape");
