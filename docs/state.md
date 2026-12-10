@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-09 (owner's revision list, second build).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, third build, part one).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -147,7 +147,30 @@ Read at the start of every session; update at the end. Keep it short.
   or shortcut processing in the project's docs. Reviewed by dsp-reviewer and browser-verifier.
   Build: `builds/michael-dawson-revision-v2.zip`.
 
+- Owner's revision list of 2026-12-10 (third build, part one): group buses from a blue-teal +,
+  faders white, crimson, blue-teal and green with the strips tinted by kind, Deck lanes #271126
+  again (format 23); the Mono, Stereo and Binaural icons, no Bar 1 here, Space past the end
+  replaying from the cue; FX rendered into the selection's place as a new take over the original,
+  with the FX card following the selection (format 24); tape start and stop bent exponentially;
+  auto-gain on every EQ, Compressor and clip effect by default, one gain over the whole song
+  (format 25); one large, movable window at a time, the EQ and the Noise editor over most of the
+  screen; new EQ points as shelves below 100 Hz and above 5 kHz, number keys picking points; the
+  Noise editor zooming on the wheel; Split as a chip; paste by the same place on the grid; binaural
+  rendered without clicks or distance gain (damage report:
+  https://claude.ai/artifact/Ujk7VxWfwF72CHb7pXHfGu); the crimson master cap; the draft's three
+  typefaces inlined; micro-fades confirmed; the magic crossfade proved to render what the Clip
+  Desk artifact renders (-148 dB apart), with its steps card under the chip, How should they meet?
+  on overlaps and the artifact's glitter; an outward trim plays the audio it reveals. Unit 456 and
+  cargo 37 + 105 pass; e2e 159 of 160, failing only send compensation as before. Reviewed by dsp-reviewer and browser-verifier; their fixes are
+  in, the rest is in gaps.md. Still to come from the list: Pitch and every FX against its artifact,
+  the tempo, time-signature, swing, key, chord and melody lanes, and the Library rework.
+  Build: `builds/michael-dawson-revision-3.zip`.
+
 ## Next
+- The rest of the owner's list of 2026-12-10: Pitch and every FX against its artifact, in
+  processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+  ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
+  window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
 - Phase 10 leftovers (gaps.md): the Reverb's impulse engine reading `Impulses/`, reference tracks
@@ -164,6 +187,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
+  auto-gain, tape, Split, paste and Polarity, the Desk and the windows.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -184,9 +209,10 @@ Read at the start of every session; update at the end. Keep it short.
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
   crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
-  the source fingerprint (docs/decisions.md). Version 2 also covers two changes that make some
+  the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
-  plays both sides, and two takes of one recording that meet exactly now join with no fade.
+  plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
+  renders have no block clicks and no distance gain, and tape starts and stops bend exponentially.
   Until it is bumped, Clear cache in Settings drops any render made before them.
 - Phase 2 checks with the Scarlett (docs/to-try.md): 44.1 and 48 kHz, calibrate, record,
   unplug mid-take, send the diagnostics file. macOS now; Windows when convenient.
