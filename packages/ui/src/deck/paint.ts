@@ -30,8 +30,8 @@ export function readPalette(el: Element): Palette {
   return {
     bg: v("--md-bg", "#271126"),
     surface1: v("--md-surface-1", "#321D31"),
-    lane: v("--md-lane", "#141413"),
-    laneSel: v("--md-lane-sel", "#201E1D"),
+    lane: v("--md-lane", "#271126"),
+    laneSel: v("--md-lane-sel", "#321D31"),
     surface2: v("--md-surface-2", "#3A263A"),
     line: v("--md-line", "#4A3749"),
     text: v("--md-text", "#F5EEF4"),

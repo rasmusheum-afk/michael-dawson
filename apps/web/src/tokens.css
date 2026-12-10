@@ -5,9 +5,16 @@
   color-scheme: dark;
   --md-bg: #271126;
   --md-surface-1: #321D31;
-  /* Deck channel lanes: near-black for contrast against the plum (owner's request, 2026-12-09). */
-  --md-lane: #141413;
-  --md-lane-sel: #201E1D;
+  /* Deck channel lanes: the plum again (owner's notes, 2026-12-10, reverting #141413). */
+  --md-lane: #271126;
+  --md-lane-sel: #321D31;
+  /* Strip kinds (owner's notes, 2026-12-10): master crimson, group buses blue-teal, auxes green,
+     each on a darker version of the plum tinted toward its colour. */
+  --md-crimson: #E0284F;
+  --md-group: #22B8C8;
+  --md-master-bg: #210C13;
+  --md-group-bg: #0D1D20;
+  --md-aux-bg: #0D1F15;
   --md-surface-2: #3A263A;
   --md-surface-3: #453244;
   --md-line: #4A3749;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chordNotes, chordSpans, chordsOf, editChord, parseChord, removeChord, setChords, typeChords } from "./chords.ts";
 import { chordsFromNotes, nameChord, readMidi } from "./midi.ts";
-import { createProject, type Edit, type Project } from "./model.ts";
+import { createProject, PROJECT_FORMAT, type Edit, type Project } from "./model.ts";
 import { parseProject } from "./file.ts";
 
 // The shared chord lane (build prompt §13, "Chord and MIDI input"; draft p. 55).
@@ -75,7 +75,7 @@ describe("the chord lane", () => {
     const back = parseProject(JSON.parse(JSON.stringify(p)));
     expect(back.ok && back.value.chords).toEqual(p.chords);
     const old = parseProject({ ...JSON.parse(JSON.stringify(createProject(48_000))), format: 14 });
-    expect(old.ok && old.value.format).toBe(22);
+    expect(old.ok && old.value.format).toBe(PROJECT_FORMAT);
     expect(old.ok && old.value.chords).toBeUndefined();
     const broken = parseProject({ ...JSON.parse(JSON.stringify(p)), chords: [{ id: "x", start: 0, length: 10, symbol: "Q" }] });
     expect(broken.ok ? "" : broken.reason).toBe("The project file is damaged: The chord “Q” does not read. Nothing was opened.");

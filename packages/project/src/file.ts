@@ -437,6 +437,7 @@ function track(v: unknown): Track {
     takes: arr(o.takes, "Takes").map(take),
     ...(o.position === undefined ? {} : { position: position(o.position) }),
     ...(o.sendComp === undefined ? {} : { sendComp: sendComp(o.sendComp) }),
+    ...(o.out === undefined ? {} : { out: str(o.out, "A channel's group bus") }),
   };
 }
 
@@ -629,7 +630,12 @@ function from21(o: Obj): Obj {
   return { ...o, format: 22 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21 };
+/** Format 23 adds group buses (owner's notes, 2026-12-10); older files have none. */
+function from22(o: Obj): Obj {
+  return { ...o, format: 23 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");
@@ -662,6 +668,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       pool: arr(o.pool, "The pool").map(source),
       tracks: arr(o.tracks, "Channels").map(track),
       auxes: arr(o.auxes, "Auxes").map(track),
+      ...(o.groups === undefined ? {} : { groups: arr(o.groups, "Group buses").map(track) }),
       sets: arr(o.sets, "Sets").map(clipSet),
       grid: grid(o.grid),
       ...(o.master === undefined ? {} : { master: master(o.master, rate) }),
@@ -671,6 +678,8 @@ export function parseProject(v: unknown): Parsed<Project> {
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),
     };
+    // A channel feeds a group bus that is there.
+    for (const t of project.tracks) if (t.out !== undefined && !(project.groups ?? []).some((g) => g.id === t.out)) throw new Bad(`${t.name} feeds a group bus that is not in the project.`);
     // A send lane belongs to a send that is there.
     for (const t of project.tracks) for (const l of t.lanes) if (l.target === "send" && !t.sends.some((x) => x.aux === l.aux)) throw new Bad("A send lane has no send to its aux.");
     return { ok: true, value: project, migrated };

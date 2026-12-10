@@ -10,7 +10,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEven
 import { auxNode, sendNode, type RenderState } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
-  addAux, addChannel, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
+  addAux, addChannel, addGroup, allStrips, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
@@ -320,18 +320,19 @@ export function Desk(props: DeskProps) {
     if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
     const r = anchor.getBoundingClientRect();
     // Smart-rider's and Pan+'s windows are tall: they open near the top so all of them stays on screen.
-    const big = key === "pan" || [...project.tracks, ...project.auxes].find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
+    const big = key === "pan" || allStrips(project).find((t) => t.id === strip)?.modules.find((m) => m.id === key)?.kind === "rider";
     const x = Math.min(window.innerWidth - (big ? 660 : 460), r.right + 10);
     props.onWindows([...windows, { strip, key, x: Math.max(8, x), y: big ? 56 : Math.max(56, Math.min(window.innerHeight - 420, r.top - 20)) }]);
   };
 
-  const strip = (t: Track, label: string, aux: boolean) => (
+  const strip = (t: Track, label: string, aux: boolean, group = false) => (
           <Strip
             key={t.id}
             {...props}
             track={t}
             label={label}
             aux={aux}
+            group={group}
             menuOpen={menu === t.id}
             setMenu={(open) => setMenu(open ? t.id : null)}
             isOpen={(k) => isOpen(t.id, k)}
@@ -354,6 +355,12 @@ export function Desk(props: DeskProps) {
           <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} masterMetrics={props.masterMetrics ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k, el) => toggle(MASTER_ID, k, el)} />
         </div>
       )}
+      <div className="md-desk-side md-desk-groups" role="list" aria-label="Group buses">
+        {groupsOf(project).map((g, i) => strip(g, `G${i + 1}`, false, true))}
+        <div className="md-ghost" role="listitem">
+          <button className="md-add md-add-group" data-guide="add-group" aria-label="New group bus" title="New group bus" onClick={() => props.onEdit("Add group bus", (p) => addGroup(p))}><Svg>{ICON.plus}</Svg></button>
+        </div>
+      </div>
       <div className="md-desk-side" role="list" aria-label="Auxes">
         {project.auxes.map((a, i) => strip(a, `A${i + 1}`, true))}
         <div className="md-ghost" role="listitem">
@@ -363,6 +370,7 @@ export function Desk(props: DeskProps) {
       {windows.map((w) => {
         const ti = project.tracks.findIndex((x) => x.id === w.strip);
         const ai = project.auxes.findIndex((x) => x.id === w.strip);
+        const gi = groupsOf(project).findIndex((x) => x.id === w.strip);
         if (w.strip === MASTER_ID) {
           // The master's shared-recipe modules (the Master Compressor) open the channel module's window.
           const shared = masterModulesFor(project).filter((x): x is Extract<typeof x, Module> => x.kind === "comp") as Module[];
@@ -370,9 +378,9 @@ export function Desk(props: DeskProps) {
           const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: masterOf(project).gain, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: shared, sends: [], lanes: [], clips: [], family: null, takes: [] };
           return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={strip} label="M" aux={false} />;
         }
-        const t = ti >= 0 ? project.tracks[ti] : project.auxes[ai];
+        const t = ti >= 0 ? project.tracks[ti] : ai >= 0 ? project.auxes[ai] : groupsOf(project)[gi];
         if (!t) return null;
-        return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={t} label={ti >= 0 ? String(ti + 1) : `A${ai + 1}`} aux={ti < 0} />;
+        return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={t} label={ti >= 0 ? String(ti + 1) : ai >= 0 ? `A${ai + 1}` : `G${gi + 1}`} aux={ai >= 0} />;
       })}
     </div>
   );
@@ -383,6 +391,8 @@ interface StripProps extends DeskProps {
   /** "1", "2"… for channels, "A1"… for auxes. */
   readonly label: string;
   readonly aux: boolean;
+  /** A group bus (G1…): sums channels, holds the live modules, no Send yet. */
+  readonly group: boolean;
   readonly menuOpen: boolean;
   setMenu(open: boolean): void;
   isOpen(key: string): boolean;
@@ -395,9 +405,12 @@ function Strip(p: StripProps) {
   const t = p.track;
   const [renaming, setRenaming] = useState(false);
   const chain = useRef<HTMLDivElement>(null);
-  const soloed = p.aux ? p.project.auxes.some((x) => x.solo) : p.project.tracks.some((x) => x.solo) || p.project.auxes.some((x) => x.solo);
-  const silent = t.mute || (soloed && !t.solo);
-  const kindName = p.aux ? "Aux" : "Channel";
+  const groups = groupsOf(p.project);
+  const soloed = p.aux ? p.project.auxes.some((x) => x.solo) : p.group ? groups.some((x) => x.solo) : p.project.tracks.some((x) => x.solo) || p.project.auxes.some((x) => x.solo) || groups.some((x) => x.solo);
+  const viaGroup = !p.aux && !p.group && t.out !== undefined ? groups.find((g) => g.id === t.out) : undefined;
+  const silent = t.mute || (viaGroup?.mute ?? false) || (soloed && !t.solo && !(viaGroup?.solo ?? false));
+  const kindName = p.aux ? "Aux" : p.group ? "Group bus" : "Channel";
+  const [outMenu, setOutMenu] = useState(false);
   const lane = activePoints(t);
   const laneDb = laneDbAt(lane, p.playhead);
   // The pan moves by itself along its lane during playback (pp. 78–79).
@@ -531,7 +544,7 @@ function Strip(p: StripProps) {
 
   return (
     <section
-      className={`md-strip${p.aux ? " md-aux" : ""}${p.selected === t.id ? " md-sel" : ""}${silent ? " md-silent" : ""}`}
+      className={`md-strip${p.aux ? " md-aux" : ""}${p.group ? " md-group" : ""}${p.selected === t.id ? " md-sel" : ""}${silent ? " md-silent" : ""}`}
       role="listitem"
       aria-label={`${kindName} ${p.label}, ${t.name}`}
       data-strip={t.id}
@@ -553,7 +566,7 @@ function Strip(p: StripProps) {
           {p.menuOpen && (
             <div className="md-menu md-glass" role="menu" aria-label="Add module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); p.setMenu(false); } }}>
               <div className="md-menu-head">Main</div>
-              {modulesFor(p.aux).map((k, i) => (
+              {modulesFor(p.aux, p.group).map((k, i) => (
                 <button key={k} role="menuitem" autoFocus={i === 0} onClick={() => {
                   p.setMenu(false);
                   p.onEdit(`Add ${MODULE_NAMES[k]} · ${t.name}`, (q) => addModule(q, t.id, k));
@@ -563,9 +576,24 @@ function Strip(p: StripProps) {
           )}
         </div>
         <div className="md-grow" />
-        {!p.aux && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `${t.sends.length} send${t.sends.length > 1 ? "s" : ""}`, sendState(p, t))}
+        {!p.aux && !p.group && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `${t.sends.length} send${t.sends.length > 1 ? "s" : ""}`, sendState(p, t))}
         {tile("pan", "pan", null, false, panWords(panNow) + (panLane.length ? ", automated" : "") + (p.armed.has(laneKey(t.id, PAN)) ? ", armed" : ""))}
       </div>
+      {!p.aux && !p.group && groups.length > 0 && (
+        <div className="md-out-wrap">
+          <button className="md-out" data-guide="output" data-testid="strip-out" aria-haspopup="menu" aria-expanded={outMenu} aria-label={`${t.name} goes to ${viaGroup ? viaGroup.name : "the master"}. Change`} title="Where this channel goes: the master or a group bus" onClick={() => setOutMenu(!outMenu)}>
+            → {viaGroup ? `G${groups.indexOf(viaGroup) + 1}` : "M"}
+          </button>
+          {outMenu && (
+            <div className="md-menu md-glass md-out-menu" role="menu" aria-label={`Output of ${t.name}`} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOutMenu(false); } }}>
+              <button role="menuitem" autoFocus aria-checked={!viaGroup} onClick={() => { setOutMenu(false); if (viaGroup) p.onEdit(`Output · ${t.name} → Master`, (q) => setOutput(q, t.id, null)); }}>{!viaGroup ? "● " : ""}Master</button>
+              {groups.map((g, i) => (
+                <button key={g.id} role="menuitem" aria-checked={viaGroup?.id === g.id} onClick={() => { setOutMenu(false); if (viaGroup?.id !== g.id) p.onEdit(`Output · ${t.name} → ${g.name}`, (q) => setOutput(q, t.id, g.id)); }}>{viaGroup?.id === g.id ? "● " : ""}G{i + 1} · {g.name}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="md-fbox">
         <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
         <div

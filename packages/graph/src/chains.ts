@@ -36,7 +36,7 @@ export class LiveChains {
    *  hears. */
   sync(project: Project, comp?: ReadonlyMap<string, { readonly gains: readonly [number, number, number]; readonly offset: number }>): void {
     const e = this.#engine;
-    const strips = [...project.tracks, ...project.auxes];
+    const strips = [...project.tracks, ...project.auxes, ...(project.groups ?? [])];
     for (const [id, c] of this.#chains) {
       if (!strips.some((t) => t.id === id)) {
         e.chainFree(c);
@@ -156,7 +156,7 @@ export class LiveChains {
   /** How far point `band` of a strip's EQ has moved now, in dB (a dynamic point; 0 otherwise). */
   eqMoved(project: Project, trackId: string, moduleId: string, band: number): number {
     const c = this.#chains.get(trackId);
-    const t = [...project.tracks, ...project.auxes].find((x) => x.id === trackId);
+    const t = [...project.tracks, ...project.auxes, ...(project.groups ?? [])].find((x) => x.id === trackId);
     if (c === undefined || !t) return 0;
     const slot = 1 + t.modules.filter((m) => !isRendered(m)).findIndex((m) => m.id === moduleId);
     return slot >= 1 ? this.#engine.chainEqMoved(c, slot, band) : 0;

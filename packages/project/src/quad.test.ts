@@ -1,7 +1,7 @@
 // Reverb's four engines and puck (chat pp. 55–63; demo reference/demos/quad-reverb.html), as
 // project state.
 import { describe, expect, it } from "vitest";
-import { addAux, addModule, createProject, parseProject, QUAD_DEFAULT, setReverb, setReverbQuad, type Edit, type Project, type ReverbModule } from "./index.ts";
+import { addAux, addModule, createProject, parseProject, PROJECT_FORMAT, QUAD_DEFAULT, setReverb, setReverbQuad, type Edit, type Project, type ReverbModule } from "./index.ts";
 
 function ok(e: Edit): Project {
   if (!e.ok) throw new Error(e.reason);
@@ -34,7 +34,7 @@ describe("Reverb's four engines", () => {
     const back = parseProject(old);
     expect(back.ok).toBe(true);
     const o = back.ok ? back.value : p;
-    expect(o.format).toBe(22);
+    expect(o.format).toBe(PROJECT_FORMAT);
     expect(rev(o).quad).toBeUndefined();
     const e = setReverbQuad(o, aux, id, QUAD_DEFAULT);
     expect(e.ok).toBe(false);

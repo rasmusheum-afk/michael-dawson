@@ -84,10 +84,22 @@ export function freeTrack(engine: Engine, t: RenderedTrack): void {
   if (t.stereo) engine.free(t.r);
 }
 
-/** Which channels are heard: solo wins over everything else, then mute (p. 24). */
+/** Which channels are heard: solo wins over everything else, then mute (p. 24). A soloed group
+ *  bus solos the channels it sums; a muted one silences them. */
 export function audible(project: Project): Track[] {
-  const soloed = project.tracks.some((t) => t.solo) || project.auxes.some((a) => a.solo);
-  return project.tracks.filter((t) => (soloed ? t.solo : !t.mute));
+  const groups = project.groups ?? [];
+  const soloedGroup = new Set(groups.filter((g) => g.solo).map((g) => g.id));
+  const muted = new Set(groups.filter((g) => g.mute).map((g) => g.id));
+  const soloed = project.tracks.some((t) => t.solo) || project.auxes.some((a) => a.solo) || soloedGroup.size > 0;
+  return project.tracks.filter((t) => {
+    if (t.out !== undefined && muted.has(t.out)) return false;
+    return soloed ? t.solo || (t.out !== undefined && soloedGroup.has(t.out)) : !t.mute;
+  });
+}
+
+/** The group buses that are there and heard, in Desk order. */
+function liveGroups(project: Project): Track[] {
+  return (project.groups ?? []).filter((g) => !g.mute);
 }
 
 export interface MixOptions {
@@ -164,6 +176,10 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   chains.sync(project, comp ? new Map([...comp].map(([id, x]) => [id, { gains: x.gainsDb, offset: x.offsetDb }])) : undefined);
   const mixL = engine.alloc(length);
   const mixR = engine.alloc(length);
+  // Each group bus sums its channels here, then runs its chain and fader into the mix.
+  const groupBufs = new Map<string, [EngineBuffer, EngineBuffer]>();
+  for (const g of liveGroups(project)) groupBufs.set(g.id, [engine.alloc(length), engine.alloc(length)]);
+  const busOf = (t: Track): [EngineBuffer, EngineBuffer] => (t.out !== undefined ? groupBufs.get(t.out) : undefined) ?? [mixL, mixR];
   const format = formatOf(project);
   // A pan lane, when one plays, takes the pan's place, sample by sample (pp. 78–79).
   const add = (ml: EngineBuffer, mr: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, strip: Track, stereo: boolean) => {
@@ -177,6 +193,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
       // Every strip's chain runs, heard or not, so unmuting never brings back stale state.
       if (!heard.has(track.id) && track.modules.length === 0) continue;
       const t = renderChannel(engine, project, track, sources, chains, from, length);
+      const [busL, busR] = busOf(track);
       try {
         if (!heard.has(track.id)) continue;
         // A fader lane, when one plays, takes the fader's place (pp. 78–79).
@@ -194,8 +211,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
             engine.write(rl, engine.read(t.l));
             if (t.stereo) engine.write(rr, engine.read(t.r));
             engine.gainLane(rl, t.stereo ? rr : null, from, ride);
-            add(mixL, mixR, t.l, t.r, gain, track, t.stereo);
-            add(mixL, mixR, rl, rr, -gain, track, t.stereo);
+            add(busL, busR, t.l, t.r, gain, track, t.stereo);
+            add(busL, busR, rl, rr, -gain, track, t.stereo);
           } finally {
             engine.free(rl);
             if (t.stereo) engine.free(rr);
@@ -219,7 +236,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
               // The bounce is rendered without the compensation layer; its offset is applied here.
               const offset = comp?.get(track.id)?.offsetDb ?? 0;
               if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
-              engine.addChannel(mixL, mixR, bl, br, gain, 0, true);
+              engine.addChannel(busL, busR, bl, br, gain, 0, true);
               if (options.peaks) options.peaks.set(track.id, [peakOf(engine, bl, gain), peakOf(engine, br, gain)]);
             } finally {
               engine.free(bl);
@@ -236,7 +253,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           const sr = engine.alloc(length);
           try {
             engine.standinAdd(chains.standin(track.id, from, length), sl, sr, t.l, gain, from, pathOf(track));
-            engine.addChannel(mixL, mixR, sl, sr, 1, 0, true);
+            engine.addChannel(busL, busR, sl, sr, 1, 0, true);
             if (options.peaks) options.peaks.set(track.id, [peakOf(engine, sl, 1), peakOf(engine, sr, 1)]);
           } finally {
             engine.free(sl);
@@ -245,7 +262,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           continue;
         }
         if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
-        add(mixL, mixR, t.l, t.r, gain, track, t.stereo);
+        add(busL, busR, t.l, t.r, gain, track, t.stereo);
         if (options.peaks) {
           const pl = peakOf(engine, t.l, gain);
           options.peaks.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
@@ -253,6 +270,16 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
       } finally {
         freeTrack(engine, t);
       }
+    }
+    // Group buses, in Desk order: their chain (live modules), their fader and lane, their pan.
+    for (const g of liveGroups(project)) {
+      const [gl, gr] = groupBufs.get(g.id)!;
+      chains.process(g.id, gl, gr);
+      const lane = activePoints(g);
+      const gain = lane.length ? 1 : g.gain;
+      if (lane.length) engine.gainLane(gl, gr, from, lane);
+      add(mixL, mixR, gl, gr, gain, g, true);
+      if (options.peaks) options.peaks.set(g.id, [peakOf(engine, gl, gain), peakOf(engine, gr, gain)]);
     }
     for (const aux of options.rideRemoved !== undefined ? [] : audibleAuxes(project)) {
       const a = options.auxes?.get(aux.id);
@@ -301,6 +328,10 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   } finally {
     engine.free(mixL);
     engine.free(mixR);
+    for (const [l, r] of groupBufs.values()) {
+      engine.free(l);
+      engine.free(r);
+    }
     own?.dispose();
   }
 }

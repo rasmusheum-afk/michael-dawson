@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 22;
+export const PROJECT_FORMAT = 23;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -507,6 +507,9 @@ export interface Track {
   readonly position?: Position;
   /** Send compensation (pp. 69–71). Absent: off. */
   readonly sendComp?: SendComp;
+  /** The group bus a channel feeds (build prompt, The Desk: "sums channels into one bus").
+   *  Absent: the channel goes straight to the master. */
+  readonly out?: string;
 }
 
 /** Where a channel sits for headphones: degrees of azimuth (0 ahead, 90 right, −90 left),
@@ -640,6 +643,9 @@ export interface Project {
   readonly tracks: readonly Track[];
   /** Aux strips: send destinations on the right of the Desk. They hold no clips. */
   readonly auxes: readonly Track[];
+  /** Group buses (G1, G2…): each sums the channels whose `out` names it, runs its own chain and
+   *  fader, and goes on to the master. They hold no clips. Absent: none. */
+  readonly groups?: readonly Track[];
   /** Sets of clips on the Deck, in set tiers 2 to 9 (pp. 33–34). */
   readonly sets: readonly ClipSet[];
   /** The grid: straight, or the beats Follow the music found (pp. 24–25). */

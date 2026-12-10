@@ -28,8 +28,10 @@ const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", 
 export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
 
 /** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
- *  auxes. */
-export function modulesFor(aux: boolean): readonly Module["kind"][] {
+ *  auxes, and the live modules (EQ, Compressor, Saturation) on a group bus, which treat all of its
+ *  channels together. */
+export function modulesFor(aux: boolean, group = false): readonly Module["kind"][] {
+  if (group) return ["eq", "comp", "sat"];
   return aux ? ["reverb"] : ["eq", "comp", "rider", "sat"];
 }
 
@@ -46,17 +48,30 @@ export function gainToDb(g: number): number {
   return g <= 0 ? FADER_MIN_DB : Math.max(FADER_MIN_DB, 20 * Math.log10(g));
 }
 
-/** Find a strip among the channels or the auxes. */
-export function findStrip(p: Project, id: string): { strip: Track; aux: boolean } | null {
+/** Find a strip among the channels, the auxes or the group buses. */
+export function findStrip(p: Project, id: string): { strip: Track; aux: boolean; group?: boolean } | null {
   const t = p.tracks.find((x) => x.id === id);
   if (t) return { strip: t, aux: false };
   const a = p.auxes.find((x) => x.id === id);
-  return a ? { strip: a, aux: true } : null;
+  if (a) return { strip: a, aux: true };
+  const g = groupsOf(p).find((x) => x.id === id);
+  return g ? { strip: g, aux: false, group: true } : null;
+}
+
+/** The group buses, in Desk order. */
+export function groupsOf(p: Project): readonly Track[] {
+  return p.groups ?? [];
+}
+
+/** Every strip that has a chain and a fader: channels, auxes and group buses. */
+export function allStrips(p: Project): readonly Track[] {
+  return [...p.tracks, ...p.auxes, ...groupsOf(p)];
 }
 
 function replaceStrip(p: Project, next: Track): Project {
   const ti = p.tracks.findIndex((t) => t.id === next.id);
   if (ti >= 0) return replaceTrack(p, ti, next);
+  if (groupsOf(p).some((g) => g.id === next.id)) return { ...p, groups: groupsOf(p).map((g) => (g.id === next.id ? next : g)) };
   return { ...p, auxes: p.auxes.map((a) => (a.id === next.id ? next : a)) };
 }
 
@@ -147,10 +162,41 @@ export function addAux(p: Project): Edit {
   return done(bump({ ...q, auxes: [...q.auxes, aux] }), id);
 }
 
+/** Add a group bus from the blue-teal + between the master and the auxes (owner's notes,
+ *  2026-12-10; build prompt, The Desk). It starts empty: channels are sent to it one by one. */
+export function addGroup(p: Project): Edit {
+  const [id, q] = takeId(p, "g");
+  const n = groupsOf(p).length + 1;
+  const g: Track = { id, name: `Group ${n}`, hue: 2, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [] };
+  return done(bump({ ...q, groups: [...groupsOf(q), g] }), id);
+}
+
+/** Send a channel to a group bus, or back to the master (null). */
+export function setOutput(p: Project, trackId: string, groupId: string | null): Edit {
+  const t = p.tracks.find((x) => x.id === trackId);
+  if (!t) return refuse(groupsOf(p).some((g) => g.id === trackId) ? "A group bus goes to the master." : "Only a channel feeds a group bus.");
+  if (groupId !== null && !groupsOf(p).some((g) => g.id === groupId)) return refuse("That group bus is no longer in the project.");
+  if ((t.out ?? null) === groupId) return refuse("Nothing changed.");
+  const { out: _out, ...rest } = t;
+  const next: Track = groupId === null ? rest : { ...rest, out: groupId };
+  return done(bump({ ...p, tracks: p.tracks.map((x) => (x.id === trackId ? next : x)) }));
+}
+
 /** Remove a strip and its clips (the × on hover, p. 12). Removing an aux removes the sends to
- *  it. Undo brings everything back. */
+ *  it; removing a group bus sends its channels to the master. Undo brings everything back. */
 export function removeChannel(p: Project, trackId: string): Edit {
   if (p.tracks.some((t) => t.id === trackId)) return done(bump({ ...p, tracks: p.tracks.filter((t) => t.id !== trackId) }));
+  if (groupsOf(p).some((g) => g.id === trackId)) {
+    return done(bump({
+      ...p,
+      groups: groupsOf(p).filter((g) => g.id !== trackId),
+      tracks: p.tracks.map((t) => {
+        if (t.out !== trackId) return t;
+        const { out: _out, ...rest } = t;
+        return rest;
+      }),
+    }));
+  }
   if (!p.auxes.some((a) => a.id === trackId)) return refuse("That strip is no longer in the project.");
   return done(bump({
     ...p,
@@ -168,6 +214,7 @@ export function setSend(p: Project, trackId: string, auxId: string, db: number):
   if (!p.auxes.some((a) => a.id === auxId)) return refuse("That aux is no longer in the project.");
   return withTrack(p, trackId, (t, aux) => {
     if (aux) return "An aux has no Send; sends go from channels to auxes.";
+    if (!p.tracks.some((x) => x.id === t.id)) return "In this version sends go from channels; a group bus sends nothing yet.";
     const i = t.sends.findIndex((s) => s.aux === auxId);
     // At −∞ the send goes, and its lane with it, so a send added later never meets an old lane.
     if (db <= FADER_MIN_DB) return i < 0 ? t : { ...t, sends: t.sends.filter((s) => s.aux !== auxId), lanes: t.lanes.filter((l) => !(l.target === "send" && l.aux === auxId)) };
@@ -678,7 +725,7 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
   const found = findStrip(p, trackId);
   if (!found) return refuse("That strip is no longer in the project.");
-  if (!modulesFor(found.aux).includes(kind)) return refuse(found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
+  if (!modulesFor(found.aux, found.group).includes(kind)) return refuse(found.group ? `A group bus holds the live modules: EQ, Compressor and Saturation.` : found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const track = found.strip;
@@ -931,12 +978,13 @@ export function withSweep(p: Project, s: EqSweep): Project {
     ...t,
     modules: t.modules.map((m) => (m.id === s.module && m.kind === "eq" ? { ...m, bypass: false, bands: [...(m.bypass ? [] : m.bands), { kind: "peaking" as const, freq: s.freq, q: qOfOctaves(s.widthOct), gainDb: -s.depthDb, on: true }] } : m)),
   });
-  return { ...p, tracks: p.tracks.map((t) => (t.id === s.strip ? put(t) : t)), auxes: p.auxes.map((t) => (t.id === s.strip ? put(t) : t)) };
+  const at = (t: Track) => (t.id === s.strip ? put(t) : t);
+  return { ...p, tracks: p.tracks.map(at), auxes: p.auxes.map(at), ...(p.groups ? { groups: p.groups.map(at) } : {}) };
 }
 
 /** Add the swept cut to the EQ as a point (one step). */
 export function commitSweep(p: Project, s: EqSweep, kind: "static" | "dynamic"): Edit {
-  const t = [...p.tracks, ...p.auxes].find((x) => x.id === s.strip);
+  const t = allStrips(p).find((x) => x.id === s.strip);
   const m = t?.modules.find((x) => x.id === s.module);
   if (!t || !m || m.kind !== "eq") return refuse("That EQ is no longer on this strip.");
   if (m.bands.length >= EQ_MAX_BANDS) return refuse(`An EQ holds at most ${EQ_MAX_BANDS} points, so the cut cannot be added. Remove a point first.`);

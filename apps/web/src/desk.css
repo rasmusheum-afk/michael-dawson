@@ -359,19 +359,18 @@
 
 .md-desk { padding: 14px 6px 10px; gap: 18px; background: radial-gradient(1200px 600px at 30% -10%, rgba(224, 192, 80, 0.05), transparent 60%); }
 .md-desk-chans, .md-desk-side { gap: 10px; }
-.md-strip { width: 132px; padding: 6px 10px 10px; border-radius: 14px; border: 1px solid rgba(245, 238, 244, 0.07); border-top: 3px solid var(--hue); background: var(--md-surface-1); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.05), 0 10px 26px rgba(0, 0, 0, 0.28); }
+.md-strip { width: 104px; padding: 6px 8px 10px; border-radius: 14px; border: 1px solid rgba(245, 238, 244, 0.07); border-top: 3px solid var(--hue); background: color-mix(in srgb, var(--hue) 9%, var(--md-surface-1)); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.05), 0 10px 26px rgba(0, 0, 0, 0.28); }
 .md-strip.md-sel { border-color: rgba(245, 238, 244, 0.32); border-top-color: var(--hue); box-shadow: inset 0 1px 0 rgba(245, 238, 244, 0.08), 0 0 0 1px rgba(245, 238, 244, 0.32), 0 12px 30px rgba(0, 0, 0, 0.34); }
 .md-head { font: 600 11px var(--md-mono); letter-spacing: 0.06em; }
 .md-chain { gap: 8px; }
-/* Larger module tiles: their logo and pattern read at a glance. */
-.md-mod { height: 54px; border-radius: 11px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-.md-mod svg { width: 30px; height: 30px; }
-.md-mod::after { top: 7px; right: 8px; width: 5px; height: 5px; }
+/* Module tiles keep the Desk demo's size (owner's notes, 2026-12-10: the windows grow, not the
+   tiles). */
+.md-mod { border-radius: 8px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .md-mod:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 14px rgba(0, 0, 0, 0.35); transform: translateY(-1px); }
 .md-mod { transition: box-shadow 0.14s, transform 0.14s; }
-.md-slot { height: 36px; border-radius: 11px; background: transparent; }
+.md-slot { border-radius: 8px; background: transparent; }
 .md-read { border-radius: 8px; padding: 4px 0; font-size: 11.5px; }
-.md-cap { width: 42px; margin-left: -21px; border-radius: 7px; border: 0; background: #f4eff3; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 3px 8px rgba(0, 0, 0, 0.45); }
+.md-cap { width: 38px; margin-left: -19px; border-radius: 7px; border: 0; }
 .md-ms button { height: 28px; border-radius: 8px; border-color: rgba(245, 238, 244, 0.1); }
 .md-name { height: 30px; border-radius: 8px; font: 600 12.5px var(--md-sans); letter-spacing: 0.01em; border-color: rgba(245, 238, 244, 0.08); }
 .md-ghost { width: 60px; border-radius: 14px; border-color: rgba(245, 238, 244, 0.12); }
@@ -381,3 +380,32 @@
 .md-win header { height: 44px; padding: 0 10px 0 16px; }
 .md-win header b { font: 600 15px var(--md-sans); letter-spacing: 0.01em; }
 .md-menu { border-radius: 14px; border-color: rgba(245, 238, 244, 0.14); }
+
+/* ---- Strip kinds by colour (owner's notes, 2026-12-10) ----
+   Channels white, the master crimson, group buses blue-teal, auxes green. A cap's light and shade
+   are lighter and darker steps of its own hue, never grey. The master, group and aux strips sit on
+   a darker, tinted version of the plum; a channel's strip carries a faint wash of its own colour
+   and stays lighter than they do. Text on every strip keeps at least 8 : 1 (WCAG 2, AAA). */
+.md-cap { --c-hi: #FFFFFF; --c: #F3EEF2; --c-lo: #DCD3DA; background: linear-gradient(var(--c-hi), var(--c) 46%, var(--c-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 8px rgba(0, 0, 0, 0.45); }
+.md-cap::after { background: color-mix(in srgb, var(--c-lo) 40%, #000); }
+.md-master .md-cap { --c-hi: #F5708D; --c: var(--md-crimson); --c-lo: #B51C3E; border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-hi) 80%, #fff), 0 3px 8px rgba(0, 0, 0, 0.5); }
+.md-aux .md-cap { --c-hi: #8BE2A6; --c: var(--md-green); --c-lo: #24A462; border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-hi) 80%, #fff), 0 3px 8px rgba(0, 0, 0, 0.5); }
+.md-group .md-cap { --c-hi: #74D9E4; --c: var(--md-group); --c-lo: #168C99; border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-hi) 80%, #fff), 0 3px 8px rgba(0, 0, 0, 0.5); }
+.md-master { width: 118px; border-top-color: var(--md-crimson); background: var(--md-master-bg); }
+.md-master .md-plate { background: color-mix(in srgb, var(--md-crimson) 7%, transparent); }
+.md-master-state { color: color-mix(in srgb, var(--md-crimson) 55%, #fff); }
+.md-strip.md-aux { border-top-color: var(--md-green); background: var(--md-aux-bg); }
+.md-strip.md-group { border-top-color: var(--md-group); background: var(--md-group-bg); }
+.md-strip.md-aux.md-sel { border-top-color: var(--md-green); }
+.md-strip.md-group.md-sel { border-top-color: var(--md-group); }
+.md-fmt.md-on { background: var(--md-crimson); color: #fff; }
+.md-fmt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.md-add-group { border-color: var(--md-group); color: var(--md-group); }
+.md-add-group:hover { background: var(--md-group); color: var(--md-bg); }
+/* A channel's output, shown once a group bus exists: → M for the master, → G1 for a group. */
+.md-out-wrap { position: relative; margin: 2px 0 4px; }
+.md-out { width: 100%; height: 22px; font: 600 11px var(--md-mono); color: var(--md-text-2); background: rgba(245, 238, 244, 0.04); border: 1px solid rgba(245, 238, 244, 0.12); border-radius: 999px; cursor: pointer; }
+.md-out:hover { color: var(--md-text); border-color: var(--md-group); }
+.md-out:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-out-menu { left: 0; top: 26px; min-width: 150px; }
+.md-desk-groups { border-left: 0; padding-left: 0; }

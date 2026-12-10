@@ -73,6 +73,7 @@ export function rippleCut(p: Project, from: number, to: number): Edit & { readon
     grid,
     tracks: q.tracks.map((t) => shiftStrip(t, span.from, span.to)),
     auxes: q.auxes.map((t) => shiftStrip(t, span.from, span.to)),
+    ...(q.groups ? { groups: q.groups.map((t) => shiftStrip(t, span.from, span.to)) } : {}),
   };
   return { ...done(bump(out)), span: { from: span.from, to: span.to } };
 }

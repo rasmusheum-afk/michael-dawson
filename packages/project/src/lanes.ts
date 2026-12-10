@@ -88,7 +88,8 @@ export function laneDbAt(points: readonly LanePoint[], at: number): number | nul
 }
 
 function replaceStripTrack(p: Project, next: Track): Project {
-  return { ...p, tracks: p.tracks.map((t) => (t.id === next.id ? next : t)), auxes: p.auxes.map((a) => (a.id === next.id ? next : a)) };
+  const put = (t: Track) => (t.id === next.id ? next : t);
+  return { ...p, tracks: p.tracks.map(put), auxes: p.auxes.map(put), ...(p.groups ? { groups: p.groups.map(put) } : {}) };
 }
 
 /** Create a control's lane (hold A and click the control). One step. */
@@ -221,7 +222,7 @@ export function setLanePoints(p: Project, stripId: string, laneId: string, point
 
 /** Every lane on every strip, with its strip. */
 function allLanes(p: Project): { strip: Track; lane: Lane }[] {
-  return [...p.tracks, ...p.auxes].flatMap((strip) => strip.lanes.map((lane) => ({ strip, lane })));
+  return [...p.tracks, ...p.auxes, ...(p.groups ?? [])].flatMap((strip) => strip.lanes.map((lane) => ({ strip, lane })));
 }
 
 /** The lanes of set `n` (p. 79), in strip order. */
@@ -247,7 +248,7 @@ export function setLaneSet(p: Project, laneIds: readonly string[], n: number): E
     }
     return { ...l, set: n };
   }) } : t);
-  return done(bump({ ...p, tracks: p.tracks.map(map), auxes: p.auxes.map(map) }));
+  return done(bump({ ...p, tracks: p.tracks.map(map), auxes: p.auxes.map(map), ...(p.groups ? { groups: p.groups.map(map) } : {}) }));
 }
 
 /** Move every point of set `n`'s lanes between `from` and `to` (samples, inclusive) by `dt`

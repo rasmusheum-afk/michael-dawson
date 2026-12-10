@@ -1,6 +1,6 @@
 # The Desk
 
-**Status:** Phase 3 in progress: channel strips (fader, pan, mute, solo, rename, add and remove), Utility, EQ and Compressor live with module windows, bypass, remove and drag to reorder are built and tested (`packages/ui/src/desk/`, `tests/browser/desk.spec.ts`). Aux with Reverb, the ridden fader lane and the master chain (Phase 7) are not built.
+**Status:** Group buses with the blue-teal + and colour by strip kind built (owner's notes, 2026-12-10; `packages/graph/src/groups.test.ts`, `tests/browser/owner-revision2.spec.ts`). Earlier: Phase 3 in progress: channel strips (fader, pan, mute, solo, rename, add and remove), Utility, EQ and Compressor live with module windows, bypass, remove and drag to reorder are built and tested (`packages/ui/src/desk/`, `tests/browser/desk.spec.ts`). Aux with Reverb, the ridden fader lane and the master chain (Phase 7) are not built.
 **Sources:** draft pp. 12–14; build prompt §11 ("The Desk"); demo: `reference/demos/the-desk.html`; revision plan, "One app frame".
 
 ## Purpose

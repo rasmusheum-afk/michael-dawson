@@ -6,7 +6,7 @@ import { Player } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
 import { satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, riderSlot, type AuxAudio, type RenderState, type SourceAudio } from "@md/graph";
-import { barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
+import { allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type SendCompView, type RiderAudition, type RiderView, type EqSpectrum } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -188,7 +188,7 @@ export class Session {
       return false;
     }
     const p = this.project;
-    const strips = [...p.tracks, ...p.auxes];
+    const strips = allStrips(p);
     const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((c) => c.id === id)?.name ?? id);
     const a = this.view.area;
     const sec = (n: number) => (n / p.rate).toFixed(2);
@@ -806,7 +806,7 @@ export class Session {
       : ref.target === "pan" ? { ...t, pan: db, lanes: off(t) }
       : { ...t, sends: t.sends.map((x) => (x.aux === ref.aux ? { ...x, db } : x)), lanes: off(t) };
     const set = (list: readonly Track[]) => list.map((t) => (t.id === strip ? live(t) : t));
-    this.#preview = { ...this.project, tracks: set(this.project.tracks), auxes: set(this.project.auxes) };
+    this.#preview = { ...this.project, tracks: set(this.project.tracks), auxes: set(this.project.auxes), ...(this.project.groups ? { groups: set(this.project.groups) } : {}) };
   }
 
   setDetail(d: Detail): void {
@@ -1344,7 +1344,7 @@ export class Session {
   commitEqSweep = (kind: "static" | "dynamic"): void => {
     const s = this.eqSweep;
     if (!s) return;
-    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === s.strip);
+    const t = allStrips(this.project).find((x) => x.id === s.strip);
     const f = s.freq < 1000 ? `${Math.round(s.freq)} Hz` : `${(s.freq / 1000).toFixed(2)} kHz`;
     this.edit(`EQ ${kind} cut at ${f} · ${t?.name ?? "strip"}`, (p) => commitSweep(p, s, kind));
   };
@@ -1352,7 +1352,7 @@ export class Session {
   #sweepIn(p: Project): EqSweep | undefined {
     const s = this.eqSweep;
     if (!s) return undefined;
-    const t = [...p.tracks, ...p.auxes].find((x) => x.id === s.strip);
+    const t = allStrips(p).find((x) => x.id === s.strip);
     return t?.modules.some((m) => m.id === s.module && m.kind === "eq") ? s : undefined;
   }
 
@@ -1792,7 +1792,7 @@ export class Session {
     const sel = this.view.selectedClips.filter((id) => ids.has(id));
     const area = this.view.area && this.view.area.last < this.project.tracks.length ? this.view.area : null;
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
-    const all = [...this.project.tracks, ...this.project.auxes];
+    const all = allStrips(this.project);
     const strips = new Set(all.map((t) => t.id));
     const fxLive = (w: DeskWindow) => hostOf(this.project, w.strip)?.modules.some((m) => m.id === w.key) ?? false;
     const wins = this.windows.filter((w) => (w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key)) || fxLive(w) || (strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || w.key === "send" || all.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key)))));
@@ -1851,11 +1851,11 @@ export class Session {
   }
 
   setTrack(trackId: string, patch: Partial<Pick<Track, "mute" | "solo">>): void {
-    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === trackId);
+    const t = allStrips(this.project).find((x) => x.id === trackId);
     if (!t) return;
     const label = patch.mute !== undefined ? `${patch.mute ? "Mute" : "Unmute"} · ${t.name}` : `${patch.solo ? "Solo" : "Unsolo"} · ${t.name}`;
     const set = (list: readonly Track[]) => list.map((x) => (x.id === trackId ? { ...x, ...patch } : x));
-    this.edit(label, (p) => ({ ok: true, project: { ...p, version: p.version + 1, tracks: set(p.tracks), auxes: set(p.auxes) } }));
+    this.edit(label, (p) => ({ ok: true, project: { ...p, version: p.version + 1, tracks: set(p.tracks), auxes: set(p.auxes), ...(p.groups ? { groups: set(p.groups) } : {}) } }));
   }
 
   async useWorkspace(w: Workspace): Promise<void> {
@@ -3436,7 +3436,7 @@ export class Session {
   }
 
   copyTileSettings(strip: string, key: TileKey, name: string): void {
-    const t = [...this.project.tracks, ...this.project.auxes].find((x) => x.id === strip);
+    const t = allStrips(this.project).find((x) => x.id === strip);
     this.tileClipboard = { strip, key, name };
     this.say(`Copied ${name} from ${t?.name ?? "the strip"}. Select another strip and press ⌘V.`);
   }
@@ -3444,7 +3444,7 @@ export class Session {
   pasteTileSettings(): void {
     const c = this.tileClipboard;
     if (!c) return this.say("Copy a tile first: focus it and press ⌘C.", true);
-    const all = [...this.project.tracks, ...this.project.auxes];
+    const all = allStrips(this.project);
     const from = all.find((x) => x.id === c.strip);
     const to = all.find((x) => x.id === this.deskSelected);
     if (!from) return this.say("The strip it was copied from is no longer in the project.", true);

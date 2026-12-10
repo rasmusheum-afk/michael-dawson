@@ -1,0 +1,107 @@
+// Group buses (owner's notes, 2026-12-10; build prompt, The Desk): a group sums the channels sent
+// to it, runs its own chain and fader, and goes on to the master.
+import { beforeAll, describe, expect, it } from "vitest";
+import { compileEngine, Engine } from "@md/engine-wasm";
+import { addGroup, addModule, addSource, addTrack, createProject, dbToGain, parseProject, placeClip, removeChannel, setFaderDb, setOutput, type Edit, type Project } from "@md/project";
+import { renderMix, type SourceAudio } from "./mix.ts";
+
+let engine: Engine;
+beforeAll(async () => {
+  engine = Engine.fromModule(await compileEngine());
+});
+
+const RATE = 48_000;
+const N = RATE / 2;
+
+function ok(e: Edit): Project {
+  if (!e.ok) throw new Error(e.reason);
+  return e.project;
+}
+
+/** Two channels, each one clip of its own tone, panned to the centre. */
+function twoChannels() {
+  let p = createProject(RATE);
+  const sources = new Map<string, SourceAudio>();
+  const ids: string[] = [];
+  for (const [name, hz] of [["Kick", 60], ["Snare", 200]] as const) {
+    const s = addSource(p, { name, fingerprint: name, length: N as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, name);
+    p = ok(t);
+    p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
+    const a = new Float32Array(N);
+    for (let i = 0; i < N; i++) a[i] = 0.3 * engine.sine(i, hz, RATE);
+    sources.set(s.ok ? s.id! : "", { channels: [engine.load(a)] });
+    ids.push(t.ok ? t.id! : "");
+  }
+  return { p, sources, ids };
+}
+
+describe("group buses", () => {
+  it("a channel sent to a group at unity sounds exactly as it did going straight to the master", () => {
+    const { p, sources, ids } = twoChannels();
+    const before = renderMix(engine, p, sources, 0, N);
+    const g = addGroup(p);
+    const q = ok(setOutput(ok(g), ids[0]!, g.ok ? g.id! : ""));
+    const after = renderMix(engine, q, sources, 0, N);
+    expect(engine.hash(after.l)).toBe(engine.hash(before.l));
+    expect(engine.hash(after.r)).toBe(engine.hash(before.r));
+  });
+
+  it("the group's fader scales only the channels it sums", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    let q = ok(setOutput(ok(g), ids[0]!, gid));
+    q = ok(setFaderDb(q, gid, -6));
+    const mix = renderMix(engine, q, sources, 0, N);
+    // The snare alone, plus the kick alone at the group's gain.
+    const kickOnly = renderMix(engine, { ...q, tracks: q.tracks.map((t) => (t.id === ids[1] ? { ...t, mute: true } : t)) }, sources, 0, N);
+    const snareOnly = renderMix(engine, { ...q, tracks: q.tracks.map((t) => (t.id === ids[0] ? { ...t, mute: true } : t)) }, sources, 0, N);
+    const straight = renderMix(engine, ok(setOutput(q, ids[0]!, null)), sources, 0, N);
+    let worst = 0;
+    for (let i = 0; i < N; i++) {
+      worst = Math.max(worst, Math.abs(mix.l[i]! - (kickOnly.l[i]! + snareOnly.l[i]!)));
+      // Kick through the group is the straight kick times the group gain.
+      const straightKick = straight.l[i]! - snareOnly.l[i]!;
+      worst = Math.max(worst, Math.abs(kickOnly.l[i]! - straightKick * dbToGain(-6)));
+    }
+    expect(worst).toBeLessThan(1e-6);
+  });
+
+  it("muting a group silences its channels; soloing it solos them", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    const q = ok(setOutput(ok(g), ids[0]!, gid));
+    const muted = { ...q, groups: q.groups!.map((x) => ({ ...x, mute: true })) };
+    const snareOnly = renderMix(engine, { ...q, tracks: q.tracks.map((t) => (t.id === ids[0] ? { ...t, mute: true } : t)) }, sources, 0, N);
+    expect(engine.hash(renderMix(engine, muted, sources, 0, N).l)).toBe(engine.hash(snareOnly.l));
+    const soloed = { ...q, groups: q.groups!.map((x) => ({ ...x, solo: true })) };
+    const kickOnly = renderMix(engine, { ...q, tracks: q.tracks.map((t) => (t.id === ids[1] ? { ...t, mute: true } : t)) }, sources, 0, N);
+    expect(engine.hash(renderMix(engine, soloed, sources, 0, N).l)).toBe(engine.hash(kickOnly.l));
+  });
+
+  it("a group runs its own live modules, and offers only the live ones", () => {
+    const { p, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    const q = ok(setOutput(ok(g), ids[0]!, gid));
+    expect(addModule(q, gid, "comp").ok).toBe(true);
+    const r = addModule(q, gid, "reverb");
+    expect(r.ok).toBe(false);
+  });
+
+  it("removing a group sends its channels to the master; the file keeps the routing", () => {
+    const { p, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    const q = ok(setOutput(ok(g), ids[0]!, gid));
+    const back = parseProject(JSON.parse(JSON.stringify(q)));
+    expect(back.ok && back.value.tracks[0]!.out).toBe(gid);
+    const gone = ok(removeChannel(q, gid));
+    expect(gone.groups).toEqual([]);
+    expect(gone.tracks[0]!.out).toBeUndefined();
+    expect(setOutput(q, ids[0]!, "nope").ok).toBe(false);
+  });
+});
