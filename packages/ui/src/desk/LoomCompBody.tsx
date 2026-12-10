@@ -98,13 +98,13 @@ export function compCurveDb(x: number, m: CompLoomSettings): number {
 
 const mixDb = (g: number, mix: number) => 20 * Math.log10(1 - mix + mix * Math.pow(10, g / 20));
 /** Where a letter types rather than plays: X, B and D are left to it. */
-const TYPING = "input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable=true]";
+export const TYPING = "input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable=true]";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /** The legend's line, drawn as the lanes draw it: dashed for the input, solid for the output,
  *  glowing in its own lane for the gain, so colour is never the only cue. */
-function Swatch(p: { colour: string; dash?: boolean; wide?: boolean; glow?: boolean }) {
+export function Swatch(p: { colour: string; dash?: boolean; wide?: boolean; glow?: boolean }) {
   return (
     <svg width="22" height="8" aria-hidden="true" style={{ marginRight: 6, verticalAlign: "middle", overflow: "visible" }}>
       <line x1="1" y1="4" x2="21" y2="4" stroke={p.colour} strokeWidth={p.wide ? 3 : 1.5} strokeDasharray={p.dash ? "4 3" : undefined} strokeLinecap="round" style={p.glow ? { filter: `drop-shadow(0 0 3px ${p.colour})` } : undefined} />
@@ -504,7 +504,7 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
   const agRest = onMaster && !auto;
   // The hint names what this window's keys do here: the lanes' keys only when the lanes are drawn,
   // X, B and D only where the comparison is (not on the master).
-  const hint = [view ? "Scroll to zoom, click to seek, double-click to reset the view." : "", onMaster ? "" : "X switches Original and Processed; hold B to hear the original, D to hear only what the compressor changes.", "H shows every key."].filter(Boolean).join(" ");
+  const hint = [view ? "Scroll to zoom, click to seek, double-click to reset the view." : "", onMaster ? "" : "X switches Original and Processed; hold B to hear the original, D to hear only what the compressor changes.", "? shows every key."].filter(Boolean).join(" ");
 
   return (
     <div className="md-loom" ref={root}>

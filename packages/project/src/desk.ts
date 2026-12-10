@@ -4,7 +4,7 @@
 import { addTrack } from "./edits.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
-import { RIDER_DEFAULTS } from "./rider.ts";
+import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -280,7 +280,8 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed, quad: QUAD_DEFAULT } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
-  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, pins: [] } satisfies RiderModule;
+  // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
+  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_DEFAULTS } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [], curves: [], marks: [] } satisfies PitchModule;
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;

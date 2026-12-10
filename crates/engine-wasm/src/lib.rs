@@ -465,6 +465,79 @@ pub unsafe extern "C" fn md_loom_view(l: *const f32, r: *const f32, n: usize, ra
     1
 }
 
+/// Smart-rider's Leveler after the owner's loudness leveler artifact (owner's notes, 2026-12-10):
+/// `params` holds Deviation reduced by, Curve point spacing (whole ms), Handle tension,
+/// Look-ahead (whole ms) and Loudness window (whole ms). Writes, for `bins =
+/// md_loom_bins(n, rate)` milliseconds, the loudness before and after, the gain in dB (one more
+/// than `bins`) and the first channel's lowest and highest samples before and after, in that order,
+/// into `out` (`7 * bins + 1` f32), and the mean and deviation before and after, the deviation's
+/// ratio, the curve's lowest and highest gain, the output's peak in dBFS (−120 for silence) and
+/// the passes made into
+/// `stats` (9 f64). Returns 1, or 0 for settings out of the artifact's ranges or a rate outside
+/// 8 to 384 kHz.
+///
+/// # Safety
+/// `l` (and `r`) must point to `n` f32; `params` to 5 f64; `out` to `7 * bins + 1` f32 and
+/// `stats` to 9 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_leveler(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, bins: usize, out: *mut f32, stats: *mut f64) -> i32 {
+    if l.is_null() || params.is_null() || out.is_null() || stats.is_null() || !(8_000.0..=384_000.0).contains(&rate) || bins != modules::loom_comp::bins(n, rate) {
+        return 0;
+    }
+    let v = std::slice::from_raw_parts(params, 5);
+    let whole = |x: f64| x.is_finite() && x >= 0.0 && x == libm::floor(x) && x <= 10_000.0;
+    if !v[0].is_finite() || !v[2].is_finite() || !whole(v[1]) || !whole(v[3]) || !whole(v[4]) {
+        return 0;
+    }
+    let p = modules::leveler::Params { deviation: v[0], spacing_ms: v[1] as usize, tension: v[2], lookahead_ms: v[3] as usize, window_ms: v[4] as usize };
+    if !p.fits() {
+        return 0;
+    }
+    let mut chs: Vec<&[f32]> = vec![std::slice::from_raw_parts(l, n)];
+    if !r.is_null() {
+        chs.push(std::slice::from_raw_parts(r, n));
+    }
+    let x = modules::leveler::level(&chs, rate, &p);
+    let o = std::slice::from_raw_parts_mut(out, 7 * bins + 1);
+    let mut at = 0;
+    for part in [&x.l0, &x.l2, &x.s, &x.in_lo, &x.in_hi, &x.out_lo, &x.out_hi] {
+        o[at..at + part.len()].copy_from_slice(part);
+        at += part.len();
+    }
+    std::slice::from_raw_parts_mut(stats, 9).copy_from_slice(&[x.mean, x.mad, x.mean_out, x.mad_out, x.ratio, x.gain_min, x.gain_max, if x.peak > 0.0 { 20.0 * libm::log10(x.peak) } else { -120.0 }, x.passes as f64]);
+    1
+}
+
+/// What Smart-rider's ride does to its channel, for its window: `l`/`r` before the ride, `ol`/`or`
+/// with it (as the mix applies it), measured with a loudness window of `window` milliseconds.
+/// Writes to `out` the loudness before and after and the first channel's extremes before and
+/// after (`6 * bins` f32), and to `stats` the mean and deviation before and after, their ratio and
+/// the peak after in dBFS (−120 for silence). Returns 0 and writes nothing for a bad argument.
+///
+/// # Safety
+/// `l`, `ol` (and `r`, `or`) must point to `n` f32; `out` to `6 * bins` f32 and `stats` to 6 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_ride_view(l: *const f32, r: *const f32, ol: *const f32, or: *const f32, n: usize, rate: f64, window: usize, bins: usize, out: *mut f32, stats: *mut f64) -> i32 {
+    if l.is_null() || ol.is_null() || out.is_null() || stats.is_null() || r.is_null() != or.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !(1..=10_000).contains(&window) || bins != modules::loom_comp::bins(n, rate) {
+        return 0;
+    }
+    let mut input: Vec<&[f32]> = vec![std::slice::from_raw_parts(l, n)];
+    let mut ridden: Vec<&[f32]> = vec![std::slice::from_raw_parts(ol, n)];
+    if !r.is_null() {
+        input.push(std::slice::from_raw_parts(r, n));
+        ridden.push(std::slice::from_raw_parts(or, n));
+    }
+    let x = modules::leveler::ridden(&input, &ridden, rate, window);
+    let o = std::slice::from_raw_parts_mut(out, 6 * bins);
+    let mut at = 0;
+    for part in [&x.l0, &x.l2, &x.in_lo, &x.in_hi, &x.out_lo, &x.out_hi] {
+        o[at..at + part.len()].copy_from_slice(part);
+        at += part.len();
+    }
+    std::slice::from_raw_parts_mut(stats, 6).copy_from_slice(&[x.mean, x.mad, x.mean_out, x.mad_out, x.ratio, if x.peak > 0.0 { 20.0 * libm::log10(x.peak) } else { -120.0 }]);
+    1
+}
+
 /// Switch auto-gain on or off after slot `i` (owner's notes, 2026-12-10).
 ///
 /// # Safety

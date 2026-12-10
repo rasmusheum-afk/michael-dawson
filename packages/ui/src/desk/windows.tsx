@@ -63,9 +63,10 @@ export function ModuleWindow(p: WinProps) {
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
   const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
-  // The Compressor (laid out as the owner's LUFS compressor and gate artifact) is as large, but
-  // opens beside its strip, as the module windows do, so the strip stays in reach.
-  const big = centred || (m?.kind === "comp" && m.design === "loom");
+  // The Compressor and Smart-rider (laid out as the owner's LUFS compressor and gate artifact and
+  // loudness leveler artifact) are as large, but open beside their strip, as the module windows
+  // do, so the strip stays in reach.
+  const big = centred || (m?.kind === "comp" && m.design === "loom") || m?.kind === "rider";
   // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
   const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
   const [frame] = useState(() => {

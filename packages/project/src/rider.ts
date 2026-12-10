@@ -4,7 +4,8 @@
 // they were left (p. 68). Edits are stored relative to 0 dB, so a ride behaves the same at any
 // fader setting (p. 68, "Fader versus curve").
 import { withModule } from "./desk.ts";
-import { refuse, type Edit, type LanePoint, type Project, type RideDetectorName, type RidePin, type RiderModule } from "./model.ts";
+import { laneDbAt } from "./lanes.ts";
+import { refuse, type Edit, type LanePoint, type Project, type RideDetectorName, type RidePin, type RiderLeveler, type RiderModule } from "./model.ts";
 import { samples } from "./samples.ts";
 
 /** One ride Smart-rider found, as the engine reports it (samples of the project, dB at unit
@@ -40,6 +41,23 @@ export const RIDER_DEFAULTS = {
   tonal: { on: true, sensitivity: 0.5, trim: 1 },
 } as const;
 
+/** The loudness leveler artifact's defaults, for every new Smart-rider (owner's notes, 2026-12-10). */
+export const LEVELER_DEFAULTS: RiderLeveler = { deviation: 3, spacingMs: 10, tension: 1, lookaheadMs: 10, windowMs: 400 };
+
+/** A new Smart-rider's Range: the most the Leveler asks of any millisecond (the artifact's ±18 dB). */
+export const LEVELER_RANGE_DB = 18;
+
+/** The artifact's ranges, in its words. */
+export function checkLeveler(l: RiderLeveler): string | null {
+  const whole = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (!(l.deviation >= 1.5 && l.deviation <= 8)) return "Deviation reduced by goes from ÷1.5 to ÷8.";
+  if (!whole(l.spacingMs, 2, 60)) return "Curve point spacing goes from 2 to 60 ms, in whole milliseconds.";
+  if (!(l.tension >= 0 && l.tension <= 1.5)) return "Handle tension goes from 0 to 1.5.";
+  if (!whole(l.lookaheadMs, 0, 50)) return "Look-ahead goes from 0 to 50 ms, in whole milliseconds.";
+  if (!whole(l.windowMs, 100, 400)) return "The loudness window goes from 100 to 400 ms, in whole milliseconds.";
+  return null;
+}
+
 export const RIDER_INTENSITY_MAX = 2;
 export const RIDER_RANGE_DB: readonly [number, number] = [1, 24];
 
@@ -47,6 +65,10 @@ export const RIDER_RANGE_DB: readonly [number, number] = [1, 24];
 export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): string | null {
   if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Intensity goes from 0 to 200 %.";
   if (!(m.rangeDb >= RIDER_RANGE_DB[0] && m.rangeDb <= RIDER_RANGE_DB[1])) return `Range goes from ${RIDER_RANGE_DB[0]} to ${RIDER_RANGE_DB[1]} dB.`;
+  if (m.leveler) {
+    const why = checkLeveler(m.leveler);
+    if (why) return why;
+  }
   for (const d of [m.transients, m.nontonal, m.tonal]) {
     if (!(d.sensitivity >= 0 && d.sensitivity <= 1)) return "A detector's Sensitivity goes from 0 to 100 %.";
     if (!(d.trim >= 0 && d.trim <= 2)) return "A detector's own intensity goes from 0 to 200 %.";
@@ -64,7 +86,7 @@ export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): stri
   return null;
 }
 
-type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal">;
+type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal" | "leveler">;
 
 /** Change Smart-rider's dials and switches. Pinned regions stay as they are. */
 export function setRider(p: Project, stripId: string, moduleId: string, patch: Partial<RiderSettings>): Edit {
@@ -90,31 +112,88 @@ function scaleOf(m: RiderModule, e: RideEvent): number {
   return d.on ? m.intensity * d.trim : 0;
 }
 
-/** The ride of the events alone (no pins): their scaled trapezoids added, held within Range. */
-export function unpinnedRide(m: RiderModule, events: readonly RideEvent[], skip?: RideEvent): LanePoint[] {
-  const live = events.filter((e) => e !== skip && scaleOf(m, e) !== 0 && e.tail > e.lead);
-  const times = [...new Set(live.flatMap((e) => [e.lead, e.start, e.end, e.tail]))].sort((a, b) => a - b);
-  const out: LanePoint[] = [];
-  for (const t of times) {
-    // Added in the events' order, so the sum is the same every time.
-    let v = 0;
-    for (const e of live) if (e.lead < t && t < e.tail) v += scaleOf(m, e) * shape(e, t);
-    v = Math.max(-m.rangeDb, Math.min(m.rangeDb, v));
-    out.push({ at: samples(Math.max(0, Math.round(t))), db: v });
-  }
+/** The Leveler's gain curve as Smart-rider made it (owner's loudness leveler artifact,
+ *  2026-12-10): dB at the start of every millisecond from the song's start, one more value than
+ *  there are milliseconds, at the project's rate. */
+export interface RideLevel {
+  readonly gain: ArrayLike<number>;
+  readonly rate: number;
+}
+
+/** How much of the Leveler's curve the ride carries: Intensity times its own intensity, none when
+ *  it is switched off or the Smart-rider has the phrase Leveler from before. */
+function levelScale(m: RiderModule): number {
+  return m.leveler && m.tonal.on ? m.intensity * m.tonal.trim : 0;
+}
+
+/** The ride without pins: the events' scaled trapezoids added, and the Leveler's curve (scaled)
+ *  added to them every millisecond, held within Range. */
+export function unpinnedRide(m: RiderModule, events: readonly RideEvent[], skip?: RideEvent, level?: RideLevel | null): LanePoint[] {
+  const out = rideSum(m, events, skip, level).map((q) => ({ at: q.at, db: Math.max(-m.rangeDb, Math.min(m.rangeDb, q.db)) }));
   // Two times that round to one sample keep the later value.
   return out.filter((q, i) => i + 1 >= out.length || out[i + 1]!.at !== q.at);
 }
 
-function valueAt(points: readonly LanePoint[], at: number): number {
-  if (points.length === 0) return 0;
-  if (at <= points[0]!.at) return points[0]!.db;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (at <= b.at) return b.at === a.at ? b.db : a.db + ((b.db - a.db) * (at - a.at)) / (b.at - a.at);
+/** The ride without pins before Range holds it: the events' scaled trapezoids and the Leveler's
+ *  scaled curve, added. */
+export function rideSum(m: RiderModule, events: readonly RideEvent[], skip?: RideEvent, level?: RideLevel | null): LanePoint[] {
+  const live = events.filter((e) => e !== skip && scaleOf(m, e) !== 0 && e.tail > e.lead);
+  const times = [...new Set(live.flatMap((e) => [e.lead, e.start, e.end, e.tail]))].sort((a, b) => a - b);
+  const ev: LanePoint[] = [];
+  for (const t of times) {
+    // Added in the events' order, so the sum is the same every time.
+    let v = 0;
+    for (const e of live) if (e.lead < t && t < e.tail) v += scaleOf(m, e) * shape(e, t);
+    ev.push({ at: samples(Math.max(0, Math.round(t))), db: v });
   }
-  return points[points.length - 1]!.db;
+  const scale = levelScale(m);
+  return level && scale !== 0 && level.gain.length > 0 ? withLevel(ev, level, scale) : ev;
+}
+
+/** The events' ride plus the Leveler's curve times `scale`, at every millisecond and every
+ *  event's corner: both are straight lines between their points, so their sum is exact there. */
+function withLevel(ev: readonly LanePoint[], level: RideLevel, scale: number): LanePoint[] {
+  const g = level.gain;
+  const n = g.length;
+  const k = level.rate / 1000;
+  const lt = (j: number) => Math.round(j * k);
+  const out: LanePoint[] = [];
+  let j = 0;
+  let q = 0;
+  // The Leveler's point at or before t, and the events' point at or before t.
+  let pl = 0;
+  let pe = -1;
+  const levAt = (t: number) => {
+    while (pl + 1 < n && lt(pl + 1) <= t) pl++;
+    if (pl + 1 >= n) return g[n - 1]!;
+    const a = lt(pl);
+    const b = lt(pl + 1);
+    return t <= a ? g[pl]! : g[pl]! + ((g[pl + 1]! - g[pl]!) * (t - a)) / (b - a);
+  };
+  const evAt = (t: number) => {
+    if (ev.length === 0) return 0;
+    while (pe + 1 < ev.length && ev[pe + 1]!.at <= t) pe++;
+    if (pe < 0) return ev[0]!.db;
+    if (pe + 1 >= ev.length) return ev[pe]!.db;
+    const a = ev[pe]!;
+    const b = ev[pe + 1]!;
+    return b.at === a.at ? b.db : a.db + ((b.db - a.db) * (t - a.at)) / (b.at - a.at);
+  };
+  while (j < n || q < ev.length) {
+    const a = j < n ? lt(j) : Infinity;
+    const b = q < ev.length ? ev[q]!.at : Infinity;
+    const t = Math.min(a, b);
+    if (a === t) j++;
+    if (b === t) q++;
+    out.push({ at: samples(t), db: scale * levAt(t) + evAt(t) });
+  }
+  return out;
+}
+
+/** A ride's value at a time (0 dB with no ride), found by halving: with the Leveler a ride has a
+ *  point every millisecond. */
+function valueAt(points: readonly LanePoint[], at: number): number {
+  return laneDbAt(points, at) ?? 0;
 }
 
 /** A pinned region joins the events' ride around it over this long, so a later analysis or an
@@ -123,8 +202,8 @@ export const PIN_JOIN_MS = 20;
 
 /** The ride the fader lane plays (relative dB): the events' ride, with each pinned region's own
  *  points in its place, joined to the events' ride by a line over PIN_JOIN_MS either side. */
-export function rideCurve(m: RiderModule, events: readonly RideEvent[], rate: number): LanePoint[] {
-  const base = unpinnedRide(m, events);
+export function rideCurve(m: RiderModule, events: readonly RideEvent[], rate: number, level?: RideLevel | null): LanePoint[] {
+  const base = unpinnedRide(m, events, undefined, level);
   if (m.pins.length === 0) return base;
   const ramp = Math.max(1, Math.round((PIN_JOIN_MS * rate) / 1000));
   const pins = [...m.pins].sort((a, b) => a.from - b.from);
@@ -172,25 +251,50 @@ export function pinRegion(p: Project, stripId: string, moduleId: string, from: n
 }
 
 /** Enter: accept an event's ride as it plays now, pinned (p. 69). */
-export function acceptEvent(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent): Edit {
+export function acceptEvent(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent, level?: RideLevel | null): Edit {
   if (isPinned(m, e)) return refuse("That ride is already pinned. ⌥-click its bar to give it back to Smart-rider.");
-  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), slice(rideCurve(m, events, p.rate), e.lead, e.tail));
+  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), slice(rideCurve(m, events, p.rate, level), e.lead, e.tail));
 }
 
 /** Delete: dismiss an event, pinned without its ride, so Smart-rider does not put it back (p. 68). */
-export function dismissEvent(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent): Edit {
+export function dismissEvent(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent, level?: RideLevel | null): Edit {
   if (isPinned(m, e)) return refuse("That ride is already pinned. ⌥-click its bar to give it back to Smart-rider.");
-  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), slice(unpinnedRide(m, events, e), e.lead, e.tail));
+  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), slice(unpinnedRide(m, events, e, level), e.lead, e.tail));
 }
 
-/** A hand edit: an event's ride set to `depthDb` at its deepest, pinned. */
-export function setEventDepth(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent, depthDb: number): Edit {
+/** A hand edit: an event's own ride set to `depthDb` at its deepest, on top of the rest of the
+ *  ride there (the Leveler's curve and other events), pinned. Range holds the sum: a depth that
+ *  would take the ride past it is refused, with the depths that fit. */
+export function setEventDepth(p: Project, stripId: string, m: RiderModule, events: readonly RideEvent[], e: RideEvent, depthDb: number, level?: RideLevel | null): Edit {
   if (!(Math.abs(depthDb) <= m.rangeDb)) return refuse(`This ride goes from −${m.rangeDb} to +${m.rangeDb} dB (Range).`);
-  const others = unpinnedRide(m, events, e);
-  const one = (t: number) => (e.depthDb === 0 ? 0 : (shape(e, t) / e.depthDb) * depthDb);
-  const pts = [e.lead, e.start, e.end, e.tail].map((t) => ({ at: samples(Math.round(t)), db: valueAt(others, t) + one(t) }));
-  const within = others.filter((q) => q.at > e.lead && q.at < e.tail && !pts.some((x) => x.at === q.at)).map((q) => ({ at: q.at, db: q.db + one(q.at) }));
-  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), [...pts, ...within].sort((a, b) => a.at - b.at));
+  const others = unpinnedRide(m, events, e, level);
+  const share = (t: number) => (e.depthDb === 0 ? 0 : shape(e, t) / e.depthDb);
+  const pts = [e.lead, e.start, e.end, e.tail].map((t) => ({ at: samples(Math.round(t)), db: valueAt(others, t), f: share(t) }));
+  const within = others.filter((q) => q.at > e.lead && q.at < e.tail && !pts.some((x) => x.at === q.at)).map((q) => ({ at: q.at, db: q.db, f: share(q.at) }));
+  const all = [...pts, ...within];
+  // The depths that keep every point of the sum within Range (the rest of the ride is within it).
+  let lo = -m.rangeDb;
+  let hi = m.rangeDb;
+  for (const q of all) {
+    if (q.f <= 0) continue;
+    lo = Math.max(lo, (-m.rangeDb - q.db) / q.f);
+    hi = Math.min(hi, (m.rangeDb - q.db) / q.f);
+  }
+  const tenth = (x: number) => `${x < 0 ? "−" : x > 0 ? "+" : ""}${Math.abs(x).toFixed(1)}`;
+  if (depthDb < lo - 1e-9 || depthDb > hi + 1e-9) {
+    const rest = valueAt(others, (e.start + e.end) / 2);
+    return refuse(`With the rest of the ride here at ${tenth(rest)} dB, this event's own ride goes from ${tenth(Math.ceil(lo * 10) / 10)} to ${tenth(Math.floor(hi * 10) / 10)} dB (Range ±${m.rangeDb} dB).`);
+  }
+  return pinRegion(p, stripId, m.id, Math.round(e.lead), Math.round(e.tail), all.map((q) => ({ at: q.at, db: q.db + q.f * depthDb })).sort((a, b) => a.at - b.at));
+}
+
+/** A pinned event's own ride at its deepest, read back: the ride as it plays (`curve`) less the
+ *  rest of the ride there as Range holds it, from the ride without pins before Range holds it
+ *  (`sum`, rideSum). It is the depth setEventDepth was given, also where the ride meets Range. */
+export function pinnedDepth(m: RiderModule, e: RideEvent, sum: readonly LanePoint[], curve: readonly LanePoint[]): number {
+  const mid = (e.start + e.end) / 2;
+  const rest = Math.max(-m.rangeDb, Math.min(m.rangeDb, valueAt(sum, mid) - e.depthDb * scaleOf(m, e)));
+  return valueAt(curve, mid) - rest;
 }
 
 /** ⌥-click a pinned bar: give the region back to Smart-rider (p. 68). */
@@ -212,7 +316,14 @@ export function rideStats(points: readonly LanePoint[], length: number): { reado
     const b = points[i]!;
     if (Math.abs(a.db) > 0.05 || Math.abs(b.db) > 0.05) away += Math.min(b.at, length) - Math.min(a.at, length);
   }
-  return { share: length > 0 ? Math.min(1, away / length) : 0, cut: Math.min(0, ...points.map((q) => q.db)), lift: Math.max(0, ...points.map((q) => q.db)) };
+  // A loop, not a spread: the Leveler's ride has a point every millisecond of the song.
+  let cut = 0;
+  let lift = 0;
+  for (const q of points) {
+    if (q.db < cut) cut = q.db;
+    if (q.db > lift) lift = q.db;
+  }
+  return { share: length > 0 ? Math.min(1, away / length) : 0, cut, lift };
 }
 
 /** The Smart-rider on a strip that writes its fader lane: the first one, if it is not bypassed. */

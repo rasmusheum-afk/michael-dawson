@@ -5,9 +5,9 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio } from "@md/graph";
+import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
-import { formatOf, fxSourceId, projectStart } from "@md/project";
+import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
 import type { LanePoint, OutFormat, Project, RideEvent } from "@md/project";
@@ -25,6 +25,9 @@ export type MixRequest =
   /** The Compressor window's lanes and figures: the artifact's render of what the compressor
    *  hears at its settings (owner's LUFS compressor artifact, 2026-12-10). */
   | { readonly type: "compview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly project: Project }
+  /** Smart-rider window's lanes and figures: what the whole ride does to the channel, measured
+   *  as the loudness leveler artifact measures its render (owner's notes, 2026-12-10). */
+  | { readonly type: "rideview"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
@@ -56,8 +59,9 @@ export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
-  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: RideEvent[] | null; readonly message?: string }
+  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly message?: string }
   | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
+  | { readonly type: "rideview"; readonly strip: string; readonly key: string; readonly view: RideLanes | null; readonly message?: string }
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
@@ -119,8 +123,8 @@ function ensureClips(e: Engine, p: Project): void {
   }
 }
 
-/** Each strip's Smart-rider events and the key they were found with. */
-const rideEvents = new Map<string, { readonly key: string; readonly events: RideEvent[] }>();
+/** Each strip's Smart-rider analysis (events and the Leveler's curve) and the key it was made with. */
+const rideEvents = new Map<string, { readonly key: string; readonly found: RideAnalysis }>();
 
 /** Every Smart-rider of the project has events found from its current input. */
 function ensureRides(e: Engine, p: Project): void {
@@ -131,7 +135,7 @@ function ensureRides(e: Engine, p: Project): void {
       continue;
     }
     if (rideEvents.get(t.id)?.key === key) continue;
-    rideEvents.set(t.id, { key, events: analyseRide(e, p, t, sources) });
+    rideEvents.set(t.id, { key, found: analyseRide(e, p, t, sources) });
   }
   for (const id of [...rideEvents.keys()]) if (!p.tracks.some((t) => t.id === id)) rideEvents.delete(id);
 }
@@ -242,7 +246,7 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
     const binaural = ensureBins(e, m.project);
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
     ensureAutoGains(e, m.project, rides, compensation);
@@ -271,7 +275,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
     const binaural = ensureBins(e, m.project);
     // The compensation heard is the one exported, frozen solves included (p. 71).
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
@@ -367,7 +371,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -397,12 +401,13 @@ function clearCaches(e: Engine): void {
   rideEvents.clear();
   solves.clear();
   compInput = null;
+  rideInput = null;
   autoGainsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "binaural" | "sendcomp" | "master" | "autogain" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -420,6 +425,7 @@ function drain(): void {
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
   else if (m.type === "compview") runCompView(engine, m);
+  else if (m.type === "rideview") runRideView(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
   else if (m.type === "sendcomp") runSendComp(engine, m);
   else if (m.type === "autogain") runAutoGain(engine, m);
@@ -435,7 +441,7 @@ function runAutoGain(e: Engine, m: Extract<MixRequest, { type: "autogain" }>): v
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.events])));
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
     const values = ensureAutoGains(e, m.project, rides, ensureSolves(e, m.project));
     self.postMessage({ type: "autogain", key: m.key, values: [...values] } satisfies MixReply);
   } catch (err) {
@@ -475,10 +481,10 @@ function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
     if (!t || key === null) throw new Error("That channel has no Smart-rider any more.");
     let got = rideEvents.get(t.id);
     if (got?.key !== key) {
-      got = { key, events: analyseRide(e, m.project, t, sources) };
+      got = { key, found: analyseRide(e, m.project, t, sources) };
       rideEvents.set(t.id, got);
     }
-    self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: got.events } satisfies MixReply);
+    self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: got.found.events, level: got.found.level } satisfies MixReply);
   } catch (err) {
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
@@ -506,6 +512,37 @@ function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): v
     self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: compInput.input.from, view } satisfies MixReply, bufs);
   } catch (err) {
     self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: 0, view: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+/** The last Smart-rider input rendered (one at a time: it is a whole channel), with the key of
+ *  what it is made of (a setting of Smart-rider's own keeps it). */
+let rideInput: { readonly strip: string; readonly key: string; readonly input: RideInput } | null = null;
+
+function runRideView(e: Engine, m: Extract<MixRequest, { type: "rideview" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const s = t ? riderSlot(t) : null;
+    const key = t ? rideInputKey(m.project, t, e.version) : null;
+    if (!t || !s || key === null) throw new Error("That channel has no Smart-rider any more.");
+    // The ride is made from the analysis of this input, as the mix makes it.
+    ensureRides(e, m.project);
+    const found = rideEvents.get(t.id)?.found;
+    if (!found) throw new Error("The analysis is not ready.");
+    if (rideInput?.strip !== t.id || rideInput.key !== key) {
+      rideInput = null;
+      const input = renderRideInput(e, m.project, t, sources);
+      if (!input) throw new Error("The channel has no audio to measure yet.");
+      rideInput = { strip: t.id, key, input };
+    }
+    const rate = m.project.rate;
+    const curve = rideCurve(s.m, found.events, rate, found.level ? { gain: found.level.gain, rate } : null);
+    const view = rideLanes(e, rideInput.input, rate, curve, s.m);
+    const bufs = [view.level, view.levelOut, view.gain, view.inLo, view.inHi, view.outLo, view.outHi].map((x) => x.buffer as ArrayBuffer);
+    self.postMessage({ type: "rideview", strip: m.strip, key: m.key, view } satisfies MixReply, bufs);
+  } catch (err) {
+    self.postMessage({ type: "rideview", strip: m.strip, key: m.key, view: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 

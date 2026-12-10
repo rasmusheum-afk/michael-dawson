@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch and the Compressor after their artifacts).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor and Smart-rider's Leveler after their artifacts).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -186,9 +186,21 @@ Read at the start of every session; update at the end. Keep it short.
   by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("The
   Compressor after the LUFS compressor and gate artifact").
 
+- Owner's revision list of 2026-12-10 (part two): Smart-rider's Leveler rebuilt after the owner's
+  loudness leveler artifact (format 28; an older Smart-rider keeps its phrase Leveler until "Use
+  the loudness leveler"). The analysis is ported from the artifact's code and gives its curve,
+  loudness and figures to the bit; the curve joins the events' rides at the fader every
+  millisecond; the window is the artifact's (lanes, transport, Leveling, status, figures) with
+  Smart-rider's review, X, B and D; a ride that changes while playing glides over 20 ms; refusal
+  toasts shake. Found: on a line with digital silence between phrases the artifact's own curve
+  makes the deviation grow (÷0.51); gaps.md says why. Cargo 37 + 2 + 134, unit 520 and the
+  Smart-rider, Compressor, Pitch, Desk, Guide, accessibility and Automation browser tests pass.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md
+  ("Smart-rider's Leveler after the loudness leveler artifact").
+
 ## Next
-- The rest of the owner's list of 2026-12-10: the Leveler and Bloom against their artifacts,
-  then every other FX, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: Bloom against Loom B, then every other FX against
+  its artifact (the new PAN+ first), in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -208,8 +220,8 @@ Read at the start of every session; update at the end. Keep it short.
 
 ## Waiting on the owner
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
-  auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch and the
-  Compressor after their artifacts.
+  auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch, the
+  Compressor and Smart-rider's Leveler after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -229,7 +241,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural

@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 27;
+export const PROJECT_FORMAT = 28;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -335,6 +335,24 @@ export interface RiderModule {
   readonly nontonal: RiderDetector;
   readonly tonal: RiderDetector;
   readonly pins: readonly RidePin[];
+  /** The Leveler after the owner's loudness leveler artifact (format 28, owner's notes
+   *  2026-12-10). A Smart-rider without it, from before, keeps version one's phrase Leveler. */
+  readonly leveler?: RiderLeveler;
+}
+
+/** The loudness leveler artifact's five settings (its Leveling panel). */
+export interface RiderLeveler {
+  /** Deviation reduced by: the average deviation from the mean loudness ends up at one over this,
+   *  1.5 to 8. */
+  readonly deviation: number;
+  /** Curve point spacing, 2 to 60 whole milliseconds. */
+  readonly spacingMs: number;
+  /** Handle tension, 0 (flat between points) to 1.5; 1 is a classic smooth spline. */
+  readonly tension: number;
+  /** Look-ahead: the curve moves earlier by 0 to 50 whole milliseconds. */
+  readonly lookaheadMs: number;
+  /** Loudness window, 100 to 400 whole milliseconds; 400 is standard momentary loudness. */
+  readonly windowMs: number;
 }
 
 /** An added module on a strip, a clip or a set. Utility, Send and Pan+ are fixed tiles. */

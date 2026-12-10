@@ -42,4 +42,21 @@ describe("the engine as WebAssembly", () => {
     expect(engine.follow([buf], 0, x.length, rate, 0, null)).toBeNull();
     expect(engine.follow([engine.load(new Float32Array(rate))], 0, rate, rate, 100, null)).toBeNull();
   });
+
+  it("plays a ride with a point every millisecond block by block exactly as in one go, reading only the points each block needs", async () => {
+    const engine = Engine.fromModule(await compileEngine());
+    const rate = 48_000;
+    const n = rate / 2;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = engine.sine(i, 330, rate) * 0.5;
+    // A Leveler-like ride: one point every millisecond, swinging ±6 dB, starting 100 ms in.
+    const pts = Array.from({ length: 400 }, (_, j) => ({ at: 4_800 + j * 48, db: 6 * engine.sine(j, 3, 1000) }));
+    const whole = engine.load(x);
+    engine.gainLane(whole, null, 0, pts);
+    const blocks = engine.load(x);
+    for (let at = 0; at < n; at += 128) engine.gainLane({ ptr: blocks.ptr + at * 4, length: Math.min(128, n - at) }, null, at, pts);
+    expect(engine.read(blocks)).toEqual(engine.read(whole));
+    engine.free(whole);
+    engine.free(blocks);
+  });
 });

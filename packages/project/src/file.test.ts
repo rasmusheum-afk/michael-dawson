@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26, 27]);
   });
 });
 
@@ -296,7 +296,7 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
     for (const m of old.project.tracks[0].modules) delete m.autoGain;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([24, 25, 26]);
+    expect(r.migrated).toEqual([24, 25, 26, 27]);
     expect(ag(r.value.project)).toEqual([undefined, undefined]);
     expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
   });
@@ -328,13 +328,76 @@ describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the 
     m.source = "chromatic";
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([25, 26]);
+    expect(r.migrated).toEqual([25, 26, 27]);
     expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
     // A curve out of order is refused in words.
     const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
     bad.project.tracks[0].clips[0].effects[0].curves[0][1].at = 1_000;
     const no = parseProjectFile(JSON.stringify(bad));
     expect(no.ok ? "" : no.reason).toContain("A curve's points go from left to right.");
+  });
+});
+
+describe("format 28: Smart-rider's Leveler after the loudness leveler artifact (owner's notes, 2026-12-10)", () => {
+  it("gives a new Smart-rider the artifact's Leveler, keeps it through save and open, refuses its settings out of range, and an older one keeps the phrase Leveler", async () => {
+    const { setRider, LEVELER_DEFAULTS } = await import("./rider.ts");
+    let p = createProject(48_000);
+    const t = addTrack(p, "Vox");
+    p = t.ok ? t.project : p;
+    const tid = t.ok ? t.id! : "";
+    const r = addModule(p, tid, "rider");
+    p = r.ok ? r.project : p;
+    const rid = r.ok ? r.id! : "";
+    // The artifact's five settings at its defaults, and Range at its ±18 dB.
+    expect(LEVELER_DEFAULTS).toEqual({ deviation: 3, spacingMs: 10, tension: 1, lookaheadMs: 10, windowMs: 400 });
+    expect(p.tracks[0]!.modules[0]).toMatchObject({ kind: "rider", rangeDb: 18, leveler: LEVELER_DEFAULTS });
+    const q = setRider(p, tid, rid, { leveler: { deviation: 6, spacingMs: 25, tension: 0.5, lookaheadMs: 30, windowMs: 200 } });
+    if (!q.ok) throw new Error(q.reason);
+    const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
+    expect(back.ok && back.value.project).toEqual(q.project);
+    const why = (l: Partial<typeof LEVELER_DEFAULTS>) => {
+      const e = setRider(p, tid, rid, { leveler: { ...LEVELER_DEFAULTS, ...l } });
+      return e.ok ? "" : e.reason;
+    };
+    expect(why({ deviation: 9 })).toBe("Deviation reduced by goes from ÷1.5 to ÷8.");
+    expect(why({ spacingMs: 1 })).toBe("Curve point spacing goes from 2 to 60 ms, in whole milliseconds.");
+    expect(why({ tension: 2 })).toBe("Handle tension goes from 0 to 1.5.");
+    expect(why({ lookaheadMs: 10.5 })).toBe("Look-ahead goes from 0 to 50 ms, in whole milliseconds.");
+    expect(why({ windowMs: 50 })).toBe("The loudness window goes from 100 to 400 ms, in whole milliseconds.");
+    // A file that holds what the window would refuse is refused in the same words.
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, p));
+    const bad = parseProjectFile(text.replace('"tension":1', '"tension":3'));
+    expect(bad.ok ? "" : bad.reason).toContain("Handle tension goes from 0 to 1.5.");
+    // A Smart-rider saved before format 28 opens as it was: no Leveler settings, the phrase Leveler.
+    const old = JSON.parse(text);
+    old.project.format = 27;
+    const { leveler: _l, ...older } = old.project.tracks[0].modules[0];
+    old.project.tracks[0].modules[0] = { ...older, rangeDb: 12 };
+    const o = parseProjectFile(JSON.stringify(old));
+    if (!o.ok) throw new Error(o.reason);
+    expect(o.migrated).toEqual([27]);
+    expect(o.value.project.tracks[0]!.modules[0]).toEqual({ ...older, rangeDb: 12 });
+    expect(o.value.project.tracks[0]!.modules[0]).not.toHaveProperty("leveler");
+  });
+
+  it("refuses a lane whose points go back in time: playback reads every pass in time order", async () => {
+    const { addFaderLane, setLanePoints } = await import("./lanes.ts");
+    let p = createProject(48_000);
+    const t = addTrack(p, "Vox");
+    p = t.ok ? t.project : p;
+    const tid = t.ok ? t.id! : "";
+    const l = addFaderLane(p, tid);
+    if (!l.ok) throw new Error(l.reason);
+    const lane = l.project.tracks[0]!.lanes[0]!;
+    const q = setLanePoints(l.project, tid, lane.id, [{ at: 2000 as never, db: -3 }, { at: 500 as never, db: 0 }, { at: 1000 as never, db: -6 }]);
+    if (!q.ok) throw new Error(q.reason);
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, q.project));
+    const back = parseProjectFile(text);
+    expect(back.ok && back.value.project).toEqual(q.project);
+    const o = JSON.parse(text);
+    o.project.tracks[0].lanes[0].passes[0].reverse();
+    const bad = parseProjectFile(JSON.stringify(o));
+    expect(bad.ok ? "" : bad.reason).toContain("A lane's points go forward in time.");
   });
 });
 
@@ -366,7 +429,7 @@ describe("format 27: the Compressor after the LUFS compressor and gate artifact 
     old.project.tracks[0].modules[0] = older;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([26]);
+    expect(r.migrated).toEqual([26, 27]);
     expect(r.value.project.tracks[0]!.modules[0]).toEqual(older);
     const no = setCompLoom(r.value.project, tid, cid, { threshold: -30 });
     expect(no.ok ? "" : no.reason).toContain("older curve");

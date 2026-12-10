@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addModule, addTrack, createProject, findStrip, samples, type Project, type RiderModule } from "./index.ts";
-import { acceptEvent, dismissEvent, restorePin, rideCurve, rideStats, setEventDepth, setRider, type RideEvent } from "./rider.ts";
+import { acceptEvent, dismissEvent, pinnedDepth, restorePin, rideCurve, rideStats, rideSum, setEventDepth, setRider, type RideEvent } from "./rider.ts";
 
 function withRider(): { p: Project; strip: string; m: RiderModule } {
   let p = createProject(48_000);
@@ -53,6 +53,36 @@ describe("Smart-rider's ride", () => {
     expect(at(rideCurve({ ...m2, intensity: 2 }, again, 48_000), 8000)).toBe(-10);
   });
 
+  it("a hand edit keeps the ride within Range: a depth that would take it past is refused with the depths that fit", () => {
+    const { p, strip, m } = withRider();
+    // The phrase rides −2 dB under the pop; Range ±6 dB leaves the pop's own ride −4 to +6 dB.
+    const narrow = { ...m, rangeDb: 6 };
+    const q = { ...p, tracks: p.tracks.map((t) => ({ ...t, modules: t.modules.map((x) => (x.id === m.id ? narrow : x)) })) };
+    const bad = setEventDepth(q, strip, narrow, [phrase, pop], pop, -5);
+    expect(bad.ok ? "" : bad.reason).toBe("With the rest of the ride here at −2.0 dB, this event's own ride goes from −4.0 to +6.0 dB (Range ±6 dB).");
+    const ok = setEventDepth(q, strip, narrow, [phrase, pop], pop, -4);
+    if (!ok.ok) throw new Error(ok.reason);
+    const mp = findStrip(ok.project, strip)!.strip.modules[0] as RiderModule;
+    const pinned = rideCurve(mp, [phrase, pop], 48_000);
+    expect(at(pinned, 1500)).toBe(-6);
+    expect(Math.min(...pinned.map((x) => x.db))).toBe(-6);
+    // The window reads the depth back as it was given.
+    expect(pinnedDepth(mp, pop, rideSum(mp, [phrase, pop]), pinned)).toBeCloseTo(-4, 9);
+    // Also where the ride without the pin goes past Range: at ±5 dB the phrase and the pop add to
+    // −6 dB, held at −5; a pop pinned at −3 dB reads back −3, not −4.
+    const five = { ...m, rangeDb: 5 };
+    const q5 = { ...p, tracks: p.tracks.map((t) => ({ ...t, modules: t.modules.map((x) => (x.id === m.id ? five : x)) })) };
+    const in5 = setEventDepth(q5, strip, five, [phrase, pop], pop, -3);
+    if (!in5.ok) throw new Error(in5.reason);
+    const m5 = findStrip(in5.project, strip)!.strip.modules[0] as RiderModule;
+    expect(pinnedDepth(m5, pop, rideSum(m5, [phrase, pop]), rideCurve(m5, [phrase, pop], 48_000))).toBeCloseTo(-3, 9);
+    // And so for a depth that leaves the ride inside Range.
+    const lift = setEventDepth(q, strip, narrow, [phrase, pop], pop, 3);
+    if (!lift.ok) throw new Error(lift.reason);
+    const ml = findStrip(lift.project, strip)!.strip.modules[0] as RiderModule;
+    expect(pinnedDepth(ml, pop, rideSum(ml, [phrase, pop]), rideCurve(ml, [phrase, pop], 48_000))).toBeCloseTo(3, 9);
+  });
+
   it("a pinned region joins the ride around it with a line, never a step", () => {
     const { p, strip, m } = withRider();
     const d = dismissEvent(p, strip, m, [phrase, pop], pop);
@@ -93,5 +123,8 @@ describe("Smart-rider's ride", () => {
   it("reports how much of the time it rides, the deepest cut and the largest lift", () => {
     const s = rideStats([{ at: samples(0), db: 0 }, { at: samples(100), db: -3 }, { at: samples(200), db: 0 }, { at: samples(1000), db: 0 }], 1000);
     expect(s).toEqual({ share: 0.2, cut: -3, lift: 0 });
+    // A Leveler's ride has a point every millisecond: five minutes of them are read in one go.
+    const long = Array.from({ length: 300_001 }, (_, i) => ({ at: samples(i * 48), db: i === 150_000 ? -7 : i === 200_000 ? 5 : 0 }));
+    expect(rideStats(long, 300_000 * 48)).toMatchObject({ cut: -7, lift: 5 });
   });
 });

@@ -6,6 +6,7 @@
 pub mod binaural;
 pub mod bloom;
 pub mod chain;
+pub mod leveler;
 pub mod loom_comp;
 pub mod loudmatch;
 pub mod master_eq;

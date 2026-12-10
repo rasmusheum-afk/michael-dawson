@@ -279,7 +279,12 @@ function module(v: unknown): Module {
       const x = obj(v, "A pinned region");
       return { from: pos(x.from, "A pinned region's start"), to: pos(x.to, "A pinned region's end"), points: arr(x.points, "A pinned region's points").map(point) };
     };
-    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin) } as const;
+    const lev = (v: unknown) => {
+      const x = obj(v, "The Leveler");
+      return { deviation: num(x.deviation, "Deviation reduced by"), spacingMs: num(x.spacingMs, "Curve point spacing"), tension: num(x.tension, "Handle tension"), lookaheadMs: num(x.lookaheadMs, "Look-ahead"), windowMs: num(x.windowMs, "Loudness window") };
+    };
+    // A Smart-rider from before format 28 has no Leveler settings: it keeps the phrase Leveler.
+    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin), ...(o.leveler !== undefined ? { leveler: lev(o.leveler) } : {}) } as const;
     const why = checkRider(m);
     if (why) throw new Bad(why);
     return m;
@@ -384,7 +389,10 @@ function lane(v: unknown): Lane {
   const aux = target === "send" ? { aux: str(o.aux, "A send lane's aux") } : {};
   const set = o.set === undefined ? {} : { set: int(o.set, "A lane set") };
   if (set.set !== undefined && (set.set < 1 || set.set > 9)) throw new Bad("A lane set is numbered 1 to 9.");
-  return { id: str(o.id, "A lane id"), target, ...aux, passes: arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point)), active: int(o.active, "The active pass"), ...set };
+  const passes = arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point));
+  // The app keeps a pass's points in time order, and playback reads them so.
+  if (passes.some((pass) => pass.some((q, i) => i > 0 && q.at < pass[i - 1]!.at))) throw new Bad("A lane's points go forward in time.");
+  return { id: str(o.id, "A lane id"), target, ...aux, passes, active: int(o.active, "The active pass"), ...set };
 }
 
 function sendComp(v: unknown): SendComp {
@@ -710,7 +718,13 @@ function from26(o: Obj): Obj {
   return { ...o, format: 27 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26 };
+/** Format 28 adds Smart-rider's Leveler after the owner's loudness leveler artifact (owner's notes,
+ *  2026-12-10). A Smart-rider already in a project keeps the phrase Leveler, so it rides as it did. */
+function from27(o: Obj): Obj {
+  return { ...o, format: 28 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

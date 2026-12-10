@@ -85,3 +85,9 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-grid-num:focus-visible { box-shadow: 0 0 0 2px var(--md-blue); }
 select.md-grid-num { height: 18px; }
 select.md-grid-num option { background: var(--md-surface-1); }
+
+/* A refusal changes nothing: its toast shakes a red outline for half a second (pp. 6, 16). The
+   shake moves the toast with `translate`, so its centring transform stays. */
+@keyframes md-refuse { 0%, 100% { translate: 0 0; } 12% { translate: -7px 0; } 28% { translate: 6px 0; } 44% { translate: -5px 0; } 60% { translate: 4px 0; } 76% { translate: -2px 0; } }
+.md-refused { animation: md-refuse 0.5s ease-out; }
+@media (prefers-reduced-motion: reduce) { .md-refused { animation: none; } }

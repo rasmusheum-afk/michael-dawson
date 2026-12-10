@@ -50,6 +50,8 @@ interface Exports {
   md_loom_bins(n: number, rate: number): number;
   md_loom_energy(l: number, r: number, n: number, rate: number, detector: number, e: number, cnt: number): number;
   md_loom_view(l: number, r: number, n: number, rate: number, params: number, e: number, cnt: number, bins: number, auto: number, matchMax: number, out: number, stats: number): number;
+  md_leveler(l: number, r: number, n: number, rate: number, params: number, bins: number, out: number, stats: number): number;
+  md_ride_view(l: number, r: number, ol: number, or: number, n: number, rate: number, window: number, bins: number, out: number, stats: number): number;
   md_chain_set_auto_gain(c: number, i: number, on: number): void;
   md_chain_restart_auto_gain(c: number, i: number): void;
   md_chain_set_auto_gain_value(c: number, i: number, db: number, fixed: number): void;
@@ -582,6 +584,60 @@ export class Engine {
     }
   }
 
+  /** Smart-rider's Leveler over a whole signal (owner's loudness leveler artifact, 2026-12-10). */
+  leveler(input: readonly EngineBuffer[], rate: number, p: LevelerParams): LevelerView {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    const n = x.md_loom_bins(l.length, rate);
+    const pp = x.md_alloc_f64(5);
+    const op = x.md_alloc(7 * n + 1);
+    const sp = x.md_alloc_f64(9);
+    try {
+      new Float64Array(x.memory.buffer, pp, 5).set([p.deviation, p.spacingMs, p.tension, p.lookaheadMs, p.windowMs]);
+      if (x.md_leveler(l.ptr, r ? r.ptr : 0, l.length, rate, pp, n, op, sp) !== 1) throw new RangeError("The Leveler's settings are out of range.");
+      const o = new Float32Array(x.memory.buffer, op, 7 * n + 1);
+      const st = new Float64Array(x.memory.buffer, sp, 9);
+      const part = (at: number, len: number) => o.slice(at, at + len);
+      return {
+        level: part(0, n), levelOut: part(n, n), gain: part(2 * n, n + 1),
+        inLo: part(3 * n + 1, n), inHi: part(4 * n + 1, n), outLo: part(5 * n + 1, n), outHi: part(6 * n + 1, n),
+        mean: st[0]!, deviation: st[1]!, meanOut: st[2]!, deviationOut: st[3]!, ratio: st[4]!, gainMin: st[5]!, gainMax: st[6]!,
+        peakDb: st[7]!,
+        passes: st[8]!,
+      };
+    } finally {
+      x.md_free_f64(pp, 5);
+      x.md_free(op, 7 * n + 1);
+      x.md_free_f64(sp, 9);
+    }
+  }
+
+  /** What a ride does to a channel, for Smart-rider's window: `input` before the ride and
+   *  `ridden` with it (as the mix applies it), measured with a loudness window of `windowMs`. */
+  rideView(input: readonly EngineBuffer[], ridden: readonly EngineBuffer[], rate: number, windowMs: number): RideMeasure {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const ol = ridden[0]!;
+    const or = ridden[1] ?? null;
+    if ([r, ol, or].some((b) => b && b.length !== l.length) || (r === null) !== (or === null)) throw new RangeError("The channel before and after the ride must have the same channels and length.");
+    const n = x.md_loom_bins(l.length, rate);
+    const op = x.md_alloc(Math.max(1, 6 * n));
+    const sp = x.md_alloc_f64(6);
+    try {
+      if (x.md_ride_view(l.ptr, r ? r.ptr : 0, ol.ptr, or ? or.ptr : 0, l.length, rate, windowMs, n, op, sp) !== 1) throw new RangeError("The ride could not be measured.");
+      const o = new Float32Array(x.memory.buffer, op, 6 * n);
+      const st = new Float64Array(x.memory.buffer, sp, 6);
+      const part = (i: number) => o.slice(i * n, (i + 1) * n);
+      return { level: part(0), levelOut: part(1), inLo: part(2), inHi: part(3), outLo: part(4), outHi: part(5), mean: st[0]!, deviation: st[1]!, meanOut: st[2]!, deviationOut: st[3]!, ratio: st[4]!, peakDb: st[5]! };
+    } finally {
+      x.md_free(op, Math.max(1, 6 * n));
+      x.md_free_f64(sp, 6);
+    }
+  }
+
   chainCompNode(c: ChainHandle, slot: number, k: number, count: number, inDb: number, outDb: number): void {
     this.#x.md_chain_set_comp_node(c, slot, k, count, inDb, outDb);
   }
@@ -633,19 +689,35 @@ export class Engine {
 
   /** Apply a fader lane (points of time in samples and dB) to a block starting at `from`. */
   gainLane(l: EngineBuffer, r: EngineBuffer | null, from: number, points: readonly { readonly at: number; readonly db: number }[]): void {
-    if (points.length === 0) return;
+    if (points.length === 0 || l.length === 0) return;
     if (r && r.length !== l.length) throw new RangeError(`Left and right must be the same length, got ${l.length} and ${r.length}.`);
+    // Only the points this block reads: the one before its first sample, through the first at or
+    // after its last (a Leveler's ride has one every millisecond of the song).
+    const firstAtOrAfter = (t: number) => {
+      let a = 0;
+      let b = points.length;
+      while (a < b) {
+        const m = (a + b) >> 1;
+        if (points[m]!.at < t) a = m + 1;
+        else b = m;
+      }
+      return a;
+    };
+    const lo = Math.max(0, firstAtOrAfter(from) - 1);
+    const hi = Math.min(points.length - 1, firstAtOrAfter(from + l.length - 1));
+    const count = hi - lo + 1;
     const x = this.#x;
-    const ptr = x.md_alloc_f64(points.length * 2);
+    const ptr = x.md_alloc_f64(count * 2);
     try {
-      const v = new Float64Array(x.memory.buffer, ptr, points.length * 2);
-      points.forEach((p, i) => {
+      const v = new Float64Array(x.memory.buffer, ptr, count * 2);
+      for (let i = 0; i < count; i++) {
+        const p = points[lo + i]!;
         v[i * 2] = p.at;
         v[i * 2 + 1] = p.db;
-      });
-      x.md_gain_lane(l.ptr, r ? r.ptr : 0, l.length, from, ptr, points.length);
+      }
+      x.md_gain_lane(l.ptr, r ? r.ptr : 0, l.length, from, ptr, count);
     } finally {
-      x.md_free_f64(ptr, points.length * 2);
+      x.md_free_f64(ptr, count * 2);
     }
   }
 
@@ -1522,6 +1594,62 @@ export interface LoomView {
   readonly reductionDb: number;
   readonly peakDb: number;
   readonly gainMax: number;
+}
+
+/** Smart-rider's Leveler settings (owner's loudness leveler artifact, 2026-12-10). */
+export interface LevelerParams {
+  /** Deviation reduced by: the average deviation from the mean ends up at one over this (1.5 to 8). */
+  readonly deviation: number;
+  /** Curve point spacing, whole milliseconds (2 to 60). */
+  readonly spacingMs: number;
+  /** Handle tension (0 to 1.5): 0 flat between points, 1 a classic smooth spline. */
+  readonly tension: number;
+  /** Look-ahead, whole milliseconds (0 to 50). */
+  readonly lookaheadMs: number;
+  /** Loudness window, whole milliseconds (100 to 400). */
+  readonly windowMs: number;
+}
+
+/** What the Leveler made: per millisecond, the loudness before and after, the gain in dB (one
+ *  more value) and the first channel's extremes before and after; and its figures. */
+export interface LevelerView {
+  readonly level: Float32Array;
+  readonly levelOut: Float32Array;
+  readonly gain: Float32Array;
+  readonly inLo: Float32Array;
+  readonly inHi: Float32Array;
+  readonly outLo: Float32Array;
+  readonly outHi: Float32Array;
+  readonly mean: number;
+  readonly deviation: number;
+  readonly meanOut: number;
+  readonly deviationOut: number;
+  /** The deviation after over before (÷3 is a third). */
+  readonly ratio: number;
+  readonly gainMin: number;
+  readonly gainMax: number;
+  /** The output's largest sample, in dBFS (−120 for silence). */
+  readonly peakDb: number;
+  readonly passes: number;
+}
+
+/** What a ride does to a channel (`rideView`): every millisecond the loudness before and after
+ *  and the first channel's extremes before and after; the mean and the average deviation from
+ *  it before and after (over the milliseconds above −70 LUFS before), their ratio, and the
+ *  output's largest sample in dBFS (−120 for silence). */
+export interface RideMeasure {
+  readonly level: Float32Array;
+  readonly levelOut: Float32Array;
+  readonly inLo: Float32Array;
+  readonly inHi: Float32Array;
+  readonly outLo: Float32Array;
+  readonly outHi: Float32Array;
+  readonly mean: number;
+  readonly deviation: number;
+  readonly meanOut: number;
+  readonly deviationOut: number;
+  readonly ratio: number;
+  readonly peakDb: number;
 }
 
 /** Saturation's settings resolved, for its window. */

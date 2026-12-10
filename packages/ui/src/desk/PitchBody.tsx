@@ -900,7 +900,7 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           </div>
         )}
       </div>
-      <p className="md-hint md-pitch-hint">Click the sung pitch to start a curve, click on to add points, double-click to finish. Drag to pan, wheel to zoom (⇧ pitch). Click the strip or press C to place the chord. H shows every key.</p>
+      <p className="md-hint md-pitch-hint">Click the sung pitch to start a curve, click on to add points, double-click to finish. Drag to pan, wheel to zoom (⇧ pitch). Click the strip or press C to place the chord. ? shows every key.</p>
       {p.m.manual.length > 0 && (
         <p className="md-hint" data-testid="pitch-manual">
           {p.m.manual.length} note{p.m.manual.length === 1 ? " was" : "s were"} set by hand in an earlier version; they apply with Chromatic or Chords.{" "}

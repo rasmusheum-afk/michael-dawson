@@ -515,6 +515,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onCopyTile={(id, k, n) => s.copyTileSettings(id, k, n)}
             presets={s.presets}
             riderView={s.riderView}
+            riderLanes={s.riderLanes}
             compView={s.compView}
             {...(s.compAudition ? { compAudition: s.compAudition } : {})}
             onCompAudition={s.onCompAudition}
@@ -713,7 +714,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </div>
         )}
         {toast && (
-          <div key={toast.n} role="presentation" data-testid="toast" className="md-glass" style={{ position: "absolute", zIndex: 40, left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
+          <div key={toast.n} role="presentation" data-testid="toast" data-refusal={toast.refusal || undefined} className={toast.refusal ? "md-glass md-refused" : "md-glass"} style={{ position: "absolute", zIndex: 40, left: "50%", bottom: 40, transform: "translateX(-50%)", padding: "6px 14px", borderRadius: 999, border: `1px solid ${toast.refusal ? "var(--md-red)" : "var(--md-line)"}`, maxWidth: "70%", pointerEvents: "none" }}>{toast.text}</div>
         )}
       </main>
     </div>

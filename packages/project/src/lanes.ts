@@ -79,12 +79,19 @@ function outOfRange(ref: LaneRef, v: number): string | null {
 export function laneDbAt(points: readonly LanePoint[], at: number): number | null {
   if (points.length === 0) return null;
   if (at <= points[0]!.at) return points[0]!.db;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (at <= b.at) return b.at === a.at ? b.db : a.db + ((b.db - a.db) * (at - a.at)) / (b.at - a.at);
+  // The first point at or after `at`, found by halving: a Smart-rider ride with the Leveler has a
+  // point every millisecond of the song.
+  let lo = 1;
+  let hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (at <= points[mid]!.at) hi = mid;
+    else lo = mid + 1;
   }
-  return points[points.length - 1]!.db;
+  if (lo === points.length) return points[points.length - 1]!.db;
+  const a = points[lo - 1]!;
+  const b = points[lo]!;
+  return b.at === a.at ? b.db : a.db + ((b.db - a.db) * (at - a.at)) / (b.at - a.at);
 }
 
 function replaceStripTrack(p: Project, next: Track): Project {

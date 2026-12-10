@@ -7,7 +7,7 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type LoomView, type RenderState } from "@md/graph";
+import { auxNode, sendNode, type LevelerView, type LoomView, type RenderState, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
@@ -138,11 +138,28 @@ export interface RiderView {
   readonly state: RenderState;
   readonly events: readonly RideEvent[] | null;
   readonly curve: readonly LanePoint[];
+  /** The Leveler's curve and what its window shows (the loudness leveler artifact's lanes and
+   *  figures), for a Smart-rider with the artifact's Leveler. */
+  readonly level: LevelerView | null;
   readonly stats: { readonly share: number; readonly cut: number; readonly lift: number };
   readonly length: number;
   readonly rate: number;
   /** The module Smart-rider reads after (p. 67, "Reads: after …"). */
   readonly reads: string;
+}
+
+/** What Smart-rider's window draws (the loudness leveler artifact's lanes and figures for the
+ *  whole ride as the mix plays it). */
+export interface RiderLanesView {
+  /** "ready": drawn for the ride as it is; "measuring": a newer one is being made (the last
+   *  stays on screen); "empty": nothing to draw yet, `message` says why. */
+  readonly state: "ready" | "measuring" | "empty";
+  readonly message: string | null;
+  readonly view: RideLanes | null;
+  /** Where the project starts, in samples: the lanes hold the song from its first sample and
+   *  show it from here. */
+  readonly from: number;
+  readonly rate: number;
 }
 
 /** What PAN+'s window shows (pp. 71–72): the global format, the state of this channel's binaural
@@ -265,6 +282,7 @@ export interface DeskProps {
   /** Saturation's oscilloscope: the strip at the playhead into and out of the module. */
   satScope?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null;
   riderView?(stripId: string): RiderView | null;
+  riderLanes?(stripId: string): RiderLanesView;
   /** The LUFS compressor's lanes and figures for the settings shown. */
   compView?(stripId: string, m: CompLoomModule): CompView;
   /** Which compressor is heard bypassed from its window, if any. View state. */
