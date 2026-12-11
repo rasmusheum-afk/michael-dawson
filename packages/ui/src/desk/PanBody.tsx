@@ -8,7 +8,7 @@
 // ear-difference preview with head shadow, and the window says so.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  beatAt, beatTime, DEFAULT_DIST, formatOf, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked, PAN,
+  beatAt, beatTime, DEFAULT_DIST, formatOf, linkMode, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked, PAN,
   type OutFormat, type Place, type PlacePoint,
 } from "@md/project";
 import { Slider } from "./Slider.tsx";
@@ -44,6 +44,9 @@ export function PanPlusBody(p: WinProps) {
   const t = p.track;
   const format = formatOf(p.project);
   const pos = positionOf(t);
+  // A PAN+ channel's angle follows its pan under Link (the artifact's); an older one's under its
+  // own link.
+  const linked = t.panPlus ? linkMode(p.project, t, "pos") !== 0 : pos.linked;
   const view = p.panView?.(t.id) ?? null;
   const tab = (f: OutFormat) => {
     if (f !== format) p.onEdit(`Format · ${FORMATS.find((x) => x.key === f)!.name}`, (q) => setFormat(q, f));
@@ -73,12 +76,12 @@ export function PanPlusBody(p: WinProps) {
         <p className="md-note">{f.what}</p>
       </div>
       <div className="md-row">
-        <button className="md-wb" role="switch" aria-checked={pos.linked} aria-label="Link the binaural angle to the pan" title="Link: the pan and the binaural angle move together" onClick={() => p.onEdit(`${pos.linked ? "Unlink" : "Link"} · Pan+ · ${t.name}`, (q) => setPlaceLinked(q, t.id, !pos.linked))}>
-          Link {pos.linked ? "on" : "off"}
+        <button className="md-wb" role="switch" aria-checked={linked} aria-label="Link the binaural angle to the pan" title="Link: the pan and the binaural angle move together" onClick={() => p.onEdit(`${linked ? "Unlink" : "Link"} · Pan+ · ${t.name}`, (q) => setPlaceLinked(q, t.id, !linked))}>
+          Link {linked ? "on" : "off"}
         </button>
         <button className="md-wb" aria-label={`Reset Pan+ on ${t.name}`} title="Reset: linked, level, at the default distance, no recorded pass playing" onClick={() => p.onEdit(`Reset · Pan+ · ${t.name}`, (q) => resetPosition(q, t.id))}>Reset</button>
       </div>
-      <p className="md-note" data-testid="pan-link-line">{pos.linked ? "Pan and the binaural angle move together." : "The binaural angle is set on its own; the pan sets Mono and Stereo."}</p>
+      <p className="md-note" data-testid="pan-link-line">{linked ? "Pan and the binaural angle move together." : "The binaural angle is set on its own; the pan sets Mono and Stereo."}</p>
       {format === "mono" && <p className="md-note" data-testid="pan-mono">In Mono every channel is folded to the centre, so pan does not apply. The pan and the binaural place are kept for the other formats.</p>}
       {format === "stereo" && <StereoPan {...p} />}
       {format === "binaural" && <Binaural {...p} view={view} />}

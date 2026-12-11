@@ -21,6 +21,7 @@ export * from "./presets.ts";
 export * from "./rider.ts";
 export * from "./bloom.ts";
 export * from "./panplus.ts";
+export * from "./panlink.ts";
 export * from "./sendcomp.ts";
 export * from "./clipboard.ts";
 export * from "./normalize.ts";

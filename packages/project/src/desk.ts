@@ -2,6 +2,7 @@
 // function from a project to an Edit, so every change is one named undo step and a refusal says
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
+import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
@@ -258,11 +259,21 @@ export function setFaderDb(p: Project, trackId: string, db: number): Edit {
   return withTrack(p, trackId, (t) => (t.gain === gain ? t : { ...t, gain }));
 }
 
-export function setPan(p: Project, trackId: string, pan: number): Edit {
+/** Set a strip's pan. On a channel with PAN+ (format 30) the pan is its position: a stereo
+ *  channel's balance, and Link moves the dials tied to it (its fold and its binaural angle). */
+export function setPan(p: Project, trackId: string, pan: number, alone = false): Edit {
   const bad = finite("The pan", pan);
   if (bad) return refuse(bad);
   if (pan < -1 || pan > 1) return refuse("Pan goes from full left (−100) to full right (+100).");
-  return withTrack(p, trackId, (t) => (t.pan === pan ? t : { ...t, pan }));
+  return withTrack(p, trackId, (t) => {
+    if (t.pan === pan) return t;
+    if (!t.panPlus) return { ...t, pan };
+    const stereo = isStereoChannel(p, t);
+    return movePosition(p, t, "pan", (s) => {
+      if (stereo) s.settings = { ...s.settings, ...balGains(pan) };
+      else s.pan = pan;
+    }, alone);
+  });
 }
 
 export function setUtility(p: Project, trackId: string, patch: { db?: number; bypass?: boolean }): Edit {

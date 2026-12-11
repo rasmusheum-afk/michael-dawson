@@ -6,7 +6,7 @@ import { monoWav } from "./support/wav.ts";
 // puck places the channel, and Motion records a pass while playing.
 
 type Pos = { linked: boolean; place: { az: number; el: number; dist: number }; passes: unknown[][]; active: number };
-type W = { mdSession: { project: { outFormat?: string; tracks: { position?: Pos }[] }; history: { undoLabel: string | null } } };
+type W = { mdSession: { project: { outFormat?: string; tracks: { position?: Pos; pan: number }[] }; history: { undoLabel: string | null } } };
 
 function tone(): Buffer {
   const rate = 48_000;
@@ -17,7 +17,7 @@ function tone(): Buffer {
 
 const session = (page: import("@playwright/test").Page) => page.evaluate(() => {
   const s = (window as unknown as W).mdSession;
-  return { format: s.project.outFormat ?? "stereo", pos: s.project.tracks[0]!.position ?? null, undo: s.history.undoLabel };
+  return { format: s.project.outFormat ?? "stereo", pos: s.project.tracks[0]!.position ?? null, pan: s.project.tracks[0]!.pan, undo: s.history.undoLabel };
 });
 
 test("PAN+ switches the format, renders binaural with a named stand-in, places the puck and records Motion", async ({ page }) => {
@@ -42,7 +42,8 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
   await expect(win.getByTestId("pan-state")).toHaveAttribute("data-state", "solid", { timeout: 20_000 });
   await expect(page.getByTestId("status")).toContainText("Binaural render ready");
 
-  // Dragging the puck to the right places the channel there and unlinks it from the pan.
+  // Dragging the puck to the right places the channel there; under Link (the owner's PAN+
+  // artifact) the pan follows, hard right past the ±60° range.
   const scene = win.getByTestId("pan-scene");
   const b = (await scene.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 40);
@@ -51,9 +52,9 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
   await page.mouse.up();
   let s = await session(page);
   expect(s.undo).toBe("Place · Pan+ · Vox");
-  expect(s.pos!.linked).toBe(false);
   expect(Math.abs(s.pos!.place.az - 90)).toBeLessThanOrEqual(1);
-  await expect(win.getByTestId("pan-link-line")).toHaveText("The binaural angle is set on its own; the pan sets Mono and Stereo.");
+  expect(s.pan).toBe(1);
+  await expect(win.getByTestId("pan-link-line")).toHaveText("Pan and the binaural angle move together.");
   await expect(win.getByTestId("pan-state")).toHaveAttribute("data-state", "solid", { timeout: 20_000 });
 
   // The keyboard turns the angle, one step per press.
@@ -91,4 +92,31 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
   await page.keyboard.press("Space");
   await page.keyboard.press("ControlOrMeta+z");
   expect((await session(page)).pos!.passes).toHaveLength(0);
+});
+
+// PAN+ after the owner's PAN+ artifact: Match loudness turns the Mono bounce to Stereo's loudness,
+// measured over the song in the background, and a format round trip finds the measure again.
+test("PAN+ matches Mono to Stereo's loudness and keeps the measure through a format round trip", async ({ page }) => {
+  type G = { mdSession: { formatGains: { format: string; matchDb: number; stereoLufs: number; formatLufs: number } } };
+  const gains = () => page.evaluate(() => {
+    const g = (window as unknown as G).mdSession.formatGains;
+    return { format: g.format, matchDb: g.matchDb, stereo: g.stereoLufs, own: g.formatLufs };
+  });
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Vox.wav", mimeType: "audio/wav", buffer: tone() }]);
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Pan\+/ }).first().click();
+  const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
+  await win.getByRole("tab", { name: "Mono" }).click();
+  // A mono channel in the middle is 3 dB a side in Stereo and whole in Mono: Mono comes down 3 dB.
+  await expect.poll(async () => (await gains()).format, { timeout: 20_000 }).toBe("mono");
+  const mono = await gains();
+  expect(Math.abs(mono.matchDb - (mono.stereo - mono.own))).toBeLessThan(1e-9);
+  expect(Math.abs(mono.matchDb + 3.0103)).toBeLessThan(0.05);
+  // Stereo needs no measure; back in Mono the same measure plays at once.
+  await win.getByRole("tab", { name: "Stereo" }).click();
+  expect((await gains()).matchDb).toBe(0);
+  await win.getByRole("tab", { name: "Mono" }).click();
+  expect(await gains()).toEqual(mono);
 });

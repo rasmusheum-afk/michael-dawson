@@ -14,6 +14,7 @@ pub mod loudness;
 pub mod mix;
 pub mod mxf;
 pub mod onsets;
+pub mod panner;
 pub mod pcm;
 pub mod punch;
 pub mod signal;

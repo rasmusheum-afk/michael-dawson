@@ -9,6 +9,7 @@ import { clipFxKey } from "./clipfx.ts";
 import { rideKey } from "./ride.ts";
 import { binauralKey } from "./binaural.ts";
 import { sendCompKey } from "./sendcomp.ts";
+import { stereoPanKey } from "./panner.ts";
 
 export const chNode = (id: string) => `ch:${id}`;
 export const auxCfgNode = (id: string) => `auxcfg:${id}`;
@@ -28,7 +29,7 @@ function channelRecipe(p: Project, t: Track): unknown {
   // Each clip's and take's effects, a set's included, so a set edit marks what the channel feeds.
   const fx = [...t.clips, ...t.takes].map((c) => effectsOf(p, c));
   // The pan and its lane reach the sends (tapped after the pan); the fader's lane does not.
-  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: lanePoints(t, PAN), mute: t.mute };
+  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: lanePoints(t, PAN), panner: stereoPanKey(p, t), mute: t.mute };
 }
 
 export class ProjectGraph {

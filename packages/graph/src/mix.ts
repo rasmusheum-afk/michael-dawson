@@ -2,9 +2,11 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, lanePoints, PAN, PAIR_SPREAD, turnPath, formatOf, type Samples, type SendSolution, pathOf, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains, type Rendering } from "./chains.ts";
-import type { BinauralAudio } from "./binaural.ts";
+import { binauralParams, binauralPath, type BinauralAudio } from "./binaural.ts";
+import type { FormatGains } from "./formatgains.ts";
+import { addPanned } from "./panner.ts";
 
 /** A source's audio, loaded into the engine's memory: one buffer per channel (1 or 2). */
 export interface SourceAudio {
@@ -154,6 +156,9 @@ export interface MixOptions {
   readonly master?: { readonly l: Float32Array; readonly r: Float32Array };
   /** Stop before the master: no master render and no master fader (what the master chain reads). */
   readonly premaster?: boolean;
+  /** Filled with what each Keep-level channel's fold keeps and loses over this block (PAN+), by
+   *  channel id, added to what is there: summed over the song, they give Keep level's lift. */
+  readonly foldEnergy?: Map<string, [number, number]>;
 }
 
 /** The click's beats that sound in [from, from + length): every beat line, the bar accented. A
@@ -207,11 +212,34 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
   for (const g of groups) groupBufs.set(g.id, [engine.alloc(length), engine.alloc(length)]);
   const busOf = (t: Track): [EngineBuffer, EngineBuffer] => (t.out !== undefined ? groupBufs.get(t.out) : undefined) ?? [mixL, mixR];
   const format = formatOf(project);
-  // A pan lane, when one plays, takes the pan's place, sample by sample (pp. 78–79).
-  const add = (ml: EngineBuffer, mr: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, strip: Track, stereo: boolean) => {
-    const pan = lanePoints(strip, PAN);
-    if (pan.length) engine.addChannelPanLane(ml, mr, l, r, gain, from, pan, stereo);
-    else engine.addChannel(ml, mr, l, r, gain, strip.pan, stereo);
+  // PAN+ after the owner's artifact: its gains measured over the song (Keep level, Match
+  // loudness), fading in over 20 ms when a new measure arrives while playing, and its settings
+  // for the mix.
+  const fade = engine.switchLength(project.rate);
+  const fsw = chains.formatsNow(from, length, fade);
+  const fg = fsw.cur;
+  const mixSet = panPlusMixOf(project);
+  const keepOf = (g: FormatGains, strip: Track) => (strip.panPlus?.keep ? (g.keep.get(strip.id) ?? 1) : 1);
+  // Each strip through its panner (a PAN+ channel through the artifact's: in Mono its fold,
+  // otherwise its Stereo panner); a pan lane, when one plays, takes the pan's place.
+  const add = (ml: EngineBuffer, mr: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, strip: Track, stereo: boolean, bounce: "mono" | "stereo" = format === "mono" ? "mono" : "stereo") => {
+    const k1 = keepOf(fg, strip);
+    const k0 = fsw.prev ? keepOf(fsw.prev, strip) : k1;
+    if (bounce === "mono" && stereo && k0 !== k1) {
+      // A new Keep level fades in, as a binaural switch does.
+      const bufs = [engine.alloc(length), engine.alloc(length), engine.alloc(length), engine.alloc(length)] as const;
+      try {
+        addPanned(engine, project, strip, bufs[0], bufs[1], l, r, gain, stereo, from, bounce, k0);
+        addPanned(engine, project, strip, bufs[2], bufs[3], l, r, gain, stereo, from, bounce, k1);
+        engine.switchFade(bufs[0], bufs[2], from, fsw.at, project.rate);
+        engine.switchFade(bufs[1], bufs[3], from, fsw.at, project.rate);
+        engine.addChannel(ml, mr, bufs[0], bufs[1], 1, 0, true);
+      } finally {
+        for (const b of bufs) engine.free(b);
+      }
+      return;
+    }
+    addPanned(engine, project, strip, ml, mr, l, r, gain, stereo, from, bounce, k1);
   };
   try {
     const heard = new Set(audible(project).map((t) => t.id));
@@ -226,6 +254,14 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         if (!feeds.has(track.id)) continue;
         // Unheard here means only its muted group silences it: it goes into the group, unmetered.
         const metered = heard.has(track.id) ? options.peaks : undefined;
+        // How the channel is panned: as its audio is (a reverb on a mono clip makes it stereo).
+        const ps = t.stereo;
+        // Keep level's measure reads the fold of what leaves the chain, before the fader.
+        if (options.foldEnergy && track.panPlus?.keep && ps) {
+          const [et, ea] = engine.foldEnergy(t.l, t.r, track.panPlus.fold);
+          const was = options.foldEnergy.get(track.id) ?? [0, 0];
+          options.foldEnergy.set(track.id, [was[0] + et, was[1] + ea]);
+        }
         // A fader lane, when one plays, takes the fader's place (pp. 78–79).
         const lane = activePoints(track);
         const gain = lane.length ? 1 : track.gain;
@@ -241,8 +277,8 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
             engine.write(rl, engine.read(t.l));
             if (t.stereo) engine.write(rr, engine.read(t.r));
             engine.gainLane(rl, t.stereo ? rr : null, from, ride);
-            add(busL, busR, t.l, t.r, gain, track, t.stereo);
-            add(busL, busR, rl, rr, -gain, track, t.stereo);
+            add(busL, busR, t.l, t.r, gain, track, ps);
+            add(busL, busR, rl, rr, -gain, track, ps);
           } finally {
             engine.free(rl);
             if (t.stereo) engine.free(rr);
@@ -252,6 +288,13 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         if (format === "binaural") {
           const b = options.binaural?.get(track.id);
           const now = b && b.l.length > 0 ? b : null;
+          // PAN+'s Binaural amount: a mono channel's pan in the head against its render, a stereo
+          // channel's blend of its fold, its stereo and its render, at one power. An older channel
+          // is its render alone.
+          const w = track.panPlus ? engine.binauralWeights(ps, track.panPlus.t, track.panPlus.blend) : { fold: 0, stereo: 0, render: 1 };
+          // The ride joins the fader once, for the stand-in and the parts in the head alike; the
+          // render has its own copy below.
+          if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
           // One rendering of this channel for the block, after its fader, into (ol, or): its render
           // with the fader, its lane and the ride applied as gains, or the stand-in.
           const play = (r: Rendering | null, ol: EngineBuffer, or: EngineBuffer) => {
@@ -269,7 +312,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
                 // The bounce is rendered without the compensation layer; its offset is applied here.
                 const offset = comp?.get(track.id)?.offsetDb ?? 0;
                 if (offset !== 0) engine.gainLane(bl, br, from, [{ at: 0 as Samples, db: offset }]);
-                engine.addChannel(ol, or, bl, br, gain, 0, true);
+                engine.addChannel(ol, or, bl, br, gain * w.render, 0, true);
               } finally {
                 engine.free(bl);
                 engine.free(br);
@@ -278,17 +321,17 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
             }
             // The stand-in: the time and level differences between the ears with head shadow
             // (design chat p. 80), following the path sample by sample; a stereo channel as two
-            // virtual speakers, as its render places it.
-            if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
-            const path = pathOf(track);
+            // virtual speakers, its spread apart, as its render places it.
+            const path = binauralPath(engine, project, track);
             if (t.stereo) {
-              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain, from, turnPath(path, -PAIR_SPREAD / 2));
-              engine.standinAdd(chains.standin(track.id, from, length, 1), ol, or, t.r, gain, from, turnPath(path, PAIR_SPREAD / 2));
+              const spread = binauralParams(project, track).spread;
+              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain * w.render, from, turnPath(path, -spread / 2));
+              engine.standinAdd(chains.standin(track.id, from, length, 1), ol, or, t.r, gain * w.render, from, turnPath(path, spread / 2));
             } else {
-              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain, from, path);
+              engine.standinAdd(chains.standin(track.id, from, length), ol, or, t.l, gain * w.render, from, path);
             }
           };
-          if (now === null) options.standins?.add(track.id);
+          if (now === null && w.render > 0) options.standins?.add(track.id);
           // A switch (the stand-in to the render, or one render to the next) fades over 20 ms
           // (owner's notes, 2026-12-10: "glitchy").
           const sw = chains.binauralSwitch(track.id, from, length, now, engine.switchLength(project.rate));
@@ -297,13 +340,21 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           const xl = sw ? engine.alloc(length) : null;
           const xr = sw ? engine.alloc(length) : null;
           try {
-            play(now, ol, or);
             let [hl, hr] = [ol, or];
-            if (sw && xl && xr) {
-              play(sw.prev, xl, xr);
-              engine.switchFade(xl, ol, from, sw.at, project.rate);
-              engine.switchFade(xr, or, from, sw.at, project.rate);
-              [hl, hr] = [xl, xr];
+            if (w.render > 0) {
+              play(now, ol, or);
+              if (sw && xl && xr) {
+                play(sw.prev, xl, xr);
+                engine.switchFade(xl, ol, from, sw.at, project.rate);
+                engine.switchFade(xr, or, from, sw.at, project.rate);
+                [hl, hr] = [xl, xr];
+              }
+            }
+            // What stays in the head: a channel's Stereo panner and a stereo channel's fold,
+            // which reaches both ears.
+            if (track.panPlus) {
+              if (w.stereo > 0) add(hl, hr, t.l, t.r, gain * w.stereo, track, ps, "stereo");
+              if (w.fold > 0 && ps) add(hl, hr, t.l, t.r, gain * w.fold, track, true, "mono");
             }
             engine.addChannel(busL, busR, hl, hr, 1, 0, true);
             if (metered) metered.set(track.id, [peakOf(engine, hl, 1), peakOf(engine, hr, 1)]);
@@ -316,7 +367,7 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
           continue;
         }
         if (ride?.length) engine.gainLane(t.l, t.stereo ? t.r : null, from, ride);
-        add(busL, busR, t.l, t.r, gain, track, t.stereo);
+        add(busL, busR, t.l, t.r, gain, track, ps);
         if (metered) {
           const pl = peakOf(engine, t.l, gain);
           metered.set(track.id, [pl, t.stereo ? peakOf(engine, t.r, gain) : pl]);
@@ -361,9 +412,20 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
         engine.free(r);
       }
     }
+    // PAN+'s width on the Stereo bounce: its side scaled (the artifact's stereo bus).
+    if (format === "stereo" && mixSet.width !== 1) engine.width(mixL, mixR, mixSet.width);
     // The Mono format: both sides become their mean, before the master, so each bounce is
-    // mastered on its own (p. 76).
+    // mastered on its own (p. 76). A PAN+ channel is already the same on both.
     if (format === "mono") engine.monoFold(mixL, mixR);
+    // Match loudness: Mono and Binaural as loud as Stereo, by the gain measured over the song; a
+    // new measure glides in over 20 ms.
+    const matchOf = (g: FormatGains) => (format !== "stereo" && mixSet.match && g.format === format ? g.matchDb : 0);
+    const m1 = matchOf(fg);
+    const m0 = fsw.prev ? matchOf(fsw.prev) : m1;
+    if (options.rideRemoved === undefined) {
+      if (m0 !== m1) engine.gainLane(mixL, mixR, from, [{ at: fsw.at as Samples, db: m0 }, { at: (fsw.at + fade) as Samples, db: m1 }]);
+      else if (m1 !== 0) engine.gainLane(mixL, mixR, from, [{ at: 0 as Samples, db: m1 }]);
+    }
     if (!options.premaster && options.rideRemoved === undefined) {
       const m = options.master;
       if (m) {

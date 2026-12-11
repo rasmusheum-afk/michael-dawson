@@ -7,7 +7,7 @@
 // applied to the render at playback and never re-render it. Until a channel's render is ready it
 // plays a stand-in (time and level differences with head shadow), and the status line says so.
 import { BINAURAL_DEFAULTS, type BinauralParams, type Engine } from "@md/engine-wasm";
-import { formatOf, pathOf, placeAt, projectLength, resolveTrack, type PlacePoint, type Project, type Track } from "@md/project";
+import { formatOf, lanePoints, linkMode, PAN, panPlusMixOf, pathOf, placeAt, placeOf, positionOf, projectLength, resolveTrack, samples, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderChannel, freeTrack, type SourceAudio } from "./mix.ts";
@@ -25,15 +25,36 @@ export function binauralKey(p: Project, t: Track, engineVersion: number): string
   const pieces = resolveTrack(t, p.rate).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
   const fx = [...t.clips, ...t.takes].map((c) => clipFxKey(p, t, c, engineVersion));
   const live = t.modules.filter((m) => m.kind !== "rider").map(({ id: _id, ...rest }) => rest);
-  return JSON.stringify({ v: engineVersion, rate: p.rate, length: projectLength(p), pieces, fx, utility: t.utility, live, path: pathOf(t), ears: binauralParams(p, t) });
+  return JSON.stringify({ v: engineVersion, rate: p.rate, length: projectLength(p), pieces, fx, utility: t.utility, live, path: pathOf(t, p), ears: binauralParams(p, t) });
 }
 
-/** A channel's binaural settings: the owner's artifact's defaults. Every channel's room tail has
- *  the project's one seed (the artifact's 11), where the artifact seeds its channel i with 11 + i:
- *  one room for the whole mix, as one reverb is, so two channels that cancel in Stereo cancel in
- *  Binaural too, and moving a channel in the list never changes its sound. */
-export function binauralParams(_p: Project, _t: Track): BinauralParams {
-  return { ...BINAURAL_DEFAULTS };
+/** A channel's binaural settings: its PAN+ settings (an older channel has the owner's artifact's
+ *  defaults). Every channel's room tail has the project's one seed (the artifact's 11), where the
+ *  artifact seeds its channel i with 11 + i: one room for the whole mix, as one reverb is, so two
+ *  channels that cancel in Stereo cancel in Binaural too, and moving a channel in the list never
+ *  changes its sound. */
+export function binauralParams(_p: Project, t: Track): BinauralParams {
+  const pp = t.panPlus;
+  if (!pp) return { ...BINAURAL_DEFAULTS };
+  return { itd: pp.itd, ild: pp.ild, head: pp.head, pinna: pp.pinna, fb: pp.fb, colour: pp.colour, room: pp.room, roomSize: pp.roomSize, anchor: pp.anchor, cues: pp.cues, sphere: pp.sphere, spread: pp.spread, seed: BINAURAL_DEFAULTS.seed };
+}
+
+/** The path a channel's binaural render and stand-in follow: `pathOf`, except that a PAN+
+ *  channel's pan lane is mapped to its angle by the engine's maths (Link, linked or offset, within
+ *  the pan range), so the render is the same on every machine. */
+export function binauralPath(engine: Engine, p: Project, t: Track): readonly PlacePoint[] {
+  if (!t.panPlus) return pathOf(t);
+  const pos = positionOf(t);
+  const pass = pos.active >= 0 ? pos.passes[pos.active] : undefined;
+  if (pass && pass.length) return pass;
+  const rest = placeOf(t);
+  const mode = linkMode(p, t, "pos");
+  const lane = lanePoints(t, PAN);
+  if (mode !== 0 && lane.length) {
+    const range = panPlusMixOf(p).range;
+    return lane.map((q) => ({ ...rest, az: engine.panPlusAz(q.db, mode, range, rest.az, t.pan), at: q.at }));
+  }
+  return [{ ...rest, at: samples(0) }];
 }
 
 /** A channel's binaural render over the whole song and on past it by the room's tail: its chain's
@@ -51,7 +72,7 @@ export function renderBinaural(engine: Engine, p: Project, t: Track, sources: Re
   const ol = engine.alloc(n);
   const or = engine.alloc(n);
   try {
-    engine.binauralRender(tr.stereo ? [tr.l, tr.r] : [tr.l], p.rate, q, pathOf(t), ol, or);
+    engine.binauralRender(tr.stereo ? [tr.l, tr.r] : [tr.l], p.rate, q, binauralPath(engine, p, t), ol, or);
     return { l: engine.read(ol), r: engine.read(or) };
   } finally {
     freeTrack(engine, tr);

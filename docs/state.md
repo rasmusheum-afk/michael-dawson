@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound after its artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound and its mix per format after its artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -220,10 +220,23 @@ Read at the start of every session; update at the end. Keep it short.
   render that cannot run says why. Cargo 37 + 2 + 151, unit 559 and the null-test and PAN+ browser tests pass. Reviewed twice by
   dsp-reviewer; their fixes are in, the rest is in gaps.md ("PAN+ after the PAN+ artifact, the
   sound"). The mix per format and the window are next.
+- Owner's revision list of 2026-12-10 (part two): PAN+'s mix per format after the same artifact,
+  step two of three. Each PAN+ channel goes through the artifact's panner: the 3, 4.5 and 6 dB
+  laws, a stereo channel's Mid/Side and balance, its fold in Mono with Keep level, the Binaural
+  amount and three-corner blend, the Stereo bounce's width, and Match loudness (Mono and
+  Binaural as loud as Stereo, measured over the song in the background, before the master,
+  gliding in and kept through a format round trip). Link moves pan and angle together within
+  the pan range, linked or offset, ⌘ alone; a stereo channel's pan is its balance. The mix
+  matches the artifact's own bus code to −120 dB, run beside it in a test; the sends and send
+  compensation hear the same panner. Stored in the project (format 30 with its migration);
+  older channels sound exactly as before (proved sample by sample, and checked once against the
+  last commit). Cargo 47 + 2 + 151, unit 573 and the null-test and PAN+ browser tests
+  pass. Reviewed by dsp-reviewer; its fixes are in, the rest is in gaps.md ("PAN+ after the
+  PAN+ artifact, the mix per format"). The window is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: PAN+'s mix per format and its window after the
-  artifact (steps two and three), then every other FX against its artifact, in processing and
+- The rest of the owner's list of 2026-12-10: PAN+'s window after the artifact (step three),
+  then every other FX against its artifact, in processing and
   interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
@@ -265,7 +278,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural

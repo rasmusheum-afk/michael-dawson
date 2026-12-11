@@ -1557,6 +1557,112 @@ pub unsafe extern "C" fn md_mono_fold(l: *mut f32, r: *mut f32, n: usize) {
     }
 }
 
+// ---- PAN+'s panner after the owner's PAN+ artifact (docs/spec/modules/pan-plus.md). ----
+
+use dsp_core::panner;
+
+/// Add one channel into a bounce through PAN+'s panner: in Stereo the artifact's pan laws for a
+/// mono channel, mid/side and the side gains for a stereo one; in Mono (`mono_bounce`) a mono
+/// channel's level and a stereo channel's fold with Keep level. `settings` holds pan, law, mid/side,
+/// left gain (dB), right gain (dB), fold and Keep level's lift; `pts` holds `count` (time,
+/// position) pairs of a pan lane, or none; `lane_fold` ties the fold to the lane (NaN: it stays).
+///
+/// # Safety
+/// The four buffers must hold `n` f32 each (`l` and `r` may be one buffer; the mix's sides must be
+/// two others), `settings` 7 f64 and `pts` `count` × 2 f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_panner_add(mix_l: *mut f32, mix_r: *mut f32, l: *const f32, r: *const f32, n: usize, gain: f64, stereo: u32, mono_bounce: u32, settings: *const f64, from: f64, pts: *const f64, count: usize, lane_fold: f64) {
+    if n == 0 || mix_l.is_null() || mix_r.is_null() || l.is_null() || r.is_null() || settings.is_null() {
+        return;
+    }
+    // The bounce's two sides are apart, and neither is a channel side it reads (those two may be one).
+    let outs = [(mix_l as *const f32, n), (mix_r as *const f32, n)];
+    if overlaps(outs[0], outs[1]) || outs.iter().any(|&o| overlaps(o, (l, n)) || overlaps(o, (r, n))) {
+        return;
+    }
+    let s = std::slice::from_raw_parts(settings, 7);
+    let p = panner::Panner { pan: s[0], law: s[1], ms: s[2], gl_db: s[3], gr_db: s[4], fold: s[5], keep: s[6] };
+    let pts: &[f64] = if count == 0 || pts.is_null() {
+        &[]
+    } else {
+        let Some(len) = count.checked_mul(2) else { return };
+        std::slice::from_raw_parts(pts, len)
+    };
+    let bounce = if mono_bounce != 0 { panner::Bounce::Mono } else { panner::Bounce::Stereo };
+    panner::add(
+        std::slice::from_raw_parts_mut(mix_l, n),
+        std::slice::from_raw_parts_mut(mix_r, n),
+        std::slice::from_raw_parts(l, n),
+        std::slice::from_raw_parts(r, n),
+        gain,
+        stereo != 0,
+        bounce,
+        &p,
+        from,
+        pts,
+        lane_fold,
+    );
+}
+
+/// The Stereo bounce's width in place: its side scaled by `w`.
+///
+/// # Safety
+/// `l` and `r` must be two buffers of `n` f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_width(l: *mut f32, r: *mut f32, n: usize, w: f64) {
+    if n == 0 || l.is_null() || r.is_null() || l == r {
+        return;
+    }
+    panner::width(std::slice::from_raw_parts_mut(l, n), std::slice::from_raw_parts_mut(r, n), w);
+}
+
+/// What a stereo channel's fold keeps and loses over a stretch: writes the sides' weighed energy
+/// and the fold's energy to `out[0]` and `out[1]`, to be summed over the song.
+///
+/// # Safety
+/// `l` and `r` must hold `n` f32 each and `out` 2 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_fold_energy(l: *const f32, r: *const f32, n: usize, fold: f64, out: *mut f64) {
+    if out.is_null() {
+        return;
+    }
+    let out = std::slice::from_raw_parts_mut(out, 2);
+    let (e_t, e_a) = if n == 0 || l.is_null() || r.is_null() { (0.0, 0.0) } else { panner::fold_energy(std::slice::from_raw_parts(l, n), std::slice::from_raw_parts(r, n), fold) };
+    out[0] = e_t;
+    out[1] = e_a;
+}
+
+/// Keep level's lift from a song's fold energies: 1 to 2.
+#[no_mangle]
+pub extern "C" fn md_keep_gain(e_t: f64, e_a: f64) -> f64 {
+    panner::keep_gain(e_t, e_a)
+}
+
+/// The binaural angle a pan lane's value gives under Link: `mode` 1 linked, 2 offset from where
+/// the channel rests (`rest_az`, `rest_pan`); `range` the pan range in degrees.
+#[no_mangle]
+pub extern "C" fn md_panplus_az(p: f64, mode: u32, range: f64, rest_az: f64, rest_pan: f64) -> f64 {
+    panner::lane_az(p, mode, range, rest_az, rest_pan)
+}
+
+/// The Binaural format's weights for a channel: writes the fold's, the stereo's and the render's
+/// to `out[0..3]` (a mono channel from its Binaural amount `t`, a stereo one from its blend).
+///
+/// # Safety
+/// `out` must hold 3 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_bin_weights(stereo: u32, t: f64, m: f64, s: f64, b: f64, out: *mut f64) {
+    if out.is_null() {
+        return;
+    }
+    let (wm, wp, wb) = panner::bin_weights(stereo != 0, t, m, s, b);
+    let out = std::slice::from_raw_parts_mut(out, 3);
+    out[0] = wm;
+    out[1] = wp;
+    out[2] = wb;
+}
+
 // ---- Send compensation (draft pp. 69–71). ----
 
 /// Solve a channel's send compensation from its dry contribution and its sends' return. Writes

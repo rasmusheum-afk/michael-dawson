@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -34,6 +34,8 @@ export type MixRequest =
   | { readonly type: "sendcomp"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Measure every auto-gained module's one gain over the whole song (owner's notes, 2026-12-10). */
   | { readonly type: "autogain"; readonly id: number; readonly key: string; readonly project: Project }
+  /** Measure PAN+'s Keep level and Match loudness for the format over the whole song. */
+  | { readonly type: "formats"; readonly id: number; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
@@ -65,6 +67,7 @@ export type MixReply =
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
+  | { readonly type: "formats"; readonly key: string; readonly values: FormatValues | null; readonly message?: string }
   | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
@@ -213,11 +216,24 @@ function ensureAutoGains(e: Engine, p: Project, rides?: ReadonlyMap<string, read
   return autoGainsAt.values;
 }
 
+/** PAN+'s last whole-song measure for the format and what it was made from (the project and the
+ *  compensation it heard). A master render and an export are given it, so they sound as playback
+ *  does; they measure first when it is out of date. */
+let formatsAt: { readonly key: string; readonly values: FormatGains } | null = null;
+
+async function ensureFormats(e: Engine, p: Project, auxes: ReadonlyMap<string, AuxAudio>, rides: ReadonlyMap<string, readonly LanePoint[]>, binaural: ReadonlyMap<string, BinauralAudio>, compensation: ReadonlyMap<string, SendSolve>): Promise<FormatGains> {
+  const project = formatsKey(p, e.version);
+  if (project === null) return NO_FORMAT_GAINS;
+  const key = JSON.stringify([project, [...compensation].sort((a, b) => (a[0] < b[0] ? -1 : 1))]);
+  if (formatsAt?.key !== key) formatsAt = { key, values: await measureFormats(e, p, sources, { auxes, rides, binaural, compensation }) };
+  return formatsAt.values;
+}
+
 /** The master chain's last render per format (the three bounces), with the key it was made from. */
 const masterCache = new Map<OutFormat, { key: string; audio: MasterAudio }>();
 
 /** The master render for a project, made once per key; null when the master changes nothing. */
-async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, AuxAudio>, rides: ReadonlyMap<string, readonly LanePoint[]>, binaural: ReadonlyMap<string, BinauralAudio>, compensation: ReadonlyMap<string, SendSolve>): Promise<MasterAudio | null> {
+async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, AuxAudio>, rides: ReadonlyMap<string, readonly LanePoint[]>, binaural: ReadonlyMap<string, BinauralAudio>, compensation: ReadonlyMap<string, SendSolve>, formats: FormatGains): Promise<MasterAudio | null> {
   const key = masterKey(p, e.version, compensation);
   if (key === null) return null;
   const f = formatOf(p);
@@ -228,7 +244,7 @@ async function ensureMaster(e: Engine, p: Project, auxes: ReadonlyMap<string, Au
   // The chain runs over the song from its first clip, so the empty pre-roll before bar 1 does
   // not count in its readings (active %, loudness); the pre-roll stays silent.
   const start = Math.min(projectStart(p), end - 1);
-  const pre = await renderRange(e, p, sources, auxes, start, end, undefined, rides, binaural, compensation, { premaster: true });
+  const pre = await renderRange(e, p, sources, auxes, start, end, undefined, rides, binaural, compensation, { premaster: true, formats });
   const song = applyMasterChain(e, p, pre!.l, pre!.r);
   const pad = (x: Float32Array<ArrayBuffer>) => {
     if (start === 0) return x;
@@ -251,7 +267,8 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
     ensureAutoGains(e, m.project, rides, compensation);
     const auxes = renderAllAuxes(e, m.project, sources);
-    const got = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
+    const formats = await ensureFormats(e, m.project, auxes, rides, binaural, compensation);
+    const got = await ensureMaster(e, m.project, auxes, rides, binaural, compensation, formats);
     if (!got) throw new Error("The master has nothing to render.");
     const l = got.l.slice();
     const r = got.r.slice();
@@ -282,13 +299,15 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     // The auto-gain heard is the one exported: measured over the whole song.
     ensureAutoGains(e, m.project, rides, compensation);
     const auxes = renderAllAuxes(e, m.project, sources);
+    // PAN+'s Keep level and Match loudness heard are the ones exported: measured over the song.
+    const formats = await ensureFormats(e, m.project, auxes, rides, binaural, compensation);
     const to = m.to ?? exportEnd(m.project, auxes, sources, binaural);
-    const master = await ensureMaster(e, m.project, auxes, rides, binaural, compensation);
+    const master = await ensureMaster(e, m.project, auxes, rides, binaural, compensation, formats);
     const out = await renderRange(e, m.project, sources, auxes, m.from, to, async (done, total) => {
       post({ type: "progress", id: m.id, done, total });
       await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
       return !cancelled.has(m.id);
-    }, rides, binaural, compensation, master ? { master } : undefined);
+    }, rides, binaural, compensation, master ? { master, formats } : { formats });
     if (!out) return post({ type: "exported", id: m.id, result: null });
     const l = e.load(out.l);
     const r = e.load(out.r);
@@ -371,7 +390,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -403,11 +422,12 @@ function clearCaches(e: Engine): void {
   compInput = null;
   rideInput = null;
   autoGainsAt = null;
+  formatsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -433,8 +453,32 @@ function drain(): void {
     // The master renders the whole song: the queue goes on when it is done.
     void runMaster(engine, m).then(() => setTimeout(drain, 0));
     return;
+  } else if (m.type === "formats") {
+    // So does PAN+'s measure (twice over).
+    void runFormats(engine, m).then(() => setTimeout(drain, 0));
+    return;
   } else runAux(engine, m);
   setTimeout(drain, 0);
+}
+
+async function runFormats(e: Engine, m: Extract<MixRequest, { type: "formats" }>): Promise<void> {
+  exporting++;
+  try {
+    ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const binaural = ensureBins(e, m.project);
+    const compensation = ensureSolves(e, m.project);
+    ensureAutoGains(e, m.project, rides, compensation);
+    const auxes = renderAllAuxes(e, m.project, sources);
+    const values = await ensureFormats(e, m.project, auxes, rides, binaural, compensation);
+    self.postMessage({ type: "formats", key: m.key, values: formatValues(values) } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "formats", key: m.key, values: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  } finally {
+    exporting--;
+    if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+  }
 }
 
 function runAutoGain(e: Engine, m: Extract<MixRequest, { type: "autogain" }>): void {

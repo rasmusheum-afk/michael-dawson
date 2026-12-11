@@ -4,6 +4,7 @@
 // settings are pushed again only when the project changed; a module keeps its state wherever it
 // moves on its strip.
 import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
+import { NO_FORMAT_GAINS, type FormatGains } from "./formatgains.ts";
 import { isRendered, measureDetector, measureWindowMs, type Module, type Project, type Track } from "@md/project";
 
 /** A module's measured auto-gain (owner's notes, 2026-12-10): the one gain, in dB, that holds its
@@ -63,6 +64,15 @@ export class LiveChains {
    *  sides of a difference must match exactly, so neither runs a stand-in of its own). */
   #values: ReadonlyMap<string, AutoGainValue> = LiveChains.autoGains;
   #fixedOnly = false;
+  /** PAN+'s measured format gains (Keep level per channel and Match loudness) this mix uses: none
+   *  until given (`useFormats`): the worker gives a measure's, the page the worker's last reply. */
+  #formats: FormatGains = NO_FORMAT_GAINS;
+  /** The format gains last heard, the ones before them while a new measure fades in, where that
+   *  fade began, and the sample the next block is expected at. */
+  #fmtHeard: FormatGains | null = null;
+  #fmtPrev: FormatGains | null = null;
+  #fmtAt = 0;
+  #fmtNext = -1;
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
@@ -166,6 +176,34 @@ export class LiveChains {
    *  measured for the setting the module has now is used as it is; otherwise it is where the
    *  stand-in starts, until the new measure comes. `fixedOnly` uses each value whatever the
    *  setting, and unity where there is none, so two chains heard as a difference match. */
+  /** PAN+'s format gains these chains' mixes use. */
+  get formats(): FormatGains {
+    return this.#formats;
+  }
+
+  useFormats(values: FormatGains): void {
+    this.#formats = values;
+  }
+
+  /** The format gains a block hears: the current ones and, while a new measure fades in over
+   *  `fade` samples from the first block that heard it, the ones before (a step would click). A
+   *  block that does not follow the last one starts afresh, with no fade. */
+  formatsNow(from: number, length: number, fade: number): { readonly cur: FormatGains; readonly prev: FormatGains | null; readonly at: number } {
+    const cur = this.#formats;
+    if (this.#fmtHeard === null || this.#fmtNext !== from) {
+      this.#fmtHeard = cur;
+      this.#fmtPrev = null;
+      this.#fmtAt = from;
+    } else if (this.#fmtHeard !== cur) {
+      this.#fmtPrev = this.#fmtHeard;
+      this.#fmtHeard = cur;
+      this.#fmtAt = from;
+    }
+    this.#fmtNext = from + length;
+    if (this.#fmtPrev && from >= this.#fmtAt + fade) this.#fmtPrev = null;
+    return { cur, prev: this.#fmtPrev, at: this.#fmtAt };
+  }
+
   useAutoGains(values: ReadonlyMap<string, AutoGainValue>, project: Project, opts: { readonly fixedOnly?: boolean } = {}): void {
     this.#values = values;
     this.#fixedOnly = opts.fixedOnly === true;

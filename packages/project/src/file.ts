@@ -7,8 +7,8 @@ import { GRID_BPM_MAX, GRID_BPM_MIN, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, 
 import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
-import { checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkBand, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
@@ -375,6 +375,56 @@ function position(v: unknown): Position {
   return { linked: bool(o.linked, "Position link"), place: place(o.place, "A place"), passes, active };
 }
 
+/** One of a few numbers. */
+function oneNum<T extends number>(v: unknown, allowed: readonly T[], what: string): T {
+  const x = num(v, what);
+  if (!(allowed as readonly number[]).includes(x)) throw new Bad(`${what} must be one of ${allowed.join(", ")}.`);
+  return x as T;
+}
+
+/** PAN+ on a channel after the owner's PAN+ artifact (format 30), checked against its ranges. */
+function panPlus(v: unknown): PanPlus {
+  const o = obj(v, "PAN+");
+  const blend = obj(o.blend, "PAN+'s blend");
+  const link = obj(o.link, "PAN+'s link");
+  const mode = (x: unknown, what: string) => oneNum(x, [0, 1, 2] as const, what);
+  const x: PanPlus = {
+    law: oneNum(o.law, [3, 4.5, 6] as const, "PAN+'s pan law"),
+    fold: num(o.fold, "PAN+'s fold"),
+    keep: bool(o.keep, "PAN+'s Keep level"),
+    gl: num(o.gl, "PAN+'s left gain"),
+    gr: num(o.gr, "PAN+'s right gain"),
+    ms: num(o.ms, "PAN+'s mid/side"),
+    t: num(o.t, "PAN+'s Binaural amount"),
+    blend: { m: num(blend.m, "PAN+'s blend, mono"), s: num(blend.s, "PAN+'s blend, stereo"), b: num(blend.b, "PAN+'s blend, binaural") },
+    spread: num(o.spread, "PAN+'s spread"),
+    itd: num(o.itd, "PAN+'s time cue"),
+    ild: num(o.ild, "PAN+'s level cue"),
+    head: num(o.head, "PAN+'s head width"),
+    pinna: num(o.pinna, "PAN+'s pinna size"),
+    fb: num(o.fb, "PAN+'s front/back"),
+    colour: num(o.colour, "PAN+'s colour"),
+    room: num(o.room, "PAN+'s room"),
+    roomSize: num(o.roomSize, "PAN+'s room size"),
+    anchor: num(o.anchor, "PAN+'s bass anchor"),
+    cues: bool(o.cues, "PAN+'s distance cues"),
+    sphere: bool(o.sphere, "PAN+'s sphere head"),
+    link: { pos: mode(link.pos, "PAN+'s position link"), wid: mode(link.wid, "PAN+'s width link") },
+  };
+  const why = checkPanPlus(x);
+  if (why) throw new Bad(why);
+  return x;
+}
+
+/** PAN+'s settings for the mix (format 30). */
+function panPlusMix(v: unknown): PanPlusMix {
+  const o = obj(v, "PAN+'s mix settings");
+  const x: PanPlusMix = { link: bool(o.link, "PAN+'s Link"), range: oneNum(o.range, [30, 60, 90] as const, "PAN+'s pan range"), match: bool(o.match, "Match loudness"), width: num(o.width, "PAN+'s width") };
+  const why = checkPanPlusMix(x);
+  if (why) throw new Bad(why);
+  return x;
+}
+
 function send(v: unknown): Send {
   const o = obj(v, "A send");
   return { aux: str(o.aux, "A send's aux"), db: num(o.db, "A send level") };
@@ -486,6 +536,7 @@ function track(v: unknown): Track {
     family: o.family === null ? null : str(o.family, "A take family"),
     takes: arr(o.takes, "Takes").map(take),
     ...(o.position === undefined ? {} : { position: position(o.position) }),
+    ...(o.panPlus === undefined ? {} : { panPlus: panPlus(o.panPlus) }),
     ...(o.sendComp === undefined ? {} : { sendComp: sendComp(o.sendComp) }),
     ...(o.out === undefined ? {} : { out: str(o.out, "A channel's group bus") }),
   };
@@ -749,7 +800,14 @@ function from27(o: Obj): Obj {
   return { ...o, format: 28 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28 };
+/** Format 30 adds PAN+ after the owner's PAN+ artifact (owner's notes, 2026-12-10): new channels
+ *  get its panner and new projects its mix settings. An older channel keeps the panner it was
+ *  mixed with and an older project has no Match loudness, so both sound as they did. */
+function from29(o: Obj): Obj {
+  return { ...o, format: 30 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");
@@ -787,6 +845,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       grid: grid(o.grid),
       ...(o.master === undefined ? {} : { master: master(o.master, rate) }),
       ...(o.outFormat === undefined ? {} : { outFormat: oneOf(o.outFormat, ["mono", "stereo", "binaural"] as const, "The format") }),
+      ...(o.panPlus === undefined ? {} : { panPlus: panPlusMix(o.panPlus) }),
       ...(o.chords === undefined ? {} : { chords: arr(o.chords, "The chord lane").map(chordBlock) }),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),

@@ -113,6 +113,12 @@ interface Exports {
   md_standin_reset(s: number): void;
   md_standin_add(s: number, mixL: number, mixR: number, x: number, n: number, gain: number, from: number, path: number, count: number): void;
   md_mono_fold(l: number, r: number, n: number): void;
+  md_panner_add(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, stereo: number, monoBounce: number, settings: number, from: number, pts: number, count: number, laneFold: number): void;
+  md_width(l: number, r: number, n: number, w: number): void;
+  md_fold_energy(l: number, r: number, n: number, fold: number, out: number): void;
+  md_keep_gain(eT: number, eA: number): number;
+  md_panplus_az(p: number, mode: number, range: number, restAz: number, restPan: number): number;
+  md_bin_weights(stereo: number, t: number, m: number, s: number, b: number, out: number): void;
   md_switch_fade(old: number, neu: number, n: number, from: number, at: number, rate: number): void;
   md_switch_len(rate: number): number;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
@@ -182,6 +188,20 @@ export interface BinauralParams {
 }
 
 /** The artifact's defaults for a channel. */
+/** PAN+'s panner settings for one channel (the owner's PAN+ artifact): a mono channel's pan and
+ *  pan law (the centre 3, 4.5 or 6 dB down), a stereo channel's mid/side (−1 mid alone to 1 side
+ *  alone), side gains in dB and fold in Mono (−1 its left alone to 1 its right alone), and Keep
+ *  level's lift for the fold (1 to 2). */
+export interface PannerSettings {
+  readonly pan: number;
+  readonly law: number;
+  readonly ms: number;
+  readonly gl: number;
+  readonly gr: number;
+  readonly fold: number;
+  readonly keep: number;
+}
+
 export const BINAURAL_DEFAULTS: BinauralParams = { itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, spread: 60, seed: 11 };
 
 const BINAURAL_PARAMS = 13;
@@ -1535,6 +1555,76 @@ export class Engine {
   /** Fold a stereo pair to mono in place (the Mono format). */
   monoFold(l: EngineBuffer, r: EngineBuffer): void {
     this.#x.md_mono_fold(l.ptr, r.ptr, Math.min(l.length, r.length));
+  }
+
+  /** Add one channel into a bounce through PAN+'s panner after the owner's PAN+ artifact. `l` and
+   *  `r` are the channel's sides (one buffer for a mono channel). A pan lane's points move its
+   *  position sample by sample; `laneFold` ties the fold to the lane (null: the fold stays). */
+  pannerAdd(mixL: EngineBuffer, mixR: EngineBuffer, l: EngineBuffer, r: EngineBuffer, gain: number, stereo: boolean, bounce: "mono" | "stereo", s: PannerSettings, from: number, lane: readonly { readonly at: number; readonly db: number }[] = [], laneFold: number | null = null): void {
+    if (mixL === mixR) throw new RangeError("The bounce needs two separate sides.");
+    if (mixL === l || mixL === r || mixR === l || mixR === r) throw new RangeError("A channel cannot be added into its own audio.");
+    const n = Math.min(mixL.length, mixR.length, l.length, r.length);
+    const x = this.#x;
+    const sp = x.md_alloc_f64(7);
+    const lp = lane.length ? x.md_alloc_f64(lane.length * 2) : 0;
+    try {
+      new Float64Array(x.memory.buffer, sp, 7).set([s.pan, s.law, s.ms, s.gl, s.gr, s.fold, s.keep]);
+      if (lp) {
+        const v = new Float64Array(x.memory.buffer, lp, lane.length * 2);
+        lane.forEach((q, i) => {
+          v[i * 2] = q.at;
+          v[i * 2 + 1] = q.db;
+        });
+      }
+      x.md_panner_add(mixL.ptr, mixR.ptr, l.ptr, r.ptr, n, gain, stereo ? 1 : 0, bounce === "mono" ? 1 : 0, sp, from, lp, lane.length, laneFold ?? Number.NaN);
+    } finally {
+      x.md_free_f64(sp, 7);
+      if (lp) x.md_free_f64(lp, lane.length * 2);
+    }
+  }
+
+  /** The Stereo bounce's width in place: its side scaled by `w` (0 to 2). */
+  width(l: EngineBuffer, r: EngineBuffer, w: number): void {
+    if (l === r) throw new RangeError("Width needs two separate sides.");
+    this.#x.md_width(l.ptr, r.ptr, Math.min(l.length, r.length), w);
+  }
+
+  /** What a stereo channel's fold keeps and loses over a stretch, to sum over the song. */
+  foldEnergy(l: EngineBuffer, r: EngineBuffer, fold: number): [number, number] {
+    const x = this.#x;
+    const out = x.md_alloc_f64(2);
+    try {
+      x.md_fold_energy(l.ptr, r.ptr, Math.min(l.length, r.length), fold, out);
+      const v = new Float64Array(x.memory.buffer, out, 2);
+      return [v[0]!, v[1]!];
+    } finally {
+      x.md_free_f64(out, 2);
+    }
+  }
+
+  /** Keep level's lift (1 to 2) from a song's fold energies. */
+  keepGain(eT: number, eA: number): number {
+    return this.#x.md_keep_gain(eT, eA);
+  }
+
+  /** The binaural angle a pan lane's value gives under Link: linked (1) or offset (2) from where
+   *  the channel rests, within the pan range in degrees. */
+  panPlusAz(p: number, mode: 1 | 2, range: number, restAz: number, restPan: number): number {
+    return this.#x.md_panplus_az(p, mode, range, restAz, restPan);
+  }
+
+  /** The Binaural format's weights for a channel: its fold's (with the √½ that reaches both ears),
+   *  its stereo's and its render's. */
+  binauralWeights(stereo: boolean, t: number, blend: { readonly m: number; readonly s: number; readonly b: number }): { fold: number; stereo: number; render: number } {
+    const x = this.#x;
+    const out = x.md_alloc_f64(3);
+    try {
+      x.md_bin_weights(stereo ? 1 : 0, t, blend.m, blend.s, blend.b, out);
+      const v = new Float64Array(x.memory.buffer, out, 3);
+      return { fold: v[0]!, stereo: v[1]!, render: v[2]! };
+    } finally {
+      x.md_free_f64(out, 3);
+    }
   }
 
   /** Samples the Hall's tail adds after its input. */

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addAux, addLane, DETAIL_TOLERANCE_PAN, lanePoints, PAN, pathOf, setLanePoints, setPan, setSend, addFaderLane, addSource, addTrack, createProject, History, keepRide, laneDbAt, placeClip, thin, type Edit, type LanePoint, type Project } from "@md/project";
+import { addAux, addLane, azOfP, DETAIL_TOLERANCE_PAN, lanePoints, PAN, pathOf, setLanePoints, setPan, setSend, addFaderLane, addSource, addTrack, createProject, History, keepRide, laneDbAt, placeClip, thin, type Edit, type LanePoint, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
+import { binauralPath } from "./binaural.ts";
 import { renderAux } from "./aux.ts";
 import { auxNode, ProjectGraph, sendNode } from "./project-graph.ts";
 
@@ -108,8 +109,14 @@ describe("pan and send lanes", () => {
     expect(pts[0]).toEqual(pt(23_999, 0));
     expect(pts[pts.length - 1]).toEqual(pt(24_000 + 49 * 480 + 4_800, 0));
     for (const x of ride) expect(Math.abs(x.db - lerp(pts, x.at))).toBeLessThanOrEqual(DETAIL_TOLERANCE_PAN.medium + 1e-9);
-    // Linked, the binaural angle follows the pan lane.
-    expect(pathOf(q.tracks[0]!).map((x) => x.az)).toEqual(pts.map((x) => x.db * 90));
+    // Linked, the binaural angle follows the pan lane within PAN+'s pan range (±60°), and the
+    // render's path (the engine's maths) agrees with the window's.
+    const want = pts.map((x) => azOfP(x.db, 60, 0));
+    pathOf(q.tracks[0]!, q).forEach((x, i) => expect(x.az).toBeCloseTo(want[i]!, 9));
+    binauralPath(engine, q, q.tracks[0]!).forEach((x, i) => expect(x.az).toBeCloseTo(want[i]!, 9));
+    // An older channel's angle is its pan × 90°.
+    const { panPlus: _pp, ...older } = q.tracks[0]!;
+    expect(pathOf(older).map((x) => x.az)).toEqual(pts.map((x) => x.db * 90));
   });
 
   it("a send lane plays in the aux render and marks only that send out of date; a fader lane marks none", () => {

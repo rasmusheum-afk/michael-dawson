@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 29;
+export const PROJECT_FORMAT = 30;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -660,6 +660,9 @@ export interface Track {
   readonly takes: readonly Take[];
   /** PAN+'s binaural place and its recorded motion (pp. 71–72). Absent: linked to the pan. */
   readonly position?: Position;
+  /** PAN+'s panner after the owner's PAN+ artifact (format 30): every new channel has it. Absent
+   *  (a channel from an older project): the panner it was mixed with, so it sounds as it did. */
+  readonly panPlus?: PanPlus;
   /** Send compensation (pp. 69–71). Absent: off. */
   readonly sendComp?: SendComp;
   /** The group bus a channel feeds (build prompt, The Desk: "sums channels into one bus").
@@ -687,6 +690,64 @@ export interface Position {
   readonly place: Place;
   readonly passes: readonly (readonly PlacePoint[])[];
   readonly active: number;
+}
+
+/** How a dial follows the position or the width it is linked to (the PAN+ artifact's Link): off,
+ *  linked (the same position) or offset (moved by as much). */
+export type LinkMode = 0 | 1 | 2;
+
+/** PAN+ on one channel after the owner's PAN+ artifact (its `chDef`). The binaural place is kept
+ *  in `Track.position`; the pan (or, on a stereo channel, its balance) in `Track.pan`. */
+export interface PanPlus {
+  /** A mono channel's pan law in Stereo: the centre 3, 4.5 or 6 dB down. */
+  readonly law: 3 | 4.5 | 6;
+  /** A stereo channel in Mono: −1 its left alone, 0 both, 1 its right alone. */
+  readonly fold: number;
+  /** Keep level: the fold is lifted by what cancels in it over the song (at most +6 dB). */
+  readonly keep: boolean;
+  /** A stereo channel's left and right gains in Stereo, −24 to +6 dB. */
+  readonly gl: number;
+  readonly gr: number;
+  /** A stereo channel's mid and side in Stereo: −1 its mid alone, 0 even, 1 its side alone. */
+  readonly ms: number;
+  /** A mono channel's Binaural amount: 0 its Stereo pan in the head, 1 its binaural render. */
+  readonly t: number;
+  /** A stereo channel's blend in Binaural: its Mono fold, its Stereo and its binaural render
+   *  (each 0 to 1, weighed at one power). */
+  readonly blend: { readonly m: number; readonly s: number; readonly b: number };
+  /** A stereo channel's two virtual speakers, this many degrees apart (0 to 120). */
+  readonly spread: number;
+  /** Time cue and level cue (0 to 1.5), head width and pinna size (0.8 to 1.25), front/back (0 to
+   *  2), colour (frontal 0 to diffuse 1), room and room size (0 to 1), bass anchor (0 off, or 40 to
+   *  400 Hz). */
+  readonly itd: number;
+  readonly ild: number;
+  readonly head: number;
+  readonly pinna: number;
+  readonly fb: number;
+  readonly colour: number;
+  readonly room: number;
+  readonly roomSize: number;
+  readonly anchor: number;
+  /** Distance cues: air, the near-field cue and the direct sound's distance. */
+  readonly cues: boolean;
+  /** The sphere head in place of the measured head. */
+  readonly sphere: boolean;
+  /** Link for this channel: its position dials (pan or balance, fold, angle) and its width dials
+   *  (mid/side, spread). */
+  readonly link: { readonly pos: LinkMode; readonly wid: LinkMode };
+}
+
+/** PAN+'s settings for the whole mix (the artifact's global state). */
+export interface PanPlusMix {
+  /** Link on: each channel's linked dials move together (unless moved with ⌘). */
+  readonly link: boolean;
+  /** The pan range: the binaural angle at hard left and hard right, ±30°, ±60° or ±90°. */
+  readonly range: 30 | 60 | 90;
+  /** Match loudness: Mono and Binaural play as loud as Stereo (within ±12 dB). */
+  readonly match: boolean;
+  /** The Stereo bounce's width, 0 to 2 (its side scaled). */
+  readonly width: number;
 }
 
 /** A solved send compensation, as kept when locked: the EQ layer's three broad bands (dB), the
@@ -809,6 +870,9 @@ export interface Project {
   readonly master?: Master;
   /** The global format; absent is stereo. */
   readonly outFormat?: OutFormat;
+  /** PAN+'s settings for the whole mix (format 30). Absent (an older project): no Link between the
+   *  formats beyond the pan's angle, no Match loudness and the Stereo bounce as it is. */
+  readonly panPlus?: PanPlusMix;
   /** The shared chord lane (build prompt §13), in time order; absent is no chords. */
   readonly chords?: readonly ChordBlock[];
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
@@ -846,8 +910,15 @@ export function createProject(rate: number, engine = 1): Project {
   if (!Number.isSafeInteger(rate) || rate < 8_000 || rate > 384_000) {
     throw new RangeError(`The sample rate must be a whole number of hertz between 8000 and 384000, got ${rate}.`);
   }
-  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], sets: [], grid: STRAIGHT_GRID, ho: [], version: 0, nextId: 1 };
+  return { format: PROJECT_FORMAT, engine, rate, pool: [], tracks: [], auxes: [], sets: [], grid: STRAIGHT_GRID, panPlus: PANPLUS_MIX_DEFAULT, ho: [], version: 0, nextId: 1 };
 }
+
+/** PAN+'s settings for a new channel: the owner's PAN+ artifact's (`chDef`), with the bass anchor
+ *  off (the artifact turns it on for its channel named Bass alone). */
+export const PANPLUS_DEFAULT: PanPlus = { law: 3, fold: 0, keep: false, gl: 0, gr: 0, ms: 0, t: 1, blend: { m: 0, s: 0, b: 1 }, spread: 60, itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, link: { pos: 1, wid: 1 } };
+
+/** PAN+'s settings for a new project: the artifact's (Link on, ±60°, Match loudness on, width 100 %). */
+export const PANPLUS_MIX_DEFAULT: PanPlusMix = { link: true, range: 60, match: true, width: 1 };
 
 /** A refusal says why in plain words and changes nothing (CLAUDE.md, engine rules). */
 export type Edit = { readonly ok: true; readonly project: Project; readonly id?: string } | { readonly ok: false; readonly reason: string };
