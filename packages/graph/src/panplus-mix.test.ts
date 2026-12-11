@@ -11,7 +11,7 @@ import { compileEngine, Engine } from "@md/engine-wasm";
 import { addSource, addTrack, createProject, placeClip, setFormat, setPan, setPanPlus, setPanPlusMix, setPanPlusPosition, setPanPlusWidth, type Edit, type PanPlus, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { NO_FORMAT_GAINS } from "./formatgains.ts";
-import { MATCH_MAX_DB, measureFormats } from "./formats.ts";
+import { MATCH_MAX_DB, measureFormats, measurePanPlus } from "./formats.ts";
 import { freeTrack, renderChannel, renderMix, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderBinaural, type BinauralAudio } from "./binaural.ts";
 
@@ -322,6 +322,106 @@ describe("PAN+'s mix per format against the artifact's own code", () => {
     expect(off.matchDb).toBe(0);
     expect(off.keep.get(ids[1])).toBeCloseTo(kg, 6);
     expect((await measureFormats(engine, p, sources, { auxes: new Map() })).matchDb).toBe(0);
+  });
+
+  it("reads the window's figures as the artifact's remix does, and the format's gains do not change with them", async () => {
+    const { p, sources, ids } = session();
+    const q = ok(setFormat(p, "binaural"));
+    const binaural = new Map(q.tracks.map((t) => [t.id, renderBinaural(engine, q, t, sources)] as const));
+    const input = { auxes: new Map(), binaural };
+    const plain = await measureFormats(engine, q, sources, input);
+    const m = await measurePanPlus(engine, q, sources, input, true);
+    expect(m.gains).toEqual(plain);
+    // Hold for mono plays the Mono bounce at its own Match gain.
+    const monoGains = await measureFormats(engine, ok(setFormat(p, "mono")), sources, { auxes: new Map() });
+    expect(m.mono).toEqual(monoGains);
+    const o = m.overview!;
+    expect(o.length).toBe(NS);
+    // The artifact's peaksOf, foldFlags and sums on the same bounces.
+    const W = 24_000;
+    const peaksOf = (L: Float32Array, R: Float32Array) => Float32Array.from({ length: 1200 }, (_, i) => {
+      let mx = 0;
+      for (let j = Math.floor((i * NS) / 1200), e = Math.floor(((i + 1) * NS) / 1200); j < e; j++) mx = Math.max(mx, Math.abs(L[j]!), Math.abs(R[j]!));
+      return mx;
+    });
+    const foldFlags = (L: Float32Array, R: Float32Array) => Float32Array.from({ length: Math.ceil(NS / W) }, (_, w) => {
+      let ll = 0, rr = 0, lr = 0;
+      for (let j = w * W, e = Math.min(NS, j + W); j < e; j++) (ll += L[j]! * L[j]!), (rr += R[j]! * R[j]!), (lr += L[j]! * R[j]!);
+      return ll + rr < 1e-8 ? 1 : (2 * lr) / (ll + rr);
+    });
+    const chains = new LiveChains(engine, FS);
+    chains.useFormats({ ...NO_FORMAT_GAINS, keep: m.gains.keep, format: "mono" });
+    const mo = renderMix(engine, ok(setFormat(p, "mono")), sources, 0, NS, { chains, premaster: true });
+    chains.dispose();
+    const st = renderMix(engine, p, sources, 0, NS, { premaster: true });
+    const bc = new LiveChains(engine, FS);
+    bc.useFormats({ ...NO_FORMAT_GAINS, keep: m.gains.keep, format: "binaural" });
+    const len = Math.max(...[...binaural.values()].map((b) => b.l.length));
+    const bi = renderMix(engine, q, sources, 0, len, { chains: bc, premaster: true, binaural });
+    bc.dispose();
+    for (const [f, got, L, R] of [["stereo", o.stereo, st.l, st.r], ["mono", o.mono, mo.l, mo.r], ["binaural", o.binaural!, bi.l, bi.r]] as const) {
+      expect(got.peaks, f).toEqual(peaksOf(L, R));
+      if (f !== "mono") expect(got.flags, f).toEqual(foldFlags(L, R));
+      else expect(got.flags).toBeNull();
+      expect(Math.abs(got.lufs - loudness(L, R)), f).toBeLessThan(0.01);
+    }
+    // Stereo's correlation, side and balance; Binaural's ears and their correlation.
+    let ll = 0, rr = 0, lr = 0;
+    for (let j = 0; j < NS; j++) (ll += st.l[j]! * st.l[j]!), (rr += st.r[j]! * st.r[j]!), (lr += st.l[j]! * st.r[j]!);
+    expect(o.stereo.rho).toBeCloseTo((2 * lr) / (ll + rr + 1e-12), 4);
+    expect(o.stereo.side).toBeCloseTo(10 * Math.log10((0.25 * (ll + rr - 2 * lr) + 1e-12) / (0.25 * (ll + rr + 2 * lr) + 1e-12)), 3);
+    expect(o.stereo.bal).toBeCloseTo(10 * Math.log10((ll + 1e-12) / (rr + 1e-12)), 3);
+    const earLevel = (x: Float32Array) => {
+      const a = kwf(x);
+      let t = 0;
+      for (let i = 0; i < a.length; i++) t += a[i]! * a[i]!;
+      return -0.691 + 10 * Math.log10(t / a.length + 1e-12);
+    };
+    expect(Math.abs(o.binaural!.earL! - earLevel(bi.l))).toBeLessThan(0.01);
+    expect(Math.abs(o.binaural!.earR! - earLevel(bi.r))).toBeLessThan(0.01);
+    expect(o.binaural!.iacc).toBeGreaterThan(-1);
+    expect(o.binaural!.iacc).toBeLessThanOrEqual(1);
+    expect(o.stereo.gainDb).toBe(0);
+    expect(o.binaural!.gainDb).toBe(m.gains.matchDb);
+    expect(o.mono.gainDb).toBe(m.mono.matchDb);
+    // Each channel: its Stereo panner's output (the artifact's chanSums, every sample here) and
+    // the stereo channel's own correlation per half second (its corrWin).
+    for (const [i, t] of p.tracks.entries()) {
+      const src = heard(p, t, sources);
+      const c = chOf(t);
+      const k = stereoCoef(c, i === 0 ? "m" : "s");
+      let a = 0, b = 0, x = 0, e = 0;
+      for (let j = 0; j < NS; j++) {
+        const [l, r] = k.mono ? [src.x![j]! * k.pl!, src.x![j]! * k.pr!] : [k.gl! * (k.a! * src.L![j]! + k.b! * src.R![j]!), k.gr! * (k.b! * src.L![j]! + k.a! * src.R![j]!)];
+        (a += l * l), (b += r * r), (x += l * r);
+        e += src.x ? src.x[j]! * src.x[j]! : 0.5 * (src.L![j]! * src.L![j]! + src.R![j]! * src.R![j]!);
+      }
+      const got = o.channels.get(ids[i]!)!;
+      expect(got.ll).toBeCloseTo(a / NS, 6);
+      expect(got.rr).toBeCloseTo(b / NS, 6);
+      expect(got.lr).toBeCloseTo(x / NS, 6);
+      expect(got.energy).toBeCloseTo(e / NS, 6);
+      if (i === 0) expect(got.corr).toBeNull();
+      else {
+        const want = Float32Array.from({ length: Math.ceil(NS / W) }, (_, w) => {
+          let l2 = 0, r2 = 0, lr2 = 0;
+          for (let j = w * W, n = Math.min(NS, j + W); j < n; j++) (l2 += src.L![j]! * src.L![j]!), (r2 += src.R![j]! * src.R![j]!), (lr2 += src.L![j]! * src.R![j]!);
+          return l2 + r2 < 1e-9 ? 1 : lr2 / Math.sqrt(l2 * r2 + 1e-18);
+        });
+        for (let w = 0; w < want.length; w++) expect(got.corr![w]).toBeCloseTo(want[w]!, 4);
+      }
+      // A binaural render's power (both ears, its tail too) per sample of the song, as the
+      // channel's own energy is.
+      const br = binaural.get(ids[i]!)!;
+      let be = 0;
+      for (let j = 0; j < br.l.length; j++) be += br.l[j]! * br.l[j]! + br.r[j]! * br.r[j]!;
+      expect(o.binEnergy.get(ids[i]!)).toBeCloseTo(be / o.length, 6);
+    }
+    // In Stereo the window still reads Stereo and Mono; Binaural waits for its renders.
+    const s2 = await measurePanPlus(engine, p, sources, { auxes: new Map() }, true);
+    expect(s2.gains).toEqual({ ...NO_FORMAT_GAINS, format: "stereo" });
+    expect(s2.overview!.binaural).toBeNull();
+    expect(s2.overview!.stereo.peaks).toEqual(o.stereo.peaks);
   });
 
   it("leaves an older channel's panner as it was in every format", () => {

@@ -31,21 +31,23 @@ test("the pan rides a lane: arm with A, ride while playing, keep with Return; it
   // Open the window, play and move the pan: a pass.
   await page.getByRole("button", { name: /^Pan\+, / }).click();
   const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
-  const pan = win.getByRole("slider", { name: /^Pan, Tone, armed/ });
+  const pan = win.getByRole("slider", { name: /^Pan \(stereo\), armed/ });
   await expect(pan).toBeVisible();
-  await page.getByRole("button", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(400);
+  await pan.scrollIntoViewIfNeeded();
   const b = (await pan.boundingBox())!;
   const y = b.y + b.height / 2;
+  // PAN+'s dial (after the owner's artifact) moves up and down: down is left.
   await page.mouse.move(b.x + b.width / 2, y);
   await page.mouse.down();
   for (let i = 1; i <= 20; i++) {
-    await page.mouse.move(b.x + b.width / 2 - i * 4, y);
+    await page.mouse.move(b.x + b.width / 2, y + i * 4);
     await page.waitForTimeout(30);
   }
   await page.mouse.up();
   await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByTestId("ride-strip")).toContainText("Ride on Pan · Tone");
   await page.keyboard.press("Enter");
   let s = await state(page);
@@ -62,9 +64,9 @@ test("the pan rides a lane: arm with A, ride while playing, keep with Return; it
     x.setView({ ...x.view, playhead: 230_400 }); // bar 1, where the ride began
   });
   await expect(page.getByRole("button", { name: /^Pan\+, centre, automated, armed, Tone/ })).toHaveClass(/md-automated/);
-  await page.getByRole("button", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Pan\+, \d+ left, automated/ })).toBeVisible({ timeout: 4_000 });
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
 
   // The Automation room lists the Pan lane with its value in pan words.
   await page.getByRole("tab", { name: "Automation" }).click();

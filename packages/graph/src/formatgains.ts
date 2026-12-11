@@ -18,6 +18,25 @@ export interface FormatGains {
 
 export const NO_FORMAT_GAINS: FormatGains = { keep: new Map(), matchDb: 0, format: "stereo", stereoLufs: -70, formatLufs: -70 };
 
+/** What one format's mix is heard with, from PAN+'s measure and its settings: Keep level's lift
+ *  for each channel that has it on, Match loudness (0 in Stereo, with Match off or before a
+ *  measure for the format) and the Stereo bounce's width (1 in the others). */
+export interface HeardGains {
+  readonly keep: ReadonlyMap<string, number>;
+  readonly matchDb: number;
+  readonly width: number;
+}
+
+export const NO_HEARD_GAINS: HeardGains = { keep: new Map(), matchDb: 0, width: 1 };
+
+/** Whether two formats' gains are heard the same. */
+export function sameHeard(a: HeardGains, b: HeardGains): boolean {
+  if (a === b) return true;
+  if (a.matchDb !== b.matchDb || a.width !== b.width || a.keep.size !== b.keep.size) return false;
+  for (const [id, v] of a.keep) if (b.keep.get(id) !== v) return false;
+  return true;
+}
+
 /** PAN+'s format gains as they cross between the worker and the page. */
 export type FormatValues = Omit<FormatGains, "keep"> & { readonly keep: readonly (readonly [string, number])[] };
 

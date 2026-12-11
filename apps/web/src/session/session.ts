@@ -4,9 +4,9 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, type RideAnalysis, type RideLanes } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
+import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type CompView, type CompAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -86,6 +86,26 @@ interface SyncPlanned {
   readonly isTake: boolean;
   readonly area: { readonly row: number; readonly from: number; readonly to: number } | null;
   readonly selected: readonly string[];
+}
+
+/** The goniometer's span around the playhead, in milliseconds (the artifact's 800 samples at
+ *  48 kHz). */
+const SCOPE_MS = (800 * 1000) / 48_000;
+
+/** Whether two Keep level maps hold the same lift for every channel. */
+function sameKeep(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (b.get(k) !== v) return false;
+  return true;
+}
+
+/** A channel's binaural bounce as the page keeps it: the graph's node key, the binaural recipe it
+ *  was made from, its ear correlation and its audio. */
+interface Bounce {
+  readonly key: string;
+  readonly recipe: string;
+  readonly iacc: number | null;
+  readonly audio: BinauralAudio;
 }
 
 /** The Audio Library panel's width on the Deck, with its margin (desk.css, .md-library). */
@@ -989,15 +1009,20 @@ export class Session {
   };
 
   /** PAN+'s binaural bounces per channel, with the key each was made from. A stale bounce is never
-   *  heard: until the new one arrives the channel plays the stand-in, and the status line says so. */
-  #bins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+   *  heard: until the new one arrives the channel plays the stand-in, and the status line says so.
+   *  `key` is the graph's node key; `recipe` is the binaural recipe itself, which is what a played
+   *  project is compared with (the two are different strings). */
+  #bins = new Map<string, Bounce>();
   #binFailed = new Map<string, string>();
-  #pendingBins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+  #pendingBins = new Map<string, Bounce>();
   #binsFor: [Project, number, Map<string, BinauralAudio>] | null = null;
   #binVersion = 0;
   /** The channels heard on the stand-in in the last block, and the set last named. */
   #standins = new Set<string>();
-  #standinsSaid = "";
+  /** Blocks played since the status line last looked (a frame with none says nothing), and the
+   *  channels last named this playback (null: none looked at yet). */
+  #standinBlocks = 0;
+  #standinsSaid: string | null = null;
   /** A Motion recording in progress: the channel and its timed places. */
   #motion: { strip: string; points: PlacePoint[] } | null = null;
 
@@ -1011,9 +1036,10 @@ export class Session {
     }
     // Swapping from the stand-in mid-playback would jump in level and place, so a new render
     // waits for the next start, as an aux's does.
-    if (this.playing) this.#pendingBins.set(m.strip, { key: m.key, audio: { l: m.l, r: m.r } });
+    const got: Bounce = { key: m.key, recipe: m.recipe ?? "", iacc: m.iacc, audio: { l: m.l, r: m.r } };
+    if (this.playing) this.#pendingBins.set(m.strip, got);
     else {
-      this.#bins.set(m.strip, { key: m.key, audio: { l: m.l, r: m.r } });
+      this.#bins.set(m.strip, got);
       this.#binVersion++;
     }
     this.graph.binState(m.strip, m.key, "solid");
@@ -1037,8 +1063,10 @@ export class Session {
   /** The same for each of the three bounces, for the format switch's dots. */
   bounceStates: Readonly<Record<OutFormat, "none" | "hatched" | "progress" | "solid">> = { mono: "none", stereo: "none", binaural: "none" };
   #masterSaid = false;
-  /** The master render chosen at Play (null: none fitted then); undefined until the first block. */
-  #masterHeard: MasterAudio | null | undefined = undefined;
+  /** The master render each format is heard with, chosen the first time it is heard after Play
+   *  (null: none fitted then) and kept until Stop, so Hold for mono or a tab plays that format's
+   *  own bounce and lets go of it again. */
+  #masterHeard = new Map<OutFormat, MasterAudio | null>();
 
   /** The active format's readouts, from its last render. */
   get masterReport(): MaximizerReport | null {
@@ -1121,25 +1149,34 @@ export class Session {
   }
   #masterForMemo: [Project, number, unknown, MasterAudio | undefined] | null = null;
 
-  /** The binaural bounces that match a project's channels (the one heard). */
+  /** The binaural bounces that match a project's channels (the one heard), whatever its format,
+   *  so the Binaural format fading in or out of a switch (a tab, Hold for mono) plays them. */
   binsFor(p: Project): Map<string, BinauralAudio> {
     if (this.#binsFor && this.#binsFor[0] === p && this.#binsFor[1] === this.#binVersion) return this.#binsFor[2];
     const out = new Map<string, BinauralAudio>();
-    if (formatOf(p) === "binaural") {
-      for (const t of p.tracks) {
-        const got = this.#bins.get(t.id);
-        if (got && binauralKey(p, t, this.engine.version) === got.key) out.set(t.id, got.audio);
-      }
+    const q = formatOf(p) === "binaural" ? p : { ...p, outFormat: "binaural" as const };
+    for (const t of q.tracks) {
+      const got = this.#bins.get(t.id);
+      if (got && binauralKey(q, t, this.engine.version) === got.recipe) out.set(t.id, got.audio);
     }
     this.#binsFor = [p, this.#binVersion, out];
     return out;
   }
 
+  /** The master render a format is heard with until Stop (see #masterHeard). */
+  #heardMaster(p: Project): MasterAudio | undefined {
+    const f = formatOf(p);
+    if (!this.#masterHeard.has(f)) this.#masterHeard.set(f, this.masterFor(p) ?? null);
+    return this.#masterHeard.get(f) ?? undefined;
+  }
+
   /** What the Pan+ window shows. */
   panView = (stripId: string): PanView | null => {
-    const t = this.project.tracks.find((x) => x.id === stripId);
+    const p = this.#preview ?? this.project;
+    const t = p.tracks.find((x) => x.id === stripId);
     if (!t) return null;
     const rec = this.#motion?.strip === stripId ? this.#motion.points : null;
+    const o = this.#panOverview;
     return {
       format: formatOf(this.project),
       state: this.graph.has(binNode(stripId)) ? this.graph.state(binNode(stripId)) : null,
@@ -1147,8 +1184,80 @@ export class Session {
       recording: rec,
       playing: this.playing,
       playhead: this.view.playhead,
+      hold: this.#panHold,
+      overview: o?.overview ?? null,
+      fresh: !!o && o.key === panOverviewKey(this.project, this.engine.version),
+      rate: this.project.rate,
+      binState: (id: string) => (this.graph.has(binNode(id)) ? this.graph.state(binNode(id)) : null),
+      meta: this.#panMeta(p, t),
+      metaFreqs: this.#metaFreqs ??= this.engine.binauralMetaFreqs(),
+      scope: this.#panScope(p, t),
+      iacc: this.#panIacc(p, t),
+      keep: this.#keepOf(t.id),
     };
   };
+
+  /** Keep level's lift on a channel's fold as last measured: the format's, else the Mono
+   *  bounce's (what Hold for mono plays). */
+  #keepOf(id: string): number {
+    const mono = formatsKey({ ...this.project, outFormat: "mono" }, this.engine.version);
+    return this.#formats.keep.get(id) ?? (mono ? this.#formatsByKey.get(mono)?.keep.get(id) : undefined) ?? 1;
+  }
+
+  /** The ear curves for a channel's place and settings (the artifact's shapeMeta), kept for the
+   *  last few. */
+  #metaFreqs: readonly number[] | null = null;
+  #metaCache = new Map<string, BinauralMeta>();
+  #panMeta(p: Project, t: Track): BinauralMeta | null {
+    const params = binauralParams(p, t);
+    const place = placeOf(t);
+    const key = JSON.stringify([params, place.az, place.el, place.dist, p.rate]);
+    let got = this.#metaCache.get(key);
+    if (!got) {
+      try {
+        got = this.engine.binauralMeta(p.rate, params, place);
+      } catch {
+        return null;
+      }
+      this.#metaCache.set(key, got);
+      while (this.#metaCache.size > 16) this.#metaCache.delete(this.#metaCache.keys().next().value!);
+    }
+    return got;
+  }
+
+  /** The goniometer: a channel's Stereo panner's output over the 16.7 ms around the playhead
+   *  (its clips as they play, before its modules, as the artifact draws its source). */
+  #scopeLast: { readonly p: Project; readonly id: string; readonly from: number; readonly scope: { readonly l: Float32Array; readonly r: Float32Array } } | null = null;
+  #panScope(p: Project, t: Track): { readonly l: Float32Array; readonly r: Float32Array } | null {
+    if (t.clips.some((c) => !this.audio.has(c.source))) return null;
+    // The artifact's 800 samples at 48 kHz (16.7 ms), at the project's rate.
+    const n = Math.round((SCOPE_MS * p.rate) / 1000);
+    const from = Math.max(0, this.view.playhead - Math.floor(n / 2));
+    // The same project, channel and playhead give the same picture: the window redraws it only
+    // when one of them changed.
+    const last = this.#scopeLast;
+    if (last && last.p === p && last.id === t.id && last.from === from) return last.scope;
+    const tr = renderTrack(this.engine, p, t, this.audio, from, n);
+    const l = this.engine.alloc(n);
+    const r = this.engine.alloc(n);
+    try {
+      addPanned(this.engine, p, t, l, r, tr.l, tr.r, 1, tr.stereo, from, "stereo");
+      const scope = { l: this.engine.read(l), r: this.engine.read(r) };
+      this.#scopeLast = { p, id: t.id, from, scope };
+      return scope;
+    } finally {
+      freeTrack(this.engine, tr);
+      this.engine.free(l);
+      this.engine.free(r);
+    }
+  }
+
+  /** A channel's binaural render's ear correlation (the artifact's), measured by the worker once
+   *  per render; none while the render heard is not the channel's current recipe. */
+  #panIacc(p: Project, t: Track): number | null {
+    const got = this.#bins.get(t.id);
+    return got && binauralKey(p, t, this.engine.version) === got.recipe ? got.iacc : null;
+  }
 
   /** Motion (p. 72): while playing, the puck's place is written at the playhead; letting go keeps
    *  the take as a pass on the position lane, gliding back to the existing path over half a second. */
@@ -1215,6 +1324,71 @@ export class Session {
   /** PAN+'s measure as the page uses it now (the window's readouts). */
   get formatGains(): FormatGains {
     return this.#formats;
+  }
+
+  /** PAN+'s window's figures for the whole mix (its timeline, bridge and readouts), the project
+   *  they were measured for, the key last asked for and, by key asked, which format measures the
+   *  reply also brings (the format's own and the Mono bounce's, for Hold for mono). */
+  #panOverview: { readonly key: string; readonly overview: PanOverview } | null = null;
+  #panAsked: string | null = null;
+  #panKeys = new Map<string, { readonly format: string | null; readonly mono: string | null }>();
+  /** Hold for mono is held: the Mono bounce plays, whatever the format (view state). */
+  #panHold = false;
+  #heldFor: readonly [Project, Project] | null = null;
+
+  #onPanPlus(m: Extract<MixReply, { type: "panplus" }>): void {
+    const keys = this.#panKeys.get(m.key);
+    if (!m.gains || !m.mono) {
+      if (m.key === this.#panAsked) this.say(`PAN+'s figures could not be measured: ${m.message ?? "no reason given"}.`, true);
+      return;
+    }
+    const keepFormats = (k: string | null | undefined, g: FormatGains) => {
+      if (!k) return;
+      this.#formatsByKey.delete(k);
+      this.#formatsByKey.set(k, g);
+      while (this.#formatsByKey.size > FORMATS_KEPT) this.#formatsByKey.delete(this.#formatsByKey.keys().next().value!);
+    };
+    keepFormats(keys?.format, formatGains(m.gains));
+    keepFormats(keys?.mono, formatGains(m.mono));
+    if (m.overview) this.#panOverview = { key: m.key, overview: panOverviewOf(m.overview) };
+    this.#followFormats();
+    this.#changed();
+  }
+
+  /** Hold for mono (the artifact's M): while held the Mono bounce plays at its own Match gain. */
+  panHold = (on: boolean): void => {
+    if (this.#panHold === on) return;
+    this.#panHold = on;
+    this.#changed();
+  };
+
+  /** The format gains playback uses: Hold for mono's while held. One object for as long as
+   *  nothing it depends on changes (it is asked for every block, and a new object would restart
+   *  the chains' glide each time). */
+  #playGains(): FormatGains {
+    if (!this.#panHold || formatOf(this.project) === "mono") return this.#formats;
+    const memo = this.#playMemo;
+    if (memo && memo.project === this.project && memo.formats === this.#formats && memo.kept === this.#formatsByKey.size && memo.known === (memo.key !== null && this.#formatsByKey.has(memo.key))) return memo.gains;
+    const key = formatsKey({ ...this.project, outFormat: "mono" }, this.engine.version);
+    const known = key !== null && this.#formatsByKey.has(key);
+    const gains = key === null ? { ...NO_FORMAT_GAINS, format: "mono" as const } : (this.#formatsByKey.get(key) ?? { ...NO_FORMAT_GAINS, keep: this.#formats.keep, format: "mono" as const });
+    // A same-valued object again keeps the one already heard, so nothing glides for nothing.
+    const same = memo && memo.gains.format === gains.format && memo.gains.matchDb === gains.matchDb && sameKeep(memo.gains.keep, gains.keep);
+    this.#playMemo = { project: this.project, formats: this.#formats, kept: this.#formatsByKey.size, key, known, gains: same ? memo.gains : gains };
+    return this.#playMemo.gains;
+  }
+  #playMemo: { readonly project: Project; readonly formats: FormatGains; readonly kept: number; readonly key: string | null; readonly known: boolean; readonly gains: FormatGains } | null = null;
+
+  /** Whether a PAN+ window is open: its figures are measured while it is. */
+  get #panOpen(): boolean {
+    return this.windows.some((w) => w.key === "pan");
+  }
+
+  /** The key to ask PAN+'s figures for, or null when they are up to date or not wanted. */
+  #panWanted(): string | null {
+    if (!this.#panOpen) return null;
+    const key = panOverviewKey(this.project, this.engine.version);
+    return key === this.#panAsked || key === this.#panOverview?.key ? null : key;
   }
 
   /** Follow PAN+'s measure for the project as it now is: none when nothing needs measuring, a
@@ -2011,8 +2185,21 @@ export class Session {
       }
       // PAN+'s Keep level and Match loudness for Mono and Binaural, once every channel's audio is
       // in; the worker renders what it needs first (the binaural bounces among them).
+      // PAN+'s window's figures while it is open: they bring the format's gains too, so the
+      // format's own measure is not asked for as well.
+      const loaded = this.project.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)));
+      const panKey = this.#panWanted();
+      if (panKey !== null && loaded) {
+        const format = formatsKey(this.project, this.engine.version);
+        const mono = formatsKey({ ...this.project, outFormat: "mono" }, this.engine.version);
+        this.#panAsked = panKey;
+        this.#panKeys.set(panKey, { format, mono });
+        while (this.#panKeys.size > FORMATS_KEPT) this.#panKeys.delete(this.#panKeys.keys().next().value!);
+        if (format !== null && !this.#formatsByKey.has(format)) this.#formatsAsked = format;
+        this.#worker.postMessage({ type: "panplus", id: ++this.#job, key: panKey, project: this.project } satisfies MixRequest);
+      }
       const fmKey = this.#followFormats();
-      if (fmKey !== null && this.project.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)))) {
+      if (fmKey !== null && loaded) {
         this.#formatsAsked = fmKey;
         this.#worker.postMessage({ type: "formats", id: ++this.#job, key: fmKey, project: this.project } satisfies MixRequest);
       }
@@ -2039,6 +2226,12 @@ export class Session {
         const t = this.project.tracks.find((x) => x.id === strip);
         if (!t || t.clips.some((c) => !this.audio.has(c.source))) continue;
         const key = this.graph.key(binNode(strip));
+        // A render the page still holds for this very recipe (a format round trip) is used again.
+        const recipe = binauralKey(this.project, t, this.engine.version);
+        if ([this.#bins.get(strip), this.#pendingBins.get(strip)].some((b) => b !== undefined && b.recipe === recipe)) {
+          this.graph.binState(strip, key, "solid");
+          continue;
+        }
         if (this.#binFailed.get(strip) === key) continue;
         this.graph.binState(strip, key, "progress");
         this.#worker.postMessage({ type: "binaural", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
@@ -2074,6 +2267,7 @@ export class Session {
     if (m.type === "sendcomp") return this.#onSendComp(m);
     if (m.type === "autogain") return this.#onAutoGain(m);
     if (m.type === "formats") return this.#onFormats(m);
+    if (m.type === "panplus") return this.#onPanPlus(m);
     if (m.type === "master") return this.#onMaster(m);
     if (m.type === "failed") {
       this.say(`The aux could not be rendered: ${m.message}`, true);
@@ -2101,7 +2295,12 @@ export class Session {
 
   /** What playback renders: the project, or the drag in progress. */
   get heard(): Project {
-    return this.#preview ?? this.history.project;
+    const p = this.#preview ?? this.history.project;
+    if (!this.#panHold || formatOf(p) === "mono") return p;
+    // Hold for mono: the same project heard as its Mono bounce (one object while it holds, so
+    // what is cached by project stays).
+    if (this.#heldFor?.[0] !== p) this.#heldFor = [p, { ...p, outFormat: "mono" }];
+    return this.#heldFor[1];
   }
 
   preview(p: Project | null): void {
@@ -2129,6 +2328,10 @@ export class Session {
       this.historyOpen = false;
     }
     this.windows = next;
+    // Hold for mono belongs to PAN+'s window: closing the last one lets go of it.
+    if (this.#panHold && !this.#panOpen) this.#panHold = false;
+    // PAN+'s figures are measured while its window is open, so opening it asks for them.
+    if (this.#panWanted() !== null) this.#scheduleRenders();
     // Closing the Noise editor's (or Bloom's) window ends its audition.
     const a = this.noiseAudition;
     if (a && !next.some((w) => w.strip === a.host && w.key === a.module)) {
@@ -2179,7 +2382,7 @@ export class Session {
       // So does PAN+'s measure for the format (a format change marks nothing either); a measure
       // the page has kept plays at once.
       const fmAsk = this.#followFormats();
-      if (!marked.length && (fmAsk !== null || autoGainKey(this.project, this.engine.version) !== this.#autoGainAsked)) this.#scheduleRenders();
+      if (!marked.length && (fmAsk !== null || this.#panWanted() !== null || autoGainKey(this.project, this.engine.version) !== this.#autoGainAsked)) this.#scheduleRenders();
     }
     this.version++;
     for (const fn of this.#listeners) fn();
@@ -2750,7 +2953,7 @@ export class Session {
     // Every chain object playback uses follows PAN+'s measure for the format; a new one glides in.
     const fresh = () => {
       const c = new LiveChains(this.engine, this.project.rate);
-      c.useFormats(this.#formats);
+      c.useFormats(this.#playGains());
       return c;
     };
     const chains = (this.#chains = fresh());
@@ -2811,8 +3014,15 @@ export class Session {
     // Smart-rider's rides glide when they change while playing, never a step.
     const rideGlide = new RideGlide(this.engine.switchLength(this.project.rate));
     const glided = (rides: ReadonlyMap<string, readonly LanePoint[]>, at: number, n: number) => rideGlide.next(rides, at, n);
-    const source = (at: number, n: number): Float32Array => {
-      for (const c of [chains, dryChains, sweepChains, this.#compChains]) c?.useFormats(this.#formats);
+    // What each format last played in place of its sum (its master render, or null for none): a
+    // format fading out of a switch plays on with it.
+    const played = new Map<OutFormat, MasterAudio | null>();
+    let playedNow: MasterAudio | null = null;
+    const block = (at: number, n: number): Float32Array => {
+      playedNow = null;
+      // Hold for mono is the window's, not a played bounce's.
+      const fg = mix ? this.#formats : this.#playGains();
+      for (const c of [chains, dryChains, sweepChains, this.#compChains]) c?.useFormats(fg);
       const peaks = new Map<string, [number, number]>();
       const ca = mix ? undefined : this.compAudition;
       if (ca?.mode === "removed") {
@@ -2889,7 +3099,7 @@ export class Session {
       const binaural = this.binsFor(heard);
       // The master render heard at Play stays until Stop, so an edit while playing never jumps
       // from the mastered sound to the bare sum; the new render is heard from the next Play.
-      const master = activeMaster(heard).length ? (this.#masterHeard ??= this.masterFor(heard) ?? null) ?? undefined : undefined;
+      const master = activeMaster(heard).length ? this.#heardMaster(heard) : undefined;
       if (!master && activeMaster(heard).length && !this.#masterSaid) {
         this.#masterSaid = true;
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
@@ -2934,7 +3144,8 @@ export class Session {
         sweepChains.dispose();
         sweepChains = null;
       }
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}) });
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}), masters: played });
+      playedNow = master ?? null;
       let m = proc;
       if (a) {
         if (!dryChains) {
@@ -2961,7 +3172,17 @@ export class Session {
       }
       return out;
     };
-    void player.stream(source, end - from);
+    // A switch of format while playing (a tab, Hold for mono) crossfades inside the mix
+    // (renderMix), as the owner's artifact switches its three bounces by gain.
+    this.#standins.clear();
+    this.#standinBlocks = 0;
+    this.#standinsSaid = null;
+    void player.stream((at, n) => {
+      const out = block(at, n);
+      played.set(formatOf(mix ?? this.heard), playedNow);
+      this.#standinBlocks++;
+      return out;
+    }, end - from);
     const tick = () => {
       if (!this.playing) return;
       const t = this.#playFrom + Math.round((this.#context!.currentTime - this.#playAt) * this.project.rate);
@@ -2982,19 +3203,39 @@ export class Session {
     this.#changed();
   }
 
-  /** Any stand-in heard is named in the status line (build prompt §7). */
+  /** Any stand-in heard is named in the status line (build prompt §7), once each time the set
+   *  changes and again at each Play; a channel whose render came while playing is said to wait for
+   *  the next Play, and a stand-in line left from before is put right when none plays. */
   #sayStandins(): void {
-    const names = this.project.tracks.filter((t) => this.#standins.has(t.id)).map((t) => t.name);
+    if (this.#standinBlocks === 0) return;
+    this.#standinBlocks = 0;
+    const heard = this.project.tracks.filter((t) => this.#standins.has(t.id));
     this.#standins.clear();
-    const said = names.join(", ");
+    const said = heard.map((t) => t.id).join(",");
     if (said === this.#standinsSaid) return;
     this.#standinsSaid = said;
-    if (names.length) this.say(`Stand-in: ${said} ${names.length === 1 ? "plays" : "play"} a head-shadow preview until the binaural render is ready.`);
+    if (!heard.length) {
+      // Only a stand-in line still showing is put right; anything said since stays.
+      if (this.status.text.startsWith("Stand-in:")) this.say("No stand-in plays now.");
+      return;
+    }
+    const p = this.heard;
+    const q = formatOf(p) === "binaural" ? p : { ...p, outFormat: "binaural" as const };
+    const waits = (t: Track) => {
+      const got = this.#pendingBins.get(t.id);
+      return !!got && got.recipe === binauralKey(q, t, this.engine.version);
+    };
+    const line = (ts: readonly Track[], until: string) => `${ts.map((t) => t.name).join(", ")} ${ts.length === 1 ? "plays" : "play"} a head-shadow preview ${until}`;
+    const later = heard.filter(waits);
+    const parts = [
+      ...(heard.length > later.length ? [line(heard.filter((t) => !waits(t)), "until the binaural render is ready")] : []),
+      ...(later.length ? [line(later, `until the next Play: ${later.length === 1 ? "its" : "their"} binaural render is ready`)] : []),
+    ];
+    this.say(`Stand-in: ${parts.join("; ")}.`);
   }
 
   stop(): void {
     if (!this.playing) return;
-    this.#standinsSaid = "";
     if (this.#motion) this.#endMotion();
     this.playing = false;
     cancelAnimationFrame(this.#raf);
@@ -3009,7 +3250,7 @@ export class Session {
     }
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
     this.#masterSaid = false;
-    this.#masterHeard = undefined;
+    this.#masterHeard.clear();
     if (this.#pendingBins.size) {
       for (const [k, v] of this.#pendingBins) this.#bins.set(k, v);
       this.#pendingBins.clear();

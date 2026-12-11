@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -36,6 +36,8 @@ export type MixRequest =
   | { readonly type: "autogain"; readonly id: number; readonly key: string; readonly project: Project }
   /** Measure PAN+'s Keep level and Match loudness for the format over the whole song. */
   | { readonly type: "formats"; readonly id: number; readonly key: string; readonly project: Project }
+  /** PAN+'s window: the format's gains, Hold for mono's, and the figures of every bounce. */
+  | { readonly type: "panplus"; readonly id: number; readonly key: string; readonly project: Project }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
@@ -64,10 +66,13 @@ export type MixReply =
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly message?: string }
   | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
   | { readonly type: "rideview"; readonly strip: string; readonly key: string; readonly view: RideLanes | null; readonly message?: string }
-  | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
+  /** `recipe` is the binaural recipe the bounce was made from (what the page compares with the
+   *  project it plays), `iacc` its ear correlation (the artifact's), measured here once per bounce. */
+  | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly recipe: string | null; readonly iacc: number | null; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
   | { readonly type: "sendcomp"; readonly strip: string; readonly key: string; readonly solve: SendSolve | null; readonly message?: string }
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
   | { readonly type: "formats"; readonly key: string; readonly values: FormatValues | null; readonly message?: string }
+  | { readonly type: "panplus"; readonly key: string; readonly gains: FormatValues | null; readonly mono: FormatValues | null; readonly overview: PanOverviewValues | null; readonly message?: string }
   | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | null; readonly metrics?: MetricsReport | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
@@ -143,8 +148,9 @@ function ensureRides(e: Engine, p: Project): void {
   for (const id of [...rideEvents.keys()]) if (!p.tracks.some((t) => t.id === id)) rideEvents.delete(id);
 }
 
-/** Each channel's binaural bounce and the key it was made with. */
-const bins = new Map<string, { readonly key: string; readonly audio: BinauralAudio }>();
+/** Each channel's binaural bounce and the key it was made with, with its ear correlation once
+ *  the page has asked for the bounce. */
+const bins = new Map<string, { readonly key: string; readonly audio: BinauralAudio; readonly iacc?: number }>();
 
 /** Every channel of a Binaural project has a bounce made from its current recipe. */
 function ensureBins(e: Engine, p: Project): Map<string, BinauralAudio> {
@@ -390,7 +396,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -427,7 +433,7 @@ function clearCaches(e: Engine): void {
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -457,6 +463,10 @@ function drain(): void {
     // So does PAN+'s measure (twice over).
     void runFormats(engine, m).then(() => setTimeout(drain, 0));
     return;
+  } else if (m.type === "panplus") {
+    // And its window's figures (each bounce).
+    void runPanPlus(engine, m).then(() => setTimeout(drain, 0));
+    return;
   } else runAux(engine, m);
   setTimeout(drain, 0);
 }
@@ -475,6 +485,29 @@ async function runFormats(e: Engine, m: Extract<MixRequest, { type: "formats" }>
     self.postMessage({ type: "formats", key: m.key, values: formatValues(values) } satisfies MixReply);
   } catch (err) {
     self.postMessage({ type: "formats", key: m.key, values: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  } finally {
+    exporting--;
+    if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+  }
+}
+
+async function runPanPlus(e: Engine, m: Extract<MixRequest, { type: "panplus" }>): Promise<void> {
+  exporting++;
+  try {
+    ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const binaural = ensureBins(e, m.project);
+    const compensation = ensureSolves(e, m.project);
+    ensureAutoGains(e, m.project, rides, compensation);
+    const auxes = renderAllAuxes(e, m.project, sources);
+    const got = await measurePanPlus(e, m.project, sources, { auxes, rides, binaural, compensation }, true);
+    // The format's gains are the same as its own measure's: kept for a master render or an export.
+    const fk = formatsKey(m.project, e.version);
+    if (fk !== null) formatsAt = { key: JSON.stringify([fk, [...compensation].sort((a, b) => (a[0] < b[0] ? -1 : 1))]), values: got.gains };
+    self.postMessage({ type: "panplus", key: m.key, gains: formatValues(got.gains), mono: formatValues(got.mono), overview: got.overview ? panOverviewValues(got.overview) : null } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "panplus", key: m.key, gains: null, mono: null, overview: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   } finally {
     exporting--;
     if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
@@ -601,12 +634,23 @@ function runBin(e: Engine, m: Extract<MixRequest, { type: "binaural" }>): void {
       got = { key, audio: renderBinaural(e, m.project, t, sources) };
       bins.set(t.id, got);
     }
+    if (got.iacc === undefined) {
+      const bl = e.load(got.audio.l);
+      const br = e.load(got.audio.r);
+      try {
+        got = { ...got, iacc: e.iacc(bl, br, m.project.rate) };
+      } finally {
+        e.free(bl);
+        e.free(br);
+      }
+      bins.set(t.id, got);
+    }
     // Copies go to the page; the worker keeps its own for exports.
     const l = got.audio.l.slice();
     const r = got.audio.r.slice();
-    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l, r } satisfies MixReply, [l.buffer, r.buffer]);
+    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, recipe: key, iacc: got.iacc ?? null, l, r } satisfies MixReply, [l.buffer, r.buffer]);
   } catch (err) {
-    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, l: null, r: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+    self.postMessage({ type: "binaural", strip: m.strip, key: m.key, recipe: null, iacc: null, l: null, r: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 

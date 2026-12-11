@@ -1659,12 +1659,18 @@ impl Standin {
 /// `at + len` it is `new`.
 pub fn switch_fade(old: &mut [f32], new: &[f32], from: f64, at: f64, len: f64) {
     let n = old.len().min(new.len());
-    let len = if len.is_finite() && len >= 1.0 { len } else { 1.0 };
     for i in 0..n {
-        let u = clamp((from + i as f64 - at) / len, 0.0, 1.0);
-        let w = 0.5 - 0.5 * libm::cos(PI * u);
+        let w = switch_weight(from + i as f64, at, len);
         old[i] = (old[i] as f64 * (1.0 - w) + new[i] as f64 * w) as f32;
     }
+}
+
+/// How far a switch that began at project sample `at` has gone at sample `t`: 0 to 1 over `len`
+/// samples on the raised-cosine curve `switch_fade` uses.
+pub fn switch_weight(t: f64, at: f64, len: f64) -> f64 {
+    let len = if len.is_finite() && len >= 1.0 { len } else { 1.0 };
+    let u = clamp((t - at) / len, 0.0, 1.0);
+    0.5 - 0.5 * libm::cos(PI * u)
 }
 
 
@@ -1856,6 +1862,15 @@ mod tests {
             at += n;
         }
         assert_eq!(a, b);
+        // Its weight at any sample is `switch_weight`'s: none before, half way at the middle, all
+        // after, and the fade is exactly the two weighted by it.
+        assert_eq!(switch_weight(10_499.0, 10_500.0, 960.0), 0.0);
+        assert!((switch_weight(10_980.0, 10_500.0, 960.0) - 0.5).abs() < 1e-12);
+        assert_eq!(switch_weight(11_460.0, 10_500.0, 960.0), 1.0);
+        for i in 0..2_000 {
+            let w = switch_weight(10_000.0 + i as f64, 10_500.0, 960.0);
+            assert_eq!(a[i], (old[i] as f64 * (1.0 - w) + new[i] as f64 * w) as f32);
+        }
     }
 
     // The artifact centres the ears on the dry signal: the nearer ear half the interaural delay

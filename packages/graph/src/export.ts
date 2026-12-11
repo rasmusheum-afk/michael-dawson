@@ -8,6 +8,7 @@ import { formatOf, projectLength, type LanePoint, type Project } from "@md/proje
 import { renderAux, type AuxAudio } from "./aux.ts";
 import { LiveChains } from "./chains.ts";
 import type { FormatGains } from "./formatgains.ts";
+import type { PanChannelAcc } from "./panstats.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { fxEnd } from "./clipfx.ts";
 
@@ -39,7 +40,7 @@ export async function renderRange(
   rides?: ReadonlyMap<string, readonly LanePoint[]>,
   binaural?: ReadonlyMap<string, BinauralAudio>,
   compensation?: ReadonlyMap<string, SendSolution>,
-  master?: { readonly master?: { readonly l: Float32Array; readonly r: Float32Array }; readonly premaster?: boolean; readonly formats?: FormatGains; readonly foldEnergy?: Map<string, [number, number]> },
+  master?: { readonly master?: { readonly l: Float32Array; readonly r: Float32Array }; readonly premaster?: boolean; readonly formats?: FormatGains; readonly foldEnergy?: Map<string, [number, number]>; readonly panStats?: Map<string, PanChannelAcc> },
 ): Promise<{ l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } | null> {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new RangeError("Choose a range that is longer than nothing.");
   const total = to - from;
@@ -51,7 +52,7 @@ export async function renderRange(
   try {
     for (let at = 0; at < total; at += chunk) {
       const n = at + chunk <= total ? chunk : total - at;
-      const m = renderMix(engine, project, sources, from + at, n, { chains, auxes, ...(rides ? { rides } : {}), ...(binaural ? { binaural } : {}), ...(compensation ? { compensation } : {}), ...(master?.master ? { master: master.master } : {}), ...(master?.premaster ? { premaster: true } : {}), ...(master?.foldEnergy ? { foldEnergy: master.foldEnergy } : {}) });
+      const m = renderMix(engine, project, sources, from + at, n, { chains, auxes, ...(rides ? { rides } : {}), ...(binaural ? { binaural } : {}), ...(compensation ? { compensation } : {}), ...(master?.master ? { master: master.master } : {}), ...(master?.premaster ? { premaster: true } : {}), ...(master?.foldEnergy ? { foldEnergy: master.foldEnergy } : {}), ...(master?.panStats ? { panStats: master.panStats } : {}) });
       l.set(m.l, at);
       r.set(m.r, at);
       if (step && !(await step(at + n, total))) return null;

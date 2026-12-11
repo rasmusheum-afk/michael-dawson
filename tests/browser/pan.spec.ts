@@ -8,9 +8,9 @@ import { monoWav } from "./support/wav.ts";
 type Pos = { linked: boolean; place: { az: number; el: number; dist: number }; passes: unknown[][]; active: number };
 type W = { mdSession: { project: { outFormat?: string; tracks: { position?: Pos; pan: number }[] }; history: { undoLabel: string | null } } };
 
-function tone(): Buffer {
+function tone(seconds = 6): Buffer {
   const rate = 48_000;
-  const x = new Float32Array(rate * 6);
+  const x = new Float32Array(rate * seconds);
   for (let i = 0; i < x.length; i++) x[i] = 0.2 * Math.sin((2 * Math.PI * 330 * i) / rate) + 0.1 * Math.sin((2 * Math.PI * 2_700 * i) / rate);
   return monoWav(x, rate);
 }
@@ -29,7 +29,7 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
   const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
   await expect(win).toBeVisible();
   await expect(win.getByRole("tab", { name: "Stereo" })).toHaveAttribute("aria-selected", "true");
-  await expect(win.getByRole("slider", { name: /^Pan, / })).toBeVisible();
+  await expect(win.getByRole("slider", { name: /^Pan \(stereo\)/ })).toBeVisible();
 
   // Mono: a sentence, since pan does not apply. One step, undone with ⌘Z.
   await win.getByRole("tab", { name: "Mono" }).click();
@@ -45,34 +45,44 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
   // Dragging the puck to the right places the channel there; under Link (the owner's PAN+
   // artifact) the pan follows, hard right past the ±60° range.
   const scene = win.getByTestId("pan-scene");
-  const b = (await scene.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 40);
+  await scene.scrollIntoViewIfNeeded();
+  const b0 = (await scene.boundingBox())!;
+  await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2 - 40);
   await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.move(b0.x + b0.width / 2 + 60, b0.y + b0.height / 2, { steps: 6 });
   await page.mouse.up();
   let s = await session(page);
   expect(s.undo).toBe("Place · Pan+ · Vox");
   expect(Math.abs(s.pos!.place.az - 90)).toBeLessThanOrEqual(1);
   expect(s.pan).toBe(1);
-  await expect(win.getByTestId("pan-link-line")).toHaveText("Pan and the binaural angle move together.");
+  await expect(win.getByRole("button", { name: "Position: Linked" })).toBeVisible();
   await expect(win.getByTestId("pan-state")).toHaveAttribute("data-state", "solid", { timeout: 20_000 });
 
-  // The keyboard turns the angle, one step per press.
+  // The keyboard turns the angle 3° a press (the artifact's), one step each.
   const az0 = s.pos!.place.az;
   await scene.focus();
   await page.keyboard.press("ArrowLeft");
   s = await session(page);
-  expect(s.pos!.place.az).toBeCloseTo(az0 - 5, 5);
+  expect(s.pos!.place.az).toBeCloseTo(az0 - 3, 5);
   expect(s.undo).toBe("Place · Pan+ · Vox");
-  await expect(win.getByTestId("pan-place")).toContainText("right");
+  await expect(win.getByRole("slider", { name: "Angle (binaural)" })).toHaveAttribute("aria-valuetext", /° R Angle$/);
 
   // Motion: arm, play, drag around the head; letting go keeps a pass that plays.
+  await page.evaluate(() => {
+    const w = window as unknown as { __said: string[] };
+    w.__said = [];
+    const out = document.querySelector("[data-testid=status]")!;
+    new MutationObserver(() => w.__said.push(out.textContent ?? "")).observe(out, { childList: true, characterData: true, subtree: true });
+  });
   await win.getByTestId("pan-motion").click({ timeout: 8_000 });
   await expect(win.getByTestId("pan-motion")).toHaveAttribute("aria-pressed", "true");
   // Space on a button presses it, so play from the scene.
   await scene.focus();
   await page.keyboard.press("Space");
   await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing)).toBe(true);
+  // The window's page scrolled to show the Motion button: find the scene again.
+  await scene.scrollIntoViewIfNeeded();
+  const b = (await scene.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + 20);
   await page.mouse.down();
   for (let i = 0; i <= 20; i++) {
@@ -80,8 +90,9 @@ test("PAN+ switches the format, renders binaural with a named stand-in, places t
     await page.mouse.move(b.x + b.width / 2 + 90 * Math.sin(a), b.y + b.height / 2 - 90 * Math.cos(a));
     await page.waitForTimeout(30);
   }
-  // While the hand moves the channel plays the stand-in, and the status line names it.
-  await expect(page.getByTestId("status")).toContainText("Stand-in: Vox plays a head-shadow preview");
+  // While the hand moves the channel plays the stand-in, and the status line names it (once: a
+  // later line, such as a render arriving, may follow it).
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __said: string[] }).__said.some((x) => x.startsWith("Stand-in: Vox plays a head-shadow preview")))).toBe(true);
   await page.mouse.up();
   s = await session(page);
   expect(s.undo).toBe("Motion · Pan+ · Vox");
@@ -119,4 +130,97 @@ test("PAN+ matches Mono to Stereo's loudness and keeps the measure through a for
   expect((await gains()).matchDb).toBe(0);
   await win.getByRole("tab", { name: "Mono" }).click();
   expect(await gains()).toEqual(mono);
+});
+
+// The reviews' findings (owner's PAN+ artifact): the window measures as soon as it opens, the
+// binaural render is what plays once it is ready (its ear correlation reads out), the In-the-head
+// slider takes the pointer, and closing the window lets go of Hold for mono.
+test("PAN+'s window measures on opening, plays its binaural render, takes the In-the-head slider by pointer and lets go of Hold for mono on closing", async ({ page }) => {
+  type H = { mdSession: { heard: { outFormat?: string }; project: { tracks: { panPlus?: { t: number } }[] } } };
+  const heard = () => page.evaluate(() => (window as unknown as H).mdSession.heard.outFormat ?? "stereo");
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Vox.wav", mimeType: "audio/wav", buffer: tone() }]);
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Pan\+/ }).first().click();
+  const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
+  // Nothing else changes, and the figures still come.
+  await expect(win.locator(".md-pp-status")).toHaveText("Ready", { timeout: 20_000 });
+
+  await win.getByRole("tab", { name: "Binaural" }).click();
+  await expect(win.getByTestId("pan-state")).toHaveAttribute("data-state", "solid", { timeout: 20_000 });
+  await expect(win.locator(".md-pp-bside .md-pp-ro")).toContainText(/Ear correlation -?\d\.\d\d/, { timeout: 20_000 });
+  // Playing, the channel is its render: no stand-in is named.
+  await win.getByTestId("pan-scene").focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing)).toBe(true);
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId("status")).not.toContainText("Stand-in");
+  await page.keyboard.press("Space");
+
+  const t0 = await page.evaluate(() => (window as unknown as H).mdSession.project.tracks[0]!.panPlus!.t);
+  const range = win.getByLabel("In the head");
+  await range.scrollIntoViewIfNeeded();
+  const r = (await range.boundingBox())!;
+  await page.mouse.click(r.x + r.width * 0.15, r.y + r.height / 2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel)).toBe("Binaural amount · Pan+ · Vox");
+  const t1 = await page.evaluate(() => (window as unknown as H).mdSession.project.tracks[0]!.panPlus!.t);
+  expect(t1).not.toBe(t0);
+  expect(t1).toBeLessThan(0.3);
+
+  await win.getByRole("tab", { name: "Binaural" }).focus();
+  await page.keyboard.down("m");
+  await expect.poll(heard).toBe("mono");
+  await win.getByRole("button", { name: /^Close/ }).click();
+  await expect(win).toBeHidden();
+  await expect.poll(heard).toBe("binaural");
+  await page.keyboard.up("m");
+});
+
+// The status line while playing (build prompt §7): a stand-in is named once, a render that came
+// while playing is said to wait for the next Play, a format round trip uses the render again,
+// and at the next Play the old stand-in line is put right.
+test("PAN+'s stand-in is named once, waits for the next Play in words, and a format round trip renders nothing again", async ({ page }) => {
+  type St = { mdSession: { status: { text: string; n: number }; playing: boolean } };
+  const st = () => page.evaluate(() => (window as unknown as St).mdSession.status);
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Vox.wav", mimeType: "audio/wav", buffer: tone(30) }]);
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Pan\+/ }).first().click();
+  const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
+  await expect(win.locator(".md-pp-status")).toHaveText("Ready", { timeout: 20_000 });
+  const scene = win.getByTestId("pan-scene");
+  await scene.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => (window as unknown as St).mdSession.playing)).toBe(true);
+  // Binaural while playing: the render comes and waits for the next Play, and the line says so.
+  await page.keyboard.press("3");
+  await expect(win.getByTestId("pan-state")).toHaveAttribute("data-state", "solid", { timeout: 20_000 });
+  await expect(page.getByTestId("status")).toContainText("Binaural render ready: it is heard from the next Play; the stand-in plays until then.", { timeout: 5_000 });
+  // The line stays: the stand-in, named once already, is not named over it again.
+  const s0 = await st();
+  await page.waitForTimeout(1_000);
+  expect(await st()).toEqual(s0);
+  // Stereo and back: the render held is used again, never made again.
+  await page.keyboard.press("2");
+  await expect(win.getByTestId("pan-state")).toHaveCount(0);
+  // Long enough for Stereo alone to play (past the switch's fade and a chunk or two).
+  await page.waitForTimeout(400);
+  await page.keyboard.press("3");
+  const seen = new Set<string>();
+  for (let i = 0; i < 40; i++) {
+    seen.add((await win.getByTestId("pan-state").getAttribute("data-state")) ?? "none");
+    await page.waitForTimeout(25);
+  }
+  expect(seen.has("progress")).toBe(false);
+  expect(seen.has("solid")).toBe(true);
+  // The stand-in is named again, waiting for the next Play in words.
+  await expect(page.getByTestId("status")).toContainText("Stand-in: Vox plays a head-shadow preview until the next Play: its binaural render is ready.", { timeout: 5_000 });
+  // Stop, play again: the render plays and the old line is put right.
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => (window as unknown as St).mdSession.playing)).toBe(false);
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("status")).toContainText("No stand-in plays now.", { timeout: 5_000 });
+  await page.keyboard.press("Space");
 });

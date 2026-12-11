@@ -524,6 +524,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             panView={s.panView}
             sendCompView={s.sendCompView}
             onMotion={s.onMotion}
+            onPanHold={s.panHold}
             {...(s.riderAudition ? { riderAudition: s.riderAudition } : {})}
             onRiderAudition={s.onRiderAudition}
             {...(s.eqSweep ? { eqSweep: s.eqSweep } : {})}

@@ -1,380 +1,487 @@
-// PAN+'s window (docs/spec/modules/pan-plus.md; draft pp. 71–72). The Mono / Stereo / Binaural
-// tabs choose what is heard (the global format) and which panner is shown. The panner header has
-// Link and Reset and a line saying what Link ties together. Mono: a sentence, since pan does not
-// apply. Stereo: the pan. Binaural: the top-down scene (a 360° ring, distance rings and the puck
-// for angle and distance), the height strip beside it, and Motion: while playing, the puck follows
-// the hand and writes a path, thinned into breakpoints when the hand lets go. The path shows a dot
-// at every beat. Until the channel's binaural render is ready it plays a stand-in, a plain
-// ear-difference preview with head shadow, and the window says so.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+// PAN+'s window (docs/spec/modules/pan-plus.md; draft pp. 71–72), laid out after the owner's PAN+
+// artifact: a format bar (Play; Mono, Stereo and Binaural, which is what is heard and what Export
+// bounces, for the whole project; Hold for mono; Match loudness; what is heard; a status), the
+// timeline (the heard bounce's waveform and its fold-down row), the channels as chips, the panner
+// of the channel shown (Link, its position and width links, the pan range, and the three cards),
+// the master bridge (each bounce's figures, the Stereo width and the loudness around the head)
+// and a line of keys. A strip with the older panner keeps its older window (PanOlder.tsx).
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
 import {
-  beatAt, beatTime, DEFAULT_DIST, formatOf, linkMode, placeAt, placeOf, positionOf, PLACE_RANGES, resetPosition, setFormat, setMotionPass, setPan, setPlace, setPlaceLinked, PAN,
-  type OutFormat, type Place, type PlacePoint,
+  balOf, formatOf, FADER, FADER_MIN_DB, isStereoChannel, panPlusMixOf, placeOf, projectLength, resetPosition, setFaderDb, setFormat, setPanPlusLink, setPanPlusMix, PAIR_SPREAD,
+  type Edit, type LinkMode, type OutFormat, type Project, type Track,
 } from "@md/project";
-import { Slider } from "./Slider.tsx";
+import { foldWindow, type BounceFigures, type PanOverview } from "@md/graph";
 import { automated } from "./automated.ts";
-import { paintSetup, type WinProps } from "./windows.tsx";
+import { PanKnob } from "./PanKnob.tsx";
+import { paintPolar, paintTimeline } from "./panPaint.ts";
+import { BinauralCard, MonoCard, resting, StereoCard, type PanCtx } from "./PanCards.tsx";
+import { OlderPanBody } from "./PanOlder.tsx";
+import { angFmt, binW, clamp, dB, fmtT, lossDb, lufs, pct, posFmt, sgn, useCanvas, FORMAT_NAME } from "./panKit.ts";
+import type { PanView } from "./Desk.tsx";
+import type { WinProps } from "./windows.tsx";
 
 const FORMATS: readonly { key: OutFormat; name: string; what: string }[] = [
   { key: "mono", name: "Mono", what: "Everything folded to one channel: what a phone speaker or a mono system plays." },
   { key: "stereo", name: "Stereo", what: "Two speakers: each channel sits between them by its pan." },
   { key: "binaural", name: "Binaural", what: "For headphones: each channel is placed around the head by angle, height and distance." },
 ];
-
-const STATE_TEXT = {
-  hatched: "Out of date: this channel plays the stand-in, a preview of the time and level differences between the ears, until its render is ready.",
-  progress: "Rendering binaural… the stand-in plays meanwhile.",
-  outlined: "Draft binaural render playing; the final is on its way.",
-  solid: "Binaural render ready.",
-} as const;
-
-const SCENE = 248;
-const [DMIN, DMAX] = PLACE_RANGES.dist;
-/** Distance to the scene's radius (0 to 1): logarithmic, so near distances get room. */
-const rOf = (d: number) => 0.12 + 0.88 * (Math.log(d / DMIN) / Math.log(DMAX / DMIN));
-const dOf = (r: number) => DMIN * Math.exp(((Math.min(1, Math.max(0.12, r)) - 0.12) / 0.88) * Math.log(DMAX / DMIN));
-const RINGS = [0.5, 1, 2, 5, 10];
-
-const fmtAz = (az: number) => (Math.abs(az) < 0.5 ? "ahead" : Math.abs(Math.abs(az) - 180) < 0.5 ? "behind" : `${Math.round(Math.abs(az))}° ${az < 0 ? "left" : "right"}`);
-const fmtEl = (el: number) => (Math.abs(el) < 0.5 ? "level" : `${Math.round(Math.abs(el))}° ${el < 0 ? "below" : "above"}`);
-const fmtDist = (d: number) => `${d.toFixed(d < 1 ? 2 : 1)} m`;
-const round1 = (x: number) => Math.round(x * 10) / 10;
+const LINK_WORDS = ["Off", "Linked", "Offset"] as const;
 
 export function PanPlusBody(p: WinProps) {
+  return p.track.panPlus ? <PanPage {...p} /> : <OlderPanBody {...p} />;
+}
+
+/** Loudness by direction around the head and in it (the artifact's polar): each channel's
+ *  binaural part at its angle (a stereo channel's at its two speakers), the rest in the head. */
+function polarOf(q: Project, o: PanOverview | null): { sectors: Float64Array; inHead: number } {
+  const sectors = new Float64Array(24);
+  let inHead = 0;
+  const soloed = q.tracks.some((x) => x.solo);
+  for (const x of q.tracks) {
+    if (x.mute || (soloed && !x.solo)) continue;
+    const g2 = x.gain * x.gain;
+    const own = o?.channels.get(x.id)?.energy ?? 0;
+    const e = own * g2;
+    const eb = (o?.binEnergy.get(x.id) ?? own) * g2;
+    const stereo = isStereoChannel(q, x);
+    const pp = x.panPlus;
+    const w = pp ? binW(stereo, pp.t, pp.blend) : { m: 0, p: 0, b: 1 };
+    inHead += e * (w.m * w.m + w.p * w.p);
+    const eB = eb * w.b * w.b;
+    const az = placeOf(x).az;
+    const at = (a: number) => Math.floor((((a % 360) + 360) % 360) / 15) % 24;
+    if (stereo) {
+      const s = pp?.spread ?? PAIR_SPREAD;
+      sectors[at(az - s / 2)]! += eB / 2;
+      sectors[at(az + s / 2)]! += eB / 2;
+    } else sectors[at(az)]! += eB;
+  }
+  return { sectors, inHead };
+}
+
+/** Which bounce is heard: Mono while held; Binaural falls back to Stereo's figures until it has
+ *  been measured. */
+function heardOf(view: PanView | null, format: OutFormat): OutFormat {
+  if (view?.hold) return "mono";
+  return format === "binaural" && !view?.overview?.binaural ? "stereo" : format;
+}
+
+function PanPage(p: WinProps) {
   const t = p.track;
+  const [shown, setShown] = useState<Project | null>(null);
+  const q = shown ?? p.project;
+  const tq = q.tracks.find((x) => x.id === t.id) ?? t;
+  const pp = tq.panPlus ?? t.panPlus!;
+  const stereo = isStereoChannel(q, tq);
   const format = formatOf(p.project);
-  const pos = positionOf(t);
-  // A PAN+ channel's angle follows its pan under Link (the artifact's); an older one's under its
-  // own link.
-  const linked = t.panPlus ? linkMode(p.project, t, "pos") !== 0 : pos.linked;
+  const mix = panPlusMixOf(q);
   const view = p.panView?.(t.id) ?? null;
-  const tab = (f: OutFormat) => {
-    if (f !== format) p.onEdit(`Format · ${FORMATS.find((x) => x.key === f)!.name}`, (q) => setFormat(q, f));
+  const o = view?.overview ?? null;
+  const hue = `--md-hue-${t.hue % 8}`;
+  const { sectors, inHead } = useMemo(() => polarOf(q, o), [q, o]);
+  const show = (x: Project | null) => {
+    setShown(x);
+    p.onPreview(x);
   };
+  const select = (id: string) => {
+    if (id === t.id) return;
+    p.onSelect(id);
+    p.onWindows(p.windows.map((w) => (w === p.win ? { strip: id, key: "pan" } : w)));
+  };
+  const ctx: PanCtx = {
+    p, t, q, tq, pp, stereo, format, view, hue, sectors,
+    show,
+    select,
+    dial: (name, make, rest) => ({
+      onPreview: (v, alone) => {
+        if (v === null) return show(null);
+        const r = make(rest ? resting(p.project, t.id) : p.project, v, alone);
+        if (r.ok) show(r.project);
+      },
+      onCommit: (v, alone) => p.onEdit(`${name} · Pan+ · ${t.name}`, (x) => make(x, v, alone)),
+    }),
+  };
+  const bw = binW(stereo, pp.t, pp.blend);
+  const act = { mono: format === "mono" || (format === "binaural" && stereo && bw.m > 0.02), stereo: format === "stereo" || (format === "binaural" && bw.p > 0.02), bin: format === "binaural" && bw.b > 0.02 };
+  const note = (k: keyof typeof act) =>
+    act[k] ? (format === "binaural" && k !== "bin" ? "Blended into Binaural" : "Heard now") : k === "bin" && format !== "binaural" ? `Not in ${FORMAT_NAME[format]}` : format === "binaural" ? "Blend is zero" : `Not in ${FORMAT_NAME[format]}`;
+
+  // ⌘ held: Link is passed over for the dial that moves (its button says so).
+  const [alone, setAlone] = useState(false);
+  const holdKey = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const setFmt = (f: OutFormat) => {
+    if (f !== format) p.onEdit(`Format · ${FORMAT_NAME[f]}`, (x) => setFormat(x, f));
+  };
+  const toggleLink = () => p.onEdit(`Link ${mix.link ? "off" : "on"} · Pan+`, (x) => setPanPlusMix(x, { link: !mix.link }));
+  // The window's keys (the artifact's): 1 2 3 the format, M held for mono, [ ] the channel, L
+  // Link, ← → move the playhead a second (⇧ five) where a control does not use them. Listened for
+  // on the window itself, so they work wherever its focus is.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const el = e.target as HTMLElement;
+    if (el.closest("input, select, textarea")) return;
+    const bare = !e.metaKey && !e.ctrlKey && !e.altKey;
+    const k = e.key;
+    if (bare && (k === "1" || k === "2" || k === "3")) setFmt(FORMATS[Number(k) - 1]!.key);
+    else if (bare && (k === "m" || k === "M")) {
+      if (!e.repeat && !holdKey.current) {
+        holdKey.current = true;
+        p.onPanHold?.(true);
+      }
+    } else if (bare && (k === "l" || k === "L")) {
+      if (!e.repeat) toggleLink();
+    } else if (bare && (k === "[" || k === "]")) {
+      const ids = p.project.tracks.map((x) => x.id);
+      const i = ids.indexOf(t.id);
+      if (ids.length > 1) select(ids[(i + (k === "]" ? 1 : ids.length - 1)) % ids.length]!);
+    } else if (bare && (k === "ArrowLeft" || k === "ArrowRight") && !el.closest(".md-pp-knob, [data-pp-ctl], [role=tab]")) {
+      // Before the figures are in, the song's own length.
+      const end = o?.length ?? projectLength(p.project);
+      const step = p.project.rate * (e.shiftKey ? 5 : 1);
+      p.onSeek?.(Math.round(clamp(p.playhead + (k === "ArrowRight" ? step : -step), 0, Math.max(0, end))));
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  useEffect(() => {
+    const win = root.current?.closest<HTMLElement>(".md-win");
+    if (!win) return;
+    const down = (e: KeyboardEvent) => keys.current(e);
+    const release = () => {
+      if (!holdKey.current) return;
+      holdKey.current = false;
+      p.onPanHold?.(false);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === "m" || e.key === "M") release();
+    };
+    const mod = (e: KeyboardEvent) => setAlone(e.metaKey || e.ctrlKey);
+    win.addEventListener("keydown", down);
+    document.addEventListener("keyup", up);
+    document.addEventListener("keydown", mod, true);
+    document.addEventListener("keyup", mod, true);
+    window.addEventListener("blur", release);
+    return () => {
+      win.removeEventListener("keydown", down);
+      document.removeEventListener("keyup", up);
+      document.removeEventListener("keydown", mod, true);
+      document.removeEventListener("keyup", mod, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cycle = (k: "pos" | "wid") => {
+    const prev = pp.link[k];
+    const next: LinkMode = prev === 1 ? 2 : prev === 2 ? 0 : 1;
+    p.onEdit(`${k === "pos" ? "Position" : "Width"} link ${LINK_WORDS[next].toLowerCase()} · Pan+ · ${t.name}`, (x) => setPanPlusLink(x, t.id, k, next));
+  };
+  return (
+    <div className="md-pp" ref={root} data-guide="pan-plus" style={{ ["--c" as string]: `var(${hue})` }}>
+      <FormatBar p={p} view={view} format={format} match={mix.match} setFmt={setFmt} />
+      <Timeline p={p} view={view} format={format} />
+      <section className="md-pp-strip" aria-label="Channels" data-guide="pan-chips">
+        {p.project.tracks.map((x) => <Chip key={x.id} p={p} x={x} sel={x.id === t.id} format={format} view={view} select={select} />)}
+      </section>
+      <section className={`md-pp-panner md-pp-k-${stereo ? "s" : "m"}`} aria-label={`Panner for ${tq.name}`}>
+        <div className="md-pp-ph">
+          <h2><span className="md-pp-pdot" aria-hidden="true" />{tq.name}</h2>
+          <span className="md-pp-sub">{stereo ? "stereo source" : "mono source"}</span>
+          <div className="md-pp-lk" role="group" aria-label="Linking" data-guide="pan-link">
+            <button className={`md-pp-btn${alone ? " md-pp-bypass" : ""}`} aria-pressed={mix.link} title="Keeps pan, balance, fold and the binaural angle moving together. Hold ⌘ while moving a dial to move it alone." onClick={toggleLink}>
+              Link {mix.link ? "on" : "off"}{alone && mix.link ? <span className="md-pp-cnote"> (⌘: this dial alone)</span> : null}
+            </button>
+            <button className="md-pp-btn" data-s={pp.link.pos} title="Position link for this channel: linked (same position everywhere), offset (moves together, keeps differences) or off" onClick={() => cycle("pos")}>Position: {LINK_WORDS[pp.link.pos]}</button>
+            {stereo && <button className="md-pp-btn" data-s={pp.link.wid} title="Width link: mid/side balance and binaural spread" onClick={() => cycle("wid")}>Width: {LINK_WORDS[pp.link.wid]}</button>}
+            <span className="md-pp-lab" aria-hidden="true">Range</span>
+            <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Pan range that matches the binaural angle" data-guide="pan-range">
+              {([30, 60, 90] as const).map((r) => (
+                <button key={r} aria-pressed={mix.range === r} onClick={() => mix.range !== r && p.onEdit(`Range ±${r}° · Pan+`, (x) => setPanPlusMix(x, { range: r }))}>±{r}°</button>
+              ))}
+            </div>
+            <button className="md-pp-btn" title="Reset: linked, level, ahead at the default distance, no recorded pass playing" onClick={() => p.onEdit(`Reset · Pan+ · ${t.name}`, (x) => resetPosition(x, t.id))}>Reset</button>
+          </div>
+        </div>
+        <div className="md-pp-cards">
+          <MonoCard c={ctx} active={act.mono} note={note("mono")} />
+          <StereoCard c={ctx} active={act.stereo} note={note("stereo")} />
+          <BinauralCard c={ctx} active={act.bin} note={note("bin")} zero={format === "binaural" && bw.b < 0.02} />
+        </div>
+      </section>
+      <Bridge p={p} view={view} format={format} width={mix.width} sectors={sectors} inHead={inHead} />
+      <div className="md-pp-help" data-guide="pan-keys">
+        <span><kbd>Space</kbd> play</span>
+        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> mono, stereo, binaural</span>
+        <span><kbd>M</kbd> hold for mono</span>
+        <span><kbd>[</kbd> <kbd>]</kbd> choose channel</span>
+        <span><kbd>L</kbd> link</span>
+        <span><kbd>⌘</kbd>+drag moves one dial alone</span>
+        <span><kbd>⌥</kbd>+drag is fine control</span>
+        <span>Double-click a dial to reset it</span>
+        <span>Binaural needs headphones. MIT KEMAR measurements (Gardner and Martin, MIT Media Lab, 1994).</span>
+      </div>
+    </div>
+  );
+}
+
+function FormatBar({ p, view, format, match, setFmt }: { p: WinProps; view: PanView | null; format: OutFormat; match: boolean; setFmt(f: OutFormat): void }) {
   const tabs = useRef<HTMLDivElement>(null);
-  const tabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  const tabKey = (e: RKeyboardEvent<HTMLDivElement>) => {
     const i = FORMATS.findIndex((x) => x.key === format);
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
     e.stopPropagation();
     const j = (i + step + FORMATS.length) % FORMATS.length;
-    tab(FORMATS[j]!.key);
+    setFmt(FORMATS[j]!.key);
     // Focus follows the selected tab.
     tabs.current?.querySelectorAll<HTMLButtonElement>("[role=tab]")[j]?.focus();
   };
-  const f = FORMATS.find((x) => x.key === format)!;
+  const hold = view?.hold ?? false;
+  const holdOn = (on: boolean) => p.onPanHold?.(on);
+  // The binaural renders: how many channels have one, how many are on the way.
+  const states = format === "binaural" ? p.project.tracks.map((x) => view?.binState(x.id) ?? null).filter((s) => s !== null) : [];
+  const busy = states.filter((s) => s === "progress" || s === "hatched").length;
+  const o = view?.overview ?? null;
+  const status = !o ? "Measuring…" : busy ? `Rendering binaural ${states.length - busy}/${states.length}…` : !view?.fresh ? "Updating…" : "Ready";
   return (
-    <div className="md-pan" data-guide="pan-plus">
-      <div ref={tabs} className="md-tabs" role="tablist" aria-label="Format: what you hear and what Export bounces" onKeyDown={tabKey}>
-        {FORMATS.map((x) => (
-          <button key={x.key} role="tab" aria-selected={x.key === format} tabIndex={x.key === format ? 0 : -1} className="md-tab" onClick={() => tab(x.key)} title={`${x.what} The format is the whole project's.`}>{x.name}</button>
+    <section className="md-pp-bar" aria-label="Transport and format" data-guide="pan-format">
+      <button className="md-pp-btn md-pp-primary" aria-label={`${p.playing ? "Stop" : "Play"}, as Space does`} data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
+      <div ref={tabs} className="md-pp-seg" role="tablist" aria-label="Format: what you hear and what Export bounces" onKeyDown={tabKey}>
+        {FORMATS.map((x, i) => (
+          <button key={x.key} role="tab" aria-selected={x.key === format} tabIndex={x.key === format ? 0 : -1} onClick={() => setFmt(x.key)} title={`${x.what} The format is the whole project's. Key ${i + 1}.`}>
+            <kbd aria-hidden="true">{i + 1}</kbd>{x.name}
+          </button>
         ))}
       </div>
-      <div>
-        <b>{f.name}</b>
-        <p className="md-note">{f.what}</p>
-      </div>
-      <div className="md-row">
-        <button className="md-wb" role="switch" aria-checked={linked} aria-label="Link the binaural angle to the pan" title="Link: the pan and the binaural angle move together" onClick={() => p.onEdit(`${linked ? "Unlink" : "Link"} · Pan+ · ${t.name}`, (q) => setPlaceLinked(q, t.id, !linked))}>
-          Link {linked ? "on" : "off"}
-        </button>
-        <button className="md-wb" aria-label={`Reset Pan+ on ${t.name}`} title="Reset: linked, level, at the default distance, no recorded pass playing" onClick={() => p.onEdit(`Reset · Pan+ · ${t.name}`, (q) => resetPosition(q, t.id))}>Reset</button>
-      </div>
-      <p className="md-note" data-testid="pan-link-line">{linked ? "Pan and the binaural angle move together." : "The binaural angle is set on its own; the pan sets Mono and Stereo."}</p>
-      {format === "mono" && <p className="md-note" data-testid="pan-mono">In Mono every channel is folded to the centre, so pan does not apply. The pan and the binaural place are kept for the other formats.</p>}
-      {format === "stereo" && <StereoPan {...p} />}
-      {format === "binaural" && <Binaural {...p} view={view} />}
-    </div>
-  );
-}
-
-function StereoPan(p: WinProps) {
-  const t = p.track;
-  const [live, setLive] = useState<number | null>(null);
-  const a = automated(p, t, PAN, live);
-  const v = a.value;
-  return (
-    <div className="md-row" onPointerDownCapture={a.capture}>
-      <span className="md-lbl">Pan</span>
-      <Slider
-        className={`md-hbar md-centred${a.className}`}
-        label={`Pan, ${t.name}${a.words}`}
-        value={v}
-        min={-1}
-        max={1}
-        step={0.05}
-        fine={0.01}
-        neutral={0}
-        text={panText}
-        onPreview={(x) => {
-          setLive(x);
-          // Armed and playing, the move rides the pan lane; letting go glides back to it.
-          if (a.riding) return p.onRide(a.key, x);
-          if (x === null) p.onPreview(null);
-          else { const r = setPan(p.project, t.id, x); if (r.ok) p.onPreview(r.project); }
+      <button
+        className="md-pp-btn"
+        aria-pressed={hold}
+        data-guide="pan-hold"
+        title="Hold to hear the mono bounce, whichever format you are in (or hold M)"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          holdOn(true);
+          e.preventDefault();
         }}
-        onCommit={(x) => { if (!a.riding) p.onEdit(`Pan · ${t.name}`, (q) => setPan(q, t.id, x)); }}
+        onPointerUp={() => holdOn(false)}
+        onPointerCancel={() => holdOn(false)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) holdOn(true);
+        }}
+        onKeyUp={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          holdOn(false);
+        }}
+        onBlur={() => hold && holdOn(false)}
       >
-        {a.ghost !== null && <b className="md-ghost-h" style={{ ["--g" as string]: String((a.ghost + 1) / 2) }} aria-hidden="true" />}
-        <i />
-      </Slider>
-      <output className="md-val">{panText(v)}</output>
+        <kbd aria-hidden="true">M</kbd>Hold for mono
+      </button>
+      <label className="md-pp-chk" data-guide="pan-match">
+        <input type="checkbox" checked={match} onChange={(e) => p.onEdit(`Match loudness ${e.currentTarget.checked ? "on" : "off"} · Pan+`, (x) => setPanPlusMix(x, { match: !match }))} />
+        Match loudness
+      </label>
+      <span className="md-pp-heard" aria-live="polite">Hearing: {hold ? "Mono (held)" : FORMAT_NAME[format]}{format === "binaural" && !hold && busy ? " (stand-ins while binaural renders)" : ""}</span>
+      <div className="md-pp-status" role="status" data-s={status === "Ready" ? "ok" : "busy"}>{status}</div>
+    </section>
+  );
+}
+
+function Timeline({ p, view, format }: { p: WinProps; view: PanView | null; format: OutFormat }) {
+  const o = view?.overview ?? null;
+  const heard = heardOf(view, format);
+  const f: BounceFigures | null = o ? (heard === "mono" ? o.mono : heard === "binaural" ? o.binaural : o.stereo) : null;
+  // Before the figures are in, the song's own length, so the playhead can still be moved.
+  const length = o?.length ?? projectLength(p.project);
+  const at = length > 0 ? clamp(p.playhead / length, 0, 1) : 0;
+  const win = foldWindow(p.project.rate);
+  const ref = useCanvas((g, w, h, v) => paintTimeline(g, w, h, v, { peaks: f?.peaks ?? null, flags: f?.flags ?? null, gain: f ? 10 ** (f.gainDb / 20) : 1, win, length, at, monoBounce: heard === "mono" && !!f }), [f, at, win, length, heard]);
+  const rate = p.project.rate;
+  return (
+    <section className="md-pp-stage" aria-label="Timeline" data-guide="pan-timeline">
+      <div className="md-pp-stagebar">
+        <span>Waveform of the format you hear, then a fold-down row:</span>
+        <span><i className="md-pp-key md-pp-lg-safe" aria-hidden="true" />safe (a thin line)</span>
+        <span><i className="md-pp-key md-pp-lg-warn" aria-hidden="true" />some loss (half)</span>
+        <span><i className="md-pp-key md-pp-lg-bad" aria-hidden="true" />heavy loss in mono (whole)</span>
+        <span>Click to seek.</span>
+        <div className="md-pp-time">{fmtT(p.playhead / rate)} / {fmtT(length / rate)}</div>
+      </div>
+      <canvas
+        ref={ref}
+        className="md-pp-tl"
+        tabIndex={0}
+        aria-label="Timeline: waveform of the format you hear and, below it, where the mix loses level when folded to mono. Click to move the playhead; the left and right arrows move it a second."
+        onPointerDown={(e) => {
+          if (e.button !== 0 || length <= 0) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          p.onSeek?.(Math.round(clamp((e.clientX - r.left) / r.width, 0, 1) * length));
+        }}
+      />
+    </section>
+  );
+}
+
+const STEM = {
+  hatched: { k: "stale", t: "Out of date: the stand-in plays until the new binaural render is ready" },
+  progress: { k: "busy", t: "Rendering binaural…" },
+  outlined: { k: "draft", t: "A draft binaural render plays; the final is on its way" },
+  solid: { k: "fresh", t: "Binaural render is up to date" },
+} as const;
+
+function Chip({ p, x, sel, format, view, select }: { p: WinProps; x: Track; sel: boolean; format: OutFormat; view: PanView | null; select(id: string): void }) {
+  const st = isStereoChannel(p.project, x);
+  const pp = x.panPlus;
+  const where = format === "binaural"
+    ? `${angFmt(placeOf(x).az)}${st ? ` ±${Math.round((pp?.spread ?? PAIR_SPREAD) / 2)}°` : ""}`
+    : format === "mono"
+      ? st && pp ? `fold ${posFmt(pp.fold)}` : "level only"
+      : posFmt(st && pp ? balOf(pp) : x.pan);
+  const [live, setLive] = useState<number | null>(null);
+  const a = automated(p, x, FADER, live);
+  const [l, r] = p.meters.get(x.id) ?? [0, 0];
+  const u = clamp((20 * Math.log10(Math.max(l, r) + 1e-5) + 54) / 48, 0, 1);
+  const bs = format === "binaural" ? (view?.binState(x.id) ?? null) : null;
+  const level = Number.isFinite(a.value) ? a.value : FADER_MIN_DB;
+  return (
+    <div className={`md-pp-chan${sel ? " md-pp-sel" : ""}${x.mute ? " md-pp-off" : ""}`} style={{ ["--c" as string]: `var(--md-hue-${x.hue % 8})` }} role="group" aria-label={`${x.name}, ${st ? "stereo" : "mono"}, ${where}`}>
+      <button className="md-pp-cname" aria-pressed={sel} title={sel ? `${x.name} is shown` : `Show ${x.name} in PAN+`} onClick={() => select(x.id)}>
+        <i className="md-pp-cdot" aria-hidden="true" />
+        <span className="md-pp-nm">{x.name}</span>
+        <span className="md-pp-kd">{st ? "stereo" : "mono"}</span>
+      </button>
+      <div className="md-pp-meter" aria-hidden="true"><i style={{ transform: `scaleX(${u.toFixed(3)})` }} /></div>
+      <span className="md-pp-cpos">{where}</span>
+      <div className="md-pp-ms">
+        <button className="md-pp-mb" aria-pressed={x.mute} aria-label={`Mute ${x.name}`} title="Mute" onClick={() => p.onTrack(x.id, { mute: !x.mute })}>M</button>
+        <button className="md-pp-mb" aria-pressed={x.solo} aria-label={`Solo ${x.name}`} title="Solo" onClick={() => p.onTrack(x.id, { solo: !x.solo })}>S</button>
+      </div>
+      {bs && <span className={`md-pp-stem md-pp-stem-${STEM[bs].k}`} role="img" aria-label={STEM[bs].t} title={STEM[bs].t} />}
+      <PanKnob
+        label="Level"
+        mini
+        value={level}
+        min={-24}
+        max={6}
+        step={0.5}
+        bi
+        def={0}
+        fmt={(v) => (v <= FADER_MIN_DB ? "−∞ dB" : `${sgn(v, 1)} dB`)}
+        note={`, ${x.name}${a.words}`}
+        className={a.className}
+        onPointerDownCapture={a.capture}
+        onPreview={(v) => {
+          setLive(v);
+          if (a.riding) return p.onRide(a.key, v);
+          if (v === null) return p.onPreview(null);
+          const e: Edit = setFaderDb(p.project, x.id, v);
+          if (e.ok) p.onPreview(e.project);
+        }}
+        onCommit={(v) => {
+          if (!a.riding) p.onEdit(`Fader · ${x.name}`, (y) => setFaderDb(y, x.id, v));
+        }}
+      />
     </div>
   );
 }
 
-const panText = (x: number) => (Math.abs(x) < 0.005 ? "Centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
-
-function Binaural(p: WinProps & { view: ReturnType<NonNullable<WinProps["panView"]>> | null }) {
-  const t = p.track;
-  const v = p.view;
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [live, setLive] = useState<Place | null>(null);
-  const [motion, setMotion] = useState(false);
-  const drag = useRef<{ recording: boolean } | null>(null);
-  const pos = positionOf(t);
-  const path = v?.path ?? [];
-  const moving = pos.active >= 0;
-  // The puck: the live drag, else the path at the playhead (it follows a recorded pass).
-  const at = v?.playhead ?? 0;
-  const here: Place = live ?? (moving ? placeAt(path, at) : placeOf(t));
-
-  const previewPlace = (pl: Place) => {
-    // A preview plays the resting place, no pass, so the stand-in follows the hand.
-    const q = pos.active >= 0 ? setMotionPass(p.project, t.id, -1) : null;
-    const base = q && q.ok ? q.project : p.project;
-    const r = setPlace(base, t.id, pl);
-    if (r.ok) p.onPreview(r.project);
-  };
-
-  const fromPointer = (e: RPointerEvent<HTMLCanvasElement>): Place => {
-    const b = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - b.left) / b.width - 0.5;
-    const y = (e.clientY - b.top) / b.height - 0.5;
-    const r = Math.hypot(x, y) * 2;
-    // Whole degrees; ⌥ fine-tunes to tenths.
-    const raw = (Math.atan2(x, -y) * 180) / Math.PI;
-    const az = e.altKey ? round1(raw) : Math.round(raw);
-    return { az: Math.max(-180, Math.min(180, az)), el: here.el, dist: round1(Math.max(DMIN, Math.min(DMAX, dOf(r)))) };
-  };
-
-  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.focus();
-    const recording = motion && !!v?.playing;
-    drag.current = { recording };
-    const pl = fromPointer(e);
-    setLive(pl);
-    previewPlace(pl);
-    if (recording) p.onMotion?.(t.id, pl);
-  };
-  const move = (e: RPointerEvent<HTMLCanvasElement>) => {
-    if (!drag.current) return;
-    const pl = fromPointer(e);
-    setLive(pl);
-    previewPlace(pl);
-    if (drag.current.recording) p.onMotion?.(t.id, pl);
-  };
-  const up = () => {
-    const d = drag.current;
-    drag.current = null;
-    const pl = live;
-    setLive(null);
-    if (!d) return;
-    if (d.recording) {
-      p.onMotion?.(t.id, null);
-      return;
-    }
-    p.onPreview(null);
-    if (pl) p.onEdit(`Place · Pan+ · ${t.name}`, (q) => setPlace(q, t.id, { az: pl.az, dist: pl.dist }));
-  };
-
-  // Arrows: ←/→ turn the angle 5° (⌥ 1°), ↑/↓ move the distance 0.1 m; each press is one step.
-  const key = (e: KeyboardEvent<HTMLCanvasElement>) => {
-    const fine = e.altKey;
-    const base = placeOf(t);
-    let patch: Partial<Place> | null = null;
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      let az = base.az + (e.key === "ArrowRight" ? 1 : -1) * (fine ? 1 : 5);
-      if (az > 180) az -= 360;
-      if (az < -180) az += 360;
-      patch = { az };
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      patch = { dist: round1(Math.max(DMIN, Math.min(DMAX, base.dist + (e.key === "ArrowUp" ? 1 : -1) * (fine ? 0.01 : 0.1)))) };
-    } else if (e.key === "Home") patch = { az: 0, dist: DEFAULT_DIST };
-    if (!patch) return;
-    e.preventDefault();
-    e.stopPropagation();
-    p.onEdit(`Place · Pan+ · ${t.name}`, (q) => setPlace(q, t.id, patch));
-  };
-
-  // Paint only when what is drawn changed (a theme change re-renders the window too).
-  const rec = v?.recording ?? null;
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const s = paintSetup(c);
-    if (!s) return;
-    const { g, w, h, v: css } = s;
-    const cx = w / 2;
-    const cy = h / 2;
-    const R = Math.min(w, h) / 2 - 16;
-    const xy = (pl: Place): [number, number] => {
-      const r = rOf(pl.dist) * R;
-      const a = (pl.az * Math.PI) / 180;
-      return [cx + r * Math.sin(a), cy - r * Math.cos(a)];
-    };
-    g.lineWidth = 1;
-    g.strokeStyle = css("--md-line");
-    g.fillStyle = css("--md-text-3");
-    g.font = `10px ${css("--md-mono")}`;
-    for (const d of RINGS) {
-      g.beginPath();
-      g.arc(cx, cy, rOf(d) * R, 0, Math.PI * 2);
-      g.stroke();
-      // Labelled behind-right, away from the default place ahead.
-      g.fillText(`${d} m`, cx + 0.5 * rOf(d) * R + 2, cy + 0.866 * rOf(d) * R);
-    }
-    // The 360° ring's marks every 30°.
-    for (let a = 0; a < 360; a += 30) {
-      const r = (a * Math.PI) / 180;
-      g.beginPath();
-      g.moveTo(cx + R * Math.sin(r), cy - R * Math.cos(r));
-      g.lineTo(cx + (R + 6) * Math.sin(r), cy - (R + 6) * Math.cos(r));
-      g.stroke();
-    }
-    // Ahead, behind, left and right written at the ring.
-    g.fillStyle = css("--md-text-2");
-    g.textAlign = "center";
-    g.fillText("ahead", cx, cy - R - 5);
-    g.fillText("behind", cx, cy + R + 13);
-    g.textAlign = "left";
-    g.fillText("L", 2, cy + 3);
-    g.textAlign = "right";
-    g.fillText("R", w - 2, cy + 3);
-    g.textAlign = "left";
-    // The head, nose ahead.
-    g.strokeStyle = css("--md-text-2");
-    g.beginPath();
-    g.arc(cx, cy, 9, 0, Math.PI * 2);
-    g.moveTo(cx - 4, cy - 8);
-    g.lineTo(cx, cy - 14);
-    g.lineTo(cx + 4, cy - 8);
-    g.stroke();
-    // The path playing (a recorded pass), with a dot at every beat; the take in progress on top.
-    const drawPath = (pts: readonly PlacePoint[], colour: string, dash: number[]) => {
-      if (pts.length < 2) return;
-      g.strokeStyle = colour;
-      g.setLineDash(dash);
-      g.beginPath();
-      const a0 = pts[0]!.at;
-      const a1 = pts[pts.length - 1]!.at;
-      const steps = Math.min(400, Math.max(2, pts.length * 4));
-      for (let i = 0; i <= steps; i++) {
-        const [x, y] = xy(placeAt(pts, a0 + ((a1 - a0) * i) / steps));
-        if (i === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.stroke();
-      g.setLineDash([]);
-      g.fillStyle = colour;
-      const b0 = Math.ceil(beatAt(p.project, a0));
-      for (let b = b0; b < b0 + 2000; b++) {
-        const tb = beatTime(p.project, b);
-        if (tb > a1) break;
-        const [x, y] = xy(placeAt(pts, tb));
-        g.beginPath();
-        g.arc(x, y, 1.8, 0, Math.PI * 2);
-        g.fill();
-      }
-    };
-    if (moving) drawPath(path, css("--md-text-3"), [4, 3]);
-    if (rec && rec.length) drawPath(rec, css("--md-amber"), []);
-    // The puck, filled; a ring around it while Motion is armed.
-    const [px, py] = xy(here);
-    g.fillStyle = css("--md-blue");
-    g.beginPath();
-    g.arc(px, py, 7, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = css("--md-text");
-    g.stroke();
-    if (motion) {
-      g.strokeStyle = css("--md-amber");
-      g.beginPath();
-      g.arc(px, py, 11, 0, Math.PI * 2);
-      g.stroke();
-    }
-    // The recording grows in place, so its length is part of what is drawn.
-  }, [here.az, here.el, here.dist, path, rec, rec?.length, motion, moving, p.project]);
-
-  const [liveEl, setLiveEl] = useState<number | null>(null);
-  const el = liveEl ?? here.el;
-  const state = v?.state ?? null;
+/** The bridge's fold line: how much the bounce loses folded to mono, overall and at its worst
+ *  half second, in words as well as in colour. */
+function FoldLine({ f }: { f: BounceFigures | null }) {
+  if (!f || !f.flags || !f.flags.length) return null;
+  let worst = 1;
+  for (const r of f.flags) if (r < worst) worst = r;
+  const cls = worst < -0.5 ? "bad" : worst < 0 ? "warn" : "ok";
   return (
-    <div className="md-binaural">
-      <div className="md-row" style={{ alignItems: "stretch", gap: 12 }}>
-        <canvas
-          ref={canvas}
-          className="md-scene"
-          width={SCENE}
-          height={SCENE}
-          style={{ width: SCENE, height: SCENE }}
-          tabIndex={0}
-          role="application"
-          aria-label={`Binaural scene, ${t.name}: ${fmtAz(here.az)}, ${fmtEl(here.el)}, ${fmtDist(here.dist)}. Left and right arrows turn 5 degrees, with Option 1 degree; up moves further, down nearer; Home puts it ahead at the default distance.`}
-          data-testid="pan-scene"
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={up}
-          onKeyDown={key}
-        />
-        <div className="md-col" style={{ alignItems: "center" }}>
-          <span className="md-lbl">Height</span>
-          <Slider
-            className="md-vbar"
-            vertical
-            label={`Height, ${t.name}`}
-            value={el}
-            min={PLACE_RANGES.el[0]}
-            max={PLACE_RANGES.el[1]}
-            step={5}
-            fine={1}
-            neutral={0}
-            text={fmtEl}
-            onPreview={(x) => { setLiveEl(x); if (x === null) p.onPreview(null); else previewPlace({ ...here, el: x }); }}
-            onCommit={(x) => p.onEdit(`Height · Pan+ · ${t.name}`, (q) => setPlace(q, t.id, { el: x }))}
-          ><i /></Slider>
-          <span className="md-val" aria-hidden="true">{fmtEl(el)}</span>
+    <span className={`md-pp-${cls}`}>
+      {worst < -0.5 ? "Check: " : worst < 0 ? "Some loss: " : "Safe: "}the mono sum is {dB(lossDb(f.rho))} dB against the power sum, worst half second {dB(lossDb(worst))} dB
+    </span>
+  );
+}
+
+function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view: PanView | null; format: OutFormat; width: number; sectors: Float64Array; inHead: number }) {
+  const o = view?.overview ?? null;
+  const m = o?.mono ?? null;
+  const s = o?.stereo ?? null;
+  const b = o?.binaural ?? null;
+  const peak = (f: BounceFigures) => `${dB(20 * Math.log10(f.peak * 10 ** (f.gainDb / 20) + 1e-9))} dBFS`;
+  const polar = useCanvas((g, w, h, v) => paintPolar(g, w, h, v, { sectors, inHead }), [sectors, inHead]);
+  let total = inHead;
+  for (const x of sectors) total += x;
+  const waiting = format === "binaural" ? "rendering…" : "—";
+  const binWhy = format === "binaural" ? "waiting for the binaural render" : "measured in the Binaural format";
+  return (
+    <section className="md-pp-bridge" aria-label="Master bridge" data-guide="pan-bridge">
+      <h2>Master bridge</h2>
+      <p className="md-pp-sub">One mix, three bounces. With Match loudness, Mono and Binaural play as loud as Stereo, so switching formats does not trick the ear.</p>
+      <div className="md-pp-panels">
+        <div className="md-pp-mp">
+          <h3><b className="md-pp-ft" data-t="M" aria-hidden="true">M</b> Mono</h3>
+          <dl>
+            <dt>Loudness</dt><dd>{m ? lufs(m.lufs) : "—"}</dd>
+            <dt>Peak</dt><dd>{m ? peak(m) : "—"}</dd>
+            <dt>Gain</dt><dd>{m ? `${dB(m.gainDb)} dB match` : ""}</dd>
+          </dl>
+          <p className="md-pp-cnote">Each stereo channel uses its own fold dial. Mono sources only keep their level.</p>
+        </div>
+        <div className="md-pp-mp">
+          <h3><b className="md-pp-ft" data-t="S" aria-hidden="true">S</b> Stereo</h3>
+          <dl>
+            <dt>Loudness</dt><dd>{s ? lufs(s.lufs) : "—"}</dd>
+            <dt>Peak</dt><dd>{s ? peak(s) : "—"}</dd>
+            <dt>Correlation</dt><dd>{s ? s.rho.toFixed(2) : "—"}</dd>
+            <dt>Side vs mid</dt><dd>{s ? `${dB(s.side)} dB` : "—"}</dd>
+            <dt>Left vs right</dt><dd>{s ? `${dB(s.bal)} dB` : "—"}</dd>
+          </dl>
+          <div className="md-pp-knobs" data-guide="pan-width">
+            <PanKnob
+              label="Width"
+              tag="S"
+              value={width}
+              min={0}
+              max={2}
+              step={0.01}
+              def={1}
+              fmt={pct}
+              onPreview={(v) => {
+                if (v === null) return p.onPreview(null);
+                const r = setPanPlusMix(p.project, { width: v });
+                if (r.ok) p.onPreview(r.project);
+              }}
+              onCommit={(v) => p.onEdit("Width · Pan+", (x) => setPanPlusMix(x, { width: v }))}
+            />
+          </div>
+          <p className="md-pp-ro"><FoldLine f={s} /></p>
+        </div>
+        <div className="md-pp-mp">
+          <h3><b className="md-pp-ft" data-t="B" aria-hidden="true">B</b> Binaural</h3>
+          <div className="md-pp-bm">
+            <dl>
+              <dt>Loudness</dt><dd>{b ? lufs(b.lufs) : waiting}</dd>
+              <dt>Peak</dt><dd>{b ? peak(b) : "—"}</dd>
+              <dt>Ears L / R</dt><dd>{b && b.earL !== undefined && b.earR !== undefined ? `${dB(b.earL)} / ${dB(b.earR)} LUFS` : "—"}</dd>
+              <dt>Ear correlation</dt><dd>{b && b.iacc !== undefined ? b.iacc.toFixed(2) : "—"}</dd>
+              <dt>Inside the head</dt><dd>{b && total > 0 ? `${Math.round((100 * inHead) / total)}%` : "—"}</dd>
+              <dt>Gain</dt><dd>{b ? `${dB(b.gainDb)} dB match` : ""}</dd>
+            </dl>
+            <canvas ref={polar} className="md-pp-cv md-pp-polar" role="img" aria-label="Loudness by direction around the head, with the in-head share in the centre" data-guide="pan-polar" />
+          </div>
+          <p className="md-pp-ro"><FoldLine f={b} /></p>
         </div>
       </div>
-      <p className="md-note" data-testid="pan-place">{fmtAz(here.az)} · {fmtEl(here.el)} · {fmtDist(here.dist)}</p>
-      <div className="md-row">
-        <button className="md-wb" aria-pressed={motion} aria-label="Motion" data-testid="pan-motion" title="Motion: while playing, the puck follows your hand and writes a path" onClick={() => setMotion(!motion)}>
-          {motion ? <><span aria-hidden="true">● </span>Motion armed</> : "Motion"}
-        </button>
-        <label className="md-lbl" htmlFor={`pass-${t.id}`}>Pass</label>
-        <select
-          id={`pass-${t.id}`}
-          value={pos.active}
-          aria-label={`Recorded pass playing, ${t.name}`}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            p.onEdit(`Pass · Pan+ · ${t.name}`, (q) => setMotionPass(q, t.id, n));
-          }}
-        >
-          <option value={-1}>None: rests in place</option>
-          {pos.passes.map((x, i) => <option key={i} value={i}>Pass {i + 1} ({x.length} points)</option>)}
-        </select>
+      <div className="md-pp-compat">
+        <h3>Compatibility</h3>
+        <p className="md-pp-ro">
+          {s && <>Stereo → mono: <FoldLine f={s} /><br /></>}
+          Binaural → mono: {b ? <FoldLine f={b} /> : binWhy}
+        </p>
       </div>
-      {motion && !v?.playing && <p className="md-note">Play, then drag the puck to record. Letting go glides back to the path over half a second.</p>}
-      {state && (live || rec) ? (
-        <p className="md-note" role="status" data-testid="pan-state" data-state="hatched">While you move the puck the stand-in plays, a preview of the time and level differences between the ears; the binaural render follows when you let go.</p>
-      ) : state ? (
-        <p className="md-note" role="status" data-testid="pan-state" data-state={state}>{STATE_TEXT[state]}</p>
-      ) : null}
-    </div>
+    </section>
   );
 }

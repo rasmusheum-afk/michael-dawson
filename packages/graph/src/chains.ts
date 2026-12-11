@@ -4,8 +4,8 @@
 // settings are pushed again only when the project changed; a module keeps its state wherever it
 // moves on its strip.
 import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
-import { NO_FORMAT_GAINS, type FormatGains } from "./formatgains.ts";
-import { isRendered, measureDetector, measureWindowMs, type Module, type Project, type Track } from "@md/project";
+import { NO_FORMAT_GAINS, NO_HEARD_GAINS, sameHeard, type FormatGains, type HeardGains } from "./formatgains.ts";
+import { isRendered, measureDetector, measureWindowMs, type Module, type OutFormat, type Project, type Track } from "@md/project";
 
 /** A module's measured auto-gain (owner's notes, 2026-12-10): the one gain, in dB, that holds its
  *  output as loud as its input over the whole song, and the setting it was measured for. */
@@ -24,6 +24,24 @@ export function autoGainSig(m: Module): string {
 /** Whether a module runs auto-gain on the live path: an EQ or a Compressor with it switched on. */
 export function autoGained(m: Module): boolean {
   return (m.kind === "eq" || m.kind === "comp") && m.autoGain === true;
+}
+
+/** The three formats in the fixed order a block that hears more than one sums them in. */
+const OUT_FORMATS: readonly OutFormat[] = ["mono", "stereo", "binaural"];
+
+/** One format a block is heard in: the one heard (rising from weight `from` to whole) or another
+ *  (falling from `from` to nothing), along the switch curve from sample `at`; `full` when it is
+ *  heard whole all through the block; the gains it is heard with and, while a change of its own
+ *  glides in, the ones before (`before`) and the sample that glide began at (`since`). */
+export interface HeardFormat {
+  readonly format: OutFormat;
+  readonly up: boolean;
+  readonly at: number;
+  readonly from: number;
+  readonly full: boolean;
+  readonly gains: HeardGains;
+  readonly before: HeardGains | null;
+  readonly since: number;
 }
 
 /** A channel's binaural render as the mixer reads it. */
@@ -67,12 +85,15 @@ export class LiveChains {
   /** PAN+'s measured format gains (Keep level per channel and Match loudness) this mix uses: none
    *  until given (`useFormats`): the worker gives a measure's, the page the worker's last reply. */
   #formats: FormatGains = NO_FORMAT_GAINS;
-  /** The format gains last heard, the ones before them while a new measure fades in, where that
-   *  fade began, and the sample the next block is expected at. */
-  #fmtHeard: FormatGains | null = null;
-  #fmtPrev: FormatGains | null = null;
-  #fmtAt = 0;
-  #fmtNext = -1;
+  /** The format heard (the one the last switch of format fades to), the sample that switch
+   *  began at, and each format's weight then (they sum to one); each format's gains as last heard
+   *  and, while a change of its own glides in, the ones before and where that glide began; and
+   *  the sample the next block is expected at. */
+  #outTo: OutFormat | null = null;
+  #outAt = 0;
+  readonly #outFrom = new Map<OutFormat, number>();
+  readonly #outGains = new Map<OutFormat, { readonly gains: HeardGains; readonly before: HeardGains | null; readonly since: number }>();
+  #outNext = -1;
 
   constructor(engine: Engine, rate: number) {
     this.#engine = engine;
@@ -185,23 +206,56 @@ export class LiveChains {
     this.#formats = values;
   }
 
-  /** The format gains a block hears: the current ones and, while a new measure fades in over
-   *  `fade` samples from the first block that heard it, the ones before (a step would click). A
-   *  block that does not follow the last one starts afresh, with no fade. */
-  formatsNow(from: number, length: number, fade: number): { readonly cur: FormatGains; readonly prev: FormatGains | null; readonly at: number } {
-    const cur = this.#formats;
-    if (this.#fmtHeard === null || this.#fmtNext !== from) {
-      this.#fmtHeard = cur;
-      this.#fmtPrev = null;
-      this.#fmtAt = from;
-    } else if (this.#fmtHeard !== cur) {
-      this.#fmtPrev = this.#fmtHeard;
-      this.#fmtHeard = cur;
-      this.#fmtAt = from;
+  /** The formats a block is heard in, in a fixed order: the one heard and, while a switch of
+   *  format fades (a tab, Hold for mono), the others still heard. The owner's PAN+ artifact plays
+   *  its three bounces at once and switches by gain, every gain moving towards its target along
+   *  one curve: so here a switch takes each format's weight where it stands and moves them all
+   *  along the switch curve (`fade` samples, the time every other switch takes), the one heard up
+   *  to whole and the others down to nothing. The weights always sum to one, through a switch back
+   *  or on to a third format within the fade. Each format comes with its own gains (`gains` for the
+   *  one heard, from PAN+'s measure and settings; what they were last heard with for the others):
+   *  a change of a format's own (a new measure, Match or Keep level turned on or off, a Width
+   *  drag) glides in over `fade` from the first block that hears it, and goes on gliding if the
+   *  format starts to fall or comes back (a step would click); a format first heard starts at its
+   *  own, as its fade brings it in. A block that does not follow the last one starts afresh, in
+   *  its format alone, with nothing to glide from. */
+  formatsHeard(format: OutFormat, gains: HeardGains, from: number, length: number, fade: number): readonly HeardFormat[] {
+    if (this.#outTo === null || this.#outNext !== from) {
+      this.#outTo = format;
+      this.#outAt = from - fade;
+      this.#outFrom.clear();
+      this.#outFrom.set(format, 1);
+      this.#outGains.clear();
+    } else if (format !== this.#outTo) {
+      const w = from >= this.#outAt + fade ? 1 : this.#engine.switchWeight(from, this.#outAt, this.#rate);
+      const now = OUT_FORMATS.map((f) => {
+        const g = this.#outFrom.get(f) ?? 0;
+        return [f, f === this.#outTo ? g + (1 - g) * w : g * (1 - w)] as const;
+      });
+      this.#outFrom.clear();
+      for (const [f, x] of now) if (x > 0) this.#outFrom.set(f, x);
+      this.#outTo = format;
+      this.#outAt = from;
     }
-    this.#fmtNext = from + length;
-    if (this.#fmtPrev && from >= this.#fmtAt + fade) this.#fmtPrev = null;
-    return { cur, prev: this.#fmtPrev, at: this.#fmtAt };
+    const had = this.#outGains.get(format);
+    if (!had) this.#outGains.set(format, { gains, before: null, since: from });
+    else if (!sameHeard(had.gains, gains)) this.#outGains.set(format, { gains, before: had.gains, since: from });
+    this.#outNext = from + length;
+    const full = from >= this.#outAt + fade;
+    const glideOf = (f: OutFormat) => {
+      const x = this.#outGains.get(f) ?? { gains: NO_HEARD_GAINS, before: null, since: from };
+      if (x.before === null || from < x.since + fade) return x;
+      const done = { ...x, before: null };
+      this.#outGains.set(f, done);
+      return done;
+    };
+    const heard: HeardFormat[] = [];
+    for (const f of OUT_FORMATS) {
+      const g = this.#outFrom.get(f) ?? 0;
+      if (f === format) heard.push({ format: f, up: true, at: this.#outAt, from: full ? 1 : g, full, ...glideOf(f) });
+      else if (!full && g > 0) heard.push({ format: f, up: false, at: this.#outAt, from: g, full: false, ...glideOf(f) });
+    }
+    return heard;
   }
 
   useAutoGains(values: ReadonlyMap<string, AutoGainValue>, project: Project, opts: { readonly fixedOnly?: boolean } = {}): void {

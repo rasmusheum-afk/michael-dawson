@@ -63,7 +63,8 @@ export function ModuleWindow(p: WinProps) {
   const box = useRef<HTMLDivElement>(null);
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
-  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch";
+  // PAN+ after the owner's PAN+ artifact is a page of its own, as large.
+  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus);
   // The Compressor, Smart-rider and Bloom (laid out as the owner's LUFS compressor and gate,
   // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
   // module windows do, so the strip stays in reach.

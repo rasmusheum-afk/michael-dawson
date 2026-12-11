@@ -1530,6 +1530,16 @@ pub unsafe extern "C" fn md_switch_fade(old: *mut f32, new: *const f32, n: usize
     modules::binaural::switch_fade(std::slice::from_raw_parts_mut(old, n), std::slice::from_raw_parts(new, n), from, at, md_switch_len(rate));
 }
 
+/// How far a switch that began at project sample `at` has gone at sample `t` (0 to 1 over the
+/// switch time at `rate`), on the curve `md_switch_fade` uses.
+#[no_mangle]
+pub extern "C" fn md_switch_weight(t: f64, at: f64, rate: f64) -> f64 {
+    if !t.is_finite() || !at.is_finite() {
+        return 1.0;
+    }
+    modules::binaural::switch_weight(t, at, md_switch_len(rate))
+}
+
 /// How many samples a binaural switch takes at `rate` (20 ms).
 #[no_mangle]
 pub extern "C" fn md_switch_len(rate: f64) -> f64 {

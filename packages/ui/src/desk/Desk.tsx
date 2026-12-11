@@ -7,7 +7,7 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type BloomLoomClipStats, type LevelerView, type LoomView, type RenderState, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
@@ -189,6 +189,24 @@ export interface PanView {
   readonly recording: readonly PlacePoint[] | null;
   readonly playing: boolean;
   readonly playhead: number;
+  /** Hold for mono is held: the Mono bounce plays, whatever the format. */
+  readonly hold: boolean;
+  /** The whole mix's figures (the artifact's remix), null until first measured, and whether
+   *  they are of the project as it is. */
+  readonly overview: PanOverview | null;
+  readonly fresh: boolean;
+  readonly rate: number;
+  /** A channel's binaural render state (the chips' marks), by id; null outside Binaural. */
+  binState(stripId: string): RenderState | null;
+  /** The channel's ear curves at its place (the artifact's shapeMeta) and their frequencies. */
+  readonly meta: BinauralMeta | null;
+  readonly metaFreqs: readonly number[];
+  /** The channel's Stereo panner's output around the playhead (the goniometer). */
+  readonly scope: { readonly l: Float32Array; readonly r: Float32Array } | null;
+  /** The channel's binaural render's ear correlation, once it is made. */
+  readonly iacc: number | null;
+  /** Keep level's lift on the channel's fold (1 to 2), as last measured. */
+  readonly keep: number;
 }
 
 /** What the Send window's compensation card shows (pp. 69–71). */
@@ -324,6 +342,8 @@ export interface DeskProps {
   sendCompView?(stripId: string): SendCompView | null;
   /** Motion (p. 72): the puck's place while recording; null when the hand lets go. */
   onMotion?(stripId: string, place: Place | null): void;
+  /** PAN+'s Hold for mono: held, the Mono bounce plays (view state, never an undo step). */
+  onPanHold?(on: boolean): void;
   onRiderAudition?(stripId: string, mode: RiderAudition["mode"] | null): void;
   /** Move the playhead to a project sample. */
   onSeek?(at: number): void;
@@ -450,7 +470,8 @@ export function Desk(props: DeskProps) {
         }
         const t = ti >= 0 ? project.tracks[ti] : ai >= 0 ? project.auxes[ai] : groupsOf(project)[gi];
         if (!t) return null;
-        return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={t} label={ti >= 0 ? String(ti + 1) : ai >= 0 ? `A${ai + 1}` : `G${gi + 1}`} aux={ai >= 0} />;
+        // PAN+'s window stays open when its chips switch it to another channel.
+        return <ModuleWindow key={w.key === "pan" ? "pan" : `${w.strip}:${w.key}`} {...props} win={w} track={t} label={ti >= 0 ? String(ti + 1) : ai >= 0 ? `A${ai + 1}` : `G${gi + 1}`} aux={ai >= 0} />;
       })}
     </div>
   );

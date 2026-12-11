@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-10 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound and its mix per format after its artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -233,10 +233,24 @@ Read at the start of every session; update at the end. Keep it short.
   last commit). Cargo 47 + 2 + 151, unit 573 and the null-test and PAN+ browser tests
   pass. Reviewed by dsp-reviewer; its fixes are in, the rest is in gaps.md ("PAN+ after the
   PAN+ artifact, the mix per format"). The window is next.
+- Owner's revision list of 2026-12-10 (part two): PAN+'s window after the same artifact, step
+  three of three. A PAN+ channel's window is the artifact's page: header (Link, Position and Width
+  modes, range, Reset), format bar (Play, 1/2/3, Hold for mono with M, Match, what is heard and
+  the render state), timeline with the fold row, channel chips, the Mono, Stereo and Binaural cards
+  with the artifact's dials and readouts, Detail, Motion, and the bridge with the width and the
+  polar view; every element has a Guide entry. A switch of format while playing now crossfades
+  inside the mix (each format at its own Keep level, Match and master render, the weights
+  summing to one), and Hold for mono plays the Mono master render. Match, Keep level and Width
+  changed while playing glide over 20 ms like a new measure (they stepped before). Found and
+  fixed: since 5ca70b7 playback never heard the binaural render, only the stand-in (exports did).
+  Renders and exports are unchanged (the steady mix checked bit for bit against the last commit's
+  in all three formats). Cargo 47 + 2 + 151, unit 585 and the PAN+, lanes, null-test, master,
+  export, Desk, Guide and accessibility browser tests pass. Reviewed three times by dsp-reviewer
+  (last: clean) and twice by browser-verifier; their fixes are in, the rest is in gaps.md ("PAN+
+  after the PAN+ artifact, the window").
 
 ## Next
-- The rest of the owner's list of 2026-12-10: PAN+'s window after the artifact (step three),
-  then every other FX against its artifact, in processing and
+- The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and
   interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
@@ -258,7 +272,8 @@ Read at the start of every session; update at the end. Keep it short.
 ## Waiting on the owner
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
   auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch, the
-  Compressor, Smart-rider's Leveler and Bloom after their artifacts.
+  Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
+  binaural render in playback) after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).

@@ -121,6 +121,7 @@ interface Exports {
   md_bin_weights(stereo: number, t: number, m: number, s: number, b: number, out: number): void;
   md_switch_fade(old: number, neu: number, n: number, from: number, at: number, rate: number): void;
   md_switch_len(rate: number): number;
+  md_switch_weight(t: number, at: number, rate: number): number;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
@@ -1550,6 +1551,12 @@ export class Engine {
   /** How many samples a binaural switch takes at a rate. */
   switchLength(rate: number): number {
     return this.#x.md_switch_len(rate);
+  }
+
+  /** How far a switch that began at sample `at` has gone at sample `t`, 0 to 1 on the curve
+   *  `switchFade` uses. */
+  switchWeight(t: number, at: number, rate: number): number {
+    return this.#x.md_switch_weight(t, at, rate);
   }
 
   /** Fold a stereo pair to mono in place (the Mono format). */
