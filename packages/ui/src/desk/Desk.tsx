@@ -146,10 +146,38 @@ export interface ChorusQuadNegotiation {
   readonly sweep: readonly { readonly f: number; readonly ph: number; readonly centreMs: number }[];
 }
 
-/** The Spectral Attenuator's window: what its last render on the clip (or the set's first clip)
- *  cut. `cut` is `cols × rows` tenths of a dB, time across, row 0 at 1 kHz, log to 20 kHz. */
+/** The Spectral Attenuator's window (after the owner's High-End Tamer artifact): the last render
+ *  on the clip (or the set's first clip), where the clip's span sits, Match level, the Delta's
+ *  make-up and the status. The pictures are `cols × rows` bytes, time across the span, row 0 at
+ *  1 kHz, log to 20 kHz: the cut in tenths of a dB, the spectrum in and out over −120 to 0 dB. */
 export interface SpectralView {
-  readonly stats: { readonly peakDb: number; readonly meanDb: number; readonly marks: readonly { readonly hz: number; readonly db: number }[]; readonly cols: number; readonly cut: Uint8Array };
+  readonly stats: {
+    readonly peakDb: number;
+    readonly meanDb: number;
+    readonly marks: readonly { readonly hz: number; readonly db: number }[];
+    readonly levelDb: number;
+    readonly cols: number;
+    readonly cut: Uint8Array;
+    readonly specIn: Uint8Array;
+    readonly specOut: Uint8Array;
+    readonly ms?: number;
+  } | null;
+  /** The span's first timeline sample and its length in samples, at `rate`, and whether any of
+   *  its audio is stereo (the artifact's Recording row). */
+  readonly at: number;
+  readonly length: number;
+  readonly rate: number;
+  readonly stereo: boolean;
+  /** Match level's gain in dB while it is on (the clip's auto-gain), else null. */
+  readonly matchDb: number | null;
+  /** How much louder the Delta plays, dB. */
+  readonly deltaDb: number;
+  readonly status: string;
+  readonly state: "ok" | "busy" | "err";
+  /** The Processed button's dot: no render yet, rendering, out of date, or up to date. */
+  readonly fresh: "none" | "busy" | "stale" | "final";
+  /** Print or Live; null for a Spectral Attenuator from before the artifact. */
+  readonly tamer: "print" | "live" | null;
 }
 
 /** Delay's window: each side's time in samples as the clip's position on the tempo map resolves it. */

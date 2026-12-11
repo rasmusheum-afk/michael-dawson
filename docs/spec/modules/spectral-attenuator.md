@@ -1,6 +1,6 @@
 # Spectral Attenuator (SA)
 
-**Status:** Built (version one) in Phase 9: rendered path on clips and sets. Proof: `cargo test -p modules spectral` (7 tests), `packages/graph/src/spectral.test.ts` (8 tests), `tests/browser/spectral.spec.ts`. Open items in `docs/spec/gaps.md`.
+**Status:** Rebuilt after the owner's High-End Tamer artifact (owner's notes, 2026-12-10): its sound (Print and Live, project format 34; older modules keep version one bit for bit) and its window. Proof: `apps/web/src/session/tamer-parity.test.ts` (identical to the artifact in 4 cases), `cargo test -p modules spectral` (12 tests), `packages/graph/src/spectral.test.ts` (9), `packages/project/src/spectral.test.ts` (4), `tests/browser/spectral.spec.ts` (4). Open items in `docs/spec/gaps.md`.
 **Sources:** draft pp. 47–48; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/high-end-tamer.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 
@@ -44,5 +44,5 @@ Filled in when the module is built; a card that runs long means the module is no
 | Library roles | Presets/ |
 | States | all four |
 | Keys and exceptions | none beyond the shared map |
-| Guide and tour | tile:spectral, spectral-display, -marks, -range, -knobs, -detail |
+| Guide and tour | tile:spectral, spectral-about, -recording, -transport, -hear, -heard, -match, -status, -display, -range, -legend, -readout, -marks, -knobs, -tiles, -mode, -detail, -keys, -use-tamer |
 | Demo versus build | see below |

@@ -66,6 +66,15 @@ export function fxAutoGain(p: Project, clip: Clip): boolean {
   return !p.sets.some((s) => s.ids.includes(clip.id) && heard(s) && s.autoGain === false);
 }
 
+/** The Output trim, in dB, of the Spectral Attenuators a clip runs after the High-End Tamer
+ *  artifact: the artifact applies its trim when you listen, on top of Match level, so it is a gain
+ *  on the processed clip as it plays, not part of its render. Version one renders its own. */
+export function fxTrimDb(p: Project, clip: Clip): number {
+  let db = 0;
+  for (const m of effectsOf(p, clip)) if (m.kind === "spectral" && m.tamer) db += m.trimDb;
+  return db;
+}
+
 /** Switch auto-gain on or off for a host's effects. The caller bumps the project. */
 export function withHostAutoGain(p: Project, id: string, on: boolean): Project {
   const put = <T extends { readonly autoGain?: boolean }>(x: T): T => {

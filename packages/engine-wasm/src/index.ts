@@ -1583,32 +1583,35 @@ export class Engine {
     }
   }
 
-  /** Spectral Attenuator (p. 47) over one or two channels; the outputs are as long as the input.
-   *  `cols` sets the width of the cut picture in the stats (`cols × SPECTRAL_ROWS`, tenths of a dB,
-   *  row 0 at 1 kHz). */
+  /** Spectral Attenuator (p. 47; after the owner's High-End Tamer artifact) over one or two
+   *  channels; the outputs are as long as the input. `cols` sets the width of the pictures in
+   *  the stats: the cut (tenths of a dB) and the input's and output's spectrum (0 to 255 over
+   *  −120 to 0 dB), each `cols × SPECTRAL_ROWS` with row 0 at 1 kHz. */
   spectralRender(input: readonly EngineBuffer[], rate: number, p: SpectralParams, out: readonly EngineBuffer[], cols = 0): SpectralStats {
     const x = this.#x;
     const l = input[0]!;
     const r = input[1] ?? null;
     if ((r === null) !== (out[1] === undefined)) throw new RangeError("The Spectral Attenuator's output has as many channels as its input.");
     if ((r && r.length !== l.length) || out.some((o) => o.length !== l.length)) throw new RangeError("The Spectral Attenuator's buffers are all as long as its input.");
-    const pp = x.md_alloc_f64(9);
-    const rp = x.md_alloc_f64(11);
-    const cn = Math.max(1, cols * SPECTRAL_ROWS);
+    const pp = x.md_alloc_f64(10);
+    const rp = x.md_alloc_f64(13);
+    const one = cols * SPECTRAL_ROWS;
+    const cn = Math.max(1, 3 * one);
     const cp = x.md_alloc_bytes(cn);
     try {
-      new Float64Array(x.memory.buffer, pp, 9).set([p.depth, p.thresholdDb, p.speed, p.sharpness, p.lo, p.hi, p.coupled ? 1 : 0, p.mix, p.trimDb]);
+      new Float64Array(x.memory.buffer, pp, 10).set([p.depth, p.thresholdDb, p.speed, p.sharpness, p.lo, p.hi, p.coupled ? 1 : 0, p.mix, p.trimDb, SPECTRAL_VERSIONS.indexOf(p.version)]);
       const ok = x.md_spectral_render(l.ptr, r ? r.ptr : 0, l.length, rate, pp, out[0]!.ptr, out[1]?.ptr ?? 0, rp, cp, cols);
       if (ok === -2) throw new RangeError("The Spectral Attenuator takes clips up to five minutes at 48 kHz.");
+      if (ok === -3) throw new RangeError(`The Spectral Attenuator needs about ${Math.ceil(spectralTableBytes(l.length, rate, p, r !== null) / 1e6)} MB for this clip and the browser could not give it. Nothing was rendered: try a shorter clip, Linked stereo or a narrower range.`);
       if (ok !== 1) throw new RangeError("The Spectral Attenuator's settings are out of range.");
-      const v = new Float64Array(x.memory.buffer, rp, 11);
+      const v = new Float64Array(x.memory.buffer, rp, 13);
       const marks: { hz: number; db: number }[] = [];
       for (let k = 0; k < v[2]!; k++) marks.push({ hz: v[3 + k * 2]!, db: v[4 + k * 2]! });
-      const cut = cols > 0 ? new Uint8Array(x.memory.buffer, cp, cols * SPECTRAL_ROWS).slice() : new Uint8Array(0);
-      return { kind: "spectral", peakDb: v[0]!, meanDb: v[1]!, marks, cols, cut };
+      const pic = (k: number) => (cols > 0 ? new Uint8Array(x.memory.buffer, cp + k * one, one).slice() : new Uint8Array(0));
+      return { kind: "spectral", peakDb: v[0]!, meanDb: v[1]!, marks, levelDb: v[11]!, removedPeak: v[12]!, cols, cut: pic(0), specIn: pic(1), specOut: pic(2) };
     } finally {
-      x.md_free_f64(pp, 9);
-      x.md_free_f64(rp, 11);
+      x.md_free_f64(pp, 10);
+      x.md_free_f64(rp, 13);
       x.md_free_bytes(cp, cn);
     }
   }
@@ -2267,8 +2270,33 @@ function delayValues(p: DelayParams): number[] {
   return [["mono", "stereo", "pingpong"].indexOf(p.mode), p.left, p.right, p.feedback, p.lowCutHz, p.highCutHz, p.mix];
 }
 
-/** Rows of the Spectral Attenuator's cut picture: log frequency, 1 to 20 kHz. */
-export const SPECTRAL_ROWS = 96;
+/** Rows of the Spectral Attenuator's pictures: log frequency, 1 to 20 kHz (the artifact's 240). */
+export const SPECTRAL_ROWS = 240;
+
+/** The Spectral Attenuator's renders: version one (projects before the artifact), and the
+ *  High-End Tamer artifact's Print and Live windows. */
+export const SPECTRAL_VERSIONS = ["one", "print", "live"] as const;
+
+/** The window and hop of a Spectral render at `rate` (crates/modules/src/spectral.rs, `frames`):
+ *  the artifact's 4096 (Print) or 2048 (Live) samples at 48 kHz with a 512-sample hop, rescaled to
+ *  the nearest power of two; version one's Print window with a quarter hop. */
+export function spectralFrames(rate: number, version: SpectralParams["version"]): { n: number; hop: number } {
+  const target = (4096 * rate) / 48_000;
+  let n = 256;
+  while (n * Math.SQRT2 < target && n < 1 << 15) n *= 2;
+  return version === "one" ? { n, hop: n / 4 } : version === "print" ? { n, hop: n / 8 } : { n: n / 2, hop: n / 8 };
+}
+
+/** About how many bytes a Spectral render's detector table takes (crates/modules/src/spectral.rs,
+ *  `table_len`, f32 entries), for the words of a refusal. */
+export function spectralTableBytes(length: number, rate: number, p: SpectralParams, stereo: boolean): number {
+  const { n, hop } = spectralFrames(rate, p.version);
+  const df = rate / n;
+  const ka = Math.max(2, Math.floor(p.lo / 2 ** 0.9 / df));
+  const kb = Math.min(n / 2, Math.ceil((p.hi * 2 ** 0.9) / df));
+  if (length === 0 || kb <= ka) return 0;
+  return (p.coupled || !stereo ? 1 : 2) * (Math.floor((n + length - 1) / hop) + 1) * (kb - ka + 1) * 4;
+}
 
 /** The Spectral Attenuator's settings in engine units (p. 47). */
 export interface SpectralParams {
@@ -2285,6 +2313,8 @@ export interface SpectralParams {
   readonly coupled: boolean;
   readonly mix: number;
   readonly trimDb: number;
+  /** Which render: version one's, or the artifact's Print or Live. */
+  readonly version: (typeof SPECTRAL_VERSIONS)[number];
 }
 
 export interface SpectralStats {
@@ -2292,8 +2322,17 @@ export interface SpectralStats {
   readonly peakDb: number;
   readonly meanDb: number;
   readonly marks: readonly { readonly hz: number; readonly db: number }[];
+  /** The output's energy against the input's, dB. */
+  readonly levelDb: number;
+  /** The largest sample of what was taken out (input less output), either side. */
+  readonly removedPeak: number;
   readonly cols: number;
+  /** `cols × SPECTRAL_ROWS` each: the cut in tenths of a dB, the input's and output's spectrum. */
   readonly cut: Uint8Array;
+  readonly specIn: Uint8Array;
+  readonly specOut: Uint8Array;
+  /** How long the render took, ms, when its caller timed it (display only). */
+  readonly ms?: number;
 }
 
 export interface ChorusStats {

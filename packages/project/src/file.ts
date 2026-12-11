@@ -214,6 +214,7 @@ function module(v: unknown): Module {
       id, kind, bypass,
       depth: num(o.depth, "Depth"), sensitivity: oneOf(o.sensitivity, ["low", "medium", "high"] as const, "Sensitivity"), speed: num(o.speed, "Speed"), sharpness: num(o.sharpness, "Sharpness"),
       lo: num(o.lo, "The range's low edge"), hi: num(o.hi, "The range's high edge"), stereo: oneOf(o.stereo, ["coupled", "independent"] as const, "Stereo"), mix: num(o.mix, "The Spectral Attenuator's mix"), trimDb: num(o.trimDb, "Output trim"),
+      ...(o.tamer === undefined ? {} : { tamer: { mode: oneOf(obj(o.tamer, "The Spectral Attenuator's mode").mode, ["print", "live"] as const, "The Spectral Attenuator's mode") } }),
     };
     const why = checkSpectral(m);
     if (why) throw new Bad(why);
@@ -953,6 +954,14 @@ function from31(o: Obj): Obj {
   return { ...o, format: 32 };
 }
 
+/** Format 34 adds the Spectral Attenuator after the owner's High-End Tamer artifact (owner's
+ *  notes, 2026-12-10): a new one gets the artifact's thresholds, its Print or Live window and its
+ *  finer hop, with Output trim heard on top of Match level. A Spectral Attenuator already in a
+ *  project keeps version one's render and sounds as it did. */
+function from33(o: Obj): Obj {
+  return { ...o, format: 34 };
+}
+
 /** Format 33 adds Reverb after the owner's Quad Reverb artifact (owner's notes, 2026-12-10): its
  *  four engines with their own seeds, the age and frequency territories, Carve, Align, Clarity
  *  and the output stage. A Reverb already in a project keeps its settings and sounds as it did. */
@@ -960,7 +969,7 @@ function from32(o: Obj): Obj {
   return { ...o, format: 33 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

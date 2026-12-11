@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { compileEngine, Engine } from "@md/engine-wasm";
+import { compileEngine, Engine, SPECTRAL_ROWS } from "@md/engine-wasm";
 import { addEffect, removeModule as removeEffect, setSat, addSource, addTrack, checkSpectral, SPECTRAL_DEFAULTS, createProject, parseProjectFile, placeClip, projectFile, setSpectral, withHostAutoGain, type Edit, type Project } from "@md/project";
 import { clipFxKey, renderClipFx, SPECTRAL_COLS, type ClipStats } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
@@ -98,7 +98,11 @@ describe("Spectral Attenuator on a clip", () => {
       if (!st || !("kind" in st) || st.kind !== "spectral") throw new Error("no Spectral Attenuator stats");
       expect(st.marks.some((x) => Math.abs(x.hz - 5_000) < 300)).toBe(true);
       expect(st.cols).toBe(SPECTRAL_COLS);
-      expect(st.cut.length).toBe(SPECTRAL_COLS * 96);
+      // The artifact's pictures: the cut, and the spectrum going in and coming out, 240 rows each.
+      expect(st.cut.length).toBe(SPECTRAL_COLS * SPECTRAL_ROWS);
+      expect(st.specIn.length).toBe(SPECTRAL_COLS * SPECTRAL_ROWS);
+      expect(st.specOut.length).toBe(SPECTRAL_COLS * SPECTRAL_ROWS);
+      expect(st.ms).toBeUndefined();
     });
   }
 
@@ -139,5 +143,34 @@ describe("Spectral Attenuator on a clip", () => {
     expect(checkSpectral({ ...SPECTRAL_DEFAULTS, sharpness: 0.3 })).toBe("Sharpness is Broad, Medium or Narrow.");
     const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q)));
     expect(back.ok && back.value.project.tracks[0]!.clips[0]!.effects[0]).toEqual(q.tracks[0]!.clips[0]!.effects[0]);
+  });
+
+  it("hears the High-End Tamer's Output trim on playback and renders version one's", () => {
+    const { p, m, clip, sources } = setup(48_000);
+    const key = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    // A version-one module: the same settings without the High-End Tamer's mode.
+    const asOne = (x: Project): Project => {
+      const t = x.tracks[0]!;
+      const c = t.clips[0]!;
+      return { ...x, tracks: [{ ...t, clips: [{ ...c, effects: c.effects.map((e) => (e.kind === "spectral" ? (({ tamer: _t, ...one }) => one)(e) : e)) }] }] };
+    };
+    const trimmed = ok(setSpectral(p, clip, m, { trimDb: -3 }));
+    expect(key(trimmed)).toBe(key(p));
+    expect(Array.from(cache(trimmed, clip, sources)[0]!)).toEqual(Array.from(cache(p, clip, sources)[0]!));
+    expect(key(asOne(trimmed))).not.toBe(key(asOne(p)));
+    const one = cache(asOne(p), clip, sources)[0]!;
+    const oneTrim = cache(asOne(trimmed), clip, sources)[0]!;
+    const g = 10 ** (-3 / 20);
+    let worst = 0;
+    for (let i = 0; i < one.length; i++) worst = Math.max(worst, Math.abs(oneTrim[i]! - one[i]! * g));
+    expect(worst).toBeLessThan(1e-6);
+    // The mode is part of the recipe; the window's render time is measured only when asked.
+    expect(key(ok(setSpectral(p, clip, m, { tamer: { mode: "live" } })))).not.toBe(key(p));
+    const stats = new Map<string, ClipStats>();
+    let now = 100;
+    const t = p.tracks[0]!;
+    renderClipFx(engine, p, t, t.clips[0]!, sources, stats, undefined, () => (now += 250));
+    const st = stats.get(m);
+    expect(st && "kind" in st && st.kind === "spectral" ? st.ms : null).toBe(250);
   });
 });

@@ -73,10 +73,11 @@ export function bloomLoomParams(l: BloomLoom): BloomLoomParams {
   return { harmonics: l.harmonics, bias: l.bias, q: l.q, decay: l.decay, dampers: l.dampers, wet: l.wet, gainDb: l.gainDb, strings: l.strings, lanes: l.lanes };
 }
 
-/** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
-export const SPECTRAL_COLS = 160;
+/** Columns of the Spectral Attenuator's pictures kept for its window (time across): the High-End
+ *  Tamer artifact's 800. */
+export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { type BloomLoom, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type BloomLoom, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -225,7 +226,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     rate: p.rate,
     pieces: pieces.map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start - at, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape })),
     // Pitch's colours (its grid and named stretches) only change how its window draws.
-    fx: fx.map(({ id: _id, ...rest }) => (rest.kind === "pitch" ? (({ grid: _g, marks: _m, ...r }) => r)(rest) : rest)),
+    // After the High-End Tamer artifact the Spectral Attenuator's trim is heard when the clip
+    // plays, not rendered.
+    fx: fx.map(({ id: _id, ...rest }) => (rest.kind === "pitch" ? (({ grid: _g, marks: _m, ...r }) => r)(rest) : rest.kind === "spectral" && rest.tamer ? (({ trimDb: _t, ...r }) => r)(rest) : rest)),
     // How the channel plays a mono clip (auto-gain's measure of it as heard, owner's notes,
     // 2026-12-10): on both sides at full level on a stereo channel, at −3 dB each on a mono one.
     ns: stereoByAudio(p, track),
@@ -263,8 +266,10 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip,
  *  channel, or two when the clip is stereo or a reverb made it so. Null when it is not heard.
  *  `energy`, when given, receives the K-weighted power (ΣE) of the clip's own audio and of the
  *  result, each as the channel plays it, tail included: auto-gain (owner's notes, 2026-12-10)
- *  then holds the selection as loud as it was with one gain (`fxGain`). */
-export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>, energy?: { dry: number; wet: number }): Float32Array<ArrayBuffer>[] | null {
+ *  then holds the selection as loud as it was with one gain (`fxGain`). `clock`, when given,
+ *  times the Spectral Attenuator for its window's Render time (display only: nothing rendered
+ *  reads it). */
+export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>, energy?: { dry: number; wet: number }, clock?: () => number): Float32Array<ArrayBuffer>[] | null {
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
@@ -572,7 +577,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         const or = r ? engine.alloc(l.length) : null;
         let st: SpectralStats;
         try {
+          const t0 = clock?.() ?? 0;
           st = engine.spectralRender(r ? [l, r] : [l], p.rate, spectralParams(m), or ? [ol, or] : [ol], SPECTRAL_COLS);
+          if (clock) st = { ...st, ms: clock() - t0 };
         } catch (e) {
           engine.free(ol);
           if (or) engine.free(or);
@@ -649,18 +656,21 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
   }
 }
 
-/** The project's Spectral Attenuator settings in engine units. */
+/** The project's Spectral Attenuator settings in engine units. After the High-End Tamer artifact
+ *  its Output trim is a gain on the processed clip when it plays (`fxGain`), not part of the
+ *  render, so the render takes 0 dB; version one renders its trim. */
 export function spectralParams(m: SpectralModule): SpectralParams {
   return {
     depth: m.depth,
-    thresholdDb: SPECTRAL_SENSITIVITY.find((x) => x.id === m.sensitivity)!.db,
+    thresholdDb: spectralThresholdDb(m),
     speed: m.speed,
     sharpness: m.sharpness,
     lo: m.lo,
     hi: m.hi,
     coupled: m.stereo === "coupled",
     mix: m.mix,
-    trimDb: m.trimDb,
+    trimDb: m.tamer ? 0 : m.trimDb,
+    version: m.tamer ? m.tamer.mode : "one",
   };
 }
 

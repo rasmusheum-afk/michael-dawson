@@ -1001,3 +1001,89 @@
 /* A control that Tab scrolls into view keeps its whole focus ring inside the scrolling body. */
 .md-cq :is(button, input, select, canvas, [tabindex]) { scroll-margin: 8px; }
 @container (max-width: 900px) { .md-rq-stage { height: 150px; } }
+/* The Spectral Attenuator after the owner's High-End Tamer artifact: the Chorus's frame (md-cq-*)
+   and these, the artifact's three cards and its keys. The artifact's colours: its --c0 is our
+   orange (the cut and Depth), --c1 our blue (the output, the progress and the second card), --c2
+   our teal (Sensitivity and the up-to-date dot), --c4 our purple (Speed) and --warn our amber. */
+.md-st-old { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px dashed var(--md-amber); border-radius: 10px; font-size: 12px; color: var(--md-text-2); }
+.md-st-old span { flex: 1 1 320px; }
+.md-st-bar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px 16px; position: relative; }
+.md-st-bar .md-pp-primary { min-width: 84px; min-height: 36px; font-size: 13px; }
+.md-st-bar .md-pp-seg button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 14px; font-size: 13px; }
+.md-st-bar .md-cq-time { margin-left: 0; }
+.md-st .md-cq-chk { min-height: 36px; color: var(--md-text); }
+.md-st .md-cq-chk input { accent-color: var(--md-blue); margin: 0; }
+.md-st-mkv { font: 500 12px var(--md-mono); color: var(--md-text-2); min-width: 7ch; }
+.md-st-status { width: 170px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; box-sizing: border-box; }
+.md-st-fdot { flex: none; display: inline-block; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--md-text-2); }
+.md-pp-seg button[aria-pressed="true"] .md-st-fdot { border-color: var(--md-bg); }
+.md-st-fdot[data-s="busy"] { background: var(--md-amber); border-color: var(--md-amber); animation: md-cq-pulse 1s ease-in-out infinite; }
+.md-st-fdot[data-s="final"] { background: var(--md-teal); border-color: var(--md-teal); }
+.md-st-fdot[data-s="stale"] { background: var(--md-text-2); border-color: var(--md-text-2); opacity: 0.55; }
+.md-st-prog { position: absolute; left: 12px; right: 12px; bottom: 0; height: 8px; cursor: pointer; touch-action: none; }
+.md-st-prog::before { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--md-line); }
+.md-st-prog i { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--md-blue); width: 0; }
+.md-st-ed { gap: 10px; border-top: 3px solid var(--md-orange); }
+.md-st-ctl { gap: 12px; border-top: 3px solid var(--md-blue); }
+.md-st-look { margin: 0; font-size: 13px; color: var(--md-text-2); }
+.md-st-tb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.md-st-srcn { font-size: 12px; color: var(--md-text-2); }
+.md-st-srcn b { color: var(--md-text); font-weight: 500; }
+/* The display is a shade lighter than its card, as the artifact's, so the shading outside the
+   range (the card's colour over it) reads darker. */
+.md-st-cvw { position: relative; height: clamp(300px, 52cqw, 380px); border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-st-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.md-st-lab { font: 600 11px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); }
+.md-st-rng { display: grid; grid-template-columns: auto minmax(0, 1fr) 7ch auto minmax(0, 1fr) 7ch; align-items: center; gap: 6px 10px; }
+.md-st-rng input[type="range"], .md-st-adg input[type="range"] { width: 100%; min-width: 0; accent-color: var(--md-blue); margin: 0; height: 28px; }
+.md-st-rng output { font: 500 12px var(--md-mono); color: var(--md-text); }
+.md-st-leg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--md-text-2); }
+.md-st-leg i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.md-st-leg i.md-st-li-in { border-color: var(--md-text-2); }
+.md-st-leg i.md-st-li-out { border-color: var(--md-blue); border-top-width: 3px; }
+.md-st-leg i.md-st-li-cut { border-color: var(--md-orange); border-top-width: 6px; opacity: 0.6; }
+.md-st-leg i.md-st-li-mk { border-color: var(--md-orange); border-top-style: dotted; }
+.md-st-ro { margin: 0; font-size: 12px; color: var(--md-text-2); min-height: 18px; }
+.md-st-ro b, .md-st-look b, .md-st-kds b { color: var(--md-text); font-weight: 500; }
+.md-st-cg2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.md-st-pnl { background: var(--md-surface-2); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.md-st-pnl h3 { margin: 0 0 8px; font: 600 11px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text); }
+.md-st-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.md-st-knobs .md-pp-knob { width: 84px; min-width: 84px; }
+.md-st-knobs .md-pp-knob svg { width: 56px; height: 56px; }
+.md-st-knobs .md-pp-kv { font-size: 12px; }
+.md-st-knobs .md-pp-kl { font-size: 12px; }
+.md-st-kds { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--md-text-2); }
+.md-st-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; background: var(--kc); }
+.md-st-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.md-st-tile { display: flex; flex-direction: column; gap: 1px; background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.md-st-tl { font-size: 11px; color: var(--md-text-2); }
+.md-st-tv { font: 500 15px var(--md-mono); color: var(--md-text); white-space: nowrap; }
+.md-st-ts { font-size: 12px; color: var(--md-text-2); line-height: 1.35; }
+.md-st-mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.md-st-note { font-size: 12px; color: var(--md-text-2); }
+.md-st-adv { background: var(--md-surface-2); border-radius: 8px; padding: 8px 12px; }
+.md-st-adv summary { list-style: none; cursor: pointer; font: 600 11px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text); min-height: 28px; display: flex; align-items: center; }
+.md-st-adv summary::-webkit-details-marker { display: none; }
+.md-st-adv summary::before { content: "▸" / ""; display: inline-block; width: 1.2em; color: var(--md-text-2); }
+.md-st-adv[open] summary::before { content: "▾" / ""; }
+.md-st-adv[open] summary { margin-bottom: 8px; }
+.md-st-adg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; align-items: start; }
+.md-st-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.md-st-f select { font: 500 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 4px 8px; min-height: 28px; max-width: 100%; }
+.md-st-f select option { background: var(--md-surface-1); color: var(--md-text); }
+.md-st-f .md-pp-seg { align-self: flex-start; }
+.md-st-d { font-size: 11.5px; color: var(--md-text-2); }
+.md-st-trimv { font: 500 12px var(--md-mono); color: var(--md-text); text-transform: none; letter-spacing: 0; margin-left: 4px; }
+.md-st-help { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--md-text-2); }
+.md-st-help kbd { font: 500 11px var(--md-mono); border: 1px solid var(--md-line); border-radius: 4px; padding: 0 5px; background: var(--md-surface-1); color: var(--md-text); }
+@container (max-width: 860px) { .md-st-cg2 { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 760px) { .md-st-status { margin-left: 0; } }
+@container (max-width: 520px) {
+  .md-st-tiles, .md-st-adg { grid-template-columns: minmax(0, 1fr); }
+  .md-st-cvw { height: 300px; }
+  .md-st-bar .md-pp-seg { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; }
+  .md-st-rng { grid-template-columns: 3.4em minmax(0, 1fr) 7ch; }
+  .md-st-knobs .md-pp-knob { width: 76px; min-width: 76px; }
+}
+@media (prefers-reduced-motion: reduce) { .md-st-fdot[data-s="busy"] { animation: none; } }

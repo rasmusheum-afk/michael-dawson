@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 33;
+export const PROJECT_FORMAT = 34;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -714,7 +714,8 @@ export interface SpectralModule {
   readonly bypass: boolean;
   /** 0 to 1: how much of each excess is removed. */
   readonly depth: number;
-  /** How far a bump must stand out to count: Low 10 dB, Medium about 6.3 dB, High 4 dB (p. 47). */
+  /** How far a bump must stand out to count: Low 8, Medium 4, High 2 dB after the High-End Tamer
+   *  artifact; version one's 10, about 6.3 and 4 dB (p. 47). */
   readonly sensitivity: "low" | "medium" | "high";
   /** 0 Smooth to 1 Quick. */
   readonly speed: number;
@@ -726,8 +727,19 @@ export interface SpectralModule {
   readonly stereo: "coupled" | "independent";
   /** 0 to 1: how much of the change is applied. */
   readonly mix: number;
-  /** dB after everything. */
+  /** dB. After the artifact, a gain on top of Match level when the clip plays (the artifact's
+   *  "Applied to Processed when you listen, on top of Match level"); version one renders it. */
   readonly trimDb: number;
+  /** The Spectral Attenuator after the owner's High-End Tamer artifact (owner's notes,
+   *  2026-12-10; format 34): every new one has it. Absent (a project from before): version one's
+   *  render, so it sounds as it did. */
+  readonly tamer?: SpectralTamer;
+}
+
+/** The High-End Tamer artifact's Mode. */
+export interface SpectralTamer {
+  /** Print: a 4096-sample window at 48 kHz (85 ms), the sharper; Live: 2048 samples (43 ms). */
+  readonly mode: "print" | "live";
 }
 
 /** One side of a Delay: a time in ms, or a tempo note in beats (0 = the time in ms). */

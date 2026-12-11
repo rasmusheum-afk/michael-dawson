@@ -125,7 +125,8 @@ function ensureClips(e: Engine, p: Project): void {
       clipErrors.delete(c.id);
       try {
         const energy = { dry: 0, wet: 0 };
-        const channels = renderClipFx(e, p, t, c, sources, st, energy);
+        // The page's clock times the Spectral Attenuator for its window (display only).
+        const channels = renderClipFx(e, p, t, c, sources, st, energy, () => performance.now());
         if (channels) {
           sources.set(sid, { channels: channels.map((b) => e.load(b)), energy });
           fxKeys.set(sid, key);

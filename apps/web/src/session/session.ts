@@ -5,7 +5,7 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, type ReverbLook } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition } from "@md/ui";
 
@@ -1879,7 +1879,8 @@ export class Session {
     if (mode === "resonance") this.#resonance(this.heard, this.noiseAudition!);
     else this.#freeResonance();
     const kind = hostOf(this.project, host)?.modules.find((x) => x.id === module)?.kind;
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : kind === "reverb" ? "Playback plays only the reverb, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : "Playback plays only what the clip's effects take out, 6 dB louder.");
+    const up = Math.round(20 * Math.log10(this.#deltaGain(this.project, host, module)));
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : kind === "reverb" ? "Playback plays only the reverb, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : kind === "spectral" ? `Playback plays only what the Spectral Attenuator takes out, ${up} dB louder.` : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
 
@@ -2128,7 +2129,7 @@ export class Session {
       }
       neg = this.#chorusNeg = { q, from: span.from, length: span.length, bpm, neg: n };
     }
-    const matchDb = first && fxAutoGain(p, first) ? 20 * Math.log10(fxGain(this.engine, p, first, this.audio)) : null;
+    const matchDb = first && fxAutoGain(p, first) ? 20 * Math.log10(fxMatchGain(this.engine, p, first, this.audio)) : null;
     return { at: span.from, length: span.length, rate, bpm, beat: beatAt(p, span.from), stats: parts[0]?.stats ?? null, parts, negotiation: neg.neg, matchDb };
   };
   /** What Chorus's last render on the host reported. */
@@ -2191,7 +2192,7 @@ export class Session {
       if (t && c) {
         const pieces = clipPieces(p, t, c.id);
         at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
-        matchDb = fxAutoGain(p, c) ? 20 * Math.log10(fxGain(this.engine, p, c, this.audio)) : null;
+        matchDb = fxAutoGain(p, c) ? 20 * Math.log10(fxMatchGain(this.engine, p, c, this.audio)) : null;
       }
       state = this.fxState(hostId) ?? "solid";
       const why = clipId ? this.#fxFailWhy.get(clipId) : undefined;
@@ -2357,13 +2358,50 @@ export class Session {
     const at = c ? c.start : 0;
     return { rate, left: delaySamples(m.left, this.project, at, rate), right: delaySamples(m.right, this.project, at, rate) };
   };
-  /** The Spectral Attenuator's window: what its last render on the host cut. */
+  /** The Spectral Attenuator's window (after the High-End Tamer artifact): the host's (first)
+   *  clip's last render, where its span sits, Match level, the Delta's make-up and the status. */
   spectralView = (hostId: string, moduleId: string): SpectralView | null => {
-    const set = this.project.sets.find((x) => x.id === hostId);
-    const id = set ? set.ids[0] : hostId;
-    const st = this.#noiseStats.get(`${id}:${moduleId}`);
-    return st && "kind" in st && st.kind === "spectral" ? { stats: st } : null;
+    const p = this.project;
+    const host = hostOf(p, hostId);
+    const m = host?.modules.find((x) => x.id === moduleId);
+    if (!m || m.kind !== "spectral") return null;
+    const set = p.sets.find((x) => x.id === hostId);
+    const clipId = set ? set.ids[0] : hostId;
+    const st = clipId ? this.#noiseStats.get(`${clipId}:${moduleId}`) : undefined;
+    const stats = st && "kind" in st && st.kind === "spectral" ? st : null;
+    let at = 0;
+    let length = 0;
+    let stereo = false;
+    let matchDb: number | null = null;
+    const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
+    const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+    if (t && c) {
+      const pieces = clipPieces(p, t, c.id);
+      at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
+      length = pieces.length ? Math.max(...pieces.map((x) => x.start + x.length)) - at : c.length;
+      stereo = pieces.some((x) => (this.audio.get(x.source)?.channels.length ?? 1) > 1);
+      matchDb = fxAutoGain(p, c) ? 20 * Math.log10(fxMatchGain(this.engine, p, c, this.audio)) : null;
+    }
+    const state = this.fxState(hostId) ?? "solid";
+    const why = clipId ? this.#fxFailWhy.get(clipId) : undefined;
+    const failed = why && clipId && this.graph.has(clipNode(clipId)) && this.#fxFailed.get(clipId) === this.graph.key(clipNode(clipId)) ? why : null;
+    const [status, kind]: [string, SpectralView["state"]] = failed ? [`Render problem: ${failed}`, "err"] : state === "hatched" ? ["Updating…", "busy"] : state !== "solid" || !stats ? ["Rendering…", "busy"] : ["Ready", "ok"];
+    const fresh: SpectralView["fresh"] = failed || !stats ? (state === "solid" || failed ? "none" : "busy") : state === "solid" ? "final" : state === "hatched" ? "stale" : "busy";
+    return { stats, at, length, rate: p.rate, stereo, matchDb, deltaDb: 20 * Math.log10(this.#deltaGain(p, hostId, moduleId)), status, state: kind, fresh, tamer: m.tamer?.mode ?? null };
   };
+  /** The Delta's make-up gain for a host's module: the High-End Tamer artifact's for a Spectral
+   *  Attenuator (up to 12 dB, with what was taken out peaking at 0.9), 6 dB for the others. */
+  #deltaGain(p: Project, hostId: string, moduleId: string): number {
+    const m = hostOf(p, hostId)?.modules.find((x) => x.id === moduleId);
+    if (m?.kind !== "spectral") return 2;
+    const set = p.sets.find((x) => x.id === hostId);
+    let pk = 0;
+    for (const id of set ? set.ids : [hostId]) {
+      const st = this.#noiseStats.get(`${id}:${moduleId}`);
+      if (st && "kind" in st && st.kind === "spectral") pk = Math.max(pk, st.removedPeak);
+    }
+    return Math.min(this.engine.dbToGain(12), 0.9 / Math.max(pk, 1e-4));
+  }
   #noiseStats = new Map<string, ClipStats>();
 
   /** The host the context strip's chips act on: the selected set in this tier, or one clip. */
@@ -3493,6 +3531,28 @@ export class Session {
       dryFor = [heard, a];
       return dryProject;
     };
+    // The other side of the Delta ("removed"): the host's clips at the level their effects left
+    // them, without auto-gain or a Spectral Attenuator's trim heard on top, so the difference
+    // holds only what the effects took out.
+    // Read each block: a render that arrives while playing brings its own peak, and the make-up
+    // glides there over the block (`deltaWas` is the last block's), so it never steps.
+    const deltaK = (heard: Project, a: NoiseAudition): number => this.#deltaGain(heard, a.host, a.module);
+    let deltaWas: number | null = null;
+    let flatFor: [Project, NoiseAudition] | null = null;
+    let flatProject: Project | null = null;
+    const flat = (heard: Project, a: NoiseAudition): Project => {
+      if (flatFor && flatFor[0] === heard && flatFor[1] === a && flatProject) return flatProject;
+      const set = heard.sets.find((x) => x.id === a.host);
+      let q = heard;
+      for (const id of set ? [a.host, ...set.ids] : [a.host]) {
+        q = withHostAutoGain(q, id, false);
+        const h = hostOf(q, id);
+        if (h && h.modules.some((m) => m.kind === "spectral" && m.tamer && m.trimDb !== 0)) q = withHostModules(q, id, h.modules.map((m) => (m.kind === "spectral" && m.tamer ? { ...m, trimDb: 0 } : m)));
+      }
+      flatProject = q;
+      flatFor = [heard, a];
+      return q;
+    };
     // The Compressor window's Original: the same project with that compressor bypassed, made
     // once per change so the chains are not pushed again every block.
     let origFor: [Project, CompAudition] | null = null;
@@ -3518,6 +3578,8 @@ export class Session {
     let playedNow: MasterAudio | null = null;
     const block = (at: number, n: number): Float32Array => {
       playedNow = null;
+      // A new Delta starts at its own make-up.
+      if (mix || this.noiseAudition?.mode !== "removed") deltaWas = null;
       // Hold for mono is the window's, not a played bounce's.
       const fg = mix ? this.#formats : this.#playGains();
       for (const c of [chains, dryChains, sweepChains, this.#compChains]) c?.useFormats(fg);
@@ -3639,7 +3701,7 @@ export class Session {
         sweepChains.dispose();
         sweepChains = null;
       }
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}), masters: played });
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, a?.mode === "removed" ? flat(heard, a) : heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}), masters: played });
       playedNow = master ?? null;
       let m = proc;
       if (a) {
@@ -3652,9 +3714,15 @@ export class Session {
         else if (proc) {
           const l = new Float32Array(n);
           const r = new Float32Array(n);
+          // Louder by the module's make-up (the High-End Tamer artifact's for a Spectral
+          // Attenuator, 6 dB for the others), gliding from the last block's.
+          const k1 = deltaK(heard, a);
+          const k0 = deltaWas ?? k1;
+          deltaWas = k1;
           for (let i = 0; i < n; i++) {
-            l[i] = (d.l[i]! - proc.l[i]!) * 2;
-            r[i] = (d.r[i]! - proc.r[i]!) * 2;
+            const k = k0 === k1 ? k1 : k0 + ((k1 - k0) * (i + 1)) / n;
+            l[i] = (d.l[i]! - proc.l[i]!) * k;
+            r[i] = (d.r[i]! - proc.r[i]!) * k;
           }
           m = { ...proc, l, r };
         }

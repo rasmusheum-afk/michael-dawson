@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains, type HeardFormat, type Rendering } from "./chains.ts";
 import { binauralParams, binauralPath, type BinauralAudio } from "./binaural.ts";
 import type { HeardGains } from "./formatgains.ts";
@@ -26,7 +26,7 @@ export function stereoByAudio(project: Project, track: Track): boolean {
  *  sqrt(ΣE_dry / ΣE_wet) over every member of the clip's host, so a set's effect keeps its
  *  leveling between the clips and only its average level is matched, as the owner's LUFS
  *  compressor artifact does over a whole file. 1 when off, or before anything is measured. */
-export function fxGain(engine: Engine, project: Project, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): number {
+export function fxMatchGain(engine: Engine, project: Project, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): number {
   if (!fxAutoGain(project, clip)) return 1;
   const set = fxSetOf(project, clip);
   let dry = 0;
@@ -38,6 +38,14 @@ export function fxGain(engine: Engine, project: Project, clip: Clip, sources: Re
     wet += e.wet;
   }
   return engine.matchGain(dry, wet);
+}
+
+/** The gain a processed clip plays at: auto-gain's, and on top of it the Output trim of each
+ *  Spectral Attenuator it runs after the High-End Tamer artifact (the artifact's "Applied to
+ *  Processed when you listen, on top of Match level"). */
+export function fxGain(engine: Engine, project: Project, clip: Clip, sources: ReadonlyMap<string, SourceAudio>): number {
+  const trim = fxTrimDb(project, clip);
+  return fxMatchGain(engine, project, clip, sources) * (trim === 0 ? 1 : engine.dbToGain(trim));
 }
 
 export interface RenderedTrack {

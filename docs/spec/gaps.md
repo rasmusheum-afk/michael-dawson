@@ -390,7 +390,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 ### Spectral Attenuator (Phase 9, pp. 47–48)
 - **Built.** + Spectral Attenuator on a clip's or set's Effects card, after EQ and before Compressor and Saturation, rendered path, no tail (the window is centred, so the output is as long as the clip). The High-end tamer demo's four passes in the engine: a 85 ms Hann window with a quarter hop, the power over the range smoothed forward and back in time (Speed, 800 ms Smooth to 25 ms Quick), each bin's band compared with its neighbourhood (Sharpness), the excess above the Sensitivity threshold with a 2 dB soft knee, times Depth, held under a 12 dB ceiling, faded over a third of an octave at each range edge; only the change is added back, so Depth 0 or Mix 0 returns the clip bit-exact. Coupled or Independent stereo, Mix and Output trim under Detail. The window: the cut from 1 to 20 kHz on a log axis hanging from 0 dB (mean over the clip filled, deepest moment dashed), shaded outside the range, two edges dragged on the display or typed, the resonances found listed in words, Depth, Sensitivity (Low, Medium, High) and Speed, Reset all.
 - **Choices where the sources are silent.** Sensitivity follows the draft's thresholds (about 10, 6.3 and 4 dB, p. 47) over the demo's (8, 4 and 2 dB). Sharpness offers the demo's three widths (Broad 1/4, Medium 1/8, Narrow 1/12 octave). The range limits and the output trim's −6 to +3 dB are the demo's. Clip and set only for now (like Chorus): a channel would need the live path with a latency of a whole window. The window is 4096 samples at 48 kHz, rounded to the nearest power of two at other rates (85 ms at 48 and 96 kHz, 93 ms at 44.1 kHz): logged here against rule 1's "windows in ms". Coupled detects on the mean of the two sides' powers, not on a mono sum (the demo's choice, so anti-phase content is not lost); that is an exception to rule 7 for the owner to approve in docs/decisions.md. A clip is mirrored once at each end and silent beyond, so a very short clip is never read as a line spectrum. A range above the rate's Nyquist frequency is empty and the clip passes unchanged. The detector's table is capped at 64 million entries (five minutes at 48 kHz over the widest range in Independent fits); beyond it the render is refused in words.
-- **Not built yet.** The input spectrum behind the cut (the display shows the cut only), hover readout per frequency, the Live and Print modes (only Print, the sharper window), Match level and listening to the removed part (D) and A/B (X), the Source menu (p. 48), the attenuation as an analysed lane, EQ's frequency axis shared with this display, binaural behaviour beyond two channels, the swept-tone test ("attenuated as the set curve says": this module has no set curve, so the proof is a resonance in the range cut and one outside left alone), and golden hashes (owner approval needed).
+- **Not built yet.** The Source menu (p. 48), the attenuation as an analysed lane, EQ's frequency axis shared with this display, binaural behaviour beyond two channels, the swept-tone test ("attenuated as the set curve says": this module has no set curve, so the proof is a resonance in the range cut and one outside left alone), and golden hashes (owner approval needed).
+- **Since then (2026-12-11).** The owner's revision list asked for the High-End Tamer artifact itself, so a new Spectral Attenuator now has its thresholds (8, 4 and 2 dB), its Live and Print modes, the input spectrum behind the cut, the hover readout, Match level, the Delta (D) and A/B (X); the table's cap is 128 million entries. This module as built above is version one, kept by projects from before format 34. See "The Spectral Attenuator after the High-End Tamer artifact" below.
 
 ### Delay (Phase 9, build prompt §13; no draft pages, no demo)
 - **Built.** + Delay on a clip's or set's Effects card, after Chorus and before Reverb, rendered path, tailed. Mono (one line from the sum), Stereo (a line per side) or Ping-pong (the sum echoes left first, each repeat bounces to the other side). Each side's time in ms (1 to 2 000) or a tempo note from 1/16 to 1 bar, resolved on the tempo map at the clip's start to a whole number of samples. Feedback up to 90% through a one-pole low cut and high cut inside the loop, so the first echo is whole and exactly on the set sample. Mix with equal power; Mix 0 is the clip bit-exact and adds no tail. The window: mode, Mix, the repeats over time (left above, right below, as tall as each level on a 60 dB scale), each side's time, Feedback and the cuts, Reset all.
@@ -828,3 +829,72 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - `packages/graph/src/reverb-quad.test.ts`: on an aux the picture comes with a render of the same bits, a muted engine draws nothing and the agreement is the engine's; on a clip what Reverb only plays is the render less the dry within 10⁻⁶. `packages/project/src/reverb.test.ts`: new Reverbs on an aux and a clip, presets keeping an aux's Mix, an edit keeping the parts it leaves alone. The engine boundary test: the picture's exports refuse what does not fit, overlapping buffers included, and write nothing.
   - The accessibility and Guide sweeps.
 - **Fixed on the way.** ⌥⇧ and an arrow on the Space's view (a fine move of a trim handle) moved the window instead, and so they did on Chorus's timeline; those two graphs now keep them (elsewhere they still move the window, as the owner's notes of 2026-12-10 have it). An edit of one part of the Reverb no longer redraws the other engines' views.
+
+### The Spectral Attenuator after the High-End Tamer artifact, the sound (owner's notes, 2026-12-10)
+- **What the owner asked.** "All FX should closely match their corresponding artifacts both in processing and interface"; the Spectral Attenuator's is the High-End Tamer artifact (`reference/demos/high-end-tamer.html`, SHA-256 96f8fb4c…4d9433).
+- **Built: the sound.** The artifact's `TMDSP` in `crates/modules/src/spectral.rs`:
+  - Sensitivity's thresholds are 8, 4 and 2 dB (8 · 0.25^s).
+  - Print is a 4096-sample window and Live a 2048-sample one, both with a 512-sample hop at 48 kHz. Both are rescaled to the rate: the nearest power of two to 4096 · rate / 48 000, with a hop of an eighth of it.
+  - The artifact's four passes keep its 32-bit steps: the forward smoothing, the range weight, and the order of Depth's product.
+  - Its report: the deepest and typical cut, the level change, the largest sample taken out, the cut over time and frequency (800 × 240), the strongest resonances found (its `markers`), and the spectrum going in and coming out (800 × 240, its `specDisplay`).
+- **What the project stores.** Format 34 adds an optional `tamer` (Print or Live):
+  - A new Spectral Attenuator is the High-End Tamer in Print mode.
+  - One from before, a format-33 project's, keeps version one and sounds bit for bit as it did. Version one keeps its thresholds of 10, 6.3 and 4 dB, its quarter hop and its rendered Output trim. Its hashes are pinned in `version_one_renders_as_it_did`.
+  - Its window offers "Use the High-End Tamer": one step; ⌘Z gives the older one back.
+  - A preset saved before format 34 brings version one back, as it was saved; the window then shows that note again.
+- **Output trim is heard, not rendered** (the artifact's "Applied to Processed when you listen, on top of Match level"):
+  - It is a playback gain on top of the clip's Match level, and it is in what Render puts in and in the export.
+  - The render leaves it out, so moving it renders nothing again.
+  - Departure: it acts after the clip's whole chain, so it does not drive a Compressor or Saturation after the Spectral Attenuator on the same clip, and it lands after a clip's Dither. The artifact has no chain.
+- **The Delta.**
+  - It now plays the host without auto-gain and without the High-End Tamer's trim, so the difference holds only what was taken out. This also fixes the Noise editor's and the EQ's.
+  - The Spectral Attenuator's make-up is the artifact's: up to 12 dB, with what was taken out peaking at 0.9. The others stay at 6 dB.
+  - When a render lands while the Delta plays, the make-up glides over one block instead of stepping (engine review, rule 6).
+- **Memory.**
+  - The detector's table may hold 128 M entries (512 MB): five minutes at 48 kHz over the widest range, Independent.
+  - Every buffer of a render is taken so that a failure returns: the render is refused in words ("needs about N MB … Nothing was rendered") and gives back everything it held, never aborting the worker.
+  - The overlap-add streams through a ring one window long. It is bit-identical to the whole-clip buffer: the review compared the two on 500 random cases.
+- **The render time** in the window is measured by the worker's clock, beside the render; it never reaches a sample.
+- **Departures.**
+  - No draft renders and no 90 s cap: a render is the final one, up to the module's 5 minutes.
+  - Match level is the app's auto-gain (K-weighted loudness), not the artifact's energy match within ±3 dB. So the Match level figure and the Level change tile can differ: +1.0 dB beside −0.9 dB on one test file.
+- **Rule exceptions for the owner** (rule 7; all are the artifact's own; the owner may want them in `docs/decisions.md`):
+  - The display's spectra use the mean of the two sides' powers.
+  - The level change sums both sides' raw energies.
+  - The largest sample taken out, the resonances found and the cut picture take the larger side.
+  - The Coupled detector reads the mean of the two sides' powers. This is unchanged since version one.
+- **Proof.**
+  - `apps/web/src/session/tamer-parity.test.ts`: the artifact's code, copied unchanged into `tamer-artifact.mjs`, beside the engine at 48 kHz in four cases (the artifact's start; Live High Quick Narrow Independent 1.5–12 kHz; Print Low Smooth Broad Independent 3–20 kHz; Live Medium Linked Depth 35).
+    - The test allows 10⁻⁵ of the peak in the audio and one byte on 0.1 % of the pictures.
+    - Measured: the audio, the three pictures, the resonances and the figures are identical in all four cases.
+  - `crates/modules/src/spectral.rs`: 12 tests, among them version one's hashes, both windows, the nulls, the ceiling, Sensitivity's order, Coupled equal to mono, the same bits twice, the report and the pictures, and the table's cap.
+  - `crates/engine-wasm`: the boundary reports, and refuses what overlaps.
+  - `packages/graph/src/spectral.test.ts`: 9 tests, among them the trim heard and not rendered, and the render time measured only when asked.
+  - `packages/project/src/spectral.test.ts`: 4 tests, among them format 33 opening as it was.
+- **Still open.** No golden hash pins Print or Live yet (each at 44.1 and 48 kHz). They join the approvals for ENGINE_VERSION 2.
+
+### The Spectral Attenuator after the High-End Tamer artifact, the window (owner's notes, 2026-12-10)
+- **Built.** The artifact's page as the window (`packages/ui/src/desk/SpectralBody.tsx`, its `draw` ported in `spectralPaint.ts`), large and centred:
+  - The transport: Play, what you hear (Original, Processed with its dot, Delta), Match level with its figure, the time, the status, and the bar to seek.
+  - The spectrum and the cut: the Recording row, what is heard, the display (the cut at the playhead above the spectrum in and out, the resonances' dotted lines, the shaded ends, the edges' grips), the Range sliders, the legend, the readout and the resonances found.
+  - The settings: Depth, Sensitivity and Speed with what each does, the four tiles, Mode with its note, and Detail with Sharpness, Stereo and Output trim.
+  - Each change is one named step ("Spectral depth · Vox"). A drag is one step where the pointer lets go; keys and slides make one step 300 ms after the last.
+- **Departures: the interface rules and the app.**
+  - Detail replaces Advanced, and Stereo reads Coupled or Independent (the artifact's Linked).
+  - The keys: 1 Original, 2 Processed, 3 Delta; X compares Original and Processed; hold B for Original and D for the Delta; ← → move the playhead (⇧ by 5 s). ⌥ fine-tunes the dials (the artifact used ⇧).
+  - Processed is heard when the window opens, as the clip plays in the song (the artifact starts on Original). Play reads Stop while playing, the app's word.
+  - The Mix field shows only on a version-one module, or when Mix is not 100 %. The artifact has no Mix.
+  - Not ported: "Intended mix", "Open your own audio…" and the demo-only distance tile. The Recording row names the clip, its length and mono or stereo.
+  - Version one's "Reset all" is gone: the artifact resets each dial with a double-click, and presets stay.
+  - The header's Auto-gain is hidden here: Match level is the body's, as on Chorus and Reverb.
+- **Fixed against the artifact** (from the browser check):
+  - The old render is drawn faint while a change waits and while it renders. The artifact faints it only while it waits, because its draft comes quickly.
+  - The display is a shade lighter than its card, as the artifact's, so the shading outside the range reads darker.
+  - A Range slider's arrows move its edge by at least the 10 Hz it is kept to. The artifact's stuck below about 4 kHz.
+  - A stepped dial's ⌥ and arrow move it at least one step, down as well as up. This is the artifact's `minStep`, now on every stepped dial: PAN+, Chorus and Reverb's too.
+  - A segment pressed with the pointer hands the focus to the window, as the artifact lets go of it, so Space plays at once.
+- **Fixed in every module window.** A digit typed on a focused select (Sharpness, a preset) changed the Deck's set tier; it now stays in the window.
+- **Proof.**
+  - `tests/browser/spectral.spec.ts`, 4 tests: the cards, the keys and what is heard, the edges dragged and slid, the dials by drag and keys, Mode, Detail, the trim rendering nothing, an older module and its switch, and a Guide entry for every part.
+  - With the shared changes: `a11y`, `pan`, `chorus-quad`, `reverb-artifact`, `reverb-quad`, `presets`, `eq-window` and `desk` specs pass.
+- **Still open.** The window header's focus rings are the browser's own, unlike the body's blue ring: the frame is shared by every window, so it is left for one change to all of them.

@@ -30,6 +30,9 @@ export interface KnobProps {
   readonly className?: string;
   onPointerDownCapture?(e: RPointerEvent<HTMLElement>): void;
   readonly testId?: string;
+  /** A dial of a few positions (the High-End Tamer artifact's Sensitivity): 110 px of drag cover
+   *  its travel. */
+  readonly notches?: boolean;
 }
 
 const TAGS = { M: "mono", S: "stereo", B: "binaural" } as const;
@@ -56,6 +59,10 @@ export function PanKnob(p: KnobProps) {
     if (p.step) v = Math.round(v / p.step) * p.step;
     return clamp(v, p.min, p.max);
   };
+  // The High-End Tamer artifact's minStep: the arrows and the wheel (⌥ finer too) move a stepped
+  // dial by at least one step, so a fine move never rounds back to where it was.
+  const minStep = p.step ? p.step / (p.max - p.min) : 0;
+  const travel = p.notches ? 110 : 180;
   const v = live ?? p.value;
   const u = clamp(norm(v), 0, 1);
   const a = 135 + 270 * u;
@@ -90,7 +97,7 @@ export function PanKnob(p: KnobProps) {
   wheel.current = (e) => {
     if (document.activeElement !== root.current) return;
     e.preventDefault();
-    soon(den(clamp(u - Math.sign(e.deltaY) * (e.altKey ? 0.005 : 0.02), 0, 1)), e.metaKey || e.ctrlKey);
+    soon(den(clamp(u - Math.sign(e.deltaY) * Math.max(e.altKey ? 0.005 : 0.02, minStep), 0, 1)), e.metaKey || e.ctrlKey);
   };
   useEffect(() => {
     const el = root.current;
@@ -127,13 +134,13 @@ export function PanKnob(p: KnobProps) {
         if (!d) return;
         d.alone = e.metaKey || e.ctrlKey;
         d.moved = true;
-        show(den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : 180), 0, 1)), d.alone);
+        show(den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : travel), 0, 1)), d.alone);
       }}
       onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
         // Where the pointer lets go, not the last move's value (which may not be drawn yet).
-        if (d) commit(d.moved ? den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : 180), 0, 1)) : v, d.alone, d.from);
+        if (d) commit(d.moved ? den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : travel), 0, 1)) : v, d.alone, d.from);
       }}
       onPointerCancel={() => {
         const d = drag.current;
@@ -143,12 +150,12 @@ export function PanKnob(p: KnobProps) {
       onDoubleClick={() => commit(p.def, false, p.value)}
       onBlur={flush}
       onKeyDown={(e) => {
-        const s = e.altKey ? 0.005 : 0.02;
+        const s = Math.max(e.altKey ? 0.005 : 0.02, minStep);
         let x = u;
         if (e.key === "ArrowUp" || e.key === "ArrowRight") x += s;
         else if (e.key === "ArrowDown" || e.key === "ArrowLeft") x -= s;
-        else if (e.key === "PageUp") x += 0.1;
-        else if (e.key === "PageDown") x -= 0.1;
+        else if (e.key === "PageUp") x += Math.max(0.1, minStep);
+        else if (e.key === "PageDown") x -= Math.max(0.1, minStep);
         else if (e.key === "Home") x = 0;
         else if (e.key === "End") x = 1;
         else return;

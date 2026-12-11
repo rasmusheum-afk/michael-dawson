@@ -467,17 +467,25 @@ export function setChorus(p: Project, hostId: string, moduleId: string, patch: {
   });
 }
 
-/** The Spectral Attenuator's defaults (the High-end tamer demo: Depth 50, Medium, Speed 50,
- *  a Medium eighth-octave width, 2.5 to 16 kHz, Coupled). */
-export const SPECTRAL_DEFAULTS = { depth: 0.5, sensitivity: "medium", speed: 0.5, sharpness: 0.125, lo: 2_500, hi: 16_000, stereo: "coupled", mix: 1, trimDb: 0 } as const;
+/** The Spectral Attenuator's defaults (the High-End Tamer artifact's: Depth 50, Medium, Speed
+ *  50, a Medium eighth-octave width, 2.5 to 16 kHz, Coupled (its Linked), Print, Output trim
+ *  0 dB). */
+export const SPECTRAL_DEFAULTS = { depth: 0.5, sensitivity: "medium", speed: 0.5, sharpness: 0.125, lo: 2_500, hi: 16_000, stereo: "coupled", mix: 1, trimDb: 0, tamer: { mode: "print" } } as const;
 
-/** Sensitivity's thresholds in dB (p. 47: about 10 dB at Low to 4 dB at High). The recipe keeps
- *  the name, not the dB, so changing a value here changes renders: bump ENGINE_VERSION with it. */
+/** Sensitivity's thresholds in dB: the artifact's (`tamerDb`, 8 · 0.25^s for s = 0, ½, 1) and
+ *  version one's (p. 47: about 10 dB at Low to 4 dB at High). The recipe keeps the name, not the
+ *  dB, so changing a value here changes renders: bump ENGINE_VERSION with it. */
 export const SPECTRAL_SENSITIVITY = [
-  { id: "low", name: "Low", db: 10 },
-  { id: "medium", name: "Medium", db: 6.3 },
-  { id: "high", name: "High", db: 4 },
+  { id: "low", name: "Low", db: 10, tamerDb: 8 },
+  { id: "medium", name: "Medium", db: 6.3, tamerDb: 4 },
+  { id: "high", name: "High", db: 4, tamerDb: 2 },
 ] as const;
+
+/** The threshold a Spectral Attenuator renders with, dB. */
+export function spectralThresholdDb(m: Pick<SpectralModule, "sensitivity" | "tamer">): number {
+  const s = SPECTRAL_SENSITIVITY.find((x) => x.id === m.sensitivity)!;
+  return m.tamer ? s.tamerDb : s.db;
+}
 
 /** Sharpness's widths (the demo's three). */
 export const SPECTRAL_SHARPNESS = [
@@ -506,6 +514,7 @@ export function checkSpectral(m: SpectralSettings): string | null {
   if (m.stereo !== "coupled" && m.stereo !== "independent") return "Stereo is Coupled or Independent.";
   if (!within(m.mix, 0, 1)) return "Mix goes from 0 to 100%.";
   if (!within(m.trimDb, -6, 3)) return "Output trim goes from −6 to +3 dB.";
+  if (m.tamer !== undefined && m.tamer.mode !== "print" && m.tamer.mode !== "live") return "Mode is Print or Live.";
   return null;
 }
 

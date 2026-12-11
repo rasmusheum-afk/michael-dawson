@@ -133,7 +133,7 @@ describe("Reverb after the Quad Reverb", () => {
     old.project.auxes[0].modules[0] = older;
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([32]);
+    expect(o.migrated).toEqual([32, 33]);
     expect(rev(o.value.project)).toEqual(older);
     expect(rev(o.value.project)).not.toHaveProperty("quadReverb");
     // The switch is one step; a second changes nothing and says so.

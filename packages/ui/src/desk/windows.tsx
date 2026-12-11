@@ -66,8 +66,9 @@ export function ModuleWindow(p: WinProps) {
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
   // PAN+ after the owner's PAN+ artifact is a page of its own, as large.
-  // So are Chorus after the owner's Quad Chorus artifact and Reverb after the Quad Reverb artifact.
-  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus) || (m?.kind === "chorus" && !!m.quad) || (m?.kind === "reverb" && !!m.quadReverb);
+  // So are Chorus after the owner's Quad Chorus artifact, Reverb after the Quad Reverb artifact
+  // and the Spectral Attenuator after the High-End Tamer artifact.
+  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus) || (m?.kind === "chorus" && !!m.quad) || (m?.kind === "reverb" && !!m.quadReverb) || m?.kind === "spectral";
   // The Compressor, Smart-rider and Bloom (laid out as the owner's LUFS compressor and gate,
   // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
   // module windows do, so the strip stays in reach.
@@ -156,7 +157,8 @@ export function ModuleWindow(p: WinProps) {
     const field = (e.target as HTMLElement).closest("button, input, select, textarea, summary") !== null;
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     // Digits belong to the window too (views, solos): they never change the Deck's set tier.
-    const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea, select") !== null;
+    // A select is not typing: its own type-ahead still works, and the digit stays in the window.
+    const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea") !== null;
     // (⇧ and a digit is left alone: ⇧2 is @ on many keyboards, which switches rooms.)
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^(Digit|Numpad)[0-9]$/.test(e.code) && !typing) {
       e.stopPropagation();
@@ -196,7 +198,7 @@ export function ModuleWindow(p: WinProps) {
         {p.fx ? (
           <>
             {p.fx.state && <span data-testid="fx-state" aria-live="polite" className={p.fx.ready ? "md-fx-state" : "md-fx-state md-busy"}>{p.fx.state}</span>}
-            {p.fx.autoGain !== null && !(m?.kind === "chorus" && m.quad) && !(m?.kind === "reverb" && m.quadReverb) && (
+            {p.fx.autoGain !== null && !(m?.kind === "chorus" && m.quad) && !(m?.kind === "reverb" && m.quadReverb) && m?.kind !== "spectral" && (
               <label className="md-fx-ag" title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
                 <input type="checkbox" data-testid="fx-autogain" checked={p.fx.autoGain} onChange={(e) => p.fx!.onAutoGain(e.currentTarget.checked)} /> Auto-gain
               </label>

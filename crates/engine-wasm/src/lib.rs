@@ -2941,29 +2941,49 @@ pub unsafe extern "C" fn md_bloom_loom_render(l: *const f32, r: *const f32, n: u
     1
 }
 
-/// Spectral Attenuator (p. 47) over one or two channels. `params`: 9 values (depth 0–1,
+/// Spectral Attenuator (p. 47) over one or two channels. `params`: 10 values (depth 0–1,
 /// threshold dB 2–20, speed 0–1, sharpness 1/16–1/2 octave, low Hz, high Hz, coupled 0/1,
-/// mix 0–1, trim dB −12 to 12). The outputs are `n` long. `report`: 11 values (peak cut dB,
-/// mean cut dB, mark count, then four (Hz, dB) pairs). `cut`: `cols × 96` bytes, tenths of a
-/// dB, row 0 at 1 kHz. Returns 1, 0 when a value is out of range, −2 when the input is longer
-/// than the module takes or its detector table would pass `MAX_TABLE` (nothing is written then).
-/// An empty input renders as nothing, with a zero report.
+/// mix 0–1, trim dB −12 to 12, version 0 version one, 1 the High-End Tamer artifact's Print,
+/// 2 its Live). The outputs are `n` long. `report`: 13 values (peak cut dB, mean cut dB, mark
+/// count, four (Hz, dB) pairs, the level change in dB, the largest sample taken out).
+/// `pics`: `3 × cols × 240` bytes, the cut (tenths of a dB), then the input's and the output's
+/// spectrum (0 to 255 over −120 to 0 dB), each `cols × 240` with row 0 at 1 kHz. Returns 1, 0
+/// when a value is out of range, −2 when the input is longer than the module takes or its
+/// detector table would pass `MAX_TABLE`, −3 when the memory for a buffer cannot be had (the
+/// outputs may then hold part of the input and are to be thrown away; the report and the
+/// pictures are not written). An empty input renders as nothing, with a zero report.
 ///
 /// # Safety
 /// `l` (and `r` unless null) must point to `n` f32; `out_l` (and `out_r` when `r` is not null)
-/// to `n` f32; `params` to 9 f64, `report` to 11 f64 and `cut` to `cols × 96` bytes.
+/// to `n` f32; `params` to 10 f64, `report` to 13 f64 and `pics` to `3 × cols × 240` bytes;
+/// `pics` overlaps none of the others.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, out_l: *mut f32, out_r: *mut f32, report: *mut f64, cut: *mut u8, cols: usize) -> i32 {
-    use modules::spectral::{render, table_len, Params, MAX_SAMPLES, MAX_TABLE, ROWS};
-    if l.is_null() || params.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || (cols > 0 && cut.is_null()) || cols > 4096 || !(8_000.0..=384_000.0).contains(&rate) {
+pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, out_l: *mut f32, out_r: *mut f32, report: *mut f64, pics: *mut u8, cols: usize) -> i32 {
+    use modules::spectral::{render, table_len, Params, Version, MAX_SAMPLES, MAX_TABLE, ROWS};
+    if l.is_null() || params.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || (cols > 0 && pics.is_null()) || cols > 4096 || !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
-    let v = std::slice::from_raw_parts(params, 9);
-    if !(0.0..=1.0).contains(&v[0]) || !(2.0..=20.0).contains(&v[1]) || !(0.0..=1.0).contains(&v[2]) || !(0.0625..=0.5).contains(&v[3]) || !(v[4] > 0.0 && v[4].is_finite()) || !(v[5] > v[4] && v[5].is_finite()) || !(v[6] == 0.0 || v[6] == 1.0) || !(0.0..=1.0).contains(&v[7]) || !(-12.0..=12.0).contains(&v[8]) {
+    let v = std::slice::from_raw_parts(params, 10);
+    if !(0.0..=1.0).contains(&v[0]) || !(2.0..=20.0).contains(&v[1]) || !(0.0..=1.0).contains(&v[2]) || !(0.0625..=0.5).contains(&v[3]) || !(v[4] > 0.0 && v[4].is_finite()) || !(v[5] > v[4] && v[5].is_finite()) || !(v[6] == 0.0 || v[6] == 1.0) || !(0.0..=1.0).contains(&v[7]) || !(-12.0..=12.0).contains(&v[8]) || !(v[9] == 0.0 || v[9] == 1.0 || v[9] == 2.0) {
         return 0;
     }
-    let p = Params { depth: v[0], threshold_db: v[1], speed: v[2], sharpness: v[3], lo: v[4], hi: v[5], coupled: v[6] == 1.0, mix: v[7], trim_db: v[8] };
+    // What is written must share memory with nothing else it reads or writes.
+    let mut outs: Vec<(*const f32, usize)> = vec![(out_l as *const f32, n), (report as *const f32, 26)];
+    if !r.is_null() {
+        outs.push((out_r as *const f32, n));
+    }
+    if cols > 0 {
+        outs.push((pics as *const f32, (3 * cols * ROWS).div_ceil(4)));
+    }
+    let ins = [(l, n), (r, if r.is_null() { 0 } else { n }), (params as *const f32, 20)];
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| overlaps(o, x)) || outs[i + 1..].iter().any(|&x| overlaps(o, x)) {
+            return 0;
+        }
+    }
+    let version = [Version::One, Version::Print, Version::Live][v[9] as usize];
+    let p = Params { depth: v[0], threshold_db: v[1], speed: v[2], sharpness: v[3], lo: v[4], hi: v[5], coupled: v[6] == 1.0, mix: v[7], trim_db: v[8], version };
     // A range above the rate's Nyquist frequency is simply empty: the render returns its input.
     if n > MAX_SAMPLES || table_len(n, rate, &p, !r.is_null()) > MAX_TABLE {
         return -2;
@@ -2972,8 +2992,10 @@ pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usi
     let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
     let ol = std::slice::from_raw_parts_mut(out_l, n);
     let or = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
-    let rep = render(lv, rv, rate, &p, ol, or, cols);
-    let o = std::slice::from_raw_parts_mut(report, 11);
+    let Some(rep) = render(lv, rv, rate, &p, ol, or, cols) else {
+        return -3;
+    };
+    let o = std::slice::from_raw_parts_mut(report, 13);
     o.fill(0.0);
     o[0] = rep.peak_db;
     o[1] = rep.mean_db;
@@ -2982,10 +3004,15 @@ pub unsafe extern "C" fn md_spectral_render(l: *const f32, r: *const f32, n: usi
         o[3 + k * 2] = f;
         o[4 + k * 2] = d;
     }
+    o[11] = rep.level_db;
+    o[12] = rep.removed_peak;
     if cols > 0 {
-        let c = std::slice::from_raw_parts_mut(cut, cols * ROWS);
-        let m = rep.cut.len().min(c.len());
-        c[..m].copy_from_slice(&rep.cut[..m]);
+        let one = cols * ROWS;
+        let c = std::slice::from_raw_parts_mut(pics, 3 * one);
+        for (k, pic) in [&rep.cut, &rep.spec_in, &rep.spec_out].into_iter().enumerate() {
+            let m = pic.len().min(one);
+            c[k * one..k * one + m].copy_from_slice(&pic[..m]);
+        }
     }
     1
 }
@@ -3401,6 +3428,36 @@ mod tests {
             for x in irs.into_iter().chain([file]) {
                 md_reverb_quad_ir_free(x);
             }
+        }
+    }
+
+    #[test]
+    fn spectral_render_reports_and_refuses_what_overlaps() {
+        use modules::spectral::ROWS;
+        let rate = 48_000.0;
+        let n = 24_000;
+        let x: Vec<f32> = (0..n).map(|i| (0.3 * libm::sin(2.0 * core::f64::consts::PI * 6_000.0 * i as f64 / rate) + 0.05 * libm::sin(i as f64 * 0.37)) as f32).collect();
+        let params = [0.8, 4.0, 0.5, 0.125, 2_500.0, 16_000.0, 1.0, 1.0, 0.0, 1.0];
+        let (mut ol, mut or) = (vec![0f32; n], vec![0f32; n]);
+        let mut rep = vec![0f64; 13];
+        let cols = 8;
+        let mut pics = vec![0u8; 3 * cols * ROWS];
+        unsafe {
+            let ok = md_spectral_render(x.as_ptr(), x.as_ptr(), n, rate, params.as_ptr(), ol.as_mut_ptr(), or.as_mut_ptr(), rep.as_mut_ptr(), pics.as_mut_ptr(), cols);
+            assert_eq!(ok, 1);
+            assert_eq!(ol, or);
+            assert!(rep[0] > 0.0 && rep[11] < 0.0 && rep[12] > 0.0, "{rep:?}");
+            assert!(pics[cols * ROWS..].iter().any(|&b| b > 0));
+            // A version that is not one of the three, and pictures over an output, are refused
+            // and nothing is written.
+            let mut bad = params;
+            bad[9] = 3.0;
+            let mut o2 = vec![9f32; n];
+            assert_eq!(md_spectral_render(x.as_ptr(), core::ptr::null(), n, rate, bad.as_ptr(), o2.as_mut_ptr(), core::ptr::null_mut(), rep.as_mut_ptr(), pics.as_mut_ptr(), cols), 0);
+            let over = o2.as_mut_ptr() as *mut u8;
+            assert_eq!(md_spectral_render(x.as_ptr(), core::ptr::null(), n, rate, params.as_ptr(), o2.as_mut_ptr(), core::ptr::null_mut(), rep.as_mut_ptr(), over, cols), 0);
+            assert_eq!(md_spectral_render(x.as_ptr(), core::ptr::null(), n, rate, params.as_ptr(), x.as_ptr() as *mut f32, core::ptr::null_mut(), rep.as_mut_ptr(), pics.as_mut_ptr(), cols), 0);
+            assert!(o2.iter().all(|&v| v == 9.0));
         }
     }
 }

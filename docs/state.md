@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -350,10 +350,24 @@ Read at the start of every session; update at the end. Keep it short.
   looked into further). Reviewed
   by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("Reverb after
   the Quad Reverb artifact, the window"). Spectral is next.
+- Owner's revision list of 2026-12-10 (part two): the Spectral Attenuator after the High-End Tamer
+  artifact, sound and window. The engine is the artifact's `TMDSP` (thresholds 8, 4 and 2 dB;
+  Print 4096 and Live 2048 samples with a 512 hop at 48 kHz, rescaled; its 32-bit steps; its
+  report, resonances and pictures); `tamer-parity.test.ts` shows the audio, the pictures and the
+  resonances identical to the artifact's in 4 cases. Format 34: new modules are the High-End Tamer
+  (Print); older ones keep version one bit for bit (pinned hashes) until "Use the High-End
+  Tamer". Output trim is heard on top of Match level and never rendered; the Delta now plays the
+  host without auto-gain or that trim (the Noise editor's and the EQ's too) and glides its
+  make-up; a render that cannot have its memory is refused in words and frees it. The window is
+  the artifact's three cards (`SpectralBody.tsx`, `spectralPaint.ts`), large and centred. Shared
+  fixes: stepped dials' ⌥ arrows move at least one step; a digit on a focused select stays in
+  any module window. Proof: cargo 47 + 6 + 219, unit 714, the 4 Spectral browser tests and the
+  window suites they touch. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
+  rest is in gaps.md ("The Spectral Attenuator after the High-End Tamer artifact"). The Noise
+  editor is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the Spectral Attenuator, the Noise editor, the
-  Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
+- The rest of the owner's list of 2026-12-10: the Noise editor, the Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
   interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
@@ -363,7 +377,7 @@ Read at the start of every session; update at the end. Keep it short.
   from `References/` (Master EQ, Metering), a per-channel cache budget with eviction, renders kept
   in OPFS between sessions, focus on drawn controls inside windows.
 - Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
-  sends); Delta and A/B in the Spectral Attenuator; the Chorus timeline lanes. Saturation's
+  sends); the Chorus timeline lanes. Saturation's
   channel matched to its own loudness, as the demo does (waits for ENGINE_VERSION 2).
 - Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
   melody source, glides, pen, slice and glue; dragging chord blocks.
@@ -379,7 +393,8 @@ Read at the start of every session; update at the end. Keep it short.
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
   binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
   artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
-  master); Saturation's window after the Saturator demo; Chorus and Reverb after their artifacts.
+  master); Saturation's window after the Saturator demo; Chorus, Reverb and the Spectral
+  Attenuator after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -399,7 +414,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), the Quad Chorus (each module and the remix, 44.1 and 48 kHz), the Quad Reverb (Warm hall and each engine, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), the Quad Chorus (each module and the remix, 44.1 and 48 kHz), the Quad Reverb (Warm hall and each engine, 44.1 and 48 kHz), the High-End Tamer (Print and Live, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
