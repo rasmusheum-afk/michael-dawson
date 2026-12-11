@@ -4,10 +4,10 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -77,6 +77,23 @@ function now(): number {
 }
 
 /** What T or ⌥T works on (pp. 26–28). */
+/** A reference track the Master EQ's window shows (the artifact's REFS entry for an upload). */
+interface MeqRefState {
+  /** The file's fingerprint. */
+  readonly id: string;
+  /** Its name inside the Library's References folder. */
+  readonly name: string;
+  readonly label: string;
+  on: boolean;
+  readonly slot: number;
+  /** Analyses still to come back from the mix worker (one per bounce), or 1 while it is read. */
+  busy: number;
+  err: string;
+  note: string;
+  /** Its spectrum read for each bounce, as the artifact reads an upload for each format. */
+  readonly clouds: Map<OutFormat, MeqAnalysis>;
+}
+
 interface SyncPlanned {
   readonly target: string;
   readonly scope: SyncScope;
@@ -1059,6 +1076,9 @@ export class Session {
    *  stand-in). The render heard at Play stays until Stop. */
   #masters = new Map<OutFormat, { readonly key: string; readonly audio: MasterAudio }>();
   #masterFailed = new Map<OutFormat, string>();
+  /** Why each format's last master render failed, and the key each format needs now. */
+  #masterFailWhy = new Map<OutFormat, string>();
+  #masterKeyNow = new Map<OutFormat, string | null>();
   #masterAsked = new Map<OutFormat, string>();
   #masterCheck: [Project, number] | null = null;
   #masterTimer = 0;
@@ -1098,6 +1118,7 @@ export class Session {
     const todo: OutFormat[] = [];
     for (const f of [active, ...BOUNCES.filter((x) => x !== active)]) {
       const key = this.#bounceKey(p, f);
+      this.#masterKeyNow.set(f, key);
       if (key === null) states[f] = "none";
       else if (this.#masters.get(f)?.key === key) states[f] = "solid";
       else {
@@ -1132,11 +1153,13 @@ export class Session {
     const active = f === formatOf(this.project);
     if (!m.l || !m.r) {
       this.#masterFailed.set(f, m.key);
+      this.#masterFailWhy.set(f, m.message ?? "no reason given");
       if (active) this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
     } else {
-      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null } });
+      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1 } });
       const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
-      if (active) this.say(this.playing ? "Master render ready: it is heard from the next Play." : "Master render ready.");
+      // While playing, the new render crossfades in at once (see `play`).
+      if (active) this.say(this.playing ? "Master render ready: playback crossfades to it." : "Master render ready.");
       else if (done) this.say("All three bounces are ready: the format switch plays each at once.");
     }
     this.#masterCheck = null;
@@ -1168,11 +1191,175 @@ export class Session {
     return out;
   }
 
-  /** The master render a format is heard with until Stop (see #masterHeard). */
+  /** The master render a format is heard with (see #masterHeard). */
   #heardMaster(p: Project): MasterAudio | undefined {
     const f = formatOf(p);
     if (!this.#masterHeard.has(f)) this.#masterHeard.set(f, this.masterFor(p) ?? null);
     return this.#masterHeard.get(f) ?? undefined;
+  }
+
+  // ---- The Master EQ's window after the owner's Master EQ artifact (view state) ----
+
+  /** What the window lets you hear besides the EQ: the mix before the master, or only what it
+   *  changes. Never an undo step; closing the window ends it. */
+  meqAudition: MeqHear | undefined = undefined;
+  onMeqAudition = (mode: MeqHear | null): void => {
+    const next = mode ?? undefined;
+    if (next === this.meqAudition) return;
+    this.meqAudition = next;
+    this.#changed();
+  };
+
+  /** The gain a master render added after its EQ (Match loudness and Output), which What changed
+   *  takes back out so that it plays the artifact's difference (its render before them, less the
+   *  original); 1 when the Master Compressor or the Maximizer was in that render's chain, as the
+   *  difference is then the whole master's. Read from the render heard, not from the project, so
+   *  an edit waiting for its render never changes it early. */
+  #meqGain(audio: MasterAudio): number {
+    return audio.meqK ?? 1;
+  }
+
+
+  /** The reference spectra (the artifact's REFS): the genre average, and up to three tracks from
+   *  the Library's References folder, each read for every bounce in the mix worker. */
+  #meqGenre: MeqGenre = "pop";
+  #meqGenreOn = true;
+  #meqRefs: MeqRefState[] = [];
+  #meqMessage: string | null = null;
+  #meqFiles: readonly LibraryFile[] = [];
+  #meqFilesRead: Promise<void> | null = null;
+  #meqVer = 0;
+  #binColour: { readonly rate: number; readonly col: Float32Array | null } | null = null;
+  #meqViewMemo: { readonly key: readonly unknown[]; readonly view: MeqView } | null = null;
+
+  /** What the Master EQ's window shows besides its module and report. */
+  get meqView(): MeqView {
+    if (!this.#meqFilesRead) this.#meqFilesRead = this.#readReferences();
+    const f = formatOf(this.project);
+    const m = this.#masters.get(f);
+    const failedKey = this.#masterFailed.get(f);
+    const failed = failedKey !== undefined && failedKey === this.#masterKeyNow.get(f) ? (this.#masterFailWhy.get(f) ?? null) : null;
+    const binColour = this.#binColourFor(this.project.rate);
+    const key = [this.#meqVer, f, m, failed, binColour];
+    const had = this.#meqViewMemo;
+    if (had && had.key.length === key.length && had.key.every((x, i) => x === key[i])) return had.view;
+    const refs: MeqRefView[] = [
+      { id: "genre", kind: "genre", label: "Genre average", on: this.#meqGenreOn, slot: 0, busy: false, err: "", note: "", cloud: null },
+      ...this.#meqRefs.map((r): MeqRefView => ({ id: r.id, kind: "file", label: r.label, on: r.on, slot: r.slot, busy: r.busy > 0, err: r.err, note: r.note, cloud: r.clouds.get(f) ?? null })),
+    ];
+    const view: MeqView = {
+      refs,
+      files: this.#meqFiles.map((x) => ({ name: x.name, fingerprint: x.fingerprint })),
+      genre: this.#meqGenre,
+      binColour,
+      span: m ? { start: m.audio.start ?? 0, end: m.audio.l.length } : null,
+      failed,
+      message: this.#meqMessage,
+    };
+    this.#meqViewMemo = { key, view };
+    return view;
+  }
+
+  /** The head's colour at each analysis band for the Binaural genre average (the artifact's
+   *  `binColour`): the mean of two speakers' at ±30°, as PAN+ renders them. */
+  #binColourFor(rate: number): Float32Array | null {
+    if (this.#binColour?.rate === rate) return this.#binColour.col;
+    let col: Float32Array | null = null;
+    try {
+      const a = this.engine.binauralMeta(rate, BINAURAL_DEFAULTS, { az: -30, el: 0, dist: 1.2 }).col;
+      const b = this.engine.binauralMeta(rate, BINAURAL_DEFAULTS, { az: 30, el: 0, dist: 1.2 }).col;
+      col = meqBinColour(a, b);
+    } catch {
+      col = null;
+    }
+    this.#binColour = { rate, col };
+    return col;
+  }
+
+  onMeqRef = (a: MeqRefAction): void => {
+    this.#meqMessage = null;
+    if (a.k === "toggle") {
+      if (a.id === "genre") this.#meqGenreOn = !this.#meqGenreOn;
+      else {
+        const r = this.#meqRefs.find((x) => x.id === a.id);
+        if (r) r.on = !r.on;
+      }
+    } else if (a.k === "genre") this.#meqGenre = a.genre;
+    else if (a.k === "remove") this.#meqRefs = this.#meqRefs.filter((x) => x.id !== a.id);
+    else void this.#addReference(a.name, a.fingerprint);
+    this.#meqVer++;
+    this.#changed();
+  };
+
+  /** List the Library's References folder for the window's "+ Add a track". */
+  async #readReferences(): Promise<void> {
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      this.#meqFiles = await w.references();
+    } catch {
+      this.#meqFiles = [];
+    }
+    this.#meqVer++;
+    this.#changed();
+  }
+
+  /** Read a reference track from the Library's References folder at the project's rate (its first
+   *  5 minutes) and have the mix worker analyse it for each bounce, the format heard first. A
+   *  track that cannot be read says why on its chip and in the window's status, and is hidden. */
+  async #addReference(name: string, fingerprint: string): Promise<void> {
+    if (this.#meqRefs.some((r) => r.id === fingerprint)) return;
+    if (this.#meqRefs.length >= 3) {
+      this.#meqMessage = "Three tracks at most. Remove one first.";
+      this.say("The Master EQ shows three reference tracks at most. Remove one first.", true);
+      this.#meqVer++;
+      this.#changed();
+      return;
+    }
+    const used = new Set(this.#meqRefs.map((x) => x.slot));
+    let slot = 1;
+    while (used.has(slot)) slot++;
+    const label = (name.split("/").pop() ?? name).replace(/\.[^.]+$/, "").slice(0, 28) || `Your track ${slot}`;
+    const r: MeqRefState = { id: fingerprint, name, label, on: true, slot, busy: 1, err: "", note: "", clouds: new Map() };
+    this.#meqRefs = [...this.#meqRefs, r];
+    this.#meqVer++;
+    this.#changed();
+    const rate = this.project.rate;
+    let dec: Awaited<ReturnType<Workspace["decode"]>>;
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      dec = await w.decode(`References/${name}`, rate);
+    } catch (err) {
+      dec = { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+    if (!this.#meqRefs.includes(r)) return; // removed meanwhile
+    const fail = (why: string): void => {
+      r.err = why;
+      r.on = false;
+      r.busy = 0;
+      this.#meqMessage = `Could not read ${label}: ${why}`;
+      this.#meqVer++;
+      this.#changed();
+    };
+    if (!dec.ok) return fail(dec.reason.replace("the Audio Library", "the Library's References folder"));
+    const ch = dec.audio.channels;
+    const n = Math.min(ch[0]!.length, Math.round(MEQ_REF_MAX_S * rate));
+    if (n < meqRefMin(rate)) return fail("That track is too short to analyse (needs at least a second).");
+    r.note = ch[0]!.length > n ? "first 5 min" : "";
+    const channels = ch.slice(0, 2).map((c) => c.slice(0, n));
+    r.busy = 3;
+    this.#worker.postMessage({ type: "meqref", id: ++this.#job, ref: r.id, rate, channels, first: formatOf(this.project) } satisfies MixRequest, channels.map((c) => c.buffer));
+    this.#meqVer++;
+    this.#changed();
+  }
+
+  #onMeqRef(m: Extract<MixReply, { type: "meqref" }>): void {
+    const r = this.#meqRefs.find((x) => x.id === m.ref);
+    if (!r) return;
+    r.busy = Math.max(0, r.busy - 1);
+    if (m.analysis) r.clouds.set(m.format, m.analysis);
+    else if (!r.err) r.err = m.message ?? "it could not be analysed";
+    this.#meqVer++;
+    this.#changed();
   }
 
   /** What the Pan+ window shows. */
@@ -2834,6 +3021,7 @@ export class Session {
     if (m.type === "formats") return this.#onFormats(m);
     if (m.type === "panplus") return this.#onPanPlus(m);
     if (m.type === "master") return this.#onMaster(m);
+    if (m.type === "meqref") return this.#onMeqRef(m);
     if (m.type === "failed") {
       // Not asked again at this recipe; its window says why.
       if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {
@@ -2900,8 +3088,12 @@ export class Session {
     // One menu at a time (owner's notes, 2026-12-10): a window that opens closes the others, the
     // Library and History with them.
     const opened = next.filter((w) => !this.windows.some((o) => o.strip === w.strip && o.key === w.key));
-    // A window that opens lists the Library's impulse responses afresh (Reverb's Space menu).
-    if (opened.length) this.#impulsesRead = null;
+    // A window that opens lists the Library's impulse responses afresh (Reverb's Space menu), and
+    // its References folder (the Master EQ's "+ Add a track").
+    if (opened.length) {
+      this.#impulsesRead = null;
+      this.#meqFilesRead = null;
+    }
     if (opened.length) {
       next = [opened[opened.length - 1]!];
       this.libraryOpen = false;
@@ -2926,6 +3118,8 @@ export class Session {
     if (el && !next.some((w) => w.strip === el.strip && w.key === el.module)) this.eqListen = undefined;
     const es = this.eqSolo;
     if (es && !next.some((w) => w.strip === es.strip && w.key === es.module)) this.eqSolo = undefined;
+    // Closing the Master EQ's window ends its Original and What changed.
+    if (this.meqAudition && !next.some((w) => w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key && m.kind === "meq"))) this.meqAudition = undefined;
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -3633,6 +3827,41 @@ export class Session {
     // format fading out of a switch plays on with it.
     const played = new Map<OutFormat, MasterAudio | null>();
     let playedNow: MasterAudio | null = null;
+    // The master render heard: a new one that fits the project crossfades in over the switch
+    // length as it arrives (the owner's Master EQ artifact swaps its new render in while playing),
+    // and an edit that puts the heard render out of date keeps it until the new one is ready,
+    // never the bare sum.
+    const fadeLen = this.engine.switchLength(this.project.rate);
+    let masterSwitch: { readonly f: OutFormat; readonly audio: MasterAudio | null; readonly since: number } | null = null;
+    const masterNow = (heard: Project, at: number): MasterAudio | undefined => {
+      const f = formatOf(heard);
+      const cur = this.#heardMaster(heard);
+      const next = activeMaster(heard).length ? (this.masterFor(heard) ?? cur) : undefined;
+      if ((next ?? null) !== (cur ?? null)) {
+        masterSwitch = { f, audio: cur ?? null, since: at };
+        this.#masterHeard.set(f, next ?? null);
+      }
+      return next;
+    };
+    // The Master EQ window's Original (the mix before the master) and What changed (its render
+    // less that, Match and Output taken back out), gliding over the switch length.
+    // Playback starts in the mode set before it, with nothing to fade from (as Listen does).
+    let auNow: { readonly wet: number; readonly dry: number } | null = null;
+    let auWas: { readonly wet: number; readonly dry: number; readonly since: number } | null = null;
+    // What each format last played with: a format fading out of a switch keeps it.
+    const playedAu = new Map<OutFormat, { readonly wet: number; readonly dry: number }>();
+    const auditionAt = (heard: Project, master: MasterAudio | undefined, at: number) => {
+      const mode = mix ? undefined : this.meqAudition;
+      const t = mode === "original" ? { wet: 0, dry: 1 } : mode === "changed" ? (master ? { wet: 1 / this.#meqGain(master), dry: -1 } : { wet: 0, dry: 0 }) : { wet: 1, dry: 0 };
+      if (auNow === null) auNow = t;
+      else if (t.wet !== auNow.wet || t.dry !== auNow.dry) {
+        auWas = { wet: auNow.wet, dry: auNow.dry, since: at };
+        auNow = t;
+      }
+      if (auWas && at >= auWas.since + fadeLen) auWas = null;
+      if (auNow.wet === 1 && auNow.dry === 0 && !auWas) return undefined;
+      return auWas ? { wet: auNow.wet, dry: auNow.dry, was: auWas } : { wet: auNow.wet, dry: auNow.dry };
+    };
     const block = (at: number, n: number): Float32Array => {
       playedNow = null;
       // A new Delta starts at its own make-up.
@@ -3711,9 +3940,11 @@ export class Session {
         return out;
       }
       const binaural = this.binsFor(heard);
-      // The master render heard at Play stays until Stop, so an edit while playing never jumps
-      // from the mastered sound to the bare sum; the new render is heard from the next Play.
-      const master = activeMaster(heard).length ? this.#heardMaster(heard) : undefined;
+      const master = masterNow(heard, from + at);
+      const ms0 = masterSwitch;
+      const masterWas = ms0 && ms0.f === formatOf(heard) && from + at < ms0.since + fadeLen ? { audio: ms0.audio, since: ms0.since } : undefined;
+      // Once its fade is over, the render it came from is let go.
+      if (ms0 && !masterWas) masterSwitch = null;
       if (!master && activeMaster(heard).length && !this.#masterSaid) {
         this.#masterSaid = true;
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
@@ -3758,8 +3989,12 @@ export class Session {
         sweepChains.dispose();
         sweepChains = null;
       }
-      const proc = a?.mode === "original" ? null : renderMix(this.engine, a?.mode === "removed" ? flat(heard, a) : heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}), masters: played });
+      const au = auditionAt(heard, master, from + at);
+      const proc = a?.mode === "original" ? null : renderMix(this.engine, a?.mode === "removed" ? flat(heard, a) : heard, this.audio, from + at, n, { chains, peaks, auxes: this.auxAudio, rides, binaural, compensation: this.compFor(heard), standins: this.#standins, click: this.click && !mix && a?.mode !== "removed", ...(master ? { master } : {}), masters: played, ...(masterWas ? { masterWas } : {}), ...(au ? { audition: au } : {}), auditions: playedAu });
       playedNow = master ?? null;
+      const fh = formatOf(heard);
+      if (au) playedAu.set(fh, { wet: au.wet, dry: au.dry });
+      else playedAu.delete(fh);
       let m = proc;
       if (a) {
         if (!dryChains) {

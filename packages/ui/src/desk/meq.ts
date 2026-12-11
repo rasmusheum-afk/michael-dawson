@@ -212,3 +212,173 @@ export function meqSideToMid(an: MeqLevels, rate: number): number | null {
   }
   return 10 * Math.log10((s + 1e-12) / (m + 1e-12));
 }
+
+// ---- the window's curves, references and readings (the artifact's window code) ----
+
+/** The curve's grid: 1536 frequencies from 1 Hz to 24 kHz, even in log (the artifact's GF). */
+export const MEQ_GN = 1536;
+export const MEQ_GF: Float64Array = (() => {
+  const g = new Float64Array(MEQ_GN);
+  for (let i = 0; i < MEQ_GN; i++) g[i] = Math.pow(24_000, i / (MEQ_GN - 1));
+  return g;
+})();
+
+/** The sum of the bands' curves on the grid, dB, kept in 32 bits as the artifact keeps it (its
+ *  `curveOn`). `gains[j]` stands in for band j's gain: a dynamic band at the far end of its range. */
+export function meqCurveOn(bands: readonly MasterEqBand[], gains: readonly number[] | null): Float32Array {
+  const out = new Float32Array(MEQ_GN);
+  bands.forEach((b, j) => {
+    const g = gains ? gains[j]! : b.gainDb;
+    for (let i = 0; i < MEQ_GN; i++) out[i] = out[i]! + meqNodeDb(b, MEQ_GF[i]!, g);
+  });
+  return out;
+}
+
+/** The bands on a path (the artifact's `pathNodes`; see `meqOnPath`). */
+export function meqPathBands(bands: readonly MasterEqBand[], side: boolean, ms: boolean, mono: boolean): MasterEqBand[] {
+  return bands.filter((b) => meqOnPath(b, side, ms, mono));
+}
+
+/** What a Left/Right EQ sees of each band: the mean of Mid's and Side's power (the artifact's
+ *  `withTot`); without Side, Mid itself. */
+export function meqTotal(an: MeqLevels): Float32Array {
+  const n = an.frames * MEQ_NB;
+  const t = new Float32Array(n);
+  if (an.s) for (let i = 0; i < n; i++) t[i] = 10 * Math.log10((Math.pow(10, an.m[i]! / 10) + Math.pow(10, an.s[i]! / 10)) / 2 + 1e-14);
+  else t.set(an.m.subarray(0, n));
+  return t;
+}
+
+/** A dynamic band's share of the song past its threshold (the artifact's `activity`): the frames
+ *  where its region's level is past the middle of the 6 dB knee, over it for Louder and under it
+ *  for Quieter. A band on Side in Mid/Side reads Side; every other reads Mid. */
+export function meqActivity(an: MeqLevels, b: MasterEqBand, ms: boolean): number {
+  if (!meqMoves(b) || an.frames === 0) return 0;
+  const d = b.dynamic!;
+  const lev = meqDetLevel(ms && b.acts === "side" && an.s ? an.s : an.m, an.frames, b.freq);
+  let c = 0;
+  for (let i = 0; i < lev.length; i++) {
+    const t = (lev[i]! - d.thresholdDb + 3) / 6;
+    if ((d.dir === "quieter" ? 1 - t : t) > 0.5) c++;
+  }
+  return c / lev.length;
+}
+
+/** A threshold from the mix (the artifact's `autoThr`): the level that `pc` of the song stays
+ *  under in Mid around `f`, rounded to a decibel. */
+export function meqAutoThr(an: MeqLevels, f: number, pc: number): number {
+  const lev = Array.from(meqDetLevel(an.m, an.frames, f)).sort((a, b) => a - b);
+  if (lev.length === 0) return -30;
+  return Math.round(lev[Math.floor(Math.min(1, Math.max(0, pc)) * (lev.length - 1))]!);
+}
+
+/** A signal's whole power, each band weighted by the bins it reads (the artifact's `totalPow`):
+ *  references are drawn at the mix's own power in each format. */
+export function meqTotalPow(an: MeqLevels, rate: number): number {
+  const nb = meqBinCounts(rate);
+  let t = 0;
+  for (let j = 0; j < an.frames; j++) {
+    for (let b = 0; b < MEQ_NB; b++) t += nb[b]! * (Math.pow(10, an.m[j * MEQ_NB + b]! / 10) + (an.s ? Math.pow(10, an.s[j * MEQ_NB + b]! / 10) : 0));
+  }
+  return 10 * Math.log10(t / Math.max(1, an.frames) + 1e-14);
+}
+
+/** The artifact's genre averages: a mean curve (dB against a pink slope), how far tracks differ
+ *  from it (between), how much a track moves from moment to moment (within), Side's distance
+ *  below Mid and the seed. Illustrative, not measured, as the artifact says. */
+export type MeqGenre = "pop" | "rock" | "acoustic";
+export const MEQ_GENRES: Readonly<Record<MeqGenre, { readonly name: string; readonly pts: readonly (readonly [number, number])[]; readonly between: number; readonly within: number; readonly side: number; readonly seed: number }>> = {
+  pop: { name: "Pop", pts: [[25, -6], [40, 1], [70, 5], [120, 5], [250, 3], [500, 1], [1000, 0], [2000, -1], [4000, -2], [8000, -4], [12000, -7], [16000, -11], [20000, -18]], between: 1.8, within: 1.4, side: 5, seed: 101 },
+  rock: { name: "Rock", pts: [[25, -8], [50, 0], [90, 3.5], [180, 3], [300, 2], [600, 1], [1000, 0.5], [2000, 1.5], [3500, 2], [6000, 0], [10000, -4], [16000, -10], [20000, -18]], between: 2.4, within: 2.4, side: 4, seed: 102 },
+  acoustic: { name: "Acoustic", pts: [[25, -10], [60, -3], [120, 1], [250, 2], [500, 1.5], [1000, 0], [2000, -1], [4000, -3], [8000, -6], [12000, -10], [16000, -16], [20000, -24]], between: 3, within: 4.2, side: 7, seed: 103 },
+};
+export const MEQ_GENRE_KEYS: readonly MeqGenre[] = ["pop", "rock", "acoustic"];
+
+/** The artifact's seeded generator (mulberry32). */
+export function meqRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function ptsAt(pts: readonly (readonly [number, number])[], f: number): number {
+  if (f <= pts[0]![0]) return pts[0]![1];
+  for (let i = 1; i < pts.length; i++) {
+    if (f <= pts[i]![0]) {
+      const a = pts[i - 1]!;
+      const b = pts[i]!;
+      const t = Math.log(f / a[0]) / Math.log(b[0] / a[0]);
+      return a[1] + (b[1] - a[1]) * t;
+    }
+  }
+  return pts[pts.length - 1]![1];
+}
+
+/** A genre's cloud for a format (the artifact's `genreCloud`): 24 tracks of 8 moments each, every
+ *  track a smooth deviation from the mean. The binaural one carries the head's colour (`binCol`,
+ *  see `meqBinColour`) and a little less Side above 500 Hz; mono has no Side. */
+export function meqGenreCloud(key: MeqGenre, fmt: "mono" | "stereo" | "binaural", binCol: ArrayLike<number> | null): MeqLevels {
+  const G = MEQ_GENRES[key];
+  const r = meqRng(G.seed);
+  const rn = () => {
+    let u = 0;
+    while (!u) u = r();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+  };
+  const nB = MEQ_NB;
+  const nT = 24;
+  const nM = 8;
+  const nF = nT * nM;
+  const mean = new Float32Array(nB);
+  const sideOff = new Float32Array(nB);
+  const col = fmt === "binaural" ? binCol : null;
+  for (let j = 0; j < nB; j++) {
+    const f = MEQ_FC[j]!;
+    mean[j] = ptsAt(G.pts, f) - 3 * Math.log2(f / 1000) + (col ? col[j]! : 0);
+    sideOff[j] = G.side + 16 * (1 - smoothstep((f - 60) / 340)) - (fmt === "binaural" ? 3 * smoothstep((f - 500) / 1500) : 0);
+  }
+  const m = new Float32Array(nF * nB);
+  const s = fmt === "mono" ? null : new Float32Array(nF * nB);
+  for (let t = 0; t < nT; t++) {
+    // A smooth, track-specific deviation from the genre's mean: three slow ripples across frequency.
+    const ph = [r() * 6.28, r() * 6.28, r() * 6.28];
+    const am = [rn(), rn(), rn()];
+    const dev = new Float32Array(nB);
+    for (let j = 0; j < nB; j++) {
+      const x = j / nB;
+      dev[j] = G.between * (0.7 * am[0]! * Math.sin(2 * Math.PI * 1.2 * x + ph[0]!) + 0.5 * am[1]! * Math.sin(2 * Math.PI * 2.7 * x + ph[1]!) + 0.35 * am[2]! * Math.sin(2 * Math.PI * 5.1 * x + ph[2]!));
+    }
+    const base = G.between * rn() * 0.6;
+    for (let q = 0; q < nM; q++) {
+      const common = rn() * 0.65;
+      const k = t * nM + q;
+      for (let j = 0; j < nB; j++) {
+        const f = MEQ_FC[j]!;
+        const w = G.within * (1 + 0.9 * (1 - smoothstep((f - 120) / 200)) + 0.5 * smoothstep((f - 6000) / 6000));
+        const z = common + 0.75 * rn();
+        const v = mean[j]! + dev[j]! + base + w * z;
+        m[k * nB + j] = v;
+        if (s) s[k * nB + j] = v - sideOff[j]! + 0.6 * w * rn();
+      }
+    }
+  }
+  return { frames: nF, m, s };
+}
+
+/** The head's colour at each band (the artifact's `binColour`): the mean of two speakers' at ±30°,
+ *  each given at PAN+'s 48 frequencies from 100 Hz to 16 kHz. */
+export function meqBinColour(a: ArrayLike<number>, b: ArrayLike<number>): Float32Array {
+  const c = new Float32Array(MEQ_NB);
+  for (let j = 0; j < MEQ_NB; j++) {
+    const f = Math.min(Math.max(MEQ_FC[j]!, 100), 16_000);
+    const p = (Math.log(f / 100) / Math.log(160)) * 47;
+    const i = Math.min(46, Math.floor(p));
+    const t = p - i;
+    c[j] = ((a[i]! + b[i]!) * (1 - t) + (a[i + 1]! + b[i + 1]!) * t) / 2;
+  }
+  return c;
+}

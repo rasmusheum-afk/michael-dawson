@@ -168,6 +168,19 @@ export interface MixOptions {
   readonly masters?: ReadonlyMap<OutFormat, { readonly l: Float32Array; readonly r: Float32Array } | null>;
   /** Stop before the master: no master render and no master fader (what the master chain reads). */
   readonly premaster?: boolean;
+  /** While the format heard takes up a new master render (or none) as playback goes on, as the
+   *  owner's Master EQ artifact swaps a new render in: what it played before (its render, or null
+   *  for the sum without the master) and the project sample the switch began at. It fades over
+   *  the switch length. Playback only. */
+  readonly masterWas?: { readonly audio: { readonly l: Float32Array; readonly r: Float32Array } | null; readonly since: number };
+  /** The Master EQ window's audition (playback only): the format heard plays `wet` × what its
+   *  master plays plus `dry` × the mix before the master, gliding from `was` over the switch
+   *  length when either changes. Original is 0 and 1; only what the master changes is 1/k and −1,
+   *  k being the gain the render added after the EQ (Match loudness and Output). */
+  readonly audition?: { readonly wet: number; readonly dry: number; readonly was?: { readonly wet: number; readonly dry: number; readonly since: number } };
+  /** What each format last played with besides its master (the audition's weights): a format
+   *  fading out of a switch keeps them, as it keeps its render (`masters`). */
+  readonly auditions?: ReadonlyMap<OutFormat, { readonly wet: number; readonly dry: number }>;
   /** Filled with what each Keep-level channel's fold keeps and loses over this block (PAN+), by
    *  channel id, added to what is there: summed over the song, they give Keep level's lift. */
   readonly foldEnergy?: Map<string, [number, number]>;
@@ -517,14 +530,60 @@ export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap
       }
       if (!options.premaster && options.rideRemoved === undefined) {
         const m = f === format ? options.master : (options.masters?.get(f) ?? undefined);
-        if (m) {
+        const sw = f === format ? options.masterWas : undefined;
+        const au: MixOptions["audition"] = f === format ? options.audition : options.auditions?.get(f);
+        if (!sw && !au) {
+          if (m) {
+            const zero = new Float32Array(length);
+            const end = from + length < m.l.length ? from + length : m.l.length;
+            engine.write(ml, zero);
+            engine.write(mr, zero);
+            if (from < m.l.length) {
+              engine.write(ml, m.l.subarray(from, end));
+              engine.write(mr, m.r.subarray(from, end));
+            }
+          }
+        } else {
+          // The mix before the master, kept for the switch and the audition.
+          const [dl, dr] = bufPair();
+          engine.addChannel(dl, dr, ml, mr, 1, 0, true);
+          const put = (src: { readonly l: Float32Array; readonly r: Float32Array } | null | undefined, l: EngineBuffer, r: EngineBuffer) => {
+            if (!src) engine.addChannel(l, r, dl, dr, 1, 0, true);
+            else if (from < src.l.length) {
+              const end = from + length < src.l.length ? from + length : src.l.length;
+              engine.write(l, src.l.subarray(from, end));
+              engine.write(r, src.r.subarray(from, end));
+            }
+          };
+          // What the master plays: its render, or the sum without it; a switch fades from what
+          // it played before.
+          let [hl, hr] = bufPair();
+          put(m, hl, hr);
+          if (sw) {
+            const [ol, or] = bufPair();
+            put(sw.audio, ol, or);
+            engine.switchFade(ol, hl, from, sw.since, project.rate);
+            engine.switchFade(or, hr, from, sw.since, project.rate);
+            hl = ol;
+            hr = or;
+          }
           const zero = new Float32Array(length);
-          const end = from + length < m.l.length ? from + length : m.l.length;
           engine.write(ml, zero);
           engine.write(mr, zero);
-          if (from < m.l.length) {
-            engine.write(ml, m.l.subarray(from, end));
-            engine.write(mr, m.r.subarray(from, end));
+          if (!au) engine.addChannel(ml, mr, hl, hr, 1, 0, true);
+          else {
+            engine.addChannel(ml, mr, hl, hr, au.wet, 0, true);
+            engine.addChannel(ml, mr, dl, dr, au.dry, 0, true);
+            if (au.was) {
+              const [pl, pr] = bufPair();
+              engine.addChannel(pl, pr, hl, hr, au.was.wet, 0, true);
+              engine.addChannel(pl, pr, dl, dr, au.was.dry, 0, true);
+              engine.switchFade(pl, ml, from, au.was.since, project.rate);
+              engine.switchFade(pr, mr, from, au.was.since, project.rate);
+              engine.write(ml, zero);
+              engine.write(mr, zero);
+              engine.addChannel(ml, mr, pl, pr, 1, 0, true);
+            }
           }
         }
       }

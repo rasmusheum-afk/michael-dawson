@@ -22,6 +22,8 @@ test.beforeEach(async ({ page }) => {
 async function setup(page: Page, seconds = 3) {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(seconds, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Loud");
   await page.getByRole("tab", { name: "Desk" }).click();
@@ -187,7 +189,7 @@ test("Link off in the Maximizer, Master EQ and Master Compressor edits only the 
   await expect(win).toBeVisible();
   await win.getByRole("button", { name: /Turn Link off for Master EQ/ }).click();
   await expect(win.getByRole("button", { name: /Turn Link on for Master EQ/ })).toContainText("Unlinked · Mono");
-  await win.getByRole("button", { name: "+ Bell" }).click();
+  await win.getByTestId("meq-add-peaking").click();
   let e = await modOf(page, "meq");
   expect(e.formats!.mono!.bands!.length).toBe(1);
   expect(e.formats!.stereo!.bands!.length).toBe(0);

@@ -6,7 +6,7 @@
 // last master render. Every change is one named step.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  MEQ_MAX_BANDS, MEQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_LINEAR_THRESHOLD, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
+  MEQ_MAX_BANDS, MEQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_LINEAR_THRESHOLD, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands, useLinearMasterEq,
   type BandKind, type BandPath, type Edit, type MasterEqBand, type MasterEqModule, type Project,
 } from "@md/project";
 import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
@@ -308,6 +308,12 @@ export function MasterEqWindow(p: Props) {
         <button className="md-wb" aria-label="Close Master EQ" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
+        {!mod.linear && (
+          <div className="md-st-old md-meq-old" data-guide="meq-use-linear">
+            <span>This Master EQ is from before the Master EQ artifact: its bands are version one's (minimum phase, the EQ's dynamics), so the project sounds as it did.</span>
+            <button type="button" className="md-pp-btn md-pp-sm" data-testid="meq-use-linear" onClick={() => p.onEdit("Master EQ · use the linear-phase EQ", (q) => useLinearMasterEq(q, mod.id))}>Use the linear-phase EQ</button>
+          </div>
+        )}
         <div ref={fill} className="md-fill">
         <svg
           ref={graph}

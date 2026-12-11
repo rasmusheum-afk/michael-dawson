@@ -1144,3 +1144,96 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
   .md-nz-sl { grid-template-columns: 78px minmax(0, 1fr) 54px; }
   .md-nz-leg { margin-left: 0; }
 }
+
+/* The Master EQ after the owner's Master EQ artifact (md-mq-*): its transport card and its
+   equaliser card under a blue rule, in the artifact's order and sizes. Its --c1 is our blue (the
+   curve, the selected chip, the progress), --c0 to --c6 the tokens in meqPaint.ts, --warn our amber
+   and --ink our first text colour. The graph is 380 px (320 px under 760 px, 270 px under 520 px). */
+.md-mqwin > .md-wbody { overflow-y: auto; }
+.md-meq-old { margin-bottom: 4px; }
+.md-mq { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; color: var(--md-text); min-width: 0; }
+.md-mq :is(button, input, select, canvas, [tabindex]) { scroll-margin: 8px; }
+/* Every control's focus is the window's blue ring, as the artifact's (:focus-visible); inside a
+   segment or a reference it sits inside, as they clip what is outside them, and on a pressed
+   segment a plum ring keeps it apart from the light fill. */
+.md-mq :focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-mq :is(.md-pp-seg button, .md-mq-rt, .md-mq-gsel, .md-mq-rx):focus-visible { outline-offset: -2px; }
+.md-mq .md-pp-seg button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 4px var(--md-bg); }
+.md-mq .md-menu button:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-mq .md-st-prog:focus-visible { outline-offset: 1px; border-radius: 3px; }
+.md-mqwin > header .md-wb:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+/* The artifact's mini segments (.seg.mini): 28 px, 12 px type. */
+.md-mq .md-pp-seg.md-pp-segmini button { padding: 3px 10px; font-size: 12px; min-height: 28px; }
+.md-mq-bar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px 16px; position: relative; }
+.md-mq-bar .md-pp-primary { min-width: 84px; min-height: 36px; font-size: 13px; }
+.md-mq-bar > .md-pp-seg button, .md-mq-bar > .md-pp-btn:not(.md-pp-primary) { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 14px; font-size: 13px; }
+.md-mq-bar .md-formats { margin: 0; }
+.md-mq-heard { flex: 1 1 150px; min-width: 0; font-size: 12px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-mq-bar .md-mq-time { margin-left: 0; }
+.md-mq-status { width: 250px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; box-sizing: border-box; }
+.md-mq-eqc { gap: 10px; border-top: 3px solid var(--md-blue); }
+.md-mq-tb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.md-mq-tbg { display: inline-flex; align-items: center; gap: 6px; }
+.md-mq-lab { font: 600 11px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); }
+.md-mq select { font: 500 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 4px 8px; min-height: 28px; }
+.md-mq-amt { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--md-text-2); }
+.md-mq-amt input { width: 110px; accent-color: var(--md-blue); }
+.md-mq-amt span { font: 500 12px var(--md-mono); color: var(--md-text); min-width: 3.6ch; }
+.md-mq-note { margin: 0; font-size: 12px; color: var(--md-text-2); }
+.md-mq-warn { margin: 0; font-size: 12px; padding: 5px 10px; border: 1px solid var(--md-amber); border-radius: 8px; background: var(--md-surface-2); color: var(--md-text); }
+.md-mq-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.md-mq-rc { display: inline-flex; align-items: center; border: 1px solid var(--md-line); border-radius: 999px; background: var(--md-surface-1); overflow: hidden; }
+.md-mq-rc.md-on { border-color: var(--rc); }
+.md-mq-rt { display: inline-flex; box-sizing: border-box; align-items: center; gap: 7px; border: 0; background: transparent; color: var(--md-text); font: 500 12px var(--md-sans); padding: 4px 10px; min-height: 28px; cursor: pointer; }
+.md-mq-rc:not(.md-on) .md-mq-rt { color: var(--md-text-2); }
+.md-mq-rt.md-static { cursor: default; }
+.md-mq-sw { flex: none; box-sizing: border-box; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--rc); }
+.md-mq-rc.md-on .md-mq-sw { background: var(--rc); }
+.md-mq-rsub { font-style: normal; font-size: 11px; color: var(--md-text-2); }
+.md-mq-rsub.md-bad { color: var(--md-red); }
+.md-mq .md-mq-gsel { border: 0; border-left: 1px solid var(--md-line); border-radius: 0; min-height: 28px; background: transparent; }
+.md-mq-rx { border: 0; border-left: 1px solid var(--md-line); background: transparent; color: var(--md-text-2); font-size: 16px; line-height: 1; padding: 0 9px; min-height: 28px; cursor: pointer; }
+.md-mq-rx:hover { color: var(--md-text); }
+.md-mq-addw { position: relative; display: inline-flex; }
+.md-mq-menu { position: absolute; left: 0; top: 32px; z-index: 5; min-width: 220px; max-height: 260px; overflow-y: auto; }
+.md-mq-menunote { margin: 0; padding: 6px 10px 8px; font-size: 12px; color: var(--md-text-2); max-width: 260px; }
+.md-mq-gopt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.md-mq-gwrap { position: relative; flex: none; height: 380px; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-mq-gwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.md-mq-gwrap canvas[role="application"] { touch-action: none; cursor: crosshair; }
+.md-mq-gwrap canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-mq-ro { margin: 0; font-size: 12px; color: var(--md-text-2); min-height: 18px; }
+.md-mq-ro b { color: var(--md-text); font-weight: 500; }
+/* The artifact spaces Add 10 px further from the bands; a gap does, so a wrapped Add starts flush. */
+.md-mq-nodes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.md-mq-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.md-mq-chip { font: 500 12px var(--md-mono); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 999px; padding: 3px 10px; min-height: 28px; cursor: pointer; }
+.md-mq-chip.md-sel { border-color: var(--md-blue); box-shadow: inset 0 0 0 1px var(--md-blue); }
+.md-mq-chip.md-offc { opacity: 0.5; text-decoration: line-through; }
+.md-mq-np { border: 1px solid var(--md-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: flex-start; background: var(--md-surface-2); min-height: 70px; box-sizing: border-box; }
+.md-mq-npe { font-size: 13px; color: var(--md-text-2); max-width: 70ch; }
+.md-mq-npe b { color: var(--md-text); }
+.md-mq-nprow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; flex: 1 1 100%; }
+.md-mq-fld { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--md-text-2); }
+.md-mq-dyn { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+.md-mq-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.md-mq-knobs .md-pp-knob, .md-mq-outbox .md-pp-knob { --kc: var(--md-blue); width: 70px; }
+.md-mq-dyninfo { max-width: 260px; font-size: 12px; color: var(--md-text-2); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 4px; }
+.md-mq-dyninfo b { color: var(--md-text); font-weight: 500; }
+.md-mq-act { font: 500 12px var(--md-mono); color: var(--md-text); }
+.md-mq-strip { flex: none; border-radius: 8px; background: var(--md-surface-2); height: 96px; }
+.md-mq-strip canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.md-mq-bottom { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+.md-mq-tiles { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 420px; min-width: 0; }
+.md-mq-tile { display: flex; flex-direction: column; gap: 1px; min-width: 150px; flex: 1 1 150px; background: var(--md-surface-2); border-radius: 8px; padding: 8px 10px; }
+.md-mq-tl { font-size: 11px; color: var(--md-text-2); }
+.md-mq-tv { font: 500 15px var(--md-mono); }
+.md-mq-ts { font-size: 12px; color: var(--md-text-2); }
+.md-mq-ts.md-warn { color: var(--md-text); }
+.md-mq-ts.md-warn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--md-amber); }
+.md-mq-outbox { display: flex; align-items: center; gap: 8px; background: var(--md-surface-2); border-radius: 8px; padding: 6px 12px; font-size: 12px; color: var(--md-text-2); }
+.md-mq-match { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.md-mq-match input { width: 16px; height: 16px; accent-color: var(--md-blue); margin: 0; }
+.md-mq-status[data-s="err"] { border-color: var(--md-red); }
+@container (max-width: 760px) { .md-mq-gwrap { height: 320px; } .md-mq-status { margin-left: 0; } }
+@container (max-width: 520px) { .md-mq-gwrap { height: 270px; } .md-mq-knobs .md-pp-knob { width: 64px; } }

@@ -171,7 +171,18 @@ export class Workspace {
    *  in it and its folders, named from inside it ("Halls/Big.wav"), with its fingerprint. Read in
    *  `Impulses/` + the name. */
   async impulses(): Promise<LibraryFile[]> {
-    const dir = await this.#folder("Impulses", true);
+    return this.#role("Impulses");
+  }
+
+  /** The reference tracks in the Library's References folder (the Master EQ's tracks; build
+   *  prompt §12): named from inside it, read in `References/` + the name. */
+  async references(): Promise<LibraryFile[]> {
+    return this.#role("References");
+  }
+
+  /** Every audio file in a role folder and its folders, named from inside it. */
+  async #role(role: (typeof ROLES)[number]): Promise<LibraryFile[]> {
+    const dir = await this.#folder(role, true);
     const out: LibraryFile[] = [];
     const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
       for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
@@ -183,7 +194,7 @@ export class Workspace {
         if (!AUDIO.test(name)) continue;
         const file = await (h as FileSystemFileHandle).getFile();
         const key = `${file.size}:${file.lastModified}`;
-        const full = `Impulses/${path}`;
+        const full = `${role}/${path}`;
         let known = this.#known.get(full);
         if (!known || known.key !== key) {
           known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };

@@ -2,8 +2,8 @@
 // mix, then the format switch). Its modules run on the rendered path over the whole song, so the
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
-import type { Engine, MasterEqReport, MaximizerReport, MeqNodeArgs, MeqReport, MetricsReport } from "@md/engine-wasm";
-import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type Project, type SendSolution, type Track } from "@md/project";
+import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport, type MetricsReport } from "@md/engine-wasm";
+import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type OutFormat, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** The block the Master Compressor runs in over the whole song (any size gives the same samples). */
@@ -18,6 +18,14 @@ export interface MasterAudio {
   readonly eq: MasterEqReport | MeqReport | null;
   /** Master Metrics' reading of the chain's output, when it is on. */
   readonly metrics: MetricsReport | null;
+  /** Where the chain began reading the song, in project samples (the pre-roll before it is
+   *  silent): the Master EQ's analysis covers the render from here to its end. */
+  readonly start?: number;
+  /** The gain this render added after the Master EQ's own render (Match loudness and Output), which
+   *  the Master EQ window's What changed takes back out; 1 when the Master Compressor or the
+   *  Maximizer is in the chain (What changed is then the whole master's) or there is no Master EQ
+   *  after the artifact. */
+  readonly meqK?: number;
 }
 
 /** What the master render is made from: the whole project except what cannot change its sound
@@ -125,5 +133,72 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
       }
     }
   }
-  return { l: outL, r: outR, report, eq, metrics };
+  const shaped = activeMaster(p).some((m) => m.kind === "comp" || m.kind === "maximizer");
+  const meqK = eq && "linear" in eq && !shaped ? engine.dbToGain(eq.matchDb + eq.outDb) : 1;
+  return { l: outL, r: outR, report, eq, metrics, meqK };
+}
+
+/** How much of a reference track the Master EQ reads (the artifact's: its first 5 minutes, as at
+ *  most 240 moments), the shortest it reads (the artifact's 20 000 samples at 48 kHz), and the
+ *  excerpt its Binaural reading places in front of the head (20 s from the middle). */
+export const MEQ_REF_MAX_S = 300;
+export const MEQ_REF_FRAMES = 240;
+export const meqRefMin = (rate: number): number => Math.round((20_000 * rate) / 48_000);
+export const MEQ_REF_BIN_S = 20;
+
+/** The Master EQ artifact's analysis of a reference track for one bounce (its `anaJob`): Mono
+ *  reads the mean of the track's sides, Stereo its sides as they are, Binaural a 20 s excerpt from
+ *  its middle rendered in front of the head with PAN+'s defaults (a stereo track as two speakers
+ *  60° apart, a mono one as a point) as a loop, and read as a loop. Display only. */
+export function meqRefAnalyse(engine: Engine, channels: readonly Float32Array[], rate: number, format: OutFormat): MeqAnalysis {
+  const [l, r] = channels;
+  if (!l || l.length === 0) throw new RangeError("There is no audio to analyse.");
+  if (r && r.length !== l.length) throw new RangeError("Both sides of a track must be the same length.");
+  const track = { looped: false, maxFrames: MEQ_REF_FRAMES };
+  if (format === "stereo") return engine.meqAnalyse(l, r ?? null, rate, track);
+  if (format === "mono") {
+    if (!r) return engine.meqAnalyse(l, null, rate, track);
+    let bl: EngineBuffer | null = null;
+    let br: EngineBuffer | null = null;
+    try {
+      bl = engine.load(l);
+      br = engine.load(r);
+      engine.monoFold(bl, br);
+      engine.free(br);
+      br = null;
+      return engine.meqAnalyse(engine.read(bl), null, rate, track);
+    } finally {
+      if (bl) engine.free(bl);
+      if (br) engine.free(br);
+    }
+  }
+  const len = Math.min(l.length, Math.round(MEQ_REF_BIN_S * rate));
+  const at = Math.floor((l.length - len) / 2);
+  const params = r ? BINAURAL_DEFAULTS : { ...BINAURAL_DEFAULTS, spread: 0 };
+  // The render starts at the direct sound. Silence ahead of the excerpt (more than the render's
+  // base delay at any rate) keeps what comes before it, as the nearer ear leads.
+  const pad = Math.round((64 * rate) / 48_000) + 8;
+  const total = pad + len + engine.binauralReach(rate, params);
+  const held: EngineBuffer[] = [];
+  const hold = (b: EngineBuffer): EngineBuffer => (held.push(b), b);
+  try {
+    const ins = (r ? [l, r] : [l]).map((x) => {
+      const padded = new Float32Array(pad + len);
+      padded.set(x.subarray(at, at + len), pad);
+      return hold(engine.load(padded));
+    });
+    const [wl, wr, ol, or] = [hold(engine.alloc(total)), hold(engine.alloc(total)), hold(engine.alloc(len)), hold(engine.alloc(len))];
+    engine.binauralRender(ins, rate, params, [{ at: 0, az: 0, el: 0, dist: 1.2 }], wl, wr);
+    // The artifact renders the excerpt as a loop (its circular convolution): the room's tail past
+    // its end wraps once onto its start, and what comes before the direct sound round to its end.
+    const piece = { gain: 1, fadeIn: 0, fadeOut: 0, rootFadeIn: false };
+    for (const [o, w] of [[ol, wl], [or, wr]] as const) {
+      engine.addPiece(o, 0, w, { ...piece, sourceStart: pad, start: 0, length: len });
+      engine.addPiece(o, 0, w, { ...piece, sourceStart: pad + len, start: 0, length: len });
+      engine.addPiece(o, 0, w, { ...piece, sourceStart: 0, start: len - pad, length: pad });
+    }
+    return engine.meqAnalyse(engine.read(ol), engine.read(or), rate, { looped: true, maxFrames: 0 });
+  } finally {
+    for (const b of held) engine.free(b);
+  }
 }

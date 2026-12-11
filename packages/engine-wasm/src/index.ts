@@ -341,8 +341,10 @@ export interface MeqReport {
   /** Loudness of its input and of the EQ's render (before Match and Output), LUFS. */
   readonly inLufs: number;
   readonly outLufs: number;
-  /** The gain Match loudness gave, dB. */
+  /** The gain Match loudness gave, dB (0 when it is off). */
   readonly matchDb: number;
+  /** The Output gain it rendered after Match, dB. */
+  readonly outDb: number;
   /** The render's largest sample before Match and Output (linear). */
   readonly outPeak: number;
   /** True peak after Match and Output, dBTP. */
@@ -1272,7 +1274,7 @@ export class Engine {
       if (ok !== 1) throw new RangeError("The Master EQ's settings are out of range.");
       const o = new Float64Array(x.memory.buffer, out, 16);
       const analysis: MeqAnalysis = { frames, hop: o[6]!, c0: o[7]!, m: new Float32Array(x.memory.buffer, am, cells).slice(), s: p.mono ? null : new Float32Array(x.memory.buffer, as, cells).slice() };
-      return { linear: true, inLufs: o[0]!, outLufs: o[1]!, matchDb: o[2]!, outPeak: o[3]!, outTp: o[4]!, analysis, active: Array.from(o.subarray(8, 8 + p.nodes.length)) };
+      return { linear: true, inLufs: o[0]!, outLufs: o[1]!, matchDb: o[2]!, outDb: p.outDb, outPeak: o[3]!, outTp: o[4]!, analysis, active: Array.from(o.subarray(8, 8 + p.nodes.length)) };
     } finally {
       x.md_free_f64(params, len);
       x.md_free_f64(out, 16);

@@ -12,6 +12,7 @@ export { Desk, type DeskProps, type DeskWindow, type NoiseAudition, type NoiseRe
 export { zoneOf } from "./desk/windows.tsx";
 export * from "./desk/taper.ts";
 export * from "./desk/meq.ts";
+export type { MeqView, MeqRefView, MeqRefAction, MeqHear } from "./desk/MeqWindow.tsx";
 export { BIG_SHARE, frameFor, useFill, useMovable, type Frame } from "./desk/movable.ts";
 export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./export/ExportPanel.tsx";
 export * from "./guide/entries.ts";

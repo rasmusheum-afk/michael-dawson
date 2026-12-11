@@ -543,6 +543,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             eqReadout={s.eqReadout}
             eqLevels={s.eqLevels}
             onSeek={s.onSeek}
+            meqView={s.meqView}
+            onMeqRef={s.onMeqRef}
+            onMeqAudition={s.onMeqAudition}
           />
         ) : (
         <Deck

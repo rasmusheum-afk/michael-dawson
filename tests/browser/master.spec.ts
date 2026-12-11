@@ -14,6 +14,8 @@ test.beforeEach(async ({ page }) => {
 test("the Maximizer on the master renders in the background, reads out under its ceiling, and each edit is one step", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Loud");
   await page.getByRole("tab", { name: "Desk" }).click();
@@ -50,6 +52,8 @@ test("the Maximizer on the master renders in the background, reads out under its
 test("the Master Compressor opens the Compressor's window on the master, and its edits render the master again", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Loud");
   await page.getByRole("tab", { name: "Desk" }).click();
@@ -83,9 +87,11 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await page.screenshot({ path: "test-results/master-compressor.png" });
 });
 
-test("the Master EQ adds bands from the keyboard, sends one to the Sides, makes it dynamic and reads out how much of the song it was active", async ({ page }) => {
+test("the Master EQ adds bands from the keyboard, sends one to the Side, makes it dynamic and reads out how much of the song it was active", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Loud");
   await page.getByRole("tab", { name: "Desk" }).click();
@@ -95,30 +101,36 @@ test("the Master EQ adds bands from the keyboard, sends one to the Sides, makes 
   await master.getByRole("button", { name: /^Master EQ/ }).click();
   const win = page.getByRole("dialog", { name: "Master EQ, Master" });
   await expect(win).toBeVisible();
-  // + Bell from the keyboard, then the arrows on the graph raise it 1 dB in two steps.
-  await win.getByRole("button", { name: "+ Bell" }).focus();
+  // A bell from the keyboard, then the arrows on the graph raise it 1 dB, kept as one step.
+  await win.getByTestId("meq-add-peaking").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("status")).toContainText("Master EQ · add Bell");
   await page.getByTestId("meq-graph").focus();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
-  await expect(page.getByTestId("meq-graph")).toHaveAttribute("aria-label", /Band 1: Bell at 1.00 kHz, \+1(\.0)? dB, Both/);
-  // A second band on the Sides; the graph says which line is which.
-  await win.getByRole("button", { name: "+ High shelf" }).click();
-  await win.getByRole("radio", { name: "Sides" }).check();
-  await expect(page.getByTestId("meq-graph")).toHaveAttribute("aria-label", /Band 2: High shelf at 8.00 kHz, \+?0(\.0)? dB, Sides.*Middle is the solid line/);
-  // Back to the bell: dynamic, louder than −40 dB, cut 3 dB.
-  await win.getByRole("button", { name: /^Band 1:/ }).click();
-  await win.getByRole("radio", { name: "Dynamic" }).check();
-  const thr = win.getByRole("spinbutton", { name: /Threshold/ });
-  await thr.fill("-40");
-  await thr.press("Enter");
+  // (The undo list, not the status: a render finishing says so there.)
+  const undo = () => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel);
+  await expect.poll(undo).toBe("Master EQ · gain");
+  await expect(page.getByTestId("meq-graph")).toHaveAttribute("aria-label", /Selected: Band 1: Bell at 1 kHz, \+4\.0 dB/);
+  // Mid/Side, and a second band on the Side; its chip says so.
+  await win.getByTestId("meq-proc-ms").click();
+  await win.getByTestId("meq-add-highshelf").click();
+  await win.getByTestId("meq-acts").selectOption("side");
+  await expect.poll(undo).toBe("Master EQ · acts on Side");
+  await expect(win.getByTestId("meq-chip-2")).toHaveAccessibleName(/^Band S2: High shelf at 8 kHz, \+2\.0 dB, Q 0\.71, on Side/);
+  // Back to the bell: dynamic, louder than −40 dB (the dial's bottom, then six tenths up).
+  await win.getByTestId("meq-chip-1").click();
+  await win.getByTestId("meq-dynamic").click();
+  await win.getByTestId("meq-k-thr").focus();
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("PageUp");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; bands?: { dynamic: { thresholdDb: number } | null }[] }[] } } } }).mdSession.project.master?.modules[0]?.bands?.[0]?.dynamic?.thresholdDb)).toBe(-40);
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
-  await expect(page.getByTestId("meq-active")).toHaveText(/active \d+% of the song/);
-  await expect(page.getByTestId("meq-readout")).toContainText("Sides to Middle");
+  await expect(page.getByTestId("meq-active")).toHaveText(/^Active \d+% of the song in stereo\.$/, { timeout: 20_000 });
+  await expect(page.getByTestId("meq-tiles")).toContainText("Side relative to Mid");
   // A cut cannot be dynamic: the choice is not offered on it.
-  await win.getByRole("button", { name: "+ Low cut" }).click();
-  await expect(win.getByRole("radio", { name: "Dynamic" })).toHaveCount(0);
+  await win.getByTestId("meq-add-highpass").click();
+  await expect(win.getByTestId("meq-dynamic")).toHaveCount(0);
   await page.screenshot({ path: "test-results/master-eq.png" });
   // ⌘Z takes back the cut, one step.
   await page.keyboard.press("Escape");
@@ -131,6 +143,8 @@ test("the Master EQ adds bands from the keyboard, sends one to the Sides, makes 
 test("Master Metrics reads the whole song after the Maximizer, changes nothing, and closes back to its tile", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(6, 997) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Tone");
   await page.getByRole("tab", { name: "Desk" }).click();
@@ -173,6 +187,8 @@ test("Master Metrics reads the whole song after the Maximizer, changes nothing, 
 test("the master renders all three bounces, the active one first; the format switch plays a finished one at once; Link off re-renders only the format you hear", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  // The opening card is gone before anything is pictured.
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   await page.getByTestId("import-input").setInputFiles([{ name: "Loud.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Loud");
   await page.getByRole("tab", { name: "Desk" }).click();

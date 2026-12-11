@@ -14,6 +14,7 @@ import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
 import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
+import { MeqWindow, type MeqHear, type MeqRefAction, type MeqView } from "./MeqWindow.tsx";
 import { MetricsWindow, type MetricsReadout } from "./MetricsWindow.tsx";
 import { besideStrip, frameFor, useMovable } from "./movable.ts";
 
@@ -45,6 +46,16 @@ export interface MasterProps {
   /** The Desk's own module windows, for the modules that share a channel module's window. */
   isOpen(key: string): boolean;
   toggle(key: string): void;
+  /** The transport, for the Master EQ's window (after the owner's artifact). */
+  readonly playing?: boolean;
+  readonly playhead?: number;
+  onTogglePlay?(): void;
+  onSeek?(at: number): void;
+  /** The Master EQ window's references, the span the render read and its failures (view state). */
+  readonly meqView?: MeqView | null;
+  onMeqRef?(a: MeqRefAction): void;
+  /** What the Master EQ's window lets you hear: the original, or only what it changes. */
+  onMeqAudition?(mode: MeqHear | null): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -182,7 +193,27 @@ export function MasterStrip(p: MasterProps) {
       <div className="md-name" aria-hidden="true">Master</div>
       {max && p.isOpen(max.id) && <MaximizerWindow {...p} mod={max} onClose={() => close(max.id, "tile:maximizer")} />}
       {met && p.isOpen(met.id) && <MetricsWindow mod={met} report={p.masterMetrics ?? null} rendering={busy} onEdit={p.onEdit} onClose={() => close(met.id, "tile:metrics")} />}
-      {meq && p.isOpen(meq.id) && <MasterEqWindow project={p.project} mod={meq} report={p.masterEqReport ?? null} rendering={busy} onEdit={p.onEdit} onPreview={p.onPreview} onClose={() => close(meq.id, "tile:meq")} formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />} />}
+      {meq && p.isOpen(meq.id) && (meq.linear ? (
+        <MeqWindow
+          project={p.project}
+          mod={meq}
+          report={p.masterEqReport && "linear" in p.masterEqReport ? p.masterEqReport : null}
+          masterState={p.masterState}
+          playing={p.playing ?? false}
+          playhead={p.playhead ?? 0}
+          {...(p.onTogglePlay ? { onTogglePlay: p.onTogglePlay } : {})}
+          {...(p.onSeek ? { onSeek: p.onSeek } : {})}
+          view={p.meqView ?? null}
+          {...(p.onMeqRef ? { onRef: p.onMeqRef } : {})}
+          {...(p.onMeqAudition ? { onAudition: p.onMeqAudition } : {})}
+          onEdit={p.onEdit}
+          onPreview={p.onPreview}
+          onClose={() => close(meq.id, "tile:meq")}
+          formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />}
+        />
+      ) : (
+        <MasterEqWindow project={p.project} mod={meq} report={p.masterEqReport ?? null} rendering={busy} onEdit={p.onEdit} onPreview={p.onPreview} onClose={() => close(meq.id, "tile:meq")} formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />} />
+      ))}
     </section>
   );
 }
