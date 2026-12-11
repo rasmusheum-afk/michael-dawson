@@ -415,7 +415,7 @@ export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early =
     if (m.bands.length === 0) e.chainEqBand(c, slot, 0, 0, "peaking", 1_000, 1, 0, false);
     m.bands.forEach((b, k) => {
       e.chainEqBand(c, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
-      e.chainEqBandMore(c, slot, k, b.place, b.dynamic ?? null);
+      e.chainEqBandMore(c, slot, k, b.place, b.dynamic ?? null, b.slope);
     });
     // Auto-gain (owner's notes, 2026-12-10): held as loud as its input, in loudness.
     e.chainAutoGain(c, slot, m.autoGain === true);

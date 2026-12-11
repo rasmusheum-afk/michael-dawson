@@ -10,7 +10,7 @@ import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
 import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
-import { checkBand, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -148,10 +148,23 @@ function band(v: unknown): EqBand {
   const b: EqBand = { kind: oneOf(o.kind, BANDS, "A band shape"), freq: num(o.freq, "A band frequency"), q: num(o.q, "A band Q"), gainDb: num(o.gainDb, "A band gain"), on: bool(o.on, "A band switch") };
   const place = o.place === undefined ? undefined : oneOf(o.place, ["stereo", "mid", "side", "left", "right"] as const, "Where a point acts");
   const d = o.dynamic === undefined || o.dynamic === null ? null : obj(o.dynamic, "A dynamic point");
+  const sl = o.slope === undefined ? undefined : num(o.slope, "A cut's slope");
+  if (sl !== undefined && sl !== 12 && sl !== 24 && sl !== 48) throw new Bad("A cut's slope is 12, 24 or 48 dB per octave.");
+  const slope = sl as 12 | 24 | 48 | undefined;
+  // The Graph EQ artifact's dynamics (format 31), each only where it was written.
+  const more = (x: Obj) => ({
+    ...(x.ratio === undefined ? {} : { ratio: num(x.ratio, "A point's ratio") }),
+    ...(x.kneeDb === undefined ? {} : { kneeDb: num(x.kneeDb, "A point's knee") }),
+    ...(x.attackMs === undefined ? {} : { attackMs: num(x.attackMs, "A point's attack") }),
+    ...(x.releaseMs === undefined ? {} : { releaseMs: num(x.releaseMs, "A point's release") }),
+    ...(x.detect === undefined ? {} : { detect: oneOf(x.detect, ["peak", "rms"] as const, "What a point detects") }),
+    ...(x.listenHz === undefined ? {} : { listenHz: num(x.listenHz, "The frequency a point listens to") }),
+  });
   return {
     ...b,
     ...(place && place !== "stereo" ? { place } : {}),
-    ...(d ? { dynamic: { dir: oneOf(d.dir, ["louder", "quieter"] as const, "A dynamic point's direction"), thresholdDb: num(d.thresholdDb, "A point's threshold"), rangeDb: num(d.rangeDb, "A point's range") } } : {}),
+    ...(d ? { dynamic: { dir: oneOf(d.dir, ["louder", "quieter"] as const, "A dynamic point's direction"), thresholdDb: num(d.thresholdDb, "A point's threshold"), rangeDb: num(d.rangeDb, "A point's range"), ...more(d) } } : {}),
+    ...(slope ? { slope } : {}),
   };
 }
 
@@ -311,11 +324,16 @@ function module(v: unknown): Module {
   }
   if (kind === "eq") {
     const bands = arr(o.bands, "EQ bands").map(band);
-    for (const b of bands) {
+    // The other of its two settings (format 31), and which one is in use.
+    const other = o.other === undefined ? undefined : arr(o.other, "The EQ's other setting").map(band);
+    const setting = o.setting === undefined ? undefined : oneOf(o.setting, ["B"] as const, "The EQ's setting in use");
+    if (setting && !other) throw new Bad("An EQ on setting B keeps setting A beside it.");
+    for (const b of [...bands, ...(other ?? [])]) {
       const why = checkBand(b);
       if (why) throw new Bad(why);
     }
-    return { id, kind, bypass, bands, ...(o.autoGain === true ? { autoGain: true } : {}) };
+    if (bands.length > EQ_MAX_BANDS || (other?.length ?? 0) > EQ_MAX_BANDS) throw new Bad(`An EQ holds at most ${EQ_MAX_BANDS} points.`);
+    return { id, kind, bypass, bands, ...(o.autoGain === true ? { autoGain: true } : {}), ...(other ? { other } : {}), ...(setting ? { setting } : {}) };
   }
   if (kind === "comp" && o.design !== undefined) {
     oneOf(o.design, ["loom"] as const, "The compressor's design");
@@ -807,7 +825,14 @@ function from29(o: Obj): Obj {
   return { ...o, format: 30 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29 };
+/** Format 31 adds the EQ after the owner's Graph EQ artifact (owner's notes, 2026-12-10): a cut's
+ *  slope and the artifact's dynamics (ratio, knee, attack, release, peak or RMS, another
+ *  frequency). An older band has neither, so it plays as it did. */
+function from30(o: Obj): Obj {
+  return { ...o, format: 31 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

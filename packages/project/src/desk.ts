@@ -4,7 +4,7 @@
 import { addTrack } from "./edits.ts";
 import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 
@@ -20,8 +20,11 @@ export const CURVE_MAX = 0;
 /** The EQ axis starts at 10 Hz (p. 42); ±18 dB is its default range. */
 export const EQ_MIN_HZ = 10;
 export const EQ_MAX_HZ = 22_000;
-export const EQ_MAX_DB = 18;
-export const EQ_MAX_BANDS = 8;
+/** A point's gain, ±24 dB (the Graph EQ artifact's Gain slider; owner's notes, 2026-12-10). */
+export const EQ_MAX_DB = 24;
+/** A channel EQ's points: 24 (the Graph EQ artifact sets no limit; owner's notes, 2026-12-10).
+ *  The Master EQ keeps its eight bands (`MEQ_MAX_BANDS`). */
+export const EQ_MAX_BANDS = 24;
 export const CURVE_MAX_NODES = 8;
 
 /** Below this a new EQ point is a low shelf, above `SHELF_HIGH_HZ` a high shelf, between them a
@@ -839,22 +842,41 @@ export function checkBand(b: EqBand): string | null {
   const kinds: readonly BandKind[] = ["lowpass", "highpass", "peaking", "lowshelf", "highshelf"];
   if (!kinds.includes(b.kind)) return `"${b.kind}" is not a band shape.`;
   if (!(b.freq >= EQ_MIN_HZ && b.freq <= EQ_MAX_HZ)) return `A band's frequency goes from ${EQ_MIN_HZ} Hz to ${EQ_MAX_HZ / 1000} kHz.`;
-  if (!(b.q >= 0.1 && b.q <= 18)) return "A band's width (Q) goes from 0.1 to 18.";
+  if (!(b.q >= EQ_Q[0] && b.q <= EQ_Q[1])) return `A band's width (Q) goes from ${EQ_Q[0]} to ${EQ_Q[1]}.`;
   if (!(Math.abs(b.gainDb) <= EQ_MAX_DB)) return `A band's gain goes from −${EQ_MAX_DB} to +${EQ_MAX_DB} dB.`;
   if (b.place !== undefined && !["stereo", "mid", "side", "left", "right"].includes(b.place)) return "A point acts on Stereo, Mid, Side, Left or Right.";
+  if (b.slope !== undefined) {
+    if (b.kind !== "lowpass" && b.kind !== "highpass") return "Only a low or high cut has a slope.";
+    if (b.slope !== 12 && b.slope !== 24 && b.slope !== 48) return "A cut's slope is 12, 24 or 48 dB per octave.";
+  }
   const d = b.dynamic;
   if (d) {
     if (b.kind === "lowpass" || b.kind === "highpass") return "A cut has no gain to move, so it stays static.";
     if (d.dir !== "louder" && d.dir !== "quieter") return "A dynamic point moves while its band is louder or quieter than its threshold.";
     if (!(d.thresholdDb >= EQ_THRESHOLD[0] && d.thresholdDb <= EQ_THRESHOLD[1])) return `A threshold goes from ${EQ_THRESHOLD[0]} to ${EQ_THRESHOLD[1]} dB.`;
     if (!(Math.abs(d.rangeDb) <= EQ_RANGE_DB)) return `A range goes from −${EQ_RANGE_DB} to +${EQ_RANGE_DB} dB.`;
+    if (d.ratio !== undefined && !(d.ratio >= EQ_DYN.ratio[0] && d.ratio <= EQ_DYN.ratio[1])) return `A ratio goes from ${EQ_DYN.ratio[0]}:1 to ${EQ_DYN.ratio[1]}:1.`;
+    if (d.kneeDb !== undefined && !(d.kneeDb >= EQ_DYN.knee[0] && d.kneeDb <= EQ_DYN.knee[1])) return `A knee goes from ${EQ_DYN.knee[0]} to ${EQ_DYN.knee[1]} dB.`;
+    if (d.attackMs !== undefined && !(d.attackMs >= EQ_DYN.attack[0] && d.attackMs <= EQ_DYN.attack[1])) return `Attack goes from ${EQ_DYN.attack[0]} to ${EQ_DYN.attack[1]} ms.`;
+    if (d.releaseMs !== undefined && !(d.releaseMs >= EQ_DYN.release[0] && d.releaseMs <= EQ_DYN.release[1])) return `Release goes from ${EQ_DYN.release[0]} to ${EQ_DYN.release[1]} ms.`;
+    if (d.detect !== undefined && d.detect !== "peak" && d.detect !== "rms") return "A dynamic point detects peak or RMS.";
+    if (d.listenHz !== undefined && !(d.listenHz >= EQ_MIN_HZ && d.listenHz <= EQ_MAX_HZ)) return `A point listens to a frequency from ${EQ_MIN_HZ} Hz to ${EQ_MAX_HZ / 1000} kHz.`;
   }
   return null;
 }
 
-/** A dynamic point's threshold and range, as on the Master EQ (p. 75). */
-export const EQ_THRESHOLD: readonly [number, number] = [-90, 0];
-export const EQ_RANGE_DB = 18;
+/** The Graph EQ artifact's dynamic settings: their ranges and a new dynamic point's values
+ *  (ratio 3:1, knee 6 dB, attack 10 ms, release 120 ms, peak, Range −4 dB, threshold −40 dB until
+ *  the automatic one arrives). */
+export const EQ_DYN = { ratio: [1.5, 20], knee: [0, 24], attack: [0.1, 200], release: [5, 2_000] } as const;
+/** A band's Q: wide enough for the artifact's widths, 0.05 to 6 octaves (Q 28.9 to 0.13). */
+export const EQ_Q: readonly [number, number] = [0.1, 30];
+export const EQ_DYN_DEFAULT: BandDynamic = { dir: "louder", thresholdDb: -40, rangeDb: -4, ratio: 3, kneeDb: 6, attackMs: 10, releaseMs: 120, detect: "peak" };
+
+/** A dynamic point's threshold and range: the Graph EQ artifact's (−100 to 0 dB on its meter,
+ *  an Amount of up to 24 dB). The Master EQ keeps its own (p. 75). */
+export const EQ_THRESHOLD: readonly [number, number] = [-100, 0];
+export const EQ_RANGE_DB = 24;
 
 /** Replace the EQ's bands (add, move, widen or delete a point). */
 export function setEqBands(p: Project, trackId: string, moduleId: string, bands: readonly EqBand[]): Edit {
@@ -1097,12 +1119,14 @@ export function qOfOctaves(w: number): number {
 
 /** The point a sweep stands for: a static cut, or a dynamic one that cuts by the depth only while
  *  its band is louder than the demo's starting threshold (−40 dB). */
-export function sweepPoint(s: Pick<EqSweep, "freq" | "widthOct" | "depthDb">, kind: "static" | "dynamic"): EqBand {
-  const q = Math.round(Math.min(18, Math.max(0.1, qOfOctaves(s.widthOct))) * 100) / 100;
+export function sweepPoint(s: Pick<EqSweep, "freq" | "widthOct" | "depthDb">, kind: "static" | "dynamic", thresholdDb = -40): EqBand {
+  const q = Math.round(Math.min(EQ_Q[1], Math.max(EQ_Q[0], qOfOctaves(s.widthOct))) * 100) / 100;
   const freq = Math.round(Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, s.freq)));
+  // The Graph EQ artifact's dynamic cut: RMS, 4 ms attack, 120 ms release, 3:1, a 6 dB knee, at
+  // the automatic threshold when the window has one (−40 dB until then).
   return kind === "static"
     ? { kind: "peaking", freq, q, gainDb: -s.depthDb, on: true }
-    : { kind: "peaking", freq, q, gainDb: 0, on: true, dynamic: { dir: "louder", thresholdDb: -40, rangeDb: -s.depthDb } };
+    : { kind: "peaking", freq, q, gainDb: 0, on: true, dynamic: { dir: "louder", thresholdDb, rangeDb: -s.depthDb, ratio: 3, kneeDb: 6, attackMs: 4, releaseMs: 120, detect: "rms" } };
 }
 
 /** The project as the sweep is heard: the swept EQ with the narrow cut added last (the engine
@@ -1117,10 +1141,83 @@ export function withSweep(p: Project, s: EqSweep): Project {
 }
 
 /** Add the swept cut to the EQ as a point (one step). */
-export function commitSweep(p: Project, s: EqSweep, kind: "static" | "dynamic"): Edit {
+export function commitSweep(p: Project, s: EqSweep, kind: "static" | "dynamic", thresholdDb?: number): Edit {
   const t = allStrips(p).find((x) => x.id === s.strip);
   const m = t?.modules.find((x) => x.id === s.module);
   if (!t || !m || m.kind !== "eq") return refuse("That EQ is no longer on this strip.");
   if (m.bands.length >= EQ_MAX_BANDS) return refuse(`An EQ holds at most ${EQ_MAX_BANDS} points, so the cut cannot be added. Remove a point first.`);
-  return setEqBands(p, t.id, m.id, [...m.bands, sweepPoint(s, kind)]);
+  return setEqBands(p, t.id, m.id, [...m.bands, sweepPoint(s, kind, thresholdDb)]);
+}
+
+/** Switch the EQ between its two settings (the Graph EQ artifact's A and B, X in its window):
+ *  one step. Setting B starts as a copy of A the first time it is chosen. */
+export function switchEqSetting(p: Project, trackId: string, moduleId: string): Edit {
+  return withModule(p, trackId, moduleId, (m) => {
+    if (m.kind !== "eq") return "That module is not an EQ.";
+    const { other, setting, ...rest } = m;
+    return { ...rest, bands: other ?? m.bands, other: m.bands, ...(setting ? {} : { setting: "B" as const }) };
+  });
+}
+
+/** One of the Graph EQ artifact's presets: its name, what it does, and its points. A point whose
+ *  threshold is "auto" takes the automatic one (the band's 75th percentile) when it is applied. */
+export interface EqPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly tip: string;
+  readonly points: readonly (Omit<EqBand, "dynamic"> & { readonly dynamic?: Omit<BandDynamic, "thresholdDb"> & { readonly thresholdDb: number | "auto" } })[];
+}
+
+const shelfQ = 0.71;
+/** The Graph EQ artifact's seven presets, in its order, with its words and its points. */
+export const EQ_PRESETS: readonly EqPreset[] = [
+  { id: "warmer", name: "Warmer", tip: "More body and weight, a softer top", points: [
+    { kind: "lowshelf", freq: 150, q: shelfQ, gainDb: 2.5, on: true },
+    { kind: "peaking", freq: 3_500, q: qOfOctaves(1.5), gainDb: -1.5, on: true },
+    { kind: "highshelf", freq: 10_000, q: shelfQ, gainDb: -2, on: true },
+  ] },
+  { id: "brighter", name: "Brighter", tip: "More air and clarity", points: [
+    { kind: "highshelf", freq: 7_500, q: shelfQ, gainDb: 3, on: true },
+    { kind: "peaking", freq: 3_000, q: qOfOctaves(1.5), gainDb: 1.5, on: true },
+  ] },
+  { id: "muddy", name: "Less muddy", tip: "Clears the low mids and the rumble underneath", points: [
+    { kind: "peaking", freq: 250, q: qOfOctaves(1.3), gainDb: -4, on: true },
+    { kind: "highpass", freq: 32, q: shelfQ, gainDb: 0, on: true, slope: 24 },
+  ] },
+  { id: "harsh", name: "Tame the harshness", tip: "Turns the 3 kHz area down only when it gets loud", points: [
+    { kind: "peaking", freq: 3_300, q: qOfOctaves(0.6), gainDb: 0, on: true, dynamic: { ...EQ_DYN_DEFAULT, rangeDb: -6, thresholdDb: "auto", ratio: 4 } },
+  ] },
+  { id: "tight", name: "Tighten the low end", tip: "Makes everything below 100 Hz mono, so the bass stays solid in mono", points: [
+    { kind: "highpass", freq: 100, q: shelfQ, gainDb: 0, on: true, slope: 24, place: "side" },
+  ] },
+  { id: "focus", name: "Centre the bass", tip: "A little more weight in the middle, a little less at the sides (Mid +2 dB, Side −2 dB)", points: [
+    { kind: "lowshelf", freq: 160, q: shelfQ, gainDb: 2, on: true, place: "mid" },
+  ] },
+  { id: "open", name: "Open up the top", tip: "More width in the highs: a little less in the middle, a little more at the sides (Mid −2 dB, Side +2 dB)", points: [
+    { kind: "highshelf", freq: 7_000, q: shelfQ, gainDb: -2, on: true, place: "mid" },
+  ] },
+];
+
+/** A preset's points, each "auto" threshold given by `auto` (or −40 dB, the artifact's start). */
+export function presetPoints(preset: EqPreset, auto?: (b: EqBand) => number | null): EqBand[] {
+  return preset.points.map((x) => {
+    if (!x.dynamic) return x as EqBand;
+    const { thresholdDb, ...d } = x.dynamic;
+    const b: EqBand = { ...x, dynamic: { ...d, thresholdDb: -40 } };
+    const t = thresholdDb === "auto" ? (auto?.(b) ?? -40) : thresholdDb;
+    return { ...b, dynamic: { ...b.dynamic!, thresholdDb: t } };
+  });
+}
+
+/** "Tighten the low end": a Side low cut at 24 dB per octave whose frequency moves from 40 to
+ *  300 Hz (the artifact's slider), 100 Hz to start. */
+export const EQ_TIGHT: readonly [number, number] = [40, 300];
+export const tightIndex = (bands: readonly EqBand[]): number => bands.findIndex((b) => b.kind === "highpass" && b.place === "side");
+
+/** The artifact's automatic threshold: the band's level at its 75th percentile, to 0.5 dB. */
+export function autoThreshold(levels: Float32Array): number | null {
+  if (levels.length === 0) return null;
+  const s = Float32Array.from(levels).sort();
+  const v = s[Math.min(s.length - 1, Math.max(0, Math.floor(0.75 * s.length)))]!;
+  return Math.min(EQ_THRESHOLD[1], Math.max(EQ_THRESHOLD[0], Math.round(v * 2) / 2));
 }

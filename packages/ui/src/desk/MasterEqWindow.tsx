@@ -6,7 +6,7 @@
 // last master render. Every change is one named step.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
+  MEQ_MAX_BANDS, MEQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
   type BandKind, type BandPath, type Edit, type MasterEqBand, type MasterEqModule, type Project,
 } from "@md/project";
 import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
@@ -70,7 +70,7 @@ export function MasterEqWindow(p: Props) {
     commit(next, what);
   };
   const add = (kind: BandKind, freq: number, gainDb = 0) => {
-    if (bands.length >= EQ_MAX_BANDS) return p.onEdit("Master EQ · add band", () => ({ ok: false, reason: `The Master EQ holds at most ${EQ_MAX_BANDS} bands.` }));
+    if (bands.length >= MEQ_MAX_BANDS) return p.onEdit("Master EQ · add band", () => ({ ok: false, reason: `The Master EQ holds at most ${MEQ_MAX_BANDS} bands.` }));
     commit([...bands, { kind, freq, q: kind === "peaking" ? 1 : 0.71, gainDb, on: true, acts: "both", dynamic: null }], `add ${KIND_NAME[kind]}`);
     setSel(bands.length);
   };
@@ -84,15 +84,15 @@ export function MasterEqWindow(p: Props) {
   const H = size.h;
   const lx = (f: number) => (Math.log(f / 20) / Math.log(20_000 / 20)) * W;
   const fx = (x: number) => 20 * 1000 ** (x / W);
-  const gy = (db: number) => H / 2 - (db / EQ_MAX_DB) * (H / 2 - 10);
-  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 10)) * EQ_MAX_DB;
+  const gy = (db: number) => H / 2 - (db / MEQ_MAX_DB) * (H / 2 - 10);
+  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 10)) * MEQ_MAX_DB;
   const ms = shown.some((x) => x.on && x.acts !== "both");
   const curve = (path: "mid" | "side" | null) => {
     const pts: string[] = [];
     for (let x = 0; x <= W; x += 3) {
       const f = fx(x);
       const db = shown.reduce((s, k) => (k.on && (path === null || k.acts === "both" || k.acts === path) ? s + bandDb(k, f, rate) : s), 0);
-      pts.push(`${x},${gy(Math.max(-EQ_MAX_DB - 2, Math.min(EQ_MAX_DB + 2, db))).toFixed(1)}`);
+      pts.push(`${x},${gy(Math.max(-MEQ_MAX_DB - 2, Math.min(MEQ_MAX_DB + 2, db))).toFixed(1)}`);
     }
     return pts.join(" ");
   };
@@ -133,7 +133,7 @@ export function MasterEqWindow(p: Props) {
     next[g.i] = {
       ...cur,
       freq: Math.round(Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, Math.min(0.45 * rate, fx(g.fx0 + (x - g.x0) * k))))),
-      gainDb: hasGain(cur.kind) ? Math.round(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, yg(g.gy0 + (y - g.y0) * k))) * 10) / 10 : cur.gainDb,
+      gainDb: hasGain(cur.kind) ? Math.round(Math.max(-MEQ_MAX_DB, Math.min(MEQ_MAX_DB, yg(g.gy0 + (y - g.y0) * k))) * 10) / 10 : cur.gainDb,
     };
     preview(next);
   };
@@ -201,7 +201,7 @@ export function MasterEqWindow(p: Props) {
     }
     // Below 100 Hz a new band is a low shelf, above 5 kHz a high shelf (owner's notes, 2026-12-10).
     const f = Math.round(Math.min(0.45 * rate, EQ_MAX_HZ, Math.max(EQ_MIN_HZ, fx(x))));
-    add(newBandKind(f), f, Math.round(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, yg(y))) * 10) / 10);
+    add(newBandKind(f), f, Math.round(Math.max(-MEQ_MAX_DB, Math.min(MEQ_MAX_DB, yg(y))) * 10) / 10);
   };
   // While the window is open the number keys pick its bands (owner's notes, 2026-12-10), except
   // while typing in a field.
@@ -237,8 +237,8 @@ export function MasterEqWindow(p: Props) {
       e.stopPropagation();
       return remove(sel);
     }
-    if (e.key === "ArrowUp" && hasGain(b.kind)) nb = { ...b, gainDb: Math.min(EQ_MAX_DB, Math.round((b.gainDb + 0.5 * fine) * 10) / 10) };
-    if (e.key === "ArrowDown" && hasGain(b.kind)) nb = { ...b, gainDb: Math.max(-EQ_MAX_DB, Math.round((b.gainDb - 0.5 * fine) * 10) / 10) };
+    if (e.key === "ArrowUp" && hasGain(b.kind)) nb = { ...b, gainDb: Math.min(MEQ_MAX_DB, Math.round((b.gainDb + 0.5 * fine) * 10) / 10) };
+    if (e.key === "ArrowDown" && hasGain(b.kind)) nb = { ...b, gainDb: Math.max(-MEQ_MAX_DB, Math.round((b.gainDb - 0.5 * fine) * 10) / 10) };
     if (e.key === "ArrowRight") nb = { ...b, freq: Math.min(EQ_MAX_HZ, Math.round(b.freq * 2 ** (fine / 12))) };
     if (e.key === "ArrowLeft") nb = { ...b, freq: Math.max(EQ_MIN_HZ, Math.round(b.freq / 2 ** (fine / 12))) };
     if (!nb) return;
@@ -313,7 +313,7 @@ export function MasterEqWindow(p: Props) {
             const d = k.dynamic;
             return (
               <g key={i}>
-                {d && hasGain(k.kind) && <line x1={x} x2={x} y1={y} y2={gy(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, k.gainDb + d.rangeDb)))} stroke="var(--md-text-2)" strokeDasharray="3 3" />}
+                {d && hasGain(k.kind) && <line x1={x} x2={x} y1={y} y2={gy(Math.max(-MEQ_MAX_DB, Math.min(MEQ_MAX_DB, k.gainDb + d.rangeDb)))} stroke="var(--md-text-2)" strokeDasharray="3 3" />}
                 <circle cx={x} cy={y} r={i === sel ? 8 : 6.5} fill={k.on ? (k.acts === "side" ? "var(--md-bg)" : "var(--md-text)") : "var(--md-surface-3)"} stroke={i === sel ? "var(--md-blue)" : "var(--md-text)"} strokeWidth={2} />
                 <text x={x - 3} y={y + 3} fontSize={8} fontWeight={600} fill={k.acts === "side" ? "var(--md-text)" : "var(--md-bg)"}>{k.acts === "both" ? i + 1 : k.acts === "mid" ? "M" : "S"}</text>
               </g>
@@ -347,7 +347,7 @@ export function MasterEqWindow(p: Props) {
                 ))}
               </span>
               <NumberField refuse label="Frequency" unit="Hz" value={b.freq} min={EQ_MIN_HZ} max={EQ_MAX_HZ} onCommit={(v) => set({ freq: v }, "frequency")} />
-              {hasGain(b.kind) && <NumberField refuse label="Gain" unit="dB" value={b.gainDb} min={-EQ_MAX_DB} max={EQ_MAX_DB} onCommit={(v) => set({ gainDb: v }, "gain")} />}
+              {hasGain(b.kind) && <NumberField refuse label="Gain" unit="dB" value={b.gainDb} min={-MEQ_MAX_DB} max={MEQ_MAX_DB} onCommit={(v) => set({ gainDb: v }, "gain")} />}
               <NumberField refuse label="Q" unit="" value={b.q} min={0.1} max={18} onCommit={(v) => set({ q: v }, "Q")} />
               <button className="md-wb" aria-pressed={b.on} onClick={() => set({ on: !b.on }, b.on ? "band off" : "band on")}>{b.on ? "Band on" : "Band off"}</button>
               <button className="md-wb" onClick={() => remove(sel)}>Remove band</button>

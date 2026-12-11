@@ -123,7 +123,8 @@ test("the Sweep is heard without a point, moves by key, becomes a cut, and ends 
   expect(Math.abs(b[0]!.freq - f)).toBeLessThanOrEqual(1);
   expect(await undoLabel(page)).toMatch(/^EQ static cut at .* · Tone$/);
   await page.getByTestId("eq-sweep-dynamic").click();
-  expect((await bands(page, 1))[1]!.dynamic).toEqual({ dir: "louder", thresholdDb: -40, rangeDb: -9 });
+  // The Graph EQ artifact's dynamic cut (owner's notes, 2026-12-10): ratio 3, knee 6 dB, 4 ms, 120 ms, RMS.
+  expect((await bands(page, 1))[1]!.dynamic).toEqual({ dir: "louder", thresholdDb: -40, rangeDb: -9, ratio: 3, kneeDb: 6, attackMs: 4, releaseMs: 120, detect: "rms" });
   await page.getByRole("button", { name: "Close EQ" }).click();
   expect(await sweep(page)).toBeUndefined();
   expect(errors).toEqual([]);

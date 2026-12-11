@@ -59,4 +59,23 @@ describe("the engine as WebAssembly", () => {
     engine.free(whole);
     engine.free(blocks);
   });
+
+  it("reads the Graph EQ artifact's stereo readouts in the right order, and a mono signal as centred", async () => {
+    const engine = Engine.fromModule(await compileEngine());
+    const rate = 44_100;
+    const n = rate * 2;
+    const l = new Float32Array(n);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      l[i] = 0.4 * engine.sine(i, 1_000, rate);
+      r[i] = -l[i]!;
+    }
+    // 500 ms windows every 250 ms: 7 in 2 s.
+    const c = engine.corrSeries(l, r, rate);
+    expect([c.rho.length, c.low.length, c.side.length, c.hop]).toEqual([7, 7, 7, 11_025]);
+    expect(c.rho[3]).toBeCloseTo(-1, 5);
+    expect(c.side[3]).toBeCloseTo(1, 5);
+    const m = engine.corrSeries(l, null, rate);
+    expect([m.rho[3], m.low[3], m.side[3]].map((x) => Math.round(x! * 1e4) / 1e4)).toEqual([1, 1, 0]);
+  });
 });

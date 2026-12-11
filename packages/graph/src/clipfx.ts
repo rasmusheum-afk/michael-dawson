@@ -532,7 +532,7 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         if (m.bands.length === 0) engine.chainEqBand(chain, slot, 0, 0, "peaking", 1_000, 1, 0, false);
         m.bands.forEach((b, k) => {
           engine.chainEqBand(chain, slot, k, m.bands.length, b.kind, b.freq, b.q, b.gainDb, b.on);
-          engine.chainEqBandMore(chain, slot, k, b.place, b.dynamic ?? null);
+          engine.chainEqBandMore(chain, slot, k, b.place, b.dynamic ?? null, b.slope);
         });
       } else if (m.kind === "comp" && m.design === "loom") {
         // Late by its lookahead: `flush` runs it past the clip's end and keeps it on time.

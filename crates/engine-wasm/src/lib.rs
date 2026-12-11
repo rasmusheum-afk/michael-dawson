@@ -271,6 +271,75 @@ pub unsafe extern "C" fn md_chain_eq_moved(c: *const Chain, i: usize, b: usize) 
     c.as_ref().map_or(0.0, |c| c.eq_moved(i, b))
 }
 
+/// What band `b` of the EQ in slot `i` takes after the Graph EQ artifact: a cut's slope (12, 24
+/// or 48; 0 keeps one section at its own Q) and, with `ratio` above 0, the artifact's dynamics.
+/// Call it after `md_chain_set_eq_band_more`.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chain_set_eq_band_extra(c: *mut Chain, i: usize, b: usize, slope: u32, ratio: f64, knee: f64, attack_ms: f64, release_ms: f64, rms: u32, listen_hz: f64) {
+    if let Some(c) = c.as_mut() {
+        c.set_eq_band_extra(i, b, slope, ratio, knee, attack_ms, release_ms, rms != 0, listen_hz);
+    }
+}
+
+/// The level band `b` of the EQ in slot `i` reads now, in dB.
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_eq_level(c: *const Chain, i: usize, b: usize) -> f64 {
+    c.as_ref().map_or(-200.0, |c| c.eq_level(i, b))
+}
+
+/// The level the Graph EQ artifact's detector reads for one band over a whole signal, once per
+/// block of 32 samples at 48 kHz, into `out`; returns how many were written, or 0 for an unknown
+/// kind. `r` is null for a mono signal. Place: 0 stereo, 1 mid, 2 side, 3 left, 4 right.
+///
+/// # Safety
+/// `l` (and `r` unless null) must hold `n` samples and `out` `out_len` from `md_alloc`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_eq_band_levels(l: *const f32, r: *const f32, n: usize, rate: f64, place: u32, filter_kind: u32, freq: f64, q: f64, listen_hz: f64, attack_ms: f64, release_ms: f64, rms: u32, out: *mut f32, out_len: usize) -> usize {
+    use modules::chain::Place;
+    let Some(k) = kind(filter_kind) else { return 0 };
+    if l.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !freq.is_finite() || !q.is_finite() || q <= 0.0 {
+        return 0;
+    }
+    let place = match place {
+        1 => Place::Mid,
+        2 => Place::Side,
+        3 => Place::Left,
+        4 => Place::Right,
+        _ => Place::Stereo,
+    };
+    let l = std::slice::from_raw_parts(l, n);
+    let r = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let out = std::slice::from_raw_parts_mut(out, out_len);
+    modules::chain::eq_band_levels(l, r, rate, place, k, freq, q, listen_hz, attack_ms, release_ms, rms != 0, out)
+}
+
+/// The Graph EQ artifact's stereo readouts (`modules::chain::corr_series`): `out` holds `cap`
+/// correlations, then `cap` low-end correlations, then `cap` Side shares. Returns how many
+/// windows were written, or 0 for a bad argument. `r` null reads `l` on both sides.
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` floats and `out` to `3 × cap` floats.
+#[no_mangle]
+pub unsafe extern "C" fn md_corr_series(l: *const f32, r: *const f32, n: usize, rate: f64, out: *mut f32, cap: usize) -> usize {
+    if l.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || cap == 0 {
+        return 0;
+    }
+    let l = std::slice::from_raw_parts(l, n);
+    let r = if r.is_null() { l } else { std::slice::from_raw_parts(r, n) };
+    let out = std::slice::from_raw_parts_mut(out, 3 * cap);
+    let (rho, rest) = out.split_at_mut(cap);
+    let (low, side) = rest.split_at_mut(cap);
+    modules::chain::corr_series(l, r, rate, rho, low, side)
+}
+
 /// # Safety
 /// `c` must be a live handle from `md_chain_new`.
 #[no_mangle]

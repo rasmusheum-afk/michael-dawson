@@ -118,7 +118,8 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const W = size.w;
   const H = size.h;
   /** The graph's dB range (view only, like the demo's ±6 to ±36): never part of the recipe. */
-  const [range, setRange] = useState<number>(EQ_MAX_DB);
+  // The view opens at ±18 dB, the artifact's default (points may now reach ±24).
+  const [range, setRange] = useState<number>(18);
   const spectrum = p.aux || p.host ? null : p.eqSpectrum?.(t.id) ?? null;
 
   // The frequency axis: log, with one region given ROOM of the width when asked (chat p. 110).

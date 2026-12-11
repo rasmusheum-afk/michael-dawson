@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 30;
+export const PROJECT_FORMAT = 31;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -135,6 +135,9 @@ export interface EqBand {
   readonly place?: EqPlace;
   /** A dynamic point (chat p. 109): absent or null is static. */
   readonly dynamic?: BandDynamic | null;
+  /** A low or high cut's slope after the Graph EQ artifact (format 31): 12, 24 or 48 dB per
+   *  octave as Butterworth sections. Absent: one section at the band's own Q, as before. */
+  readonly slope?: 12 | 24 | 48;
 }
 
 export interface EqModule {
@@ -145,6 +148,11 @@ export interface EqModule {
   /** On a channel, group or aux (owner's notes, 2026-12-10): the EQ's output is held as loud as
    *  its input, in momentary loudness. On for a new EQ; absent (off) in older projects. */
   readonly autoGain?: boolean;
+  /** The Graph EQ artifact's two settings to compare (format 31): `bands` are the setting in use,
+   *  `other` the one put aside, and `setting` says which is in use (absent: A). Setting B starts
+   *  as a copy of A the first time it is chosen. */
+  readonly other?: readonly EqBand[];
+  readonly setting?: "B";
 }
 
 /** One node of the compressor's curve: input level to output level, in LUFS (p. 48). */
@@ -812,6 +820,18 @@ export interface BandDynamic {
   readonly dir: "louder" | "quieter";
   readonly thresholdDb: number;
   readonly rangeDb: number;
+  /** The Graph EQ artifact's dynamics (format 31, owner's notes, 2026-12-10): the band moves by
+   *  this ratio over the threshold, through a soft knee, as far as the Range. Absent: the older
+   *  switch (the whole Range on or off over 20 ms). */
+  readonly ratio?: number;
+  readonly kneeDb?: number;
+  /** The detector's attack and release, in ms (the artifact's 10 and 120). */
+  readonly attackMs?: number;
+  readonly releaseMs?: number;
+  /** Peak (the artifact's default) or RMS over 20 ms. */
+  readonly detect?: "peak" | "rms";
+  /** Listens to another frequency than its own, in Hz (the artifact's "Another frequency"). */
+  readonly listenHz?: number;
 }
 
 /** A Master EQ band: the channel EQ's band, plus where it acts and whether it moves (p. 75). */

@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound after the Graph EQ artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -248,6 +248,21 @@ Read at the start of every session; update at the end. Keep it short.
   export, Desk, Guide and accessibility browser tests pass. Reviewed three times by dsp-reviewer
   (last: clean) and twice by browser-verifier; their fixes are in, the rest is in gaps.md ("PAN+
   after the PAN+ artifact, the window").
+- Owner's revision list of 2026-12-10 (part two): the EQ after the Graph EQ artifact, step one
+  of two, the sound and what the project stores. A cut takes the artifact's slope (12, 24 or 48
+  dB per octave, Butterworth sections) and fades into a new one while playing; a point with a
+  ratio moves by the artifact's dynamics (ratio, soft knee, attack, release, peak or RMS, its own
+  band or another frequency, the automatic threshold), gliding wherever a setting changes; older
+  points keep the older switch. The project (format 31) stores the slope, the dynamics, a second
+  setting for A/B and the artifact's limits; its seven presets and "Tighten the low end" are in the
+  model; the stereo readouts and the band levels for the threshold meter are in the engine.
+  Checked against the artifact's own code (threshold, presets, readouts). Older projects render
+  bit for bit as before, pinned by a test against the last commit's hashes. Fixed on the way: a
+  dynamic point made still no longer jumps back to rest, and a point added after a removal starts
+  from silence. The silence flush (a CPU cost in digital silence) is held back for ENGINE_VERSION
+  2, as it turns some silent −0 samples to +0. Cargo 47 + 2 + 172, unit 599 and the EQ browser tests pass. Reviewed three
+  times by dsp-reviewer; its fixes are in, the rest is in gaps.md ("The EQ after the Graph EQ
+  artifact, the sound"). The window is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and
@@ -293,12 +308,14 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
   renders have no block clicks and no distance gain and are now the PAN+ artifact's (with its
-  room), and tape starts and stops bend exponentially.
+  room), and tape starts and stops bend exponentially. It would also take a filter's state in
+  digital silence to zero (it can sit in slow subnormal numbers for ever), which turns some silent
+  −0 samples to +0 (2026-12-11; the EQ's older-recipe pins in `chain.rs` change with it).
   Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
   saved before format 26. Bloom's covers both too: Loom B's strings for a new Bloom, the earlier
   resonator for one saved before format 29.

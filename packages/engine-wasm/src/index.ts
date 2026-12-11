@@ -60,6 +60,10 @@ interface Exports {
   md_match_gain(eIn: number, eOut: number): number;
   md_chain_auto_gain_db(c: number, i: number): number;
   md_chain_set_eq_band_more(c: number, i: number, b: number, place: number, dynamic: number, thresholdDb: number, rangeDb: number): void;
+  md_chain_set_eq_band_extra(c: number, i: number, b: number, slope: number, ratio: number, knee: number, attackMs: number, releaseMs: number, rms: number, listenHz: number): void;
+  md_chain_eq_level(c: number, i: number, b: number): number;
+  md_eq_band_levels(l: number, r: number, n: number, rate: number, place: number, kind: number, freq: number, q: number, listenHz: number, attackMs: number, releaseMs: number, rms: number, out: number, outLen: number): number;
+  md_corr_series(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
   md_chain_eq_moved(c: number, i: number, b: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
   md_chain_set_sat(c: number, i: number, bypass: number, params: number): number;
@@ -156,6 +160,19 @@ export interface FollowResult {
 
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
 export type ChainHandle = number & { readonly __chain: true };
+
+/** An EQ band's dynamics as the engine takes them (the project's BandDynamic). */
+export interface EqBandDynamic {
+  readonly dir: "louder" | "quieter";
+  readonly thresholdDb: number;
+  readonly rangeDb: number;
+  readonly ratio?: number;
+  readonly kneeDb?: number;
+  readonly attackMs?: number;
+  readonly releaseMs?: number;
+  readonly detect?: "peak" | "rms";
+  readonly listenHz?: number;
+}
 export type StandinHandle = number & { readonly __standin: true };
 
 /** PAN+'s binaural settings for one channel (the owner's artifact's dials). */
@@ -496,11 +513,62 @@ export class Engine {
     this.#x.md_chain_set_eq_band(c, slot, band, count, k, freq, q, gainDb, on ? 1 : 0);
   }
 
-  /** Where an EQ band acts and whether it moves (design chat p. 109). Stereo and static when
-   *  left out. */
-  chainEqBandMore(c: ChainHandle, slot: number, band: number, place: "stereo" | "mid" | "side" | "left" | "right" = "stereo", dynamic: { readonly dir: "louder" | "quieter"; readonly thresholdDb: number; readonly rangeDb: number } | null = null): void {
+  /** Where an EQ band acts and whether it moves (design chat p. 109), with what it takes after
+   *  the Graph EQ artifact: a cut's slope and the artifact's dynamics (with a ratio). Stereo,
+   *  static and one section at the band's Q when left out. */
+  chainEqBandMore(c: ChainHandle, slot: number, band: number, place: "stereo" | "mid" | "side" | "left" | "right" = "stereo", dynamic: EqBandDynamic | null = null, slope?: 12 | 24 | 48): void {
     const pl = ["stereo", "mid", "side", "left", "right"].indexOf(place);
     this.#x.md_chain_set_eq_band_more(c, slot, band, pl < 0 ? 0 : pl, dynamic ? (dynamic.dir === "louder" ? 1 : 2) : 0, dynamic?.thresholdDb ?? -30, dynamic?.rangeDb ?? 0);
+    this.#x.md_chain_set_eq_band_extra(c, slot, band, slope ?? 0, dynamic?.ratio ?? 0, dynamic?.kneeDb ?? 6, dynamic?.attackMs ?? 10, dynamic?.releaseMs ?? 120, dynamic?.detect === "rms" ? 1 : 0, dynamic?.listenHz ?? 0);
+  }
+
+  /** The level a dynamic EQ band's detector reads now, in dB. */
+  chainEqLevel(c: ChainHandle, slot: number, band: number): number {
+    return this.#x.md_chain_eq_level(c, slot, band);
+  }
+
+  /** The level the Graph EQ artifact's detector reads for one band over a whole signal (mono, or
+   *  stereo with `r`), once per block of 32 samples at 48 kHz, in dB: its automatic threshold is
+   *  the 75th percentile. */
+  eqBandLevels(l: Float32Array, r: Float32Array | null, rate: number, band: { readonly place?: "stereo" | "mid" | "side" | "left" | "right"; readonly kind: FilterKind; readonly freq: number; readonly q: number; readonly dynamic?: EqBandDynamic | null }): Float32Array {
+    const k = FILTER_KINDS.indexOf(band.kind);
+    if (k < 0) throw new RangeError(`"${band.kind}" is not a filter kind.`);
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    const lb = this.load(l.subarray(0, n));
+    const rb = r ? this.load(r.subarray(0, n)) : null;
+    const blk = Math.max(1, Math.round((rate * 2) / 3_000));
+    const out = this.alloc(Math.floor(n / blk) + 1);
+    try {
+      const d = band.dynamic;
+      const pl = ["stereo", "mid", "side", "left", "right"].indexOf(band.place ?? "stereo");
+      const got = this.#x.md_eq_band_levels(lb.ptr, rb ? rb.ptr : 0, n, rate, pl < 0 ? 0 : pl, k, band.freq, band.q, d?.listenHz ?? 0, d?.attackMs ?? 10, d?.releaseMs ?? 120, d?.detect === "rms" ? 1 : 0, out.ptr, out.length);
+      return this.read(out).slice(0, got);
+    } finally {
+      this.free(lb);
+      if (rb) this.free(rb);
+      this.free(out);
+    }
+  }
+
+  /** The Graph EQ artifact's stereo readouts per window of 500 ms every 250 ms (`hop` samples):
+   *  the correlation of Left and Right, the same below 150 Hz, and the Side's share of the power.
+   *  A mono signal (`r` null) reads +1, +1 and 0. */
+  corrSeries(l: Float32Array, r: Float32Array | null, rate: number): { rho: Float32Array; low: Float32Array; side: Float32Array; hop: number } {
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    const hop = Math.max(1, Math.round(rate / 4));
+    const cap = (n >= 2 * hop ? Math.floor((n - 2 * hop) / hop) + 1 : 1) + 1;
+    const lb = this.load(l.subarray(0, n));
+    const rb = r ? this.load(r.subarray(0, n)) : null;
+    const out = this.alloc(3 * cap);
+    try {
+      const got = this.#x.md_corr_series(lb.ptr, rb ? rb.ptr : 0, n, rate, out.ptr, cap);
+      const all = this.read(out);
+      return { rho: all.slice(0, got), low: all.slice(cap, cap + got), side: all.slice(2 * cap, 2 * cap + got), hop };
+    } finally {
+      this.free(lb);
+      if (rb) this.free(rb);
+      this.free(out);
+    }
   }
 
   /** How far a dynamic EQ band has moved now, in dB. */

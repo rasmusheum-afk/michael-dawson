@@ -1,7 +1,7 @@
 // The master strip (build prompt, The Desk; draft pp. 12–13, 72–78): the final sum, its own module
 // list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
-import { checkBand, dbToGain, EQ_MAX_BANDS, freshModule } from "./desk.ts";
+import { checkBand, dbToGain, freshModule } from "./desk.ts";
 import { formatOf } from "./panplus.ts";
 import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
 
@@ -13,24 +13,34 @@ export const masterOf = (p: Project): Master => p.master ?? MASTER_DEFAULT;
 export const MASTER_ORDER: readonly MasterModule["kind"][] = ["meq", "comp", "maximizer", "metrics"];
 export const MASTER_NAMES: Readonly<Record<MasterModule["kind"], string>> = { meq: "Master EQ", comp: "Master Compressor", maximizer: "Maximizer", metrics: "Master Metrics" };
 
+/** The Master EQ's bands (pp. 73–75): at most eight, ±18 dB, Q 0.1 to 18, no slope (the
+ *  channel EQ's wider limits are the Graph EQ artifact's). */
+export const MEQ_MAX_BANDS = 8;
+export const MEQ_MAX_DB = 18;
+export const MEQ_Q: readonly [number, number] = [0.1, 18];
 /** A dynamic band's threshold and range (p. 75). */
 export const MEQ_THRESHOLD: readonly [number, number] = [-90, 0];
 export const MEQ_RANGE_DB = 18;
 
 /** Why a Master EQ band set cannot be kept, or null. */
 export function checkMasterEq(bands: readonly MasterEqBand[], rate: number): string | null {
-  if (bands.length > EQ_MAX_BANDS) return `The Master EQ holds at most ${EQ_MAX_BANDS} bands.`;
+  if (bands.length > MEQ_MAX_BANDS) return `The Master EQ holds at most ${MEQ_MAX_BANDS} bands.`;
   for (const b of bands) {
-    const bad = checkBand(b);
-    if (bad) return bad;
-    if (b.freq > 0.45 * rate) return `At ${rate / 1000} kHz a band goes up to ${Math.floor(0.45 * rate / 100) / 10} kHz.`;
-    if (!["both", "mid", "side"].includes(b.acts)) return "A band acts on Both, Mid or Side.";
+    // The Master EQ's own limits first, narrower than a channel EQ's, so a refusal names them.
+    if (!(Math.abs(b.gainDb) <= MEQ_MAX_DB)) return `A band's gain goes from −${MEQ_MAX_DB} to +${MEQ_MAX_DB} dB.`;
+    if (!(b.q >= MEQ_Q[0] && b.q <= MEQ_Q[1])) return `A band's width (Q) goes from ${MEQ_Q[0]} to ${MEQ_Q[1]}.`;
+    if (b.slope !== undefined) return "A Master EQ band has no slope: its cuts are 12 dB per octave.";
     const d = b.dynamic;
     if (d) {
+      if ((["ratio", "kneeDb", "attackMs", "releaseMs", "detect", "listenHz"] as const).some((k) => d[k] !== undefined)) return "A Master EQ band moves by its threshold and range only.";
       if (b.kind === "lowpass" || b.kind === "highpass") return "A cut has no gain to move, so it stays static.";
       if (!(d.thresholdDb >= MEQ_THRESHOLD[0] && d.thresholdDb <= MEQ_THRESHOLD[1])) return `A threshold goes from ${MEQ_THRESHOLD[0]} to ${MEQ_THRESHOLD[1]} dB.`;
       if (!(Math.abs(d.rangeDb) <= MEQ_RANGE_DB)) return `A range goes from −${MEQ_RANGE_DB} to +${MEQ_RANGE_DB} dB.`;
     }
+    const bad = checkBand(b);
+    if (bad) return bad;
+    if (b.freq > 0.45 * rate) return `At ${rate / 1000} kHz a band goes up to ${Math.floor(0.45 * rate / 100) / 10} kHz.`;
+    if (!["both", "mid", "side"].includes(b.acts)) return "A band acts on Both, Mid or Side.";
   }
   return null;
 }

@@ -58,8 +58,11 @@ describe("Channel EQ pairs, dynamic points and the Sweep", () => {
     const st = ok(commitSweep(p, s, "static"));
     expect(eq(st).bands[0]).toEqual(sweepPoint(s, "static"));
     expect(eq(st).bands[0]!.gainDb).toBe(-9);
+    // The Graph EQ artifact's dynamic cut: RMS, 4 ms attack, 120 ms release, 3:1, a 6 dB knee,
+    // at the threshold the window measured (−40 dB until it has one).
     const dy = ok(commitSweep(p, s, "dynamic"));
-    expect(eq(dy).bands[0]!.dynamic).toEqual({ dir: "louder", thresholdDb: -40, rangeDb: -9 });
+    expect(eq(dy).bands[0]!.dynamic).toEqual({ dir: "louder", thresholdDb: -40, rangeDb: -9, ratio: 3, kneeDb: 6, attackMs: 4, releaseMs: 120, detect: "rms" });
+    expect(eq(ok(commitSweep(p, s, "dynamic", -27.5))).bands[0]!.dynamic?.thresholdDb).toBe(-27.5);
     expect(eq(dy).bands[0]!.gainDb).toBe(0);
   });
 });

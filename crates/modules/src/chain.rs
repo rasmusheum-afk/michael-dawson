@@ -15,8 +15,9 @@ use dsp_core::loudness::{k_filters, lufs, KState};
 use crate::loom_comp::{Loom, Params as LoomParams};
 use crate::saturation::{Params as SatParams, Saturation};
 
-/// The EQ's eight points, plus one for the Sweep's imagined cut (design chat p. 110).
-pub const MAX_BANDS: usize = 9;
+/// The EQ's 24 points (the Graph EQ artifact sets none; owner's notes, 2026-12-10), plus one for
+/// the Sweep's imagined cut (design chat p. 110).
+pub const MAX_BANDS: usize = 25;
 pub const MAX_NODES: usize = 8;
 /// How long a gain change takes to arrive, so it never clicks (rescaled by rate).
 pub const RAMP_MS: f64 = 10.0;
@@ -62,13 +63,255 @@ pub struct Band {
     glide: f64,
     /// The gain the band runs at now (its resting gain plus the dynamic move).
     pub gain_now: f64,
+    /// A cut's slope after the Graph EQ artifact (12, 24 or 48 dB per octave, as that many
+    /// Butterworth sections over 12), or 0: one section at the band's own Q, as before.
+    pub slope: u32,
+    /// The band's frequency and Q as set.
+    pub freq: f64,
+    pub q: f64,
+    /// The sections after the first (`coeffs` is the first) and how many sections there are
+    /// (1 to 4). Private: the render path's loops rely on `sections` staying within `more`.
+    more: [Coeffs; 3],
+    sections: usize,
+    /// While a new slope comes in, the cascade it had (`old_n` sections) fades out over `fade`
+    /// more samples of `fade_len`, so a slope change never clicks (RAMP_MS).
+    old: [Coeffs; 4],
+    old_n: usize,
+    fade: usize,
+    fade_len: usize,
+    /// A slope asked for while another still fades in: it fades in once that fade ends, so two
+    /// quick changes never cut a fade short.
+    pending: Option<u32>,
+    /// Whether the band has run since its filters were last cleared: a band that has not has
+    /// nothing to fade from.
+    live: bool,
+    /// The Graph EQ artifact's dynamics, when `ratio` is above 0: the band's level (peak or RMS,
+    /// with its own attack and release, from its own frequency or another one) moves the gain by
+    /// a ratio over the threshold with a soft knee, as far as the Range, worked out every 32
+    /// samples at 48 kHz. Ratio 0 keeps the older switch (the whole Range on or off, gliding).
+    pub ratio: f64,
+    pub knee: f64,
+    pub listen_hz: f64,
+    pub rms: bool,
+    a_att: f64,
+    a_rel: f64,
+    /// The artifact's detector filter (its own field, so pushing the same settings again never
+    /// restarts it), its state for the second side, and its level (amplitude, and power for RMS).
+    adet: Coeffs,
+    det_st2: State,
+    amp: f64,
+    pw: f64,
+    /// The artifact's gain moves from `g_from` to the block's target `g_to` sample by sample over
+    /// the block (`g_i` samples in so far), so it never steps (rule 6).
+    g_from: f64,
+    g_to: f64,
+    g_i: usize,
+    /// After the band comes into the artifact's dynamics, or one of their settings changes, its
+    /// target glides from `g_set` (where the gain stood or was heading) to what the detector asks
+    /// over `enter` more samples of RAMP_MS.
+    g_set: f64,
+    enter: usize,
+    /// When the band stops moving, or moves another way, its gain glides from where it stood
+    /// (`s_from`) to where it goes now over `s_left` more samples of RAMP_MS. A new resting gain
+    /// on a still band, or on one moving by the older switch, is taken at once, as before.
+    s_from: f64,
+    s_left: usize,
+}
+
+/// What the artifact's gain follows: whether the band moves by the artifact's dynamics (`art`) or
+/// by the older switch (`older`), and the settings its target is worked out from.
+#[derive(Clone, Copy, PartialEq)]
+struct Law {
+    art: bool,
+    older: bool,
+    gain_db: f64,
+    threshold_db: f64,
+    range_db: f64,
+    ratio: f64,
+    knee: f64,
+    dynamic: Dynamic,
 }
 
 impl Band {
     fn flat(rate: f64) -> Band {
         let shape = Shape::new(Kind::Peaking, 1_000.0, 1.0, rate);
         let flat = Coeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
-        Band { on: false, coeffs: flat, comp: flat, shape, kind: Kind::Peaking, gain_db: 0.0, place: Place::Stereo, dynamic: Dynamic::Static, threshold_db: -30.0, range_db: 0.0, det: flat, det_st: State::default(), env: 0.0, glide: 0.0, gain_now: 0.0 }
+        Band {
+            on: false,
+            coeffs: flat,
+            comp: flat,
+            shape,
+            kind: Kind::Peaking,
+            gain_db: 0.0,
+            place: Place::Stereo,
+            dynamic: Dynamic::Static,
+            threshold_db: -30.0,
+            range_db: 0.0,
+            det: flat,
+            det_st: State::default(),
+            env: 0.0,
+            glide: 0.0,
+            gain_now: 0.0,
+            slope: 0,
+            freq: 1_000.0,
+            q: 1.0,
+            more: [flat; 3],
+            sections: 1,
+            old: [flat; 4],
+            old_n: 1,
+            fade: 0,
+            fade_len: 1,
+            pending: None,
+            live: false,
+            ratio: 0.0,
+            knee: 6.0,
+            listen_hz: 0.0,
+            rms: false,
+            a_att: 0.0,
+            a_rel: 0.0,
+            adet: flat,
+            det_st2: State::default(),
+            amp: 0.0,
+            pw: 0.0,
+            g_from: 0.0,
+            g_to: 0.0,
+            g_i: usize::MAX,
+            g_set: 0.0,
+            enter: 0,
+            s_from: 0.0,
+            s_left: 0,
+        }
+    }
+
+    /// The band's filters from its shape, its slope and the gain it runs at now: a cut with a
+    /// slope is that many Butterworth sections (section k of m at Q = 1 / (2 sin((2k + 1)π / 4m))),
+    /// anything else one section at its own Q, and the opposite gain for a pair's other half.
+    fn build(&mut self, rate: f64) {
+        self.sections = 1;
+        if matches!(self.kind, Kind::HighPass | Kind::LowPass) && self.slope > 0 {
+            let m = ((self.slope / 12) as usize).clamp(1, 4);
+            for k in 0..m {
+                let q = 1.0 / (2.0 * libm::sin(((2 * k + 1) as f64) * core::f64::consts::PI / (4.0 * m as f64)));
+                let c = Coeffs::new(Params { kind: self.kind, freq: self.freq, q, gain_db: 0.0 }, rate);
+                if k == 0 {
+                    self.coeffs = c;
+                    self.comp = c;
+                } else {
+                    self.more[k - 1] = c;
+                }
+            }
+            self.sections = m;
+        } else {
+            self.coeffs = self.shape.coeffs(self.gain_now);
+            self.comp = self.shape.coeffs(-self.gain_now);
+        }
+    }
+
+    /// Hold the artifact's gain where it stands: the next block moves it on from here.
+    fn hold(&mut self) {
+        self.g_from = self.gain_now;
+        self.g_to = self.gain_now;
+        self.g_i = usize::MAX;
+    }
+
+    fn law(&self) -> Law {
+        let m = self.moves();
+        Law {
+            art: m && self.ratio > 0.0,
+            older: m && self.ratio <= 0.0,
+            gain_db: self.gain_db,
+            threshold_db: self.threshold_db,
+            range_db: self.range_db,
+            ratio: self.ratio,
+            knee: self.knee,
+            dynamic: self.dynamic,
+        }
+    }
+
+    /// After a setter, from how the band moved before (`before`): the gain and the detectors go
+    /// on from where they stand. Into the artifact's dynamics, the detector starts from the older
+    /// one's level (none from rest) and the gain from where it stands; out of them, the older
+    /// switch takes over from there; at rest, everything that moves it is cleared. Once the EQ
+    /// has been heard (`ran`), a new target of the artifact's dynamics glides in over `ramp`
+    /// samples (RAMP_MS), and so does the gain of a band that stops moving or moves another way.
+    /// Before that the band stands at its resting gain, as in a new chain. The same settings
+    /// again change nothing.
+    fn settle(&mut self, before: Law, ramp: usize, ran: bool, rate: f64) {
+        let now = self.law();
+        let stood = self.gain_now;
+        if now.art {
+            if !before.art {
+                self.det_st = State::default();
+                self.det_st2 = State::default();
+                self.amp = libm::sqrt(self.env);
+                self.pw = self.env;
+                self.hold();
+                self.g_set = self.gain_now;
+                self.enter = if ran { ramp } else { 0 };
+            } else if now != before {
+                self.g_set = self.g_to;
+                self.enter = if ran { ramp } else { 0 };
+            }
+            if !ran {
+                self.gain_now = self.gain_db;
+                self.hold();
+            }
+            // The artifact's own ramp carries the gain on from here.
+            self.s_left = 0;
+        } else {
+            if before.art {
+                if ran && now.older && libm::fabs(self.range_db) > 1e-9 {
+                    self.glide = ((self.gain_now - self.gain_db) / self.range_db).clamp(0.0, 1.0);
+                    self.env = self.amp * self.amp;
+                }
+                self.det_st = State::default();
+                self.enter = 0;
+            }
+            if !now.older {
+                self.glide = 0.0;
+                self.env = 0.0;
+                self.det_st = State::default();
+            }
+            self.amp = 0.0;
+            self.pw = 0.0;
+            self.det_st2 = State::default();
+            let to = self.gain_db + if now.older { self.range_db * self.glide } else { 0.0 };
+            let path = before.art != now.art || before.older != now.older;
+            if ran && path && self.has_gain() && libm::fabs(stood - to) > 1e-9 {
+                self.s_from = stood;
+                self.s_left = ramp;
+                self.gain_now = stood;
+            } else if self.s_left == 0 || !self.has_gain() || !ran {
+                self.s_left = 0;
+                self.gain_now = to;
+            }
+            // Otherwise a glide under way goes on, to the new resting gain.
+        }
+        self.build(rate);
+    }
+
+    /// How far the Graph EQ artifact's dynamics move the band at `level` dB, 0 to 1 of its Range:
+    /// the excess over the threshold (under it, for a band that reacts when quiet) through a soft
+    /// knee, times 1 − 1/ratio, over the Range.
+    fn activity(&self, level: f64) -> f64 {
+        let kn = if self.knee > 0.01 { self.knee } else { 0.01 };
+        let over = if self.dynamic == Dynamic::Quieter { self.threshold_db - level } else { level - self.threshold_db };
+        let y = if over <= -kn / 2.0 {
+            0.0
+        } else if over >= kn / 2.0 {
+            over
+        } else {
+            (over + kn / 2.0) * (over + kn / 2.0) / (2.0 * kn)
+        };
+        let ratio = if self.ratio > 1.0 { self.ratio } else { 1.0 };
+        let range = libm::fabs(self.range_db);
+        let a = y * (1.0 - 1.0 / ratio) / (if range > 0.1 { range } else { 0.1 });
+        a.clamp(0.0, 1.0)
+    }
+
+    /// The gain the artifact's dynamics give now, from the detector's envelope.
+    fn artifact_gain(&self) -> f64 {
+        self.gain_db + self.range_db * self.activity(20.0 * libm::log10(self.amp + 1e-9))
     }
 
     fn has_gain(&self) -> bool {
@@ -84,6 +327,19 @@ pub struct Eq {
     pub bands: [Band; MAX_BANDS],
     pub n: usize,
     states: [[State; MAX_BANDS]; 2],
+    /// A cut's sections after the first, per side.
+    more_states: [[[State; 3]; MAX_BANDS]; 2],
+    /// The cascade a band is fading out of after a slope change, per side.
+    old_states: [[[State; 4]; MAX_BANDS]; 2],
+    /// RAMP_MS in samples: how long a slope change crossfades, and a new dynamic target glides.
+    fade_len: usize,
+    rate: f64,
+    /// Whether the EQ has played since it was made or reset: before that a new setting has
+    /// nothing to glide from.
+    ran: bool,
+    /// The artifact's RMS detector (20 ms) and its gain block (32 samples at 48 kHz).
+    a_pow: f64,
+    blk: usize,
     /// Detector timing (10 ms attack and 120 ms release, the Graph EQ demo's; a 20 ms glide) and how often
     /// a moving band's coefficients are worked out again (about 0.33 ms), at the chain's rate.
     att: f64,
@@ -147,7 +403,8 @@ pub enum Slot {
     /// `gain` is the target; `now` moves to it in a straight line over `left` samples, so a
     /// change never clicks. At rest on unity nothing is touched (bit-exact).
     Utility { gain: f64, now: f64, step: f64, left: usize, bypass: bool },
-    Eq { eq: Eq, bypass: bool },
+    /// Boxed: an EQ holds 25 bands, and every slot is as large as its largest kind.
+    Eq { eq: alloc::boxed::Box<Eq>, bypass: bool },
     Comp { comp: Comp, bypass: bool },
     /// Saturation (draft pp. 50–52). It keeps running when bypassed and passes its input on late
     /// by its latency, so bypass neither moves the timing nor clicks back in.
@@ -726,6 +983,13 @@ impl Eq {
             bands: [Band::flat(rate); MAX_BANDS],
             n: 0,
             states: [[State::default(); MAX_BANDS]; 2],
+            more_states: [[[State::default(); 3]; MAX_BANDS]; 2],
+            old_states: [[[State::default(); 4]; MAX_BANDS]; 2],
+            fade_len: (libm::round(RAMP_MS * 1e-3 * rate) as usize).max(1),
+            rate,
+            ran: false,
+            a_pow: 1.0 - libm::exp(-1.0 / (0.020 * rate)),
+            blk: (libm::round(0.000_666_666_666_666_7 * rate) as usize).max(1),
             att: 1.0 - libm::exp(-1.0 / (0.010 * rate)),
             rel: 1.0 - libm::exp(-1.0 / (0.120 * rate)),
             glide: 1.0 - libm::exp(-1.0 / (0.020 * rate)),
@@ -734,13 +998,74 @@ impl Eq {
         }
     }
 
+    /// Band `b`'s filters and detectors back to silence, with no fade under way (a slope that was
+    /// waiting for one is the band's slope from here) and no glide.
+    fn clear_band(&mut self, b: usize) {
+        for side in 0..2 {
+            self.states[side][b] = State::default();
+            self.more_states[side][b] = [State::default(); 3];
+            self.old_states[side][b] = [State::default(); 4];
+        }
+        let x = &mut self.bands[b];
+        x.det_st = State::default();
+        x.det_st2 = State::default();
+        x.env = 0.0;
+        x.glide = 0.0;
+        x.amp = 0.0;
+        x.pw = 0.0;
+        x.fade = 0;
+        if let Some(p) = x.pending.take() {
+            x.slope = p;
+        }
+        x.enter = 0;
+        x.s_left = 0;
+        x.live = false;
+    }
+
+    /// Band `b` taken up by a new band (the Sweep's, or a point added after one was removed):
+    /// from silence and at rest, since what its slot held belonged to another band. Its settings
+    /// follow.
+    fn renew_band(&mut self, b: usize) {
+        self.clear_band(b);
+        let rate = self.rate;
+        let x = &mut self.bands[b];
+        x.dynamic = Dynamic::Static;
+        x.ratio = 0.0;
+        x.gain_now = x.gain_db;
+        x.hold();
+        x.build(rate);
+    }
+
+    /// Fade band `b` into `slope` over RAMP_MS from the cascade it has now: the sections both
+    /// have play on from their states, the ones it did not have start from silence.
+    fn start_fade(&mut self, b: usize, slope: u32) {
+        let x = &mut self.bands[b];
+        x.old = [x.coeffs, x.more[0], x.more[1], x.more[2]];
+        x.old_n = x.sections.clamp(1, 4);
+        x.fade_len = self.fade_len;
+        x.fade = self.fade_len;
+        x.pending = None;
+        for side in 0..2 {
+            let m = self.more_states[side][b];
+            self.old_states[side][b] = [self.states[side][b], m[0], m[1], m[2]];
+            for k in x.old_n - 1..3 {
+                self.more_states[side][b][k] = State::default();
+            }
+        }
+        x.slope = slope;
+        x.build(self.rate);
+    }
+
     /// The dynamic move of band `b` now, in dB (0 for a static band).
     pub fn moved(&self, b: usize) -> f64 {
         self.bands.get(b).map_or(0.0, |x| if x.moves() { x.gain_now - x.gain_db } else { 0.0 })
     }
 
     fn process(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
-        let plain = self.bands[..self.n].iter().all(|b| !b.on || (b.place == Place::Stereo && !b.moves()));
+        if !l.is_empty() {
+            self.ran = true;
+        }
+        let plain = self.bands[..self.n].iter().all(|b| !b.on || (b.place == Place::Stereo && !b.moves() && b.fade == 0 && b.s_left == 0));
         if !plain {
             self.process_pairs(l, r);
             return;
@@ -751,6 +1076,10 @@ impl Eq {
             }
             let c = self.bands[b].coeffs;
             self.states[0][b].process(&c, l);
+            for k in 0..self.bands[b].sections.saturating_sub(1).min(3) {
+                let c = self.bands[b].more[k];
+                self.more_states[0][b][k].process(&c, l);
+            }
         }
         if let Some(r) = r {
             for b in 0..self.n {
@@ -759,8 +1088,93 @@ impl Eq {
                 }
                 let c = self.bands[b].coeffs;
                 self.states[1][b].process(&c, r);
+                for k in 0..self.bands[b].sections.saturating_sub(1).min(3) {
+                    let c = self.bands[b].more[k];
+                    self.more_states[1][b][k].process(&c, r);
+                }
             }
         }
+        if !l.is_empty() {
+            for b in self.bands[..self.n].iter_mut() {
+                b.live |= b.on;
+            }
+        }
+    }
+}
+
+/// One sample through a band's first section and the rest of its cut's sections; while a new
+/// slope comes in, faded from the cascade it had.
+#[inline]
+fn cascade(first: &mut State, rest: &mut [State; 3], old: &mut [State; 4], band: &Band, x: f64) -> f64 {
+    let mut y = first.step(&band.coeffs, x);
+    for k in 0..band.sections.saturating_sub(1).min(3) {
+        y = rest[k].step(&band.more[k], y);
+    }
+    if band.fade == 0 {
+        return y;
+    }
+    let mut z = x;
+    for k in 0..band.old_n.min(4) {
+        z = old[k].step(&band.old[k], z);
+    }
+    let t = 1.0 - band.fade as f64 / band.fade_len as f64;
+    z + (y - z) * t
+}
+
+/// The Graph EQ artifact's detector input for a band, as power: Stereo reads both sides (the
+/// mean of their powers), Mid and Side their image ((L ± R) / √2), Left and Right their side. A
+/// mono signal is read as dual mono (its Side is silent).
+#[inline]
+fn detector_power(band: &mut Band, stereo: bool, a: f64, b: f64) -> f64 {
+    let sq = core::f64::consts::FRAC_1_SQRT_2;
+    let det = band.adet;
+    if !stereo {
+        return match band.place {
+            Place::Side => 0.0,
+            Place::Mid => {
+                let y = band.det_st.step(&det, 2.0 * a * sq);
+                y * y
+            }
+            _ => {
+                let y = band.det_st.step(&det, a);
+                y * y
+            }
+        };
+    }
+    match band.place {
+        Place::Stereo => {
+            let y0 = band.det_st.step(&det, a);
+            let y1 = band.det_st2.step(&det, b);
+            (y0 * y0 + y1 * y1) * 0.5
+        }
+        Place::Mid | Place::Side => {
+            let x = if band.place == Place::Mid { (a + b) * sq } else { (a - b) * sq };
+            let y = band.det_st.step(&det, x);
+            y * y
+        }
+        Place::Left | Place::Right => {
+            let y = band.det_st.step(&det, if band.place == Place::Left { a } else { b });
+            y * y
+        }
+    }
+}
+
+/// The detector's envelope after one sample: peak (the amplitude) or RMS (power over 20 ms),
+/// with the band's attack and release.
+#[inline]
+fn detector_step(band: &mut Band, pw: f64, a_pow: f64) {
+    let v = if band.rms {
+        band.pw += (pw - band.pw) * a_pow;
+        if band.pw < 1e-30 {
+            band.pw = 0.0;
+        }
+        libm::sqrt(band.pw)
+    } else {
+        libm::sqrt(pw)
+    };
+    band.amp += (v - band.amp) * (if v > band.amp { band.a_att } else { band.a_rel });
+    if band.amp < 1e-15 {
+        band.amp = 0.0; // never left to fall into denormals in silence
     }
 }
 
@@ -771,18 +1185,50 @@ impl Eq {
     /// its pair, and Left, Right and Side cuts leave it alone.
     fn process_pairs(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
         let stereo = r.is_some();
+        let ramp = self.fade_len;
         for i in 0..l.len() {
             let mut a = l[i] as f64;
             let mut b = r.as_deref().map_or(a, |rr| rr[i] as f64);
             let (in_a, in_b) = (a, b);
             let update = self.tick % self.step == 0;
+            let block = self.tick % self.blk == 0;
+            let blk = self.blk;
             self.tick = self.tick.wrapping_add(1);
             for k in 0..self.n {
                 let band = &mut self.bands[k];
                 if !band.on {
                     continue;
                 }
-                if band.moves() {
+                if band.moves() && band.ratio > 0.0 {
+                    // The Graph EQ artifact's dynamics: the gain follows the level through the
+                    // ratio and knee, worked out once per block; after a new setting the target
+                    // glides in from where it was over RAMP_MS.
+                    let pw = detector_power(band, stereo, in_a, in_b);
+                    detector_step(band, pw, self.a_pow);
+                    if block {
+                        let law = band.artifact_gain();
+                        band.g_from = band.gain_now;
+                        band.g_to = if band.enter > 0 { band.g_set + (law - band.g_set) * (1.0 - band.enter as f64 / ramp as f64) } else { law };
+                        band.g_i = 0;
+                    }
+                    if band.enter > 0 {
+                        band.enter -= 1;
+                    }
+                    // Over the block the gain moves to its target a sample at a time, never in
+                    // one step (the artifact steps once per block). A Stereo band has no other
+                    // half, so its opposite filter waits for the next setting.
+                    if band.g_i < blk {
+                        band.g_i += 1;
+                        let g = band.g_from + (band.g_to - band.g_from) * (band.g_i as f64 / blk as f64);
+                        if libm::fabs(g - band.gain_now) > 1e-6 {
+                            band.gain_now = g;
+                            band.coeffs = band.shape.coeffs(g);
+                            if band.place != Place::Stereo {
+                                band.comp = band.shape.coeffs(-g);
+                            }
+                        }
+                    }
+                } else if band.moves() {
                     let src = match band.place {
                         // Mono is all Mid: a Side point's own image is silent there, as it is
                         // for the same sound as dual-mono stereo.
@@ -807,7 +1253,7 @@ impl Eq {
                     } else if band.glide > 1.0 - 1e-9 {
                         band.glide = 1.0;
                     }
-                    if update {
+                    if update && band.s_left == 0 {
                         let g = band.gain_db + band.range_db * band.glide;
                         if libm::fabs(g - band.gain_now) > 1e-3 {
                             band.gain_now = g;
@@ -816,37 +1262,67 @@ impl Eq {
                         }
                     }
                 }
+                if band.s_left > 0 {
+                    // Stopped moving, or moving another way: from where it stood to where it goes
+                    // now, a sample at a time, landing exactly on it.
+                    band.s_left -= 1;
+                    let to = band.gain_db + if band.moves() { band.range_db * band.glide } else { 0.0 };
+                    let g = if band.s_left == 0 { to } else { to + (band.s_from - to) * (band.s_left as f64 / ramp as f64) };
+                    if band.s_left == 0 || libm::fabs(g - band.gain_now) > 1e-6 {
+                        band.gain_now = g;
+                        band.coeffs = band.shape.coeffs(g);
+                        if band.place != Place::Stereo {
+                            band.comp = band.shape.coeffs(-g);
+                        }
+                    }
+                }
+                let band = &self.bands[k];
                 let pair = band.has_gain();
                 let [s0, s1] = &mut self.states;
                 let (st0, st1) = (&mut s0[k], &mut s1[k]);
+                let [m0, m1] = &mut self.more_states;
+                let (mo0, mo1) = (&mut m0[k], &mut m1[k]);
+                let [o0, o1] = &mut self.old_states;
+                let (ol0, ol1) = (&mut o0[k], &mut o1[k]);
                 if !stereo {
                     match band.place {
-                        Place::Stereo | Place::Mid => a = st0.step(&band.coeffs, a),
+                        Place::Stereo | Place::Mid => a = cascade(st0, mo0, ol0, band, a),
                         Place::Side if pair => a = st0.step(&band.comp, a),
                         _ => {}
                     }
-                    continue;
-                }
-                match band.place {
-                    Place::Stereo => {
-                        a = st0.step(&band.coeffs, a);
-                        b = st1.step(&band.coeffs, b);
-                    }
-                    Place::Mid | Place::Side => {
-                        let (mut m, mut s) = ((a + b) * 0.5, (a - b) * 0.5);
-                        let (lead, other) = if band.place == Place::Mid { (&mut m, &mut s) } else { (&mut s, &mut m) };
-                        *lead = st0.step(&band.coeffs, *lead);
-                        if pair {
-                            *other = st1.step(&band.comp, *other);
+                } else {
+                    match band.place {
+                        Place::Stereo => {
+                            a = cascade(st0, mo0, ol0, band, a);
+                            b = cascade(st1, mo1, ol1, band, b);
                         }
-                        a = m + s;
-                        b = m - s;
+                        Place::Mid | Place::Side => {
+                            let (mut m, mut s) = ((a + b) * 0.5, (a - b) * 0.5);
+                            let (lead, other) = if band.place == Place::Mid { (&mut m, &mut s) } else { (&mut s, &mut m) };
+                            *lead = cascade(st0, mo0, ol0, band, *lead);
+                            if pair {
+                                *other = st1.step(&band.comp, *other);
+                            }
+                            a = m + s;
+                            b = m - s;
+                        }
+                        Place::Left | Place::Right => {
+                            let (lead, other) = if band.place == Place::Left { (&mut a, &mut b) } else { (&mut b, &mut a) };
+                            *lead = cascade(st0, mo0, ol0, band, *lead);
+                            if pair {
+                                *other = st1.step(&band.comp, *other);
+                            }
+                        }
                     }
-                    Place::Left | Place::Right => {
-                        let (lead, other) = if band.place == Place::Left { (&mut a, &mut b) } else { (&mut b, &mut a) };
-                        *lead = st0.step(&band.coeffs, *lead);
-                        if pair {
-                            *other = st1.step(&band.comp, *other);
+                }
+                let band = &mut self.bands[k];
+                band.live = true;
+                if band.fade > 0 {
+                    band.fade -= 1;
+                    // A slope asked for during the fade comes in now.
+                    if band.fade == 0 {
+                        if let Some(s) = band.pending {
+                            self.start_fade(k, s);
                         }
                     }
                 }
@@ -863,6 +1339,99 @@ impl Default for Eq {
     fn default() -> Self {
         Eq::new()
     }
+}
+
+/// The level the Graph EQ artifact's detector reads for one band over a whole signal, once per
+/// block (32 samples at 48 kHz), in dB, into `out`; returns how many blocks were written. The
+/// artifact's automatic threshold is its 75th percentile, and the band's meter spans it. The
+/// detector is the one the chain runs (`set_eq_band_extra`). Analysis, never the render path:
+/// it makes a chain of its own.
+#[allow(clippy::too_many_arguments)]
+pub fn eq_band_levels(l: &[f32], r: Option<&[f32]>, rate: f64, place: Place, kind: Kind, freq: f64, q: f64, listen_hz: f64, attack_ms: f64, release_ms: f64, rms: bool, out: &mut [f32]) -> usize {
+    let mut c = Chain::new(rate);
+    c.set_eq(0, false);
+    c.set_eq_band(0, 0, 1, kind, freq, q, 0.0, true);
+    c.set_eq_band_more(0, 0, place, Dynamic::Louder, -40.0, -1.0);
+    c.set_eq_band_extra(0, 0, 0, 2.0, 6.0, attack_ms, release_ms, rms, listen_hz);
+    let Some(Slot::Eq { eq, .. }) = c.slots.get_mut(0) else { return 0 };
+    let (a_pow, blk) = (eq.a_pow, eq.blk);
+    let band = &mut eq.bands[0];
+    let stereo = r.is_some();
+    let n = match r {
+        Some(r) if r.len() < l.len() => r.len(),
+        _ => l.len(),
+    };
+    let mut k = 0;
+    for i in 0..n {
+        let a = l[i] as f64;
+        let b = r.map_or(a, |r| r[i] as f64);
+        let pw = detector_power(band, stereo, a, b);
+        detector_step(band, pw, a_pow);
+        if (i + 1) % blk == 0 {
+            if k >= out.len() {
+                break;
+            }
+            out[k] = (20.0 * libm::log10(band.amp + 1e-9)) as f32;
+            k += 1;
+        }
+    }
+    k
+}
+
+/// The Graph EQ artifact's stereo readouts, per window of 500 ms every 250 ms (at the signal's
+/// rate): the correlation of Left and Right, the same below 150 Hz (both sides through two
+/// 150 Hz low-passes at Q 0.71), and the Side's share of the power, Side / (Mid + Side), with
+/// Mid = L + R and Side = L − R. A window that is all silence reads 0. Writes up to the shortest
+/// output's length and returns how many windows it wrote. Analysis for the EQ's window, never
+/// the render path; nothing is allocated.
+pub fn corr_series(l: &[f32], r: &[f32], rate: f64, rho: &mut [f32], low: &mut [f32], side: &mut [f32]) -> usize {
+    let n = l.len().min(r.len());
+    let hop = (libm::round(rate * 0.25) as usize).max(1);
+    let win = 2 * hop;
+    let count = if n >= win { (n - win) / hop + 1 } else { 1 };
+    let cap = count.min(rho.len()).min(low.len()).min(side.len());
+    let c = Coeffs::new(Params { kind: Kind::LowPass, freq: 150.0, q: 0.71, gain_db: 0.0 }, rate);
+    let (mut l1, mut l2, mut r1, mut r2) = (State::default(), State::default(), State::default(), State::default());
+    // The sums of one hop: ll, rr, lr, and the same below 150 Hz, then Mid and Side power.
+    let mut prev = [0f64; 8];
+    let mut cur = [0f64; 8];
+    let mut written = 0;
+    let write = |w: usize, a: &[f64; 8], b: &[f64; 8], rho: &mut [f32], low: &mut [f32], side: &mut [f32]| {
+        let s = |k: usize| a[k] + b[k];
+        rho[w] = (s(2) / libm::sqrt(s(0) * s(1) + 1e-20)) as f32;
+        low[w] = (s(5) / libm::sqrt(s(3) * s(4) + 1e-20)) as f32;
+        side[w] = (s(7) / (s(6) + s(7) + 1e-20)) as f32;
+    };
+    for i in 0..n {
+        let (x, y) = (l[i] as f64, r[i] as f64);
+        let p = l2.step(&c, l1.step(&c, x));
+        let q = r2.step(&c, r1.step(&c, y));
+        let (m, d) = (x + y, x - y);
+        cur[0] += x * x;
+        cur[1] += y * y;
+        cur[2] += x * y;
+        cur[3] += p * p;
+        cur[4] += q * q;
+        cur[5] += p * q;
+        cur[6] += m * m;
+        cur[7] += d * d;
+        if (i + 1) % hop == 0 {
+            // Hop k ended: window k − 1 is hops k − 1 and k.
+            let k = (i + 1) / hop - 1;
+            if k >= 1 && k - 1 < cap {
+                write(k - 1, &prev, &cur, rho, low, side);
+                written = k;
+            }
+            prev = cur;
+            cur = [0.0; 8];
+        }
+    }
+    // A signal shorter than a window is read as one window.
+    if written == 0 && cap > 0 {
+        write(0, &prev, &cur, rho, low, side);
+        written = 1;
+    }
+    written.min(cap)
 }
 
 impl Chain {
@@ -984,7 +1553,7 @@ impl Chain {
             *b = bypass;
             return;
         }
-        self.place(i, Slot::Eq { eq: Eq::at_rate(self.rate), bypass });
+        self.place(i, Slot::Eq { eq: alloc::boxed::Box::new(Eq::at_rate(self.rate)), bypass });
     }
 
     /// Set band `b` of the EQ in slot `i`; bands from `n` on are switched off. The band stays
@@ -992,24 +1561,22 @@ impl Chain {
     pub fn set_eq_band(&mut self, i: usize, b: usize, n: usize, kind: Kind, freq: f64, q: f64, gain_db: f64, on: bool) {
         let rate = self.rate;
         if let Some(Slot::Eq { eq, .. }) = self.slots.get_mut(i) {
+            let n = n.min(MAX_BANDS);
             if b < MAX_BANDS {
-                // A band coming back (the Sweep's, or a point after a removal) starts from silence.
-                if b >= eq.n {
-                    eq.states[0][b] = State::default();
-                    eq.states[1][b] = State::default();
-                    let x = &mut eq.bands[b];
-                    x.det_st = State::default();
-                    x.env = 0.0;
-                    x.glide = 0.0;
+                // Bands coming in (the Sweep's, or a point added after one was removed; the first
+                // band's call sees the count grow) start from silence and at rest.
+                for k in eq.n..n.max(b + 1) {
+                    eq.renew_band(k);
                 }
+                let (ramp, ran) = (eq.fade_len, eq.ran);
                 let x = &mut eq.bands[b];
+                let before = x.law();
                 x.on = on;
                 x.kind = kind;
                 x.gain_db = gain_db;
                 x.shape = Shape::new(kind, freq, q, rate);
-                x.coeffs = Coeffs::new(Params { kind, freq, q, gain_db }, rate);
-                x.comp = Coeffs::new(Params { kind, freq, q, gain_db: -gain_db }, rate);
-                x.gain_now = gain_db;
+                x.freq = freq;
+                x.q = q;
                 let det_kind = match kind {
                     Kind::LowShelf => Kind::LowPass,
                     Kind::HighShelf => Kind::HighPass,
@@ -1017,40 +1584,125 @@ impl Chain {
                 };
                 let det_q = if det_kind == Kind::BandPass { q } else { core::f64::consts::FRAC_1_SQRT_2 };
                 x.det = Shape::new(det_kind, freq, det_q, rate).coeffs(0.0);
-                // A moving band starts its move again from where its glide stands.
-                if x.moves() {
-                    x.gain_now = gain_db + x.range_db * x.glide;
-                    x.coeffs = x.shape.coeffs(x.gain_now);
-                    x.comp = x.shape.coeffs(-x.gain_now);
-                }
+                // A band moving by the older switch starts its move again from where its glide
+                // stands; one moving by the artifact's dynamics keeps the gain it has (a new
+                // resting gain glides in), so an edit never jumps it; a still band rests.
+                x.settle(before, ramp, ran, rate);
             }
-            eq.n = n.min(MAX_BANDS);
+            eq.n = n;
         }
     }
 
     /// Where band `b` of the EQ in slot `i` acts, and whether it moves. A new place starts the
     /// band's filters from silence (their state belonged to another image).
     pub fn set_eq_band_more(&mut self, i: usize, b: usize, place: Place, dynamic: Dynamic, threshold_db: f64, range_db: f64) {
+        let rate = self.rate;
         if let Some(Slot::Eq { eq, .. }) = self.slots.get_mut(i) {
             if b < MAX_BANDS {
-                let x = &mut eq.bands[b];
-                if x.place != place {
-                    eq.states[0][b] = State::default();
-                    eq.states[1][b] = State::default();
+                if eq.bands[b].place != place {
+                    // Every section, and any fade, belonged to another image (a slope waiting
+                    // for the fade is the band's from here), and so did the detector's second side.
+                    for side in 0..2 {
+                        eq.states[side][b] = State::default();
+                        eq.more_states[side][b] = [State::default(); 3];
+                        eq.old_states[side][b] = [State::default(); 4];
+                    }
+                    let x = &mut eq.bands[b];
+                    x.fade = 0;
+                    if let Some(p) = x.pending.take() {
+                        x.slope = p;
+                    }
+                    x.det_st2 = State::default();
+                    x.live = false;
                 }
+                let (ramp, ran) = (eq.fade_len, eq.ran);
+                let x = &mut eq.bands[b];
+                let before = x.law();
                 x.place = place;
                 x.dynamic = dynamic;
                 x.threshold_db = threshold_db;
                 x.range_db = range_db;
-                if !x.moves() {
-                    x.glide = 0.0;
-                    x.env = 0.0;
-                    x.det_st = State::default();
-                }
-                x.gain_now = x.gain_db + if x.moves() { x.range_db * x.glide } else { 0.0 };
-                x.coeffs = x.shape.coeffs(x.gain_now);
-                x.comp = x.shape.coeffs(-x.gain_now);
+                x.settle(before, ramp, ran, rate);
             }
+        }
+    }
+
+    /// What band `b` of the EQ in slot `i` takes after the Graph EQ artifact (owner's notes,
+    /// 2026-12-10), set after `set_eq_band` and `set_eq_band_more`: a cut's slope (12, 24 or 48
+    /// dB per octave; 0 keeps one section at the band's own Q), and, with `ratio` above 0, the
+    /// artifact's dynamics (ratio, knee in dB, the detector's attack and release in ms, RMS or
+    /// peak, and the frequency it listens to, 0 for the band's own). A new slope fades in over
+    /// RAMP_MS from the cascade the band had. Moving into the artifact's dynamics keeps the gain
+    /// where it stands and its detector starts from the older one's level; moving out, the older
+    /// glide takes over from where the gain stands. The same settings again change nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_eq_band_extra(&mut self, i: usize, b: usize, slope: u32, ratio: f64, knee: f64, attack_ms: f64, release_ms: f64, rms: bool, listen_hz: f64) {
+        let rate = self.rate;
+        if let Some(Slot::Eq { eq, bypass }) = self.slots.get_mut(i) {
+            if b >= MAX_BANDS {
+                return;
+            }
+            let cut = matches!(eq.bands[b].kind, Kind::HighPass | Kind::LowPass);
+            let slope = if cut && matches!(slope, 12 | 24 | 48) { slope } else { 0 };
+            let x = &eq.bands[b];
+            // The slope the band is on its way to: the one waiting for a fade, or its own.
+            if slope != x.pending.unwrap_or(x.slope) {
+                if !(x.live && x.on && !*bypass) {
+                    // Nothing of the band is heard: the new slope is in at once, its extra
+                    // sections from silence, and any fade is over.
+                    for side in 0..2 {
+                        eq.more_states[side][b] = [State::default(); 3];
+                        eq.old_states[side][b] = [State::default(); 4];
+                    }
+                    let x = &mut eq.bands[b];
+                    x.fade = 0;
+                    x.pending = None;
+                    x.slope = slope;
+                    x.build(rate);
+                } else if x.fade == 0 {
+                    eq.start_fade(b, slope);
+                } else if slope == x.slope {
+                    // Back to the slope fading in: nothing waits any more.
+                    eq.bands[b].pending = None;
+                } else {
+                    eq.bands[b].pending = Some(slope);
+                }
+            }
+            let (ramp, ran) = (eq.fade_len, eq.ran);
+            let x = &mut eq.bands[b];
+            let before = x.law();
+            let artifact = ratio > 0.0 && ratio.is_finite();
+            x.ratio = if artifact { ratio.clamp(1.0, 100.0) } else { 0.0 };
+            if artifact {
+                x.knee = if knee.is_finite() { knee.clamp(0.0, 24.0) } else { 6.0 };
+                let att = if attack_ms.is_finite() && attack_ms > 0.1 { attack_ms } else { 0.1 };
+                let rel = if release_ms.is_finite() && release_ms > 1.0 { release_ms } else { 1.0 };
+                x.a_att = 1.0 - libm::exp(-1.0 / (att * 1e-3 * rate));
+                x.a_rel = 1.0 - libm::exp(-1.0 / (rel * 1e-3 * rate));
+                x.rms = rms;
+                // The detector after the artifact: a band-pass at the band's frequency (or the one
+                // it listens to) with the bell's Q held to 0.5..10, under a low shelf a low-pass
+                // and over a high shelf a high-pass at Q 0.71. Its state plays on through a new
+                // frequency, Q or kind, as the band's own filters do.
+                let listen = listen_hz.is_finite() && listen_hz > 0.0;
+                let fd = if listen { listen_hz.max(10.0).min(rate * 0.45) } else { x.freq };
+                let (dk, dq) = match x.kind {
+                    Kind::LowShelf => (Kind::LowPass, 0.71),
+                    Kind::HighShelf => (Kind::HighPass, 0.71),
+                    _ => (Kind::BandPass, x.q.max(0.5).min(10.0)),
+                };
+                x.adet = Shape::new(dk, fd, dq, rate).coeffs(0.0);
+                x.listen_hz = if listen { listen_hz } else { 0.0 };
+            }
+            x.settle(before, ramp, ran, rate);
+        }
+    }
+
+    /// The level band `b` of the EQ in slot `i` reads now, in dB (the artifact's detector).
+    pub fn eq_level(&self, i: usize, b: usize) -> f64 {
+        match self.slots.get(i) {
+            Some(Slot::Eq { eq, .. }) => eq.bands.get(b).map_or(-200.0, |x| if x.ratio > 0.0 { 20.0 * libm::log10(x.amp + 1e-9) } else { if x.env > 1e-20 { 10.0 * libm::log10(x.env) } else { -200.0 } }),
+            _ => -200.0,
         }
     }
 
@@ -1178,6 +1830,7 @@ impl Chain {
     }
 
     fn clear_slot(&mut self, i: usize) {
+        let rate = self.rate;
         if let Some(s) = self.slots.get_mut(i) {
             match s {
                 Slot::Utility { gain, now, left, .. } => {
@@ -1185,15 +1838,14 @@ impl Chain {
                     *left = 0;
                 }
                 Slot::Eq { eq, .. } => {
-                    eq.states = [[State::default(); MAX_BANDS]; 2];
                     eq.tick = 0;
-                    for b in eq.bands.iter_mut() {
-                        b.det_st = State::default();
-                        b.env = 0.0;
-                        b.glide = 0.0;
-                        b.gain_now = b.gain_db;
-                        b.coeffs = b.shape.coeffs(b.gain_db);
-                        b.comp = b.shape.coeffs(-b.gain_db);
+                    eq.ran = false;
+                    for b in 0..MAX_BANDS {
+                        eq.clear_band(b);
+                        let x = &mut eq.bands[b];
+                        x.gain_now = x.gain_db;
+                        x.hold();
+                        x.build(rate);
                     }
                 }
                 Slot::Comp { comp, .. } => {
@@ -2140,5 +2792,830 @@ mod tests {
         let c = Coeffs::new(Params { kind: Kind::Peaking, freq: 1_000.0, q: 1.0, gain_db: 4.0 }, RATE);
         State::default().process(&c, &mut z);
         assert_eq!(y, z);
+    }
+
+    #[test]
+    fn a_cut_falls_by_its_slope_an_octave_past_its_frequency_at_both_rates() {
+        // A digital Butterworth low cut of order n (12 dB per octave is order 2) is the analog one
+        // through the bilinear transform, warped to meet it at its frequency: at f it is down
+        // 10·log10(1 + (tan(π·fc/rate) / tan(π·f/rate))^2n) dB. An octave below 1 kHz that is
+        // 12.3, 24.1 and 48.2 dB (48.25 at 44.1 kHz, where the warp is larger); at its own
+        // frequency 3.01 dB for every slope.
+        for rate in [44_100.0, 48_000.0] {
+            for slope in [12u32, 24, 48] {
+                for f in [500.0, 1_000.0] {
+                    let w = libm::tan(core::f64::consts::PI * 1_000.0 / rate) / libm::tan(core::f64::consts::PI * f / rate);
+                    let want = 10.0 * libm::log10(1.0 + libm::pow(w, (slope / 3) as f64));
+                    let mut c = Chain::new(rate);
+                    c.set_eq(0, false);
+                    c.set_eq_band(0, 0, 1, Kind::HighPass, 1_000.0, 0.3, 0.0, true);
+                    c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, 0.0);
+                    c.set_eq_band_extra(0, 0, slope, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+                    let n = rate as usize;
+                    let src = tone(rate, f, 0.5, n);
+                    let mut b = src.clone();
+                    c.process(&mut b, None);
+                    let got = db(rms(&b[n / 2..]), rms(&src[n / 2..]));
+                    assert!((got + want).abs() < 0.02, "{slope} dB/oct at {f} Hz, {rate} Hz: {got:.3} dB, want -{want:.3}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_band_without_the_artifacts_settings_plays_exactly_as_before() {
+        // The setter with slope 0 and ratio 0 leaves a band (a cut at its own Q, a dynamic point
+        // switching its Range) bit for bit as a chain that never heard of it.
+        let src = tone(RATE, 700.0, 0.4, 24_000);
+        let make = |extra: bool| {
+            let mut c = Chain::new(RATE);
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 2, Kind::HighPass, 120.0, 0.9, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band(0, 1, 2, Kind::Peaking, 700.0, 1.0, 3.0, true);
+            c.set_eq_band_more(0, 1, Place::Mid, Dynamic::Louder, -30.0, -6.0);
+            if extra {
+                c.set_eq_band_extra(0, 0, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+                c.set_eq_band_extra(0, 1, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            }
+            let (mut l, mut r) = (src.clone(), src.clone());
+            c.process(&mut l, Some(&mut r));
+            (l, r)
+        };
+        assert_eq!(make(true), make(false));
+    }
+
+    #[test]
+    fn an_edit_never_jumps_a_dynamic_points_move_back_to_rest() {
+        // Mid-move, setting the band again (any edit to the EQ) keeps the gain where the
+        // detector has it, as the artifact's offline render would.
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        let set = |c: &mut Chain| {
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+            c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        set(&mut c);
+        let mut b = tone(RATE, 1_000.0, 0.3, 24_000);
+        c.process(&mut b, None);
+        let before = c.eq_moved(0, 0);
+        assert!(before < -2.0, "moved {before}");
+        set(&mut c);
+        assert!((c.eq_moved(0, 0) - before).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_band_levels_follow_the_chains_own_detector() {
+        // A 0.3 sine at the band's centre, once settled. RMS reads its RMS, 20·log10(0.3/√2) =
+        // −13.47 dB. Peak follows the rectified wave with a 10 ms attack and a 120 ms release, so
+        // it settles where twelve times the climb above it balances the fall below it: at 0.886
+        // of the peak, −11.5 dB, between the RMS and the peak (−10.46 dB).
+        let src = tone(RATE, 1_000.0, 0.3, 9_600);
+        let read = |rms: bool| {
+            let mut out = [0f32; 400];
+            let n = eq_band_levels(&src, Some(&src), RATE, Place::Stereo, Kind::Peaking, 1_000.0, 1.0, 0.0, 10.0, 120.0, rms, &mut out);
+            assert_eq!(n, 300); // 32-sample blocks at 48 kHz
+            out[n - 1] as f64
+        };
+        let rms = read(true);
+        assert!((rms - 20.0 * libm::log10(0.3 * core::f64::consts::FRAC_1_SQRT_2)).abs() < 0.1, "RMS read {rms}");
+        let peak = read(false);
+        assert!((peak - 20.0 * libm::log10(0.3 * 0.886)).abs() < 0.1, "peak read {peak}");
+        assert!(rms < peak && peak < 20.0 * libm::log10(0.3));
+    }
+
+    #[test]
+    fn the_stereo_readouts_follow_the_artifacts_windows_at_both_rates() {
+        for rate in [44_100.0, 48_000.0] {
+            let n = (3.0 * rate) as usize;
+            let a = tone(rate, 80.0, 0.3, n);
+            let b = tone(rate, 1_000.0, 0.3, n);
+            let mix: V<f32> = a.iter().zip(&b).map(|(x, y)| x + y).collect();
+            let neg: V<f32> = mix.iter().map(|x| -x).collect();
+            let (mut rho, mut low, mut side) = ([0f32; 32], [0f32; 32], [0f32; 32]);
+            // 500 ms windows every 250 ms: 11 in 3 s at either rate.
+            assert_eq!(corr_series(&mix, &mix, rate, &mut rho, &mut low, &mut side), 11);
+            for w in 0..11 {
+                assert!((rho[w] - 1.0).abs() < 1e-6 && (low[w] - 1.0).abs() < 1e-6 && side[w].abs() < 1e-9, "{rate} same: {} {} {}", rho[w], low[w], side[w]);
+            }
+            assert_eq!(corr_series(&mix, &neg, rate, &mut rho, &mut low, &mut side), 11);
+            assert!((rho[5] + 1.0).abs() < 1e-6 && (low[5] + 1.0).abs() < 1e-6 && (side[5] - 1.0).abs() < 1e-9);
+            // The low end hears the bass only: the 80 Hz tone the same on both sides and the
+            // 1 kHz one opposite read +1 below 150 Hz and about 0 over all.
+            let bneg: V<f32> = b.iter().map(|x| -x).collect();
+            let l: V<f32> = a.iter().zip(&b).map(|(x, y)| x + y).collect();
+            let r: V<f32> = a.iter().zip(&bneg).map(|(x, y)| x + y).collect();
+            corr_series(&l, &r, rate, &mut rho, &mut low, &mut side);
+            assert!(rho[5].abs() < 0.01, "{rate}: correlation {}", rho[5]);
+            assert!(low[5] > 0.95, "{rate}: low end {}", low[5]);
+            assert!((side[5] - 0.5).abs() < 0.01, "{rate}: side {}", side[5]);
+        }
+        // Shorter than a window: one window over what there is; silence reads 0.
+        let (mut rho, mut low, mut side) = ([9f32; 2], [9f32; 2], [9f32; 2]);
+        let z = [0f32; 1_000];
+        assert_eq!(corr_series(&z, &z, 48_000.0, &mut rho, &mut low, &mut side), 1);
+        assert_eq!((rho[0], low[0], side[0]), (0.0, 0.0, 0.0));
+    }
+
+    /// Two tones under a 4 kHz cut (or over a 100 Hz one): what the slope tests play.
+    fn two_tones(rate: f64, n: usize) -> V<f32> {
+        let a = tone(rate, 1_000.0, 0.4, n);
+        let b = tone(rate, 60.0, 0.4, n);
+        a.iter().zip(&b).map(|(x, y)| x + y).collect()
+    }
+
+    /// The largest step from one sample to the next.
+    fn largest_step(x: &[f32]) -> f32 {
+        x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max)
+    }
+
+    fn cut(c: &mut Chain, kind: Kind, freq: f64, slope: u32) {
+        c.set_eq_band(0, 0, 1, kind, freq, 0.71, 0.0, true);
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, 0.0);
+        c.set_eq_band_extra(0, 0, slope, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+    }
+
+    #[test]
+    fn a_slope_change_while_playing_fades_in_without_a_click() {
+        for rate in [44_100.0, 48_000.0] {
+            for (kind, freq) in [(Kind::LowPass, 4_000.0), (Kind::HighPass, 100.0)] {
+                let n = rate as usize;
+                let src = two_tones(rate, n);
+                let mut c = Chain::new(rate);
+                c.set_eq(0, false);
+                cut(&mut c, kind, freq, 12);
+                let mut out = src.clone();
+                // 128-frame blocks; the slope goes 12, 24, 48, 12 at 0.2, 0.4 and 0.6 s, the
+                // settings pushed again as the mix pushes them.
+                let switches = [(rate as usize / 5, 24), (2 * rate as usize / 5, 48), (3 * rate as usize / 5, 12)];
+                let mut at = 0;
+                while at < n {
+                    for &(when, slope) in &switches {
+                        if when >= at && when < at + 128 {
+                            cut(&mut c, kind, freq, slope);
+                        }
+                    }
+                    let e = (at + 128).min(n);
+                    c.process(&mut out[at..e], None);
+                    at = e;
+                }
+                // Each steady part's own largest step, against the largest step around a switch.
+                let steady = largest_step(&out[rate as usize / 10..rate as usize / 5 - 256]);
+                for &(when, _) in &switches {
+                    let near = largest_step(&out[when - 256..when + 1_024]);
+                    assert!(near <= steady * 1.25 + 1e-3, "{rate} Hz, {kind:?}: a step of {near} at a slope change, {steady} when steady");
+                }
+                // After the fade it is the new slope alone: 12 dB per octave again, as a fresh chain.
+                let mut fresh = Chain::new(rate);
+                fresh.set_eq(0, false);
+                cut(&mut fresh, kind, freq, 12);
+                let mut f = src.clone();
+                fresh.process(&mut f, None);
+                let tail = 4 * rate as usize / 5;
+                assert!(db(rms(&out[tail..]), rms(&f[tail..])).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn a_reset_plays_a_sloped_cut_and_a_dynamic_point_as_a_fresh_chain_does() {
+        let setup = |c: &mut Chain| {
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 2, Kind::HighPass, 100.0, 0.71, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Mid, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band_extra(0, 0, 48, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            c.set_eq_band(0, 1, 2, Kind::LowShelf, 300.0, 0.71, 2.0, true);
+            c.set_eq_band_more(0, 1, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+            c.set_eq_band_extra(0, 1, 0, 3.0, 6.0, 10.0, 120.0, true, 0.0);
+        };
+        let a = two_tones(RATE, 24_000);
+        let b = tone(RATE, 220.0, 0.5, 24_000);
+        let mut used = Chain::new(RATE);
+        setup(&mut used);
+        let (mut l, mut r) = (a.clone(), a.clone());
+        used.process(&mut l, Some(&mut r));
+        used.reset();
+        let mut fresh = Chain::new(RATE);
+        setup(&mut fresh);
+        let (mut l1, mut r1, mut l2, mut r2) = (b.clone(), b.clone(), b.clone(), b.clone());
+        used.process(&mut l1, Some(&mut r1));
+        fresh.process(&mut l2, Some(&mut r2));
+        assert_eq!((l1, r1), (l2, r2));
+        // A new place starts every section from silence too: the cut moved to Side plays as a
+        // fresh Side cut.
+        let mut moved = Chain::new(RATE);
+        setup(&mut moved);
+        let (mut l, mut r) = (a.clone(), b.clone());
+        moved.process(&mut l, Some(&mut r));
+        let side = |c: &mut Chain| {
+            c.set_eq_band(0, 0, 1, Kind::HighPass, 100.0, 0.71, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Side, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band_extra(0, 0, 48, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        side(&mut moved);
+        let mut fresh = Chain::new(RATE);
+        fresh.set_eq(0, false);
+        side(&mut fresh);
+        let (mut l1, mut r1, mut l2, mut r2) = (a.clone(), b.clone(), a.clone(), b.clone());
+        moved.process(&mut l1, Some(&mut r1));
+        fresh.process(&mut l2, Some(&mut r2));
+        assert_eq!((l1, r1), (l2, r2));
+    }
+
+    /// A tone that steps from −40 to −6 dBFS halfway, and a dynamic bell on it.
+    fn stepping(c: &mut Chain, attack_ms: f64) -> V<f32> {
+        c.set_eq(0, false);
+        c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+        c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, attack_ms, 120.0, false, 0.0);
+        let mut x = tone(RATE, 1_000.0, 0.01, 19_200);
+        for (i, v) in x.iter_mut().enumerate().skip(9_600) {
+            *v *= 50.0 * if i < 9_600 + 48 { (i - 9_600) as f32 / 48.0 } else { 1.0 };
+        }
+        x
+    }
+
+    #[test]
+    fn the_artifacts_dynamic_gain_glides_inside_each_block() {
+        // The artifact works the gain out once per 32-sample block; here it moves a sample at a
+        // time toward that target, so even the fastest attack never steps by a block's worth.
+        for (attack, most) in [(10.0, 0.07), (0.1, 0.4)] {
+            let mut c = Chain::new(RATE);
+            let x = stepping(&mut c, attack);
+            let mut last = 0.0;
+            let mut largest: f64 = 0.0;
+            let mut moved_by: f64 = 0.0;
+            for i in 0..x.len() {
+                let mut s = [x[i]];
+                c.process(&mut s, None);
+                let m = c.eq_moved(0, 0);
+                largest = largest.max((m - last).abs());
+                moved_by = moved_by.min(m);
+                last = m;
+            }
+            assert!(moved_by < -6.0, "attack {attack} ms: moved {moved_by}");
+            assert!(largest <= most, "attack {attack} ms: a step of {largest} dB in one sample");
+        }
+    }
+
+    #[test]
+    fn moving_into_or_out_of_the_artifacts_dynamics_keeps_the_gain_where_it_stands() {
+        let mut c = Chain::new(RATE);
+        let set = |c: &mut Chain, ratio: f64| {
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+            c.set_eq_band_extra(0, 0, 0, ratio, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        c.set_eq(0, false);
+        set(&mut c, 0.0);
+        let x = tone(RATE, 1_000.0, 0.3, 24_000);
+        let mut b = x.clone();
+        c.process(&mut b, None);
+        let before = c.eq_moved(0, 0);
+        assert!(before < -5.9, "the older switch moved {before}");
+        for ratio in [3.0, 0.0, 3.0] {
+            // Within the older switch's own step (it works its gain out again only once it has
+            // moved by 0.001 dB).
+            let was = c.eq_moved(0, 0);
+            set(&mut c, ratio);
+            assert!((c.eq_moved(0, 0) - was).abs() < 2e-3, "ratio {ratio}: {} after {was}", c.eq_moved(0, 0));
+            // And from there it moves on smoothly, never by more than a little a sample.
+            let mut last = c.eq_moved(0, 0);
+            for i in 0..2_400 {
+                let mut s = [x[i]];
+                c.process(&mut s, None);
+                assert!((c.eq_moved(0, 0) - last).abs() < 0.05);
+                last = c.eq_moved(0, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn pushing_the_same_settings_again_leaves_the_detector_alone() {
+        // Every edit on a strip pushes all of its bands again, and an audition pushes them every
+        // block: a shelf, a bell listening to another frequency, a very narrow bell and a sloped
+        // cut then play on bit for bit, at either rate (at 44.1 kHz the artifact's 29-sample
+        // block never divides 128, so most pushes land inside one).
+        for rate in [44_100.0, 48_000.0] {
+            let set = |c: &mut Chain| {
+                c.set_eq(0, false);
+                c.set_eq_band(0, 0, 4, Kind::LowShelf, 200.0, 0.71, 2.0, true);
+                c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+                c.set_eq_band(0, 1, 4, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+                c.set_eq_band_more(0, 1, Place::Mid, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 1, 0, 3.0, 6.0, 10.0, 120.0, true, 3_000.0);
+                c.set_eq_band(0, 2, 4, Kind::Peaking, 2_000.0, 14.0, 0.0, true);
+                c.set_eq_band_more(0, 2, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 2, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+                c.set_eq_band(0, 3, 4, Kind::HighPass, 40.0, 0.71, 0.0, true);
+                c.set_eq_band_more(0, 3, Place::Side, Dynamic::Static, -30.0, 0.0);
+                c.set_eq_band_extra(0, 3, 48, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            };
+            let x = two_tones(rate, 24_000);
+            let y = tone(rate, 330.0, 0.5, 24_000);
+            let (mut a, mut b) = (Chain::new(rate), Chain::new(rate));
+            set(&mut a);
+            set(&mut b);
+            let (mut la, mut ra, mut lb, mut rb) = (x.clone(), y.clone(), x.clone(), y.clone());
+            for at in (0..x.len()).step_by(128) {
+                let e = (at + 128).min(x.len());
+                set(&mut b);
+                a.process(&mut la[at..e], Some(&mut ra[at..e]));
+                b.process(&mut lb[at..e], Some(&mut rb[at..e]));
+            }
+            assert!(a.eq_moved(0, 1) < -1.0, "{rate}: the bell moved {}", a.eq_moved(0, 1));
+            assert!(la == lb && ra == rb, "{rate} Hz: pushing again changed the output");
+        }
+    }
+
+    /// An older recipe (the EQ before the Graph EQ artifact: no slope, no ratio) on a test signal
+    /// that goes silent, mono then stereo: in one buffer, and in 128-frame blocks with the same
+    /// settings pushed again every block and a reset at 0.6 s.
+    fn older_recipe(recipe: usize, rate: f64, extra: bool) -> V<f32> {
+        let s = Dynamic::Static;
+        let bands: V<(Kind, f64, f64, f64, Place, Dynamic, f64, f64)> = match recipe {
+            0 => vec![(Kind::HighPass, 80.0, 0.9, 0.0, Place::Stereo, s, -30.0, 0.0), (Kind::Peaking, 1_000.0, 1.2, 4.0, Place::Stereo, s, -30.0, 0.0), (Kind::HighShelf, 8_000.0, 0.7, -3.0, Place::Stereo, s, -30.0, 0.0)],
+            1 => vec![(Kind::Peaking, 300.0, 1.0, 3.0, Place::Mid, s, -30.0, 0.0), (Kind::LowShelf, 200.0, 0.7, -6.0, Place::Side, s, -30.0, 0.0), (Kind::Peaking, 2_000.0, 2.0, -2.0, Place::Left, s, -30.0, 0.0), (Kind::HighShelf, 5_000.0, 0.7, 2.5, Place::Right, s, -30.0, 0.0)],
+            2 => vec![(Kind::Peaking, 1_000.0, 1.0, 0.0, Place::Stereo, Dynamic::Louder, -30.0, -6.0), (Kind::HighShelf, 6_000.0, 0.7, 1.0, Place::Mid, Dynamic::Quieter, -40.0, 4.0), (Kind::LowShelf, 150.0, 0.7, 0.0, Place::Side, Dynamic::Louder, -35.0, -3.0)],
+            _ => vec![(Kind::LowPass, 12_000.0, 0.7, 0.0, Place::Side, s, -30.0, 0.0), (Kind::HighPass, 150.0, 0.8, 0.0, Place::Mid, s, -30.0, 0.0), (Kind::HighPass, 60.0, 0.7, 0.0, Place::Left, s, -30.0, 0.0), (Kind::Peaking, 700.0, 4.0, 5.0, Place::Stereo, s, -30.0, 0.0)],
+        };
+        let set = |c: &mut Chain| {
+            c.set_eq(0, false);
+            for (k, b) in bands.iter().enumerate() {
+                c.set_eq_band(0, k, bands.len(), b.0, b.1, b.2, b.3, true);
+                c.set_eq_band_more(0, k, b.4, b.5, b.6, b.7);
+                if extra {
+                    c.set_eq_band_extra(0, k, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+                }
+            }
+        };
+        let (n, sound) = (3 * rate as usize / 2, rate as usize / 2);
+        let mut out = V::new();
+        for stereo in [false, true] {
+            for blocks in [false, true] {
+                let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]);
+                dsp_core::signal::test_signal(&mut l[..sound], rate, 7);
+                dsp_core::signal::test_signal(&mut r[..sound], rate, 11);
+                let mut c = Chain::new(rate);
+                set(&mut c);
+                let step = if blocks { 128 } else { n };
+                let reset = (6 * rate as usize / 10) / 128 * 128;
+                for at in (0..n).step_by(step) {
+                    let e = (at + step).min(n);
+                    if blocks {
+                        set(&mut c);
+                        if at == reset {
+                            c.reset();
+                        }
+                    }
+                    if stereo {
+                        c.process(&mut l[at..e], Some(&mut r[at..e]));
+                    } else {
+                        c.process(&mut l[at..e], None);
+                    }
+                }
+                out.extend_from_slice(&l);
+                if stereo {
+                    out.extend_from_slice(&r);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn older_recipes_render_bit_for_bit_as_engine_version_1_did() {
+        // The hashes of commit 624ee4d (ENGINE_VERSION 1, before the Graph EQ artifact's slopes
+        // and dynamics), the silent tails' signs of zero included. They may change only with a
+        // new engine version, whose golden renders the owner approves. The setter the mix now
+        // calls for every band, with an older band's settings, changes nothing.
+        let pins: [[u64; 2]; 4] = [
+            [0xb83de688be14fe64, 0xfa28aed113acd548],
+            [0x2c48a7aebbda4c0f, 0xa110e0fcca85af8b],
+            [0x5f624b6158d5ffc3, 0x0337d854869a514e],
+            [0x21d2176784d1066e, 0x250cf78b1465abdc],
+        ];
+        for (recipe, by_rate) in pins.iter().enumerate() {
+            for (k, rate) in [44_100.0, 48_000.0].into_iter().enumerate() {
+                let plain = dsp_core::hash::fnv1a_f32(&older_recipe(recipe, rate, false));
+                let with_extra = dsp_core::hash::fnv1a_f32(&older_recipe(recipe, rate, true));
+                assert_eq!(plain, by_rate[k], "recipe {recipe} at {rate} Hz: {plain:#018x}");
+                assert_eq!(with_extra, by_rate[k], "recipe {recipe} at {rate} Hz with the new setter: {with_extra:#018x}");
+            }
+        }
+    }
+
+    /// A dynamic bell at 1 kHz (Range −12 dB) by the older switch (ratio 0) or the artifact's
+    /// dynamics.
+    fn bell(c: &mut Chain, ratio: f64, threshold_db: f64) {
+        c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, threshold_db, -12.0);
+        c.set_eq_band_extra(0, 0, 0, ratio, 6.0, 10.0, 120.0, false, 0.0);
+    }
+
+    /// Play `x[at..at + n]` through `c` a sample at a time: the largest change of band 0's move
+    /// from one sample to the next.
+    fn largest_move(c: &mut Chain, x: &[f32], at: usize, n: usize) -> f64 {
+        let mut last = c.eq_moved(0, 0);
+        let mut most: f64 = 0.0;
+        for i in at..at + n {
+            let mut s = [x[i]];
+            c.process(&mut s, None);
+            let m = c.eq_moved(0, 0);
+            most = most.max((m - last).abs());
+            last = m;
+        }
+        most
+    }
+
+    #[test]
+    fn a_band_coming_into_the_artifacts_dynamics_or_given_a_new_threshold_glides_there() {
+        // The older switch holds the bell at its whole Range on a 0.08 tone; the artifact's law
+        // asks for −4.7 dB there (23 dB in at −30, 7 dB over through ratio 3, of 12). Its own
+        // attack moves it by about 0.006 dB a sample; the way over glides in over RAMP_MS, 7.3 dB
+        // in 480 samples, not within a block (it moved 0.22 dB a sample). A threshold typed
+        // far above the level lets it go back to rest the same way.
+        let x = tone(RATE, 1_000.0, 0.08, 48_000);
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        bell(&mut c, 0.0, -30.0);
+        let mut warm = x[..24_000].to_vec();
+        c.process(&mut warm, None);
+        assert!(c.eq_moved(0, 0) < -11.9, "the older switch moved {}", c.eq_moved(0, 0));
+        bell(&mut c, 3.0, -30.0);
+        let most = largest_move(&mut c, &x, 24_000, 4_800);
+        assert!(most < 0.03, "a step of {most} dB in one sample coming in");
+        let now = c.eq_moved(0, 0);
+        assert!((now + 4.7).abs() < 0.3, "it came to {now}");
+        bell(&mut c, 3.0, 0.0);
+        let most = largest_move(&mut c, &x, 28_800, 4_800);
+        assert!(most < 0.03, "a step of {most} dB in one sample from a new threshold");
+        assert!(c.eq_moved(0, 0).abs() < 0.05, "it rests at {}", c.eq_moved(0, 0));
+    }
+
+    #[test]
+    fn a_reset_chain_given_new_settings_plays_as_a_fresh_chain_given_them() {
+        // A dynamic bell played, reset, then given new settings before it plays again (a new
+        // resting gain, a new kind, the artifact's dynamics off, made still, a new place): it
+        // plays as a fresh chain given the same settings, as the difference auditions need. Set
+        // twice before it plays, a fresh chain plays as one set once.
+        let first = |c: &mut Chain| {
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+            c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        type Set = fn(&mut Chain);
+        let changes: [Set; 5] = [
+            |c| {
+                c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 6.0, true);
+                c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+            },
+            |c| {
+                c.set_eq_band(0, 0, 1, Kind::LowShelf, 300.0, 0.71, 3.0, true);
+                c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 4.0, 300.0, true, 0.0);
+            },
+            |c| {
+                c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 4.0, true);
+                c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            },
+            |c| {
+                c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, -2.0, true);
+                c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            },
+            |c| {
+                c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 5.0, true);
+                c.set_eq_band_more(0, 0, Place::Mid, Dynamic::Louder, -30.0, -6.0);
+                c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+            },
+        ];
+        let loud = tone(RATE, 1_000.0, 0.5, 24_000);
+        let x = two_tones(RATE, 12_000);
+        let run = |c: &mut Chain| {
+            let (mut l, mut r) = (x.clone(), x.clone());
+            c.process(&mut l, Some(&mut r));
+            (l, r)
+        };
+        for (k, change) in changes.iter().enumerate() {
+            let mut used = Chain::new(RATE);
+            first(&mut used);
+            let (mut l, mut r) = (loud.clone(), loud.clone());
+            used.process(&mut l, Some(&mut r));
+            used.reset();
+            change(&mut used);
+            let mut fresh = Chain::new(RATE);
+            fresh.set_eq(0, false);
+            change(&mut fresh);
+            let mut twice = Chain::new(RATE);
+            first(&mut twice);
+            change(&mut twice);
+            let want = run(&mut fresh);
+            assert!(run(&mut used) == want, "change {k}: after a reset");
+            assert!(run(&mut twice) == want, "change {k}: set twice before playing");
+        }
+    }
+
+    /// The gain band 0 of the EQ in slot 0 runs at now.
+    fn gain_now(c: &Chain) -> f64 {
+        match c.slots.first() {
+            Some(Slot::Eq { eq, .. }) => eq.bands[0].gain_now,
+            _ => f64::NAN,
+        }
+    }
+
+    #[test]
+    fn a_band_that_stops_moving_or_moves_another_way_glides_there() {
+        // A bell at its whole Range (−12 dB), by the artifact's dynamics or the older switch,
+        // made still: its gain goes back to rest over RAMP_MS, 12 dB in 480 samples (it went in
+        // one push), and lands exactly on a still band's filter.
+        let x = tone(RATE, 1_000.0, 0.5, 48_000);
+        for ratio in [20.0, 0.0] {
+            let mut c = Chain::new(RATE);
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -40.0, -12.0);
+            c.set_eq_band_extra(0, 0, 0, ratio, 6.0, 10.0, 120.0, false, 0.0);
+            let mut warm = x[..24_000].to_vec();
+            c.process(&mut warm, None);
+            assert!(gain_now(&c) < -11.9, "ratio {ratio}: moved to {}", gain_now(&c));
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -40.0, -12.0);
+            c.set_eq_band_extra(0, 0, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            assert!(gain_now(&c) < -11.9, "ratio {ratio}: made still, it jumped to {}", gain_now(&c));
+            let mut last = gain_now(&c);
+            let mut most: f64 = 0.0;
+            for i in 24_000..24_960 {
+                let mut s = [x[i]];
+                c.process(&mut s, None);
+                most = most.max((gain_now(&c) - last).abs());
+                last = gain_now(&c);
+            }
+            assert!(most < 0.03, "ratio {ratio}: a step of {most} dB in one sample");
+            assert_eq!(gain_now(&c), 0.0);
+            let Some(Slot::Eq { eq, .. }) = c.slots.first() else { panic!() };
+            assert!(eq.bands[0].coeffs == eq.bands[0].shape.coeffs(0.0), "ratio {ratio}: not a still band's filter");
+        }
+        // A new resting gain (+12 dB) and, 3 ms into its glide, the artifact's dynamics off: the
+        // older switch takes over from where the gain stands (it jumped 7 dB).
+        let quiet = tone(RATE, 1_000.0, 0.08, 48_000);
+        let set = |c: &mut Chain, gain: f64, ratio: f64| {
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, gain, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+            c.set_eq_band_extra(0, 0, 0, ratio, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        set(&mut c, 0.0, 3.0);
+        let mut warm = quiet[..24_000].to_vec();
+        c.process(&mut warm, None);
+        set(&mut c, 12.0, 3.0);
+        let mut last = gain_now(&c);
+        let mut most: f64 = 0.0;
+        for i in 24_000..28_800 {
+            if i == 24_144 {
+                set(&mut c, 12.0, 0.0);
+                most = most.max((gain_now(&c) - last).abs());
+            }
+            let mut s = [quiet[i]];
+            c.process(&mut s, None);
+            most = most.max((gain_now(&c) - last).abs());
+            last = gain_now(&c);
+        }
+        assert!(most < 0.03, "a step of {most} dB in one sample");
+        assert!(c.eq_moved(0, 0) < -11.9, "the older switch holds it down: {}", c.eq_moved(0, 0));
+    }
+
+    #[test]
+    fn pushing_the_same_settings_again_during_a_glide_changes_nothing() {
+        // A moved bell made still, by the artifact's dynamics or the older switch, at either rate:
+        // pushing the still settings again every block while it glides back plays bit for bit as
+        // pushing them once.
+        for rate in [44_100.0, 48_000.0] {
+            for ratio in [3.0, 0.0] {
+                let x = tone(rate, 1_000.0, 0.5, 24_000);
+                let set = |c: &mut Chain, dynamic: Dynamic| {
+                    c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 2.0, true);
+                    c.set_eq_band_more(0, 0, Place::Mid, dynamic, -40.0, -12.0);
+                    c.set_eq_band_extra(0, 0, 0, if dynamic == Dynamic::Static { 0.0 } else { ratio }, 6.0, 10.0, 120.0, false, 0.0);
+                };
+                let (mut a, mut b) = (Chain::new(rate), Chain::new(rate));
+                for c in [&mut a, &mut b] {
+                    c.set_eq(0, false);
+                    set(c, Dynamic::Louder);
+                }
+                let (mut la, mut ra, mut lb, mut rb) = (x.clone(), x.clone(), x.clone(), x.clone());
+                for at in (0..x.len()).step_by(128) {
+                    let e = (at + 128).min(x.len());
+                    if at == 12_032 {
+                        set(&mut a, Dynamic::Static);
+                    }
+                    if at >= 12_032 {
+                        set(&mut b, Dynamic::Static);
+                    }
+                    a.process(&mut la[at..e], Some(&mut ra[at..e]));
+                    b.process(&mut lb[at..e], Some(&mut rb[at..e]));
+                }
+                assert!(la == lb && ra == rb, "{rate} Hz, ratio {ratio}: pushing again changed the glide");
+                assert_eq!(gain_now(&a), 2.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_dynamic_band_keeps_its_hold_while_its_frequency_is_dragged() {
+        // A narrow bell on a steady 60 Hz tone, just at its whole Range (18.5 dB over the
+        // threshold through ratio 3), dragged back and forth by 0.1 % every 16 ms for 1.5 s. Its
+        // detector plays on through each new frequency, as the band's own filters do, so the
+        // band holds (started again from silence each time, its level sagged and so did the move).
+        let set = |c: &mut Chain, f: f64| {
+            c.set_eq_band(0, 0, 1, Kind::Peaking, f, 4.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+            c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+        };
+        let x = tone(RATE, 60.0, 0.3, 96_000);
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        set(&mut c, 60.0);
+        let (mut l, mut r) = (x[..24_000].to_vec(), x[..24_000].to_vec());
+        c.process(&mut l, Some(&mut r));
+        assert!(c.eq_moved(0, 0) < -11.9, "moved {}", c.eq_moved(0, 0));
+        let mut held = f64::MIN;
+        for (k, at) in (24_000..95_000).step_by(768).enumerate() {
+            set(&mut c, if k % 2 == 0 { 60.06 } else { 60.0 });
+            for j in (at..at + 768).step_by(32) {
+                let (mut l, mut r) = (x[j..j + 32].to_vec(), x[j..j + 32].to_vec());
+                c.process(&mut l, Some(&mut r));
+                held = held.max(c.eq_moved(0, 0));
+            }
+        }
+        assert!(held < -11.8, "it let go to {held} dB");
+    }
+
+    /// Play `x` through `c` in 128-frame blocks, also split at each sample in `at`; `push(c, i)`
+    /// before each piece starting at `i`, as the mix pushes every setting.
+    fn play(c: &mut Chain, x: &mut [f32], at: &[usize], mut push: impl FnMut(&mut Chain, usize)) {
+        let mut i = 0;
+        while i < x.len() {
+            let mut e = (i / 128 + 1) * 128;
+            for &w in at {
+                if w > i && w < e {
+                    e = w;
+                }
+            }
+            let e = e.min(x.len());
+            push(c, i);
+            c.process(&mut x[i..e], None);
+            i = e;
+        }
+    }
+
+    #[test]
+    fn two_slope_changes_inside_one_fade_never_click() {
+        // 12 → 24 then 48, 12 → 48 and back to 12, or 12 → 24 → 12, the second change 5 or 9 ms
+        // after the first: it waits for the first fade to end and then fades in its turn (cut
+        // short, the first fade stepped by 9 to 12 times the steady step).
+        for rate in [44_100.0, 48_000.0] {
+            for (s1, s2) in [(24u32, 48u32), (48, 12), (24, 12)] {
+                for gap_ms in [5.0, 9.0] {
+                    let n = rate as usize;
+                    let t0 = n / 5;
+                    let t1 = t0 + libm::round(gap_ms * 1e-3 * rate) as usize;
+                    let mut out = two_tones(rate, n);
+                    let mut c = Chain::new(rate);
+                    c.set_eq(0, false);
+                    play(&mut c, &mut out, &[t0, t1], |c, i| cut(c, Kind::HighPass, 100.0, if i >= t1 { s2 } else if i >= t0 { s1 } else { 12 }));
+                    let steady = largest_step(&out[n / 10..t0 - 256]);
+                    let near = largest_step(&out[t0 - 256..t0 + 2_048]);
+                    assert!(near <= steady * 1.25 + 1e-3, "{rate} Hz, 12 → {s1} → {s2} {gap_ms} ms apart: a step of {near}, {steady} when steady");
+                    // Then the last slope alone, as a fresh chain plays it.
+                    let mut fresh = Chain::new(rate);
+                    fresh.set_eq(0, false);
+                    cut(&mut fresh, Kind::HighPass, 100.0, s2);
+                    let mut f = two_tones(rate, n);
+                    fresh.process(&mut f, None);
+                    let tail = 4 * n / 5;
+                    assert!(db(rms(&out[tail..]), rms(&f[tail..])).abs() < 0.01, "{rate} Hz, 12 → {s1} → {s2}: not {s2} at the end");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_slope_change_while_the_band_is_not_heard_ends_any_fade() {
+        // 12 → 48 while playing, the band off 2 ms later, 24 while it is off: the fade that was
+        // under way is over and its old cascade cleared, so when the band comes back only the
+        // 24 dB cut plays (the fade used to sit frozen and play on later from what it held).
+        let n = RATE as usize;
+        let (t0, off, change, on) = (n / 5, n / 5 + 96, n / 5 + 192, n / 5 + 1_440);
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        let mut out = two_tones(RATE, n);
+        let mut seen = false;
+        play(&mut c, &mut out, &[t0, off, change, on], |c, i| {
+            let slope = if i >= change { 24 } else if i >= t0 { 48 } else { 12 };
+            c.set_eq_band(0, 0, 1, Kind::HighPass, 100.0, 0.71, 0.0, !(off..on).contains(&i));
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band_extra(0, 0, slope, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            let Some(Slot::Eq { eq, .. }) = c.slots.get(0) else { panic!() };
+            let x = &eq.bands[0];
+            if i == t0 {
+                assert!(x.fade > 0, "a change while heard fades");
+            }
+            if i == change {
+                seen = true;
+                assert_eq!((x.fade, x.pending, x.slope, x.sections), (0, None, 24, 2));
+                let rest = std::format!("{:?}", [State::default(); 4]);
+                assert!(eq.old_states.iter().all(|s| std::format!("{:?}", s[0]) == rest), "the old cascade still holds sound");
+            }
+        });
+        assert!(seen);
+        // A bypassed EQ is not heard either: a slope change there starts no fade.
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        cut(&mut c, Kind::HighPass, 100.0, 12);
+        let mut x = two_tones(RATE, 4_800);
+        c.process(&mut x, None);
+        c.set_eq(0, true);
+        cut(&mut c, Kind::HighPass, 100.0, 48);
+        let Some(Slot::Eq { eq, .. }) = c.slots.get(0) else { panic!() };
+        assert_eq!((eq.bands[0].fade, eq.bands[0].slope, eq.bands[0].sections), (0, 48, 4));
+    }
+
+    #[test]
+    fn a_band_set_still_and_moving_again_starts_its_detector_afresh() {
+        // Still while keeping its ratio (only a direct call does that; the mix sends ratio 0),
+        // then moving again on a quiet tone: it stays at rest, as a new band would, instead of
+        // ducking by what it heard before.
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+        c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+        let loud = tone(RATE, 1_000.0, 0.5, 24_000);
+        let (mut l, mut r) = (loud.clone(), loud.clone());
+        c.process(&mut l, Some(&mut r));
+        assert!(c.eq_moved(0, 0) < -11.0, "moved {}", c.eq_moved(0, 0));
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, -12.0);
+        let quiet = tone(RATE, 1_000.0, 0.001, 9_600);
+        let (mut l, mut r) = (quiet.clone(), quiet.clone());
+        c.process(&mut l[..4_800], Some(&mut r[..4_800]));
+        c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+        let mut most: f64 = 0.0;
+        for k in (4_800..9_600).step_by(32) {
+            c.process(&mut l[k..k + 32], Some(&mut r[k..k + 32]));
+            most = most.min(c.eq_moved(0, 0));
+        }
+        assert!(most > -0.01, "it ducked by {most} dB");
+    }
+
+    #[test]
+    fn a_band_added_where_one_was_removed_starts_from_silence_and_at_rest() {
+        // The second of two bells moved to its whole Range by a loud tone, then taken out, and a
+        // new dynamic bell added in its place on a quiet tone: it starts at rest, as a new band
+        // does, not at the old band's gain.
+        let set = |c: &mut Chain, n: usize| {
+            c.set_eq_band(0, 0, n, Kind::Peaking, 200.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Static, -30.0, 0.0);
+            c.set_eq_band_extra(0, 0, 0, 0.0, 6.0, 10.0, 120.0, false, 0.0);
+            if n > 1 {
+                c.set_eq_band(0, 1, n, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+                c.set_eq_band_more(0, 1, Place::Stereo, Dynamic::Louder, -30.0, -12.0);
+                c.set_eq_band_extra(0, 1, 0, 3.0, 6.0, 10.0, 120.0, false, 0.0);
+            }
+        };
+        let mut c = Chain::new(RATE);
+        c.set_eq(0, false);
+        set(&mut c, 2);
+        let mut loud = tone(RATE, 1_000.0, 0.5, 24_000);
+        c.process(&mut loud, None);
+        assert!(c.eq_moved(0, 1) < -11.0);
+        set(&mut c, 1);
+        let mut q = tone(RATE, 1_000.0, 0.001, 9_600);
+        c.process(&mut q[..4_800], None);
+        set(&mut c, 2);
+        assert_eq!(c.eq_moved(0, 1), 0.0);
+        let mut most: f64 = 0.0;
+        for k in (4_800..9_600).step_by(32) {
+            c.process(&mut q[k..k + 32], None);
+            most = most.min(c.eq_moved(0, 1));
+        }
+        assert!(most > -0.01, "the new band moved {most} dB");
+    }
+
+    #[test]
+    fn an_odd_rate_never_panics_the_setter() {
+        for rate in [10.0, f64::NAN, 0.0] {
+            let mut c = Chain::new(rate);
+            c.set_eq(0, false);
+            c.set_eq_band(0, 0, 1, Kind::Peaking, 1_000.0, 1.0, 0.0, true);
+            c.set_eq_band_more(0, 0, Place::Stereo, Dynamic::Louder, -30.0, -6.0);
+            c.set_eq_band_extra(0, 0, 0, 3.0, 6.0, 10.0, 120.0, false, 5_000.0);
+        }
     }
 }
