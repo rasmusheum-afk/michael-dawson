@@ -3,11 +3,13 @@ import { monoWav } from "./support/wav.ts";
 
 // Phase 9, Chorus (docs/spec/modules/chorus.md; pp. 61–63): on a clip from the Effects card, four
 // engine cards around the Blend puck and one Mix. Each change is one named step and the clip
-// renders again with the tail after it.
+// renders again with the tail after it. A new Chorus is the Quad Chorus artifact's
+// (chorus-quad.spec.ts); this is a Chorus from before it, which keeps its window and its sound
+// until "Use the Quad Chorus" switches it (one step).
 
-type M = { kind: string; blendX: number; blendY: number; power: boolean[]; choir: { seed: number }; sweep: { syncBeats: number }; leslie: { speed: string } };
+type M = { kind: string; blendX: number; blendY: number; power: boolean[]; choir: { seed: number }; sweep: { syncBeats: number }; leslie: { speed: string }; quad?: unknown };
 type C = { id: string; length: number; effects: M[] };
-type S = { mdSession: { project: { rate: number; tracks: { clips: C[] }[] }; audio: Map<string, { channels: { length: number }[] }>; view: { tier: number }; setView(v: unknown): void; history: { undoLabel: string | null } } };
+type S = { mdSession: { project: { rate: number; tracks: { clips: C[] }[] }; audio: Map<string, { channels: { length: number }[] }>; view: { tier: number }; setView(v: unknown): void; history: { undoLabel: string | null }; edit(label: string, f: (p: { tracks: { clips: C[] }[] }) => unknown): void } };
 
 function chords(): Buffer {
   const rate = 48_000;
@@ -16,7 +18,7 @@ function chords(): Buffer {
   return monoWav(x, rate);
 }
 
-test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie speed, each one step", async ({ page }) => {
+test("An older Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie speed, each one step", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Organ.wav", mimeType: "audio/wav", buffer: chords() }]);
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]?.clips.length ?? 0)).toBe(1);
@@ -30,12 +32,18 @@ test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie sp
   await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-chorus").click();
   await expect.poll(undo).toBe("Add Chorus · Organ");
+  // A Chorus from before the Quad Chorus: the same module without its settings.
+  await page.evaluate(() => {
+    (window as unknown as S).mdSession.edit("Chorus from before the Quad Chorus", (p) => ({ ok: true, project: { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, effects: c.effects.map(({ quad: _q, ...m }) => m) })) })) } }));
+  });
+  expect((await mod()).quad).toBeUndefined();
   const win = page.getByRole("dialog", { name: "Chorus, clip Organ" });
   await expect(win).toBeVisible();
-  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
+  await expect(win.getByTestId("chorus-use-quad")).toBeVisible();
   const rate = await page.evaluate(() => (window as unknown as S).mdSession.project.rate);
-  const n = await page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
-  expect(n).toBe(clip.length + Math.round(0.12 * rate));
+  const n = () => page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels[0]?.length ?? 0, clip.id);
+  await expect.poll(n, { timeout: 20_000 }).toBe(clip.length + Math.round(0.12 * rate));
+  await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   await expect(win.getByTestId("chorus-report")).toContainText("Last render");
 
   // Power: the Doubler off is one step and takes it out of the wet.
@@ -88,4 +96,13 @@ test("Chorus on a clip: power, the Blend puck, re-roll, tempo sync and Leslie sp
   await expect(page.getByTestId("status")).toContainText("The Choir has 2 to 32 voices.");
   await expect(voices).toHaveValue("8");
   await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
+
+  // "Use the Quad Chorus" switches it to the artifact's, one step; its own seeds stay.
+  await win.getByTestId("chorus-use-quad").click();
+  expect(await undo()).toBe("Use the Quad Chorus · Organ");
+  expect((await mod()).quad).toBeDefined();
+  await expect(win.getByTestId("chorus-card-dbl")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await mod()).quad).toBeUndefined();
+  await expect(win.getByTestId("chorus-use-quad")).toBeVisible();
 });

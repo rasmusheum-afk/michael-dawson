@@ -216,7 +216,7 @@ export function setChorusQuad(p: Project, hostId: string, moduleId: string, patc
 }
 
 /** Switch an older Chorus to the Quad Chorus artifact's (one step): its own seeds stay. */
-export function useChorusQuad(p: Project, hostId: string, moduleId: string): Edit {
+export function switchToQuadChorus(p: Project, hostId: string, moduleId: string): Edit {
   return withModule(p, hostId, moduleId, (m) => {
     if (m.kind !== "chorus") return "That module is not Chorus.";
     if (m.quad) return m;

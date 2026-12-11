@@ -7,11 +7,11 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -87,6 +87,35 @@ export interface BloomLoomView {
 /** Chorus's window: what its last render on the clip (or the set's first clip) reported. */
 export interface ChorusView {
   readonly stats: { readonly meanMs: readonly number[]; readonly wetDb: number } | null;
+}
+
+/** Chorus's window after the owner's Quad Chorus artifact: the lanes' span on the timeline (a
+ *  clip's audio, or a set's from its first clip's start to its last one's end) and the rate; the
+ *  tempo where it starts (Sync's note); each part (a set's clips) from the span's start with what
+ *  its last render reported, the first part's as `stats` (null until it has rendered); what the
+ *  settings alone draw (Separate, the delay overlap, the Chorus module's voices); and the gain
+ *  Match loudness gives the processed audio, in dB (null when it is off). */
+export interface ChorusQuadView {
+  readonly at: number;
+  readonly length: number;
+  readonly rate: number;
+  /** The tempo and the beat where the span starts. */
+  readonly bpm: number;
+  readonly beat: number;
+  readonly stats: ChorusQuadClipStats | null;
+  readonly parts: readonly { readonly at: number; readonly stats: ChorusQuadClipStats | null }[];
+  readonly negotiation: ChorusQuadNegotiation | null;
+  readonly matchDb: number | null;
+}
+
+/** What the Chorus window draws from the settings alone (the engine's `chorusQuadNegotiate`):
+ *  Separate's offsets (ms), how much each pair of modules' delays overlap (0 to 1, row by row),
+ *  and the Chorus module's voices (cycles a second, or a beat when synced; start phase; centre
+ *  delay in ms). */
+export interface ChorusQuadNegotiation {
+  readonly sepMs: readonly number[];
+  readonly overlap: readonly (readonly number[])[];
+  readonly sweep: readonly { readonly f: number; readonly ph: number; readonly centreMs: number }[];
 }
 
 /** The Spectral Attenuator's window: what its last render on the clip (or the set's first clip)
@@ -365,6 +394,8 @@ export interface DeskProps {
   /** Bloom after Loom B: its lanes' span and axis, ring and last renders for a clip or set. */
   bloomLoomView?(hostId: string, moduleId: string): BloomLoomView | null;
   chorusView?(hostId: string, moduleId: string): ChorusView | null;
+  /** Chorus after the Quad Chorus artifact: its lanes' span, renders and figures. */
+  chorusQuadView?(hostId: string, moduleId: string, shown?: ChorusQuad): ChorusQuadView | null;
   spectralView?(hostId: string, moduleId: string): SpectralView | null;
   delayView?(hostId: string, moduleId: string): DelayView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */

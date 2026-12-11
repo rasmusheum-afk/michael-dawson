@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound after the Quad Chorus artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -301,6 +301,20 @@ Read at the start of every session; update at the end. Keep it short.
   synced). Fixed on the way: an old synced Chorus's key on the straight grid, and Bloom's reach
   in the key. Cargo 47 + 4 + 193, unit 667 pass. Reviewed by dsp-reviewer; its fixes are in, the
   rest is in gaps.md ("Chorus after the Quad Chorus artifact, the sound"). The window is next.
+- Owner's revision list of 2026-12-10 (part two): Chorus's window after the Quad Chorus artifact
+  (`packages/ui/src/desk/ChorusQuadBody.tsx`, `chorusPaint.ts`): the presets and Detail, the
+  timeline (waveform, four level lanes, the Leslie's speed lane), the transport (Original, Chorus
+  only, Mono, Match loudness), the four module cards with their views, Blend, Territory,
+  Negotiate and the artifact's keys. The Chorus view draws the engine's own sweep (a display call
+  sharing the render's function). An older Chorus keeps its window, with "Use the Quad Chorus".
+  Proof: 5 new browser tests (`tests/browser/chorus-quad.spec.ts`), the older window's test moved
+  onto an older Chorus, the boundary test (the window's sweep is the render's). Fixed on the way:
+  a dial, the pad, a microphone or a node released quickly kept the move before last (PAN+'s knob
+  too); disabled buttons look disabled; the hovered primary button is readable. Renders
+  unchanged. Cargo 47 + 4 + 193, unit 667, and 178 of the 179 browser tests pass (the known
+  send-compensation test fails, as before). Reviewed by dsp-reviewer and browser-verifier; their
+  fixes are in, the rest is in gaps.md ("Chorus after the Quad Chorus artifact, the window").
+  Reverb is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and

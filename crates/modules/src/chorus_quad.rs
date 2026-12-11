@@ -1353,6 +1353,14 @@ fn mono_check(wl: &mut [f32], wr: &mut [f32], amount: f64, rate: f64) -> [f64; 4
     [loss[0], loss[1], loss[2], 10.0 * libm::log10((tm + 1e-12) / (tm + ts + 1e-12))]
 }
 
+/// The Chorus module's sweep as the render runs it: Separate's offset added to its delay, held at
+/// 38 ms. One place, so the render, its reach and what the window draws agree.
+pub fn separated_sweep(p: &Params, off: &[f64; 4]) -> Sweep {
+    let mut s = p.chr;
+    s.delay = (s.delay + off[2]).min(38.0);
+    s
+}
+
 /// How far each engine can reach past its input, in ms (a bound for the tail).
 fn reach_ms(p: &Params, e: usize, off: &[f64; 4], rate: f64) -> f64 {
     match e {
@@ -1362,7 +1370,7 @@ fn reach_ms(p: &Params, e: usize, off: &[f64; 4], rate: f64) -> f64 {
             12.0 + off[1] + p.cho.scatter + WANDER_MS + 2.0 + spill
         }
         2 => {
-            let delay = (p.chr.delay + off[2]).min(38.0);
+            let delay = separated_sweep(p, off).delay;
             let fb = libm::fabs(p.chr.feedback);
             let ring = if fb >= 0.01 { (delay * 1.09 + p.chr.depth) * libm::log(1e-3) / libm::log(fb) } else { 0.0 };
             delay * 1.09 + p.chr.depth + 2.0 + ring
@@ -1463,11 +1471,7 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, t0: u64, p: &Params, beat
         let mut st = match e {
             0 => doubler(&sinc, input, n, m, rate, &p.dbl, &mut rep.traces),
             1 => choir(&sinc, input, n, m, rate, t0, &p.cho, off[1], &mut rep.traces),
-            2 => {
-                let mut s = p.chr;
-                s.delay = (s.delay + off[2]).min(38.0);
-                sweep(&sinc, input, m, rate, t0, &s, beats)
-            }
+            2 => sweep(&sinc, input, m, rate, t0, &separated_sweep(p, &off), beats),
             _ => leslie(&sinc, input, n, m, rate, t0, &p.les, &p.segs, p.span_from, p.span_len, &mut rep.traces),
         };
         rep.mean_ms[e] = st.mean;

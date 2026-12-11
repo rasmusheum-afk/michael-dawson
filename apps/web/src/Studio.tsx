@@ -623,8 +623,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             bloomLoomView={s.bloomLoomView}
             satView={s.satView}
             chorusView={s.chorusView}
+            chorusQuadView={s.chorusQuadView}
             spectralView={s.spectralView}
             delayView={s.delayView}
+            onPanHold={s.panHold}
             onNoiseSeek={s.onNoiseSeek}
             onSeek={s.onSeek}
             onTogglePlay={() => void s.togglePlay()}

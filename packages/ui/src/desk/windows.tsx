@@ -22,6 +22,7 @@ import { BloomBody } from "./BloomBody.tsx";
 import { BloomLoomBody } from "./BloomLoomBody.tsx";
 import { SatBody } from "./SatBody.tsx";
 import { ChorusBody } from "./ChorusBody.tsx";
+import { ChorusQuadBody } from "./ChorusQuadBody.tsx";
 import { SpectralBody } from "./SpectralBody.tsx";
 import { DelayBody } from "./DelayBody.tsx";
 import { DitherBody, TapeBody } from "./ToolBodies.tsx";
@@ -64,7 +65,8 @@ export function ModuleWindow(p: WinProps) {
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
   // PAN+ after the owner's PAN+ artifact is a page of its own, as large.
-  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus);
+  // So is Chorus after the owner's Quad Chorus artifact.
+  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus) || (m?.kind === "chorus" && !!m.quad);
   // The Compressor, Smart-rider and Bloom (laid out as the owner's LUFS compressor and gate,
   // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
   // module windows do, so the strip stays in reach.
@@ -193,7 +195,7 @@ export function ModuleWindow(p: WinProps) {
         {p.fx ? (
           <>
             {p.fx.state && <span data-testid="fx-state" aria-live="polite" className={p.fx.ready ? "md-fx-state" : "md-fx-state md-busy"}>{p.fx.state}</span>}
-            {p.fx.autoGain !== null && (
+            {p.fx.autoGain !== null && !(m?.kind === "chorus" && m.quad) && (
               <label className="md-fx-ag" title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
                 <input type="checkbox" data-testid="fx-autogain" checked={p.fx.autoGain} onChange={(e) => p.fx!.onAutoGain(e.currentTarget.checked)} /> Auto-gain
               </label>
@@ -221,7 +223,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && (m.loom ? <BloomLoomBody {...p} m={{ ...m, loom: m.loom }} /> : <BloomBody {...p} m={m} />)}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}
-        {m?.kind === "chorus" && <ChorusBody {...p} m={m} />}
+        {m?.kind === "chorus" && (m.quad ? <ChorusQuadBody {...p} m={{ ...m, quad: m.quad }} /> : <ChorusBody {...p} m={m} />)}
         {m?.kind === "spectral" && <SpectralBody {...p} m={m} />}
         {m?.kind === "delay" && <DelayBody {...p} m={m} />}
         {m?.kind === "tape" && <TapeBody {...p} m={m} />}

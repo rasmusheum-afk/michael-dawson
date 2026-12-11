@@ -46,7 +46,7 @@ function arcPath(a0: number, a1: number, r: number): string {
 export function PanKnob(p: KnobProps) {
   const [live, setLive] = useState<number | null>(null);
   // Where a move started: it is one step when it ends somewhere else.
-  const drag = useRef<{ y: number; u: number; alone: boolean; from: number } | null>(null);
+  const drag = useRef<{ y: number; u: number; alone: boolean; from: number; moved: boolean } | null>(null);
   const pending = useRef<{ v: number; alone: boolean; from: number } | null>(null);
   const timer = useRef<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -119,19 +119,21 @@ export function PanKnob(p: KnobProps) {
         e.currentTarget.setPointerCapture(e.pointerId);
         e.currentTarget.focus({ preventScroll: true });
         flush();
-        drag.current = { y: e.clientY, u, alone: e.metaKey || e.ctrlKey, from: p.value };
+        drag.current = { y: e.clientY, u, alone: e.metaKey || e.ctrlKey, from: p.value, moved: false };
         e.preventDefault();
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
         d.alone = e.metaKey || e.ctrlKey;
+        d.moved = true;
         show(den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : 180), 0, 1)), d.alone);
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
-        if (d) commit(v, d.alone, d.from);
+        // Where the pointer lets go, not the last move's value (which may not be drawn yet).
+        if (d) commit(d.moved ? den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : 180), 0, 1)) : v, d.alone, d.from);
       }}
       onPointerCancel={() => {
         const d = drag.current;

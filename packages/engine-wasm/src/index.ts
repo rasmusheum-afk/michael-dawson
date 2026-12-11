@@ -726,19 +726,25 @@ export class Engine {
     return this.#x.md_chorus_quad_trace_len(n, rate, perSecond);
   }
 
-  /** Separate's offsets (ms) and how much each pair of modules' delays overlap (0 to 1), as the
-   *  window draws them. */
-  chorusQuadNegotiate(p: ChorusQuadParams): { readonly sepMs: readonly number[]; readonly overlap: readonly (readonly number[])[] } {
+  /** What the window draws from the settings alone: Separate's offsets (ms), how much each pair
+   *  of modules' delays overlap (0 to 1), and the Chorus module's voices as the render sweeps
+   *  them. */
+  chorusQuadNegotiate(p: ChorusQuadParams): ChorusQuadNegotiation {
     const x = this.#x;
     const a = this.#chorusQuadArgs(p);
-    const op = x.md_alloc_f64(20);
+    const op = x.md_alloc_f64(CHORUS_Q_NEGOTIATE);
     try {
       if (x.md_chorus_quad_negotiate(a.pp, a.sp, a.sn, op) !== 1) throw new RangeError("Chorus's settings are out of range.");
-      const v = Array.from(new Float64Array(x.memory.buffer, op, 20));
-      return { sepMs: v.slice(0, 4), overlap: [v.slice(4, 8), v.slice(8, 12), v.slice(12, 16), v.slice(16, 20)] };
+      const v = Array.from(new Float64Array(x.memory.buffer, op, CHORUS_Q_NEGOTIATE));
+      const voices = Math.min(4, Math.max(1, Math.round(p.chr.voices)));
+      return {
+        sepMs: v.slice(0, 4),
+        overlap: [v.slice(4, 8), v.slice(8, 12), v.slice(12, 16), v.slice(16, 20)],
+        sweep: Array.from({ length: voices }, (_, k) => ({ f: v[20 + 3 * k]!, ph: v[21 + 3 * k]!, centreMs: v[22 + 3 * k]! })),
+      };
     } finally {
       a.done();
-      x.md_free_f64(op, 20);
+      x.md_free_f64(op, CHORUS_Q_NEGOTIATE);
     }
   }
 
@@ -2082,6 +2088,8 @@ export interface ChorusStats {
 const CHORUS_Q_PARAMS = 90;
 /** Floats of its report: 17, then 5 for each Choir voice. */
 const CHORUS_Q_REPORT = 17 + 5 * 24;
+/** Floats `md_chorus_quad_negotiate` writes: 4 offsets, 16 overlaps, 3 for each Chorus voice. */
+const CHORUS_Q_NEGOTIATE = 20 + 3 * 4;
 /** The Choir's most voices. */
 export const CHORUS_Q_MAX_VOICES = 24;
 /** Nodes of the frequency territory (20 Hz to 20 kHz). */
@@ -2109,6 +2117,17 @@ export interface ChorusQuadParams {
   readonly les: { readonly segs: readonly { readonly u: number; readonly v: number }[]; readonly inertia: number; readonly balance: number; readonly drive: number; readonly xover: number; readonly mics: readonly { readonly x: number; readonly y: number }[] };
   readonly spanFrom: number;
   readonly spanLen: number;
+}
+
+/** What the Chorus window draws from the settings alone (`chorusQuadNegotiate`). */
+export interface ChorusQuadNegotiation {
+  /** Separate's offsets, ms. */
+  readonly sepMs: readonly number[];
+  /** How much each pair of modules' delays overlap, 0 to 1, row by row. */
+  readonly overlap: readonly (readonly number[])[];
+  /** The Chorus module's voices: cycles a second (a beat when synced), start phase (radians) and
+   *  centre delay (ms, Separate's offset in). */
+  readonly sweep: readonly { readonly f: number; readonly ph: number; readonly centreMs: number }[];
 }
 
 /** The mono fold-down's loss, dB: lows (under 300 Hz), mids, highs (over 3 kHz) and overall. */

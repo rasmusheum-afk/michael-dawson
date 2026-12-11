@@ -7,7 +7,7 @@ import { addSource, addTrack, placeClip } from "./edits.ts";
 import { addEffect } from "./desk.ts";
 import { parseProjectFile, projectFile } from "./file.ts";
 import { createProject, samples, type ChorusModule, type Edit, type Project } from "./index.ts";
-import { CHORUS_PRESETS, CHORUS_QUAD_DEFAULTS, checkChorusQuad, chorusNote, chorusPreset, chorusPresetOf, newChorusTake, nextChorusSeed, setChorusQuad, splitChorusSpeed, useChorusQuad } from "./chorus.ts";
+import { CHORUS_PRESETS, CHORUS_QUAD_DEFAULTS, checkChorusQuad, chorusNote, chorusPreset, chorusPresetOf, newChorusTake, nextChorusSeed, setChorusQuad, splitChorusSpeed, switchToQuadChorus } from "./chorus.ts";
 
 function ok(e: Edit): Project {
   if (!e.ok) throw new Error(e.reason);
@@ -146,7 +146,7 @@ describe("Chorus after the Quad Chorus", () => {
     expect(chorus(o.value.project)).not.toHaveProperty("quad");
     // Its edits are refused until it is switched; the switch is one step that keeps its seeds.
     expect(setChorusQuad(o.value.project, clip, id, { neg: { mix: 0.5 } })).toMatchObject({ ok: false, reason: "That module is not the Quad Chorus." });
-    const use = ok(useChorusQuad(o.value.project, clip, id));
+    const use = ok(switchToQuadChorus(o.value.project, clip, id));
     expect(chorus(use).quad).toEqual({ ...CHORUS_QUAD_DEFAULTS, dbl: { ...CHORUS_QUAD_DEFAULTS.dbl, seed: older.doubler.seed }, cho: { ...CHORUS_QUAD_DEFAULTS.cho, takes: [older.choir.seed], take: 0 } });
     expect(chorus(use)).toMatchObject({ doubler: older.doubler, choir: older.choir });
   });

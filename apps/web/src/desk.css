@@ -274,7 +274,10 @@
 .md-pp kbd { font: 500 11px var(--md-mono); }
 .md-pp :focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
 .md-pp-btn { font: 500 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 4px 12px; min-height: 32px; cursor: pointer; }
-.md-pp-btn:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--md-surface-2); }
+.md-pp-btn:hover:not(:disabled):not([aria-pressed="true"]):not(.md-pp-primary) { background: var(--md-surface-2); }
+.md-pp-btn.md-pp-primary:hover:not(:disabled) { filter: brightness(0.92); }
+/* A button that cannot act now looks it, as the artifacts' (.btn:disabled). */
+.md-pp-btn:disabled { opacity: 0.45; cursor: default; }
 .md-pp-btn[aria-pressed="true"] { background: var(--md-text); color: var(--md-bg); border-color: var(--md-text); }
 .md-pp-btn.md-pp-sm { min-height: 26px; padding: 2px 10px; }
 .md-pp-btn kbd { opacity: 0.7; margin-right: 4px; }
@@ -880,3 +883,94 @@
 .md-geq-resnote { margin: 0; line-height: 1.45; }
 .md-geq-help { margin: 0; height: 16px; font-size: 11.5px; line-height: 16px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-geq-help kbd { padding: 0 4px; border: 1px solid var(--md-line); border-radius: 4px; background: var(--md-surface-1); color: var(--md-text); }
+
+/* Chorus's window, laid out as the Quad Chorus artifact (a page of its own, as the EQ's): the
+   presets and Detail, the timeline, the transport, the four module cards beside the Blend pad and
+   the territory, the Negotiate strip, the keys. The module colours are the artifact's (its --c0 to
+   --c3 are our orange, blue, teal and pink); every coloured mark also carries a name. */
+.md-cq { display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
+.md-cq-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.md-cq-presets { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; }
+.md-cq-presets .md-pp-btn { min-height: 30px; padding: 3px 11px; }
+.md-cq-tip { margin: -4px 0 0; font-size: 12px; color: var(--md-text-2); }
+.md-cq-stage { display: flex; flex-direction: column; gap: 8px; }
+.md-cq-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.md-cq-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--md-text-2); }
+.md-cq-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.md-cq-hint { font-size: 12px; color: var(--md-text-2); }
+.md-cq-time { margin-left: auto; font: 500 12px var(--md-mono); color: var(--md-text-2); }
+/* Every control's focus is the window's blue ring; inside a segment it sits inside, as the
+   segment clips what is outside it. */
+.md-cq :focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-cq .md-pp-seg button:focus-visible { outline-offset: -2px; }
+/* The border sits on the wrapper: the canvas's box is what it draws, so the pointer lands where
+   the lanes are drawn. */
+.md-cq-tlw { position: relative; border: 1px solid var(--md-line); border-radius: 10px; background: var(--md-well); }
+.md-cq-tl { display: block; width: 100%; height: 256px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: none; }
+.md-cq-tl:focus-visible, .md-cq-pad:focus-visible, .md-cq-tc:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-cq-ph { position: absolute; width: 1.5px; background: var(--md-text); pointer-events: none; }
+.md-cq-tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.md-cq-tr .md-pp-btn { min-width: 84px; }
+.md-cq-tr kbd { font: 500 11px var(--md-mono); opacity: 0.7; margin-right: 4px; }
+.md-cq-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--md-text-2); cursor: pointer; }
+.md-cq-chk input { width: 16px; height: 16px; accent-color: var(--md-text); }
+.md-cq-chk input:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-cq-heard { font: 500 12px var(--md-mono); color: var(--md-text); }
+.md-cq-status { font: 500 12px var(--md-mono); color: var(--md-text-2); padding: 5px 10px; border: 1px solid var(--md-line); border-radius: 999px; background: var(--md-surface-1); margin-left: auto; }
+.md-cq-status[data-s="busy"] { color: var(--md-text); }
+.md-cq-status[data-s="busy"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--md-text); animation: md-cq-pulse 1s ease-in-out infinite; }
+@keyframes md-cq-pulse { 50% { opacity: 0.25; } }
+.md-cq-info { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--md-text-2); margin-top: -4px; }
+.md-cq-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+.md-cq-left, .md-cq-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.md-cq-quads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.md-cq-quad { border-top: 3px solid var(--c); }
+.md-cq-quad.md-cq-off { opacity: 0.62; }
+.md-cq-qh { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.md-cq-qh h3 { margin: 0; font: 600 14px var(--md-sans); }
+.md-cq-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.md-cq-qr { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.md-cq-ms { display: flex; gap: 4px; }
+.md-cq-mb { width: 26px; height: 26px; padding: 0; border: 1px solid var(--md-line); border-radius: 6px; background: var(--md-surface-1); color: var(--md-text-2); font: 600 11px var(--md-sans); cursor: pointer; }
+.md-cq-mb.md-cq-pow { width: 34px; }
+.md-cq-mb[aria-pressed="true"] { background: var(--md-text); color: var(--md-bg); border-color: var(--md-text); }
+.md-cq-mb:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-cq-spin { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--md-line); border-top-color: var(--c); border-radius: 50%; animation: md-cq-spin 0.8s linear infinite; visibility: hidden; }
+.md-cq-busy .md-cq-spin { visibility: visible; }
+@keyframes md-cq-spin { to { transform: rotate(360deg); } }
+.md-cq-qvw { position: relative; }
+.md-cq-qv { display: block; width: 100%; height: 150px; border-radius: 8px; background: var(--md-well); touch-action: pan-y; }
+.md-cq-mic { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0; border-radius: 50%; border: 2px solid var(--md-text); background: var(--md-surface-1); color: var(--md-text); font: 600 10px var(--md-sans); line-height: 1; cursor: grab; touch-action: none; }
+.md-cq-mic:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-cq-crow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 30px; }
+.md-cq-note { font-size: 12px; color: var(--md-text-2); }
+.md-cq-knobs { gap: 4px 0; }
+.md-cq-knobs .md-pp-knob { min-width: 56px; }
+.md-cq-neg { flex-direction: row; flex-wrap: wrap; gap: 12px 32px; }
+.md-cq-ng { display: flex; flex-direction: column; gap: 6px; }
+.md-cq-ng h4, .md-cq-box h3 { margin: 0; font: 600 11px var(--md-sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--md-text-2); }
+.md-cq-togrow { display: flex; gap: 6px; flex-wrap: wrap; }
+.md-cq-alignbox { display: flex; align-items: center; gap: 10px; }
+.md-cq-agree { display: grid; grid-template-columns: repeat(4, 12px); gap: 2px; }
+.md-cq-agree i { display: block; width: 12px; height: 12px; border-radius: 2px; }
+.md-cq-agtxt { font-size: 11px; color: var(--md-text-2); max-width: 150px; line-height: 1.25; }
+.md-cq-box { gap: 0; }
+.md-cq-sub { margin: 2px 0 8px; font-size: 12px; color: var(--md-text-2); }
+.md-cq-pad { display: block; width: 100%; aspect-ratio: 5 / 4; max-height: 300px; border-radius: 8px; background: var(--md-well); touch-action: none; cursor: grab; }
+.md-cq-tgh { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--md-text); }
+.md-cq-tgh span { color: var(--md-text-2); }
+.md-cq-tgh .md-pp-btn { margin-left: auto; }
+.md-cq-tc { display: block; width: 100%; height: 150px; margin-top: 6px; border-radius: 8px; background: var(--md-well); touch-action: none; }
+.md-cq-help { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--md-text-2); }
+.md-cq-help kbd { font: 500 11px var(--md-mono); border: 1px solid var(--md-line); border-radius: 4px; padding: 0 5px; background: var(--md-surface-1); color: var(--md-text); }
+/* A narrow window stacks the columns, the artifact's order: Blend, the cards, Territory, Negotiate. */
+@container (max-width: 900px) {
+  .md-cq-grid { grid-template-columns: minmax(0, 1fr); }
+  .md-cq-left, .md-cq-right { display: contents; }
+  .md-cq-right > :first-child { order: 1; }
+  .md-cq-quads { order: 2; grid-template-columns: minmax(0, 1fr); }
+  .md-cq-right > :last-child { order: 3; }
+  .md-cq-neg { order: 4; }
+  .md-cq-pad { max-height: 260px; }
+}
+@media (prefers-reduced-motion: reduce) { .md-cq-spin, .md-cq-status[data-s="busy"]::before { animation: none; } }

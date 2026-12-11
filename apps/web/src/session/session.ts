@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition } from "@md/ui";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1871,20 +1871,22 @@ export class Session {
     this.noiseAudition = mode === "processed" ? undefined : { host, module, mode };
     if (mode === "resonance") this.#resonance(this.heard, this.noiseAudition!);
     else this.#freeResonance();
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? "Playback plays only Bloom's resonance, at its gain." : "Playback plays only what the clip's effects take out, 6 dB louder.");
+    const kind = hostOf(this.project, host)?.modules.find((x) => x.id === module)?.kind;
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
 
-  /** Bloom's resonances loaded for "Resonance only", by clip and module, with the report each
-   *  came from (a new render loads its own). */
-  #wets = new Map<string, { readonly from: ClipStats; readonly buf: EngineBuffer }>();
+  /** Bloom's resonances loaded for "Resonance only", and Chorus's wet for "Chorus only", by clip
+   *  and module, with the report each came from (a new render loads its own). */
+  #wets = new Map<string, { readonly from: ClipStats; readonly bufs: readonly EngineBuffer[] }>();
   #freeResonance(): void {
-    for (const w of this.#wets.values()) this.engine.free(w.buf);
+    for (const w of this.#wets.values()) for (const b of w.bufs) this.engine.free(b);
     this.#wets.clear();
   }
-  /** Bloom's "Resonance only" (the owner's Loom B artifact): the host's clips alone, each playing
-   *  its Bloom's resonance at its gain where its processed audio would play, through its
-   *  channel. A clip whose Bloom has not rendered yet is silent. */
+  /** Bloom's "Resonance only" (the owner's Loom B artifact), and Chorus's "Chorus only" (the
+   *  Quad Chorus artifact's D): the host's clips alone, each playing its module's wet where its
+   *  processed audio would play, at the gain that audio plays at, through its channel. A clip
+   *  whose module has not rendered yet is silent. */
   #resonance(heard: Project, a: NoiseAudition): { project: Project; audio: Map<string, SourceAudio> } {
     const set = heard.sets.find((x) => x.id === a.host);
     const ids = new Set(set ? set.ids : [a.host]);
@@ -1893,15 +1895,15 @@ export class Session {
     for (const id of ids) {
       const key = `${id}:${a.module}`;
       const st = this.#noiseStats.get(key);
-      if (!st || !("kind" in st) || st.kind !== "bloom-loom") continue;
+      if (!st || !("kind" in st) || (st.kind !== "bloom-loom" && st.kind !== "chorus-quad")) continue;
       let w = this.#wets.get(key);
       if (w?.from !== st) {
-        if (w) this.engine.free(w.buf);
-        w = { from: st, buf: this.engine.load(st.wet) };
+        if (w) for (const b of w.bufs) this.engine.free(b);
+        w = { from: st, bufs: st.kind === "chorus-quad" ? st.wet.map((x) => this.engine.load(x)) : [this.engine.load(st.wet)] };
         this.#wets.set(key, w);
       }
       const energy = this.audio.get(fxSourceId(id))?.energy;
-      audio.set(fxSourceId(id), { channels: [w.buf], ...(energy ? { energy } : {}) });
+      audio.set(fxSourceId(id), { channels: w.bufs, ...(energy ? { energy } : {}) });
       playing.add(id);
     }
     const project = { ...heard, tracks: heard.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => playing.has(c.id)), takes: t.takes.filter((c) => playing.has(c.id)) })) };
@@ -2052,6 +2054,76 @@ export class Session {
     return st && "kind" in st && st.kind === "bloom" ? st : null;
   };
   chorusView = (hostId: string, moduleId: string): ChorusView | null => ({ stats: this.chorusStats(hostId, moduleId) });
+  /** Chorus after the owner's Quad Chorus artifact: a clip's lanes run along its audio; a set's
+   *  along the set, over all its clips, each drawn where it sits. What the settings alone draw is
+   *  worked out once per settings and span. */
+  #chorusNeg: { readonly q: ChorusQuad; readonly from: number; readonly length: number; readonly bpm: number; readonly neg: ChorusQuadView["negotiation"] } | null = null;
+  chorusQuadView = (hostId: string, moduleId: string, shown?: ChorusQuad): ChorusQuadView | null => {
+    const p = this.project;
+    const m = hostOf(p, hostId)?.modules.find((x) => x.id === moduleId);
+    if (!m || m.kind !== "chorus" || !m.quad) return null;
+    // The settings the window shows (a dial while it moves), for what they alone draw.
+    const q = shown ?? m.quad;
+    const rate = p.rate;
+    const statsOf = (clipId: string) => {
+      const st = this.#noiseStats.get(`${clipId}:${moduleId}`);
+      return st && "kind" in st && st.kind === "chorus-quad" ? st : null;
+    };
+    const spanOf = (t: Track, c: Clip) => {
+      const pieces = clipPieces(p, t, c.id);
+      if (pieces.length === 0) return null;
+      let from = pieces[0]!.start;
+      let end = from;
+      for (const x of pieces) {
+        if (x.start < from) from = x.start;
+        if (x.start + x.length > end) end = x.start + x.length;
+      }
+      return { from, end };
+    };
+    let span: { from: number; length: number } | null = null;
+    let first: Clip | null = null;
+    const parts: { at: number; stats: ReturnType<typeof statsOf> }[] = [];
+    const set = p.sets.find((x) => x.id === hostId);
+    if (set) {
+      const sp = setPieces(p, set);
+      if (!sp || sp.to <= sp.from) return null;
+      span = chorusSpan(p, moduleId, sp.from, sp.to - sp.from);
+      let firstAt = Infinity;
+      for (const t of p.tracks) {
+        for (const c of t.clips) {
+          const s = set.ids.includes(c.id) ? spanOf(t, c) : null;
+          if (!s) continue;
+          parts.push({ at: s.from - span.from, stats: statsOf(c.id) });
+          if (s.from < firstAt) {
+            firstAt = s.from;
+            first = c;
+          }
+        }
+      }
+      parts.sort((a, b) => a.at - b.at);
+    } else {
+      const c = this.#noiseClip(hostId);
+      const t = c && p.tracks.find((x) => x.clips.includes(c) || x.takes.some((y) => y === c));
+      const s = c && t ? spanOf(t, c) : null;
+      if (!c || !s) return null;
+      span = chorusSpan(p, moduleId, s.from, s.end - s.from);
+      first = c;
+      parts.push({ at: s.from - span.from, stats: statsOf(c.id) });
+    }
+    const bpm = tempoAt(p, span.from);
+    let neg = this.#chorusNeg;
+    if (!neg || neg.q !== q || neg.from !== span.from || neg.length !== span.length || neg.bpm !== bpm) {
+      let n: ChorusQuadView["negotiation"] = null;
+      try {
+        n = this.engine.chorusQuadNegotiate(chorusQuadParams(q, p, span, span.from));
+      } catch {
+        n = null;
+      }
+      neg = this.#chorusNeg = { q, from: span.from, length: span.length, bpm, neg: n };
+    }
+    const matchDb = first && fxAutoGain(p, first) ? 20 * Math.log10(fxGain(this.engine, p, first, this.audio)) : null;
+    return { at: span.from, length: span.length, rate, bpm, beat: beatAt(p, span.from), stats: parts[0]?.stats ?? null, parts, negotiation: neg.neg, matchDb };
+  };
   /** What Chorus's last render on the host reported. */
   chorusStats = (hostId: string, moduleId: string): ChorusStats | null => {
     const set = this.project.sets.find((x) => x.id === hostId);

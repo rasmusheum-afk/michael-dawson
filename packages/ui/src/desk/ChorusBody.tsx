@@ -7,7 +7,7 @@
 // Every change is one named step; the clip renders again (hatched until it has).
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { auxNode } from "@md/graph";
-import { CHORUS_DEFAULTS, CHORUS_SYNC, refuse, rerollSeed, setChorus, type ChorusModule } from "@md/project";
+import { CHORUS_DEFAULTS, CHORUS_SYNC, refuse, rerollSeed, setChorus, switchToQuadChorus, type ChorusModule } from "@md/project";
 import type { ChorusView } from "./Desk.tsx";
 import { rove } from "./BloomBody.tsx";
 import { NumberField, STATE_TEXT, type WinProps } from "./windows.tsx";
@@ -118,6 +118,7 @@ export function ChorusBody(p: WinProps & { m: ChorusModule }) {
           {v?.stats ? `Last render: the wet sits ${v.stats.wetDb >= 0 ? "+" : "−"}${Math.abs(v.stats.wetDb).toFixed(1)} dB against the clip` : ""}
         </span>
         <span style={{ flex: 1 }} />
+        <button className="md-wb" data-testid="chorus-use-quad" data-guide="chorus-use-quad" title="Switch this Chorus to the Quad Chorus: its window and its sound, keeping its own wobble and singers. ⌘Z gives this one back." onClick={() => p.onEdit(`Use the Quad Chorus · ${t.name}`, (q) => switchToQuadChorus(q, t.id, m.id))}>Use the Quad Chorus</button>
         <button className="md-wb" data-testid="chorus-reset" onClick={() => set("Reset Chorus", { ...CHORUS_DEFAULTS, power: [...CHORUS_DEFAULTS.power] as unknown as ChorusModule["power"], doubler: { ...CHORUS_DEFAULTS.doubler, seed: d.seed }, choir: { ...CHORUS_DEFAULTS.choir, seed: c.seed } })}>Reset all</button>
       </div>
       <details className="md-panel" data-guide="chorus-detail" style={{ display: "block", marginTop: 6 }}>

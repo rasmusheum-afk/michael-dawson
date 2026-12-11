@@ -719,4 +719,48 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - The module order is the artifact's, fixed (it has no control for it). The presets keep the module's own wobble and takes. A tip says "a sung phrase" where the artifact names its demo sources.
   - A Chorus takes clips up to five minutes at 48 kHz (14.4 million samples); a longer one is refused in words. At that length a render holds about 0.9 GB.
 - **Fixed on the way.** A synced older Chorus on the straight grid kept its cache when the tempo changed (its key held no tempo); now it holds the grid's tempo and origin. A Bloom before a Chorus can ring up to 8 s past the clip; a synced Chorus's key now reaches that far into the tempo map. Renders are unchanged.
-- **Not built yet.** The window is step two. Chorus on a channel (it runs on clips and sets). No golden hash pins this render yet (each module and the remix at 44.1 and 48 kHz): it joins the approvals for ENGINE_VERSION 2.
+- **Not built yet.** The window is step two (built, below). Chorus on a channel (it runs on clips and sets). No golden hash pins this render yet (each module and the remix at 44.1 and 48 kHz): it joins the approvals for ENGINE_VERSION 2.
+
+### Chorus after the Quad Chorus artifact, the window (owner's notes, 2026-12-10)
+- **Built.** The artifact's page as Chorus's window (`packages/ui/src/desk/ChorusQuadBody.tsx`, its painters ported in `chorusPaint.ts`):
+  - the presets with their tips, and Detail;
+  - the timeline: the clip's waveform, a level lane per module over its output, the Leslie's speed lane over its rotors, the playhead;
+  - the transport: Play, Original, Chorus only, Mono, Match loudness, what is heard, the status;
+  - the four module cards (On, ← Feed, M, S, Trim, their view, their row, their dials) beside the Blend pad and the frequency territory;
+  - Negotiate: Centre, Separate, the delay-overlap grid and its words, Mono-safe with the fold-down measured on the last render, Mix, and under Detail the low and high cuts and Width;
+  - the keys: Space, X, B, D, M, 1 to 4, 0, ← →.
+  At 900 px wide the columns stack in the artifact's narrow order. Each change is one named step; a drag is one step and keeps where the pointer lets go. An older Chorus keeps its own window, with "Use the Quad Chorus" to switch it (one step; its own wobble and singers stay).
+- **The Chorus view draws what is heard.** The window asks the engine for the voices' rates, phases and centres, with Separate's offset in, through the same function the render uses (`separated_sweep` in `crates/modules/src/chorus_quad.rs`).
+- **Proof.**
+  - `tests/browser/chorus-quad.spec.ts`, 5 tests:
+    - presets and the switches; the last module on refused in words; the solo keys never reach the Deck's set tiers; what is heard (X, B, D, M, the held buttons; closing the window ends it);
+    - the level lanes and the speed lane by pointer and keys, Flatten and undo, seeking;
+    - the rows, Blend, Territory, Negotiate, Detail, the dials and Match loudness;
+    - a Guide entry for every control;
+    - a fast drag keeps where the pointer lets go.
+  - `tests/browser/chorus.spec.ts`: an older Chorus's window, and the switch with its undo.
+  - The engine boundary test: the window's sweep is the render's (Separate's −7 ms, the middle voice on the reported mean delay, the synced rate).
+  - The a11y and Guide sweeps.
+- **Departures from the artifact (the interface rules win).**
+  - B is a hold and X switches to the original (the artifact's B switched it). D and M are held, as in the artifact.
+  - ⌥ fine-tunes the dials, the pad, the lanes, the territory and the microphones (the artifact used ⇧, which keeps here). The artifact's ⇧ for a pad step five times larger is left out.
+  - Space plays and stops as everywhere in the app, also on a dial or a button.
+  - Mono plays the whole mix folded to mono (PAN+'s Hold for mono); the artifact folds its own output.
+  - Chorus only plays what the Chorus adds, at the mix's level (the render's wet).
+  - Match loudness is the clip's Auto-gain, and its step is named "Auto-gain on" or "off"; the line under the transport gives its gain.
+  - "Sync to N bpm" reads the tempo where the clip (or set) starts; the artifact's tempo is 100 bpm.
+  - No source picker or Upload: the clip is the source. Play and Stop are the app's transport (the artifact pauses).
+  - New wobble and New take draw the next seed from the last, so the same seeds give the same sound everywhere; the artifact draws random seeds.
+  - The Leslie's microphones are buttons over its view, each named, and the arrows move them; the artifact's are drawn on the canvas.
+  - The territory names each band (Dbl, Cho, Chr, Les) where it is tall enough, and its canvas reads every node's shares, so colour is never the only cue; the artifact colours the bands only.
+  - The Chorus view holds its curves at 1.2 ms or more, as the render does; the artifact's drawing goes under its own floor.
+  - The timeline takes keys the artifact has none for: ↑ ↓ pick a lane, ← → a node or part, ⇧ with the arrows moves or changes it, Return adds one at the playhead, Delete takes it off.
+  - Detail replaces Simple and Detailed. The dials are PAN+'s knob: drag, the wheel when focused, the arrows (a fiftieth of the travel), Page Up and Down, Home and End, a double-click resets.
+  - The status pill says Updating… (out of date), Rendering… or Ready; a view says Rendering… until its render reports.
+- **Choices where the sources are silent.**
+  - Solo and mute from the keys are steps, as the buttons are, since they change the render.
+  - ← → seek within the clip (or set); the playhead is the Deck's.
+- **Fixed on the way.**
+  - A dial, the pad, a microphone, a territory node or a lane node released quickly kept the move before the last (the knob is PAN+'s too).
+  - Disabled buttons look disabled, and the primary button stays readable under the pointer (PAN+ too).
+  - The engine's boundary refuses a synced rate shorter than a 32nd note, which would run to infinity (the window can only send whole notes).
