@@ -57,8 +57,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     return () => clearInterval(id);
   }, [s]);
   const [help, setHelp] = useState<{ help: Help | null; top: boolean }>({ help: null, top: false });
+  /** Shows the card for what was last pointed at or focused, as the Guide opens. */
+  const helpNow = useRef<() => void>(() => undefined);
   useEffect(() => {
     let last = "";
+    // What the pointer was last over (where it is), or what last took the focus.
+    let at: { readonly el: Element; readonly x: number | null; readonly y: number } | null = null;
     // On the timeline the Guide asks the smart tool's zone function at the pointer (p. 37).
     const resolve = (target: Element | null, x: number | null, y: number | null) =>
       helpFor(target, (canvas) => {
@@ -79,15 +83,26 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     const onMove = (e: PointerEvent) => {
       const h = resolve(e.target as Element | null, e.clientX, e.clientY);
       pointer.current = h ? (h.label ?? h.entry.name) : "";
+      if (e.target instanceof Element) at = { el: e.target, x: e.clientX, y: e.clientY };
       if (s.guideOn) show(h, e.clientY);
     };
     // Keyboard focus triggers the card too.
     const onFocus = (e: FocusEvent) => {
-      if (!s.guideOn) return;
       const el = e.target as Element | null;
       if (!el || !(el instanceof Element)) return;
       const r = el.getBoundingClientRect();
+      at = { el, x: null, y: r.top + r.height / 2 };
+      if (!s.guideOn) return;
       show(resolve(el, null, null), r.top + r.height / 2);
+    };
+    // H shows the card for what the pointer is over (or what has the focus) at once, not only
+    // once the pointer moves again.
+    helpNow.current = () => {
+      if (!at) return;
+      const el = at.x === null ? at.el : document.elementFromPoint(at.x, at.y);
+      if (!el || !el.isConnected) return;
+      last = "";
+      show(resolve(el, at.x, at.x === null ? null : at.y), at.y);
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("focusin", onFocus);
@@ -96,6 +111,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       window.removeEventListener("focusin", onFocus);
     };
   }, [s]);
+  const guideOn = s.guideOn;
+  useEffect(() => {
+    if (guideOn) helpNow.current();
+  }, [guideOn]);
 
   useEffect(() => {
     if (s.status.n === 0) return;

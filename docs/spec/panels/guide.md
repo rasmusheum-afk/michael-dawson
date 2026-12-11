@@ -1,6 +1,6 @@
 # Guide panel (H), shortcut sheet and tour
 
-**Status:** Built in Phase 3: H/F1 card from one resolver (zones on the timeline), entries for the top bar, Deck, Desk and panels, the ? shortcut sheet, and the tour with steps 13 and 14 marked by use (`tests/browser/guide.spec.ts`). Every later feature adds its entries and tour step.
+**Status:** Built in Phase 3: H/F1 card from one resolver (zones on the timeline), entries for the top bar, Deck, Desk and panels, the ? shortcut sheet, and the tour with steps 13 and 14 marked by use (`tests/browser/guide.spec.ts`). Every later feature adds its entries and tour step. Since 2026-12-11 H opens on the card for what the pointer already rests on, or for the control with the focus, whichever came last, without waiting for the pointer to move (found by the browser check of the Master EQ window).
 **Sources:** draft pp. 5–6, 37; build prompt §8 ("Help, messages and the egg"), §9 (Help); revision plan.
 
 ## Purpose

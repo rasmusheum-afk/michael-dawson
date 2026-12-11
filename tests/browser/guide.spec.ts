@@ -24,6 +24,21 @@ async function cardCovers(page: Page, x: number, y: number): Promise<boolean> {
   return x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
 }
 
+test("H shows the card for what the pointer already rests on, before it moves, or for the control that has the focus", async ({ page }) => {
+  const card = page.getByTestId("guide-card");
+  // The pointer rests on Export with the Guide closed; H opens it on Export's card at once.
+  await page.getByRole("button", { name: "Export" }).hover();
+  await page.keyboard.press("h");
+  await expect(page.getByRole("toolbar", { name: "Guide" })).toBeVisible();
+  await expect(card).toHaveAttribute("data-entry", "export");
+  await page.keyboard.press("h");
+  await expect(card).toHaveCount(0);
+  // From the keyboard: the focus on History, then H, with the pointer still on Export.
+  await page.getByRole("button", { name: "History" }).focus();
+  await page.keyboard.press("h");
+  await expect(card).toHaveAttribute("data-entry", "history");
+});
+
 test("H shows what the pointer is on, by zone on the timeline, and never covers the pointer", async ({ page }) => {
   await page.keyboard.press("h");
   const card = page.getByTestId("guide-card");
