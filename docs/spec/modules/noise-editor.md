@@ -1,6 +1,6 @@
 # Noise editor (N)
 
-**Status:** Built as a clip and set tool (Phase 5): engine, window, tiles, areas in source time (a set's in timeline time, shown and rendered whole, owner's notes 2026-12-09). Proofs: `crates/modules/src/noise.rs` tests (hum down ≥18 dB, the note within 1 dB, at 44.1 and 48 kHz; untouched outside a treat area; same bits twice), `packages/graph/src/clipfx.test.ts` (moving the clip keeps its model), `tests/browser/noise.spec.ts`. What is left open is in `docs/spec/gaps.md`. Owner's notes, 2026-12-10: the wheel alone zooms time (`tests/browser/noise.spec.ts`).
+**Status:** Rebuilt after the owner's Spectrogram Noise Editor artifact (owner's notes, 2026-12-10): its measures, model rows and three pictures (the sound itself is held bit for bit until ENGINE_VERSION 2) and its window, laid out as the artifact's three cards. Built in Phase 5 as a clip and set tool, areas in source time (a set's in timeline time, shown and rendered whole, owner's notes 2026-12-09). Proof: `apps/web/src/session/noise-parity.test.ts` (the artifact's code beside the engine in 5 cases), `cargo test -p modules noise` (17 tests: hum down ≥18 dB with the note within 1 dB at 44.1 and 48 kHz, untouched outside a Treat area, the sound before the rebuild pinned in 20 cases), `packages/ui/src/desk/noisePaint.test.ts` (7), `packages/project/src/noise.test.ts` (2), `packages/graph/src/clipfx.test.ts` (moving the clip keeps its model; the window's pictures do not change the sound), `tests/browser/noise.spec.ts` (9). Open items in `docs/spec/gaps.md`.
 **Sources:** draft pp. 40–42; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/spectrogram-noise-editor.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 
@@ -43,6 +43,6 @@ Filled in when the module is built; a card that runs long means the module is no
 | Format behaviour | to fill |
 | Library roles | none |
 | States | all four |
-| Keys and exceptions | no N or A keys (build prompt §12) |
-| Guide and tour | to fill |
+| Keys and exceptions | no N or A keys (build prompt §12); 1 to 3, X, B and D held, Enter adds an area, the arrows, + − 0 |
+| Guide and tour | an entry for every part of the window (`noise-about` to `noise-keys`); no tour step |
 | Demo versus build | see below |

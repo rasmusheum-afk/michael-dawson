@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
 import { addEffect, addSource, addTrack, createProject, effectsOf, fxSourceId, makeSet, moveClip, placeClip, setEqBands, setModuleBypass, setReverb, trimStart, withHostAutoGain, type Edit, type Project } from "@md/project";
-import { bloomLaneOrigin, clipFxKey, clipFxSpan, renderClipFx } from "./clipfx.ts";
+import { bloomLaneOrigin, clipFxKey, clipFxSpan, renderClipFx, type ClipStats, type NoiseClipStats } from "./clipfx.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { clipNode, ProjectGraph } from "./project-graph.ts";
 
@@ -195,6 +195,17 @@ describe("the Noise editor on a clip", () => {
     };
     const dry = renderMix(engine, ok(setModuleBypass(p, id, e.ok ? e.id! : "", true)), sources, 0, RATE * 4).l;
     expect(20 * Math.log10(hum(dry) / hum(out))).toBeGreaterThanOrEqual(18);
+    // The window's model rows and pictures are made only when its stats are kept, and making them
+    // does not change the sound.
+    const tr0 = p.tracks[0]!;
+    const stats = new Map<string, ClipStats>();
+    const kept = renderClipFx(engine, p, tr0, tr0.clips[0]!, sources, stats);
+    const bare = renderClipFx(engine, p, tr0, tr0.clips[0]!, sources);
+    expect(kept && bare && kept[0]!.length === bare[0]!.length && kept[0]!.every((v, i) => v === bare[0]![i])).toBe(true);
+    const st = stats.get(e.ok ? e.id! : "") as NoiseClipStats | undefined;
+    expect(st?.pics?.cols).toBeGreaterThan(0);
+    expect(st?.model?.cover.some((v) => v === 1)).toBe(true);
+    expect(st?.picsWhy).toBeUndefined();
     const moved = ok(moveClip(p, id, 48_000));
     const tr = moved.tracks[0]!;
     expect(clipFxKey(moved, tr, tr.clips[0]!, 1)).toBe(clipFxKey(p, p.tracks[0]!, p.tracks[0]!.clips[0]!, 1));

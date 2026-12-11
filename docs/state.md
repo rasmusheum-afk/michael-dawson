@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -365,9 +365,24 @@ Read at the start of every session; update at the end. Keep it short.
   window suites they touch. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
   rest is in gaps.md ("The Spectral Attenuator after the High-End Tamer artifact"). The Noise
   editor is next.
+- Owner's revision list of 2026-12-10 (part two): the Noise editor after the Spectrogram Noise
+  Editor artifact, sound and window. The engine's model already was the artifact's final render;
+  it now gives the artifact's measures (the noise inside the samples where they meet the Treat
+  areas, the model's frames and cover, the level of the output as kept, the largest sample taken
+  out for Removed noise's make-up), the model as display rows and the artifact's three pictures of
+  each render, made in the worker only when the window's figures are kept. Its sound is unchanged:
+  the artifact's 32-bit steps wait for ENGINE_VERSION 2, so `noise-parity.test.ts` matches the
+  artifact's code to one 32-bit step in 5 cases, and 20 cases pin the sound from before. The window
+  is the artifact's three cards (`NoiseBody.tsx`, `noisePaint.ts`): its gestures (click selects
+  the smallest, only the selected area moves or resizes, snapping, the arrows), its tiles, table,
+  sliders, strip, legend and readout, plus the app's keys, Enter to add an area, and a 12-area cap
+  refused in words. The plot fits the window so its readout stays in view. Proof: cargo 47 + 7 +
+  228, the unit suite, the 9 Noise browser tests and the a11y, guide and revision-2 specs.
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("The
+  Noise editor after the Spectrogram Noise Editor artifact"). The Master EQ is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the Noise editor, the Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
+- The rest of the owner's list of 2026-12-10: the Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
   interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
@@ -393,8 +408,8 @@ Read at the start of every session; update at the end. Keep it short.
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
   binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
   artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
-  master); Saturation's window after the Saturator demo; Chorus, Reverb and the Spectral
-  Attenuator after their artifacts.
+  master); Saturation's window after the Saturator demo; Chorus, Reverb, the Spectral
+  Attenuator and the Noise editor after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -421,7 +436,9 @@ Read at the start of every session; update at the end. Keep it short.
   renders have no block clicks and no distance gain and are now the PAN+ artifact's (with its
   room), and tape starts and stops bend exponentially. It would also take a filter's state in
   digital silence to zero (it can sit in slow subnormal numbers for ever), which turns some silent
-  −0 samples to +0 (2026-12-11; the EQ's older-recipe pins in `chain.rs` change with it).
+  −0 samples to +0 (2026-12-11; the EQ's older-recipe pins in `chain.rs` change with it). It could
+  also bring the Noise editor to the artifact's 32-bit steps, so it matches the artifact to the
+  last bit (2026-12-11; the 20 pinned renders in `noise.rs` change with it).
   Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
   saved before format 26. Bloom's covers both too: Loom B's strings for a new Bloom, the earlier
   resonator for one saved before format 29.

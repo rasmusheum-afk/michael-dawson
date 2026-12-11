@@ -24,7 +24,7 @@
 extern crate alloc;
 use alloc::vec::Vec;
 
-use crate::noise::Fft;
+use crate::noise::{built, filled, Fft};
 
 const PI: f64 = core::f64::consts::PI;
 /// The hard ceiling on the cut (p. 47: "a hard ceiling on the cut so it can't do damage").
@@ -137,26 +137,6 @@ fn js_round(x: f64) -> f64 {
     libm::floor(x + 0.5)
 }
 
-/// `n` copies of `v`, or None when the memory cannot be had. Every buffer of a render is had
-/// this way, so a render never aborts for memory: it is refused in words (−3 at the boundary)
-/// and gives back everything it held.
-fn filled<T: Copy>(n: usize, v: T) -> Option<Vec<T>> {
-    let mut x = Vec::new();
-    x.try_reserve_exact(n).ok()?;
-    x.resize(n, v);
-    Some(x)
-}
-
-/// `f(0)` to `f(n − 1)`, or None when the memory cannot be had.
-fn built<T>(n: usize, mut f: impl FnMut(usize) -> T) -> Option<Vec<T>> {
-    let mut x = Vec::new();
-    x.try_reserve_exact(n).ok()?;
-    for i in 0..n {
-        x.push(f(i));
-    }
-    Some(x)
-}
-
 /// A stable insertion sort that holds no memory of its own: `before(a, b)` when `a` goes first.
 /// Equal keys keep their order, as in the artifact's JavaScript sort.
 fn sort_stable<T: Copy>(v: &mut [T], before: impl Fn(&T, &T) -> bool) {
@@ -257,7 +237,7 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, p: &Params, out_l: &mut [
     }
     let nw = k_b - k_a + 1;
     let nch = if p.coupled || r.is_none() { 1 } else { 2 };
-    let fft = Fft::new(big_n);
+    let fft = Fft::try_new(big_n)?;
     let (mut re, mut im) = (filled(big_n, 0.0f64)?, filled(big_n, 0.0f64)?);
     // Pass 1: power per frame and bin over the range.
     let mut pw: Vec<Vec<f32>> = Vec::new();
@@ -607,7 +587,7 @@ fn spectrum(l: &[f32], r: &[f32], rate: f64, cols: usize) -> Option<Vec<u8>> {
     let nb = nd / 2 + 1;
     let df = rate / nd as f64;
     let win = hann(nd)?;
-    let fft = Fft::new(nd);
+    let fft = Fft::try_new(nd)?;
     let (mut re, mut im) = (filled(nd, 0.0f64)?, filled(nd, 0.0f64)?);
     let mut pw = filled(nb, 0.0f64)?;
     let rf = (nd as f64 / 4.0) * (nd as f64 / 4.0);

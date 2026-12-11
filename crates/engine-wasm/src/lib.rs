@@ -1926,52 +1926,131 @@ pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: us
     1
 }
 
-/// Noise editor render (pp. 40–42): `n` samples of `in_l` (and `in_r` when not null) into the
-/// outputs. `areas` holds `count` areas of five values: kind (1 noise sample, 0 treat area),
-/// from and to (samples of the input), low and high (Hz). Writes five values to `stats`:
-/// measured reduction (dB), cover, frames, level change (dB), modelled (1 or 0). Returns 1, or 0
-/// when the arguments are not usable.
+/// Noise editor render (pp. 40–42; after the owner's Spectrogram Noise Editor artifact): `n`
+/// samples of `in_l` (and `in_r` when not null) into the outputs. `areas` holds `count` areas of
+/// five values: kind (1 noise sample, 0 treat area), from and to (samples of the input), low and
+/// high (Hz). Writes six values to `stats`: the noise inside the samples after versus before (dB;
+/// NaN when there is nothing to measure), cover, frames, the overall level change (dB), modelled
+/// (1 or 0) and the peak of what was taken out. With `rows` above 0, the model as `rows` display
+/// rows from `fmin` to `fmax` into `row_val` (dB), `row_meas` and `row_cover` (1 or 0); zeros when
+/// nothing was learnt. Returns 1; 0 when the arguments are not usable or what is written shares
+/// memory with anything else it reads or writes (nothing is written); −3 when the render's memory
+/// cannot be had (the outputs may then hold part of the input and the rows zeros or part of a
+/// model, and are thrown away; the stats are not written).
 ///
 /// # Safety
 /// The inputs and outputs must point to `n` f32 samples each (the right ones may be null, both
-/// or neither), `areas` to `5 × count` f64 values and `stats` to five.
+/// or neither), `areas` to `5 × count` f64 values, `stats` to six, and with `rows` above 0
+/// `row_val` to `rows` f32 values and `row_meas` and `row_cover` to `rows` bytes each.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn md_noise_render(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, areas: *const f64, count: usize, reduction: f64, sensitivity: f64, smoothing: f64, linked: u32, extend: f64, edge_ms: f64, edge_st: f64, out_l: *mut f32, out_r: *mut f32, stats: *mut f64) -> u32 {
-    if in_l.is_null() || out_l.is_null() || stats.is_null() || n == 0 || !(rate > 0.0) || (count > 0 && areas.is_null()) || in_r.is_null() != out_r.is_null() {
+pub unsafe extern "C" fn md_noise_render(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, areas: *const f64, count: usize, reduction: f64, sensitivity: f64, smoothing: f64, linked: u32, extend: f64, edge_ms: f64, edge_st: f64, out_l: *mut f32, out_r: *mut f32, stats: *mut f64, rows: usize, fmin: f64, fmax: f64, row_val: *mut f32, row_meas: *mut u8, row_cover: *mut u8) -> i32 {
+    // `count` is not capped (a recipe that rendered before still renders); only a count whose
+    // areas could not fit in memory at all is refused.
+    if in_l.is_null() || out_l.is_null() || stats.is_null() || n == 0 || !(rate > 0.0) || (count > 0 && areas.is_null()) || in_r.is_null() != out_r.is_null() || count.checked_mul(10).is_none() {
+        return 0;
+    }
+    if rows > 0 && (row_val.is_null() || row_meas.is_null() || row_cover.is_null() || rows > 4096 || !(fmin > 0.0) || !(fmax > fmin) || !fmax.is_finite()) {
         return 0;
     }
     let ok = |v: f64| v.is_finite();
     if ![reduction, sensitivity, smoothing, extend, edge_ms, edge_st].iter().all(|&v| ok(v)) || smoothing <= 0.0 {
         return 0;
     }
+    // What is written must share memory with nothing else it reads or writes (an unused one is
+    // null and empty, which meets nothing).
+    let none = (std::ptr::null::<f32>(), 0);
+    let (rv, rm, rc) = if rows > 0 { ((row_val as *const f32, rows), (row_meas as *const f32, rows.div_ceil(4)), (row_cover as *const f32, rows.div_ceil(4))) } else { (none, none, none) };
+    let outs = [(out_l as *const f32, n), (stats as *const f32, 12), if out_r.is_null() { none } else { (out_r as *const f32, n) }, rv, rm, rc];
+    let ins = [(in_l, n), (in_r, if in_r.is_null() { 0 } else { n }), (areas as *const f32, count * 10)];
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| overlaps(o, x)) || outs[i + 1..].iter().any(|&x| overlaps(o, x)) {
+            return 0;
+        }
+    }
     let raw = if count > 0 { std::slice::from_raw_parts(areas, count * 5) } else { &[] };
-    let list: Vec<modules::noise::Area> = raw.chunks(5).filter(|a| a.iter().all(|v| v.is_finite()) && a[3] > 0.0 && a[4] > a[3]).map(|a| modules::noise::Area { noise: a[0] != 0.0, from: a[1], to: a[2], low: a[3], high: a[4] }).collect();
+    let mut list: Vec<modules::noise::Area> = Vec::new();
+    if list.try_reserve_exact(count).is_err() {
+        return -3;
+    }
+    list.extend(raw.chunks(5).filter(|a| a.iter().all(|v| v.is_finite()) && a[3] > 0.0 && a[4] > a[3]).map(|a| modules::noise::Area { noise: a[0] != 0.0, from: a[1], to: a[2], low: a[3], high: a[4] }));
     let p = modules::noise::Params { reduction_db: reduction, sensitivity_db: sensitivity, smoothing_ms: smoothing, linked: linked != 0, extend, edge_ms, edge_st };
     let l = std::slice::from_raw_parts(in_l, n);
     let r = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n)) };
     let ol = std::slice::from_raw_parts_mut(out_l, n);
     let or = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
-    let st = modules::noise::render(l, r, rate, &list, &p, ol, or);
-    let s = std::slice::from_raw_parts_mut(stats, 5);
-    s.copy_from_slice(&[st.reduction_db, st.cover, st.frames, st.level_db, if st.modelled { 1.0 } else { 0.0 }]);
+    let model = if rows > 0 {
+        let val = std::slice::from_raw_parts_mut(row_val, rows);
+        let meas = std::slice::from_raw_parts_mut(row_meas, rows);
+        let cover = std::slice::from_raw_parts_mut(row_cover, rows);
+        val.fill(0.0);
+        meas.fill(0);
+        cover.fill(0);
+        Some(modules::noise::ModelRows { fmin, fmax, val, meas, cover })
+    } else {
+        None
+    };
+    let Some(st) = modules::noise::render(l, r, rate, &list, &p, ol, or, model) else {
+        return -3;
+    };
+    let s = std::slice::from_raw_parts_mut(stats, 6);
+    s.copy_from_slice(&[st.noise_db, st.cover, st.frames, st.level_db, if st.modelled { 1.0 } else { 0.0 }, st.removed_peak]);
     1
 }
 
+/// The Noise editor's three pictures of a render (the artifact's): the input `x`, the output `y`
+/// and what was taken out (`x − y`), each `cols × rows` bytes, row 0 the lowest on a log axis
+/// from `fmin` to `fmax`, −120..0 dB re a full-scale sine as 0..255. The right channels may be
+/// null (mono: both null). Returns 1; 0 when the arguments are not usable or a picture shares
+/// memory with anything else (nothing is written); −3 when the memory cannot be had.
+///
+/// # Safety
+/// The channels must point to `n` f32 samples each and the pictures to `cols × rows` bytes each.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_noise_pictures(xl: *const f32, xr: *const f32, yl: *const f32, yr: *const f32, n: usize, rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, px: *mut u8, py: *mut u8, pr: *mut u8) -> i32 {
+    if xl.is_null() || yl.is_null() || xr.is_null() != yr.is_null() || px.is_null() || py.is_null() || pr.is_null() || n < 2 || cols == 0 || rows == 0 || cols > 8192 || rows > 4096 || !(rate > 0.0) || !(fmin > 0.0) || !(fmax > fmin) || !fmax.is_finite() {
+        return 0;
+    }
+    let len = cols * rows;
+    let outs = [(px as *const f32, len.div_ceil(4)), (py as *const f32, len.div_ceil(4)), (pr as *const f32, len.div_ceil(4))];
+    let ins = [(xl, n), (xr, if xr.is_null() { 0 } else { n }), (yl, n), (yr, if yr.is_null() { 0 } else { n })];
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| overlaps(o, x)) || outs[i + 1..].iter().any(|&x| overlaps(o, x)) {
+            return 0;
+        }
+    }
+    let a = std::slice::from_raw_parts(xl, n);
+    let b = if xr.is_null() { a } else { std::slice::from_raw_parts(xr, n) };
+    let c = std::slice::from_raw_parts(yl, n);
+    let d = if yr.is_null() { c } else { std::slice::from_raw_parts(yr, n) };
+    let (px, py, pr) = (std::slice::from_raw_parts_mut(px, len), std::slice::from_raw_parts_mut(py, len), std::slice::from_raw_parts_mut(pr, len));
+    if modules::noise::pictures((a, b), (c, d), rate, cols, rows, fmin, fmax, px, py, pr) {
+        1
+    } else {
+        -3
+    }
+}
+
 /// The Noise editor's display spectrogram: `cols × rows` bytes into `out`, row 0 the lowest.
+/// Returns 1; 0 when the arguments are not usable (nothing is written); −3 when its memory cannot
+/// be had (`out` may hold part of a picture and is thrown away).
 ///
 /// # Safety
 /// `in_l` (and `in_r` when not null) must point to `n` f32 samples, `out` to `cols × rows` bytes.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn md_noise_spectrogram(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, out: *mut u8) -> u32 {
-    if in_l.is_null() || out.is_null() || n < 2 || cols == 0 || rows == 0 || !(rate > 0.0) || !(fmin > 0.0) || !(fmax > fmin) {
+pub unsafe extern "C" fn md_noise_spectrogram(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, out: *mut u8) -> i32 {
+    if in_l.is_null() || out.is_null() || n < 2 || cols == 0 || rows == 0 || cols.checked_mul(rows).is_none() || !(rate > 0.0) || !(fmin > 0.0) || !(fmax > fmin) {
         return 0;
     }
     let l = std::slice::from_raw_parts(in_l, n);
     let r = if in_r.is_null() { None } else { Some(std::slice::from_raw_parts(in_r, n)) };
-    modules::noise::spectrogram(l, r, rate, cols, rows, fmin, fmax, std::slice::from_raw_parts_mut(out, cols * rows));
-    1
+    if modules::noise::spectrogram(l, r, rate, cols, rows, fmin, fmax, std::slice::from_raw_parts_mut(out, cols * rows)) {
+        1
+    } else {
+        -3
+    }
 }
 
 /// Smart-rider's analysis (pp. 67–69) over a mono sum of `in_l` (and `in_r`). `params` holds six
@@ -3428,6 +3507,54 @@ mod tests {
             for x in irs.into_iter().chain([file]) {
                 md_reverb_quad_ir_free(x);
             }
+        }
+    }
+
+    #[test]
+    fn noise_render_reports_draws_and_refuses_what_overlaps() {
+        let rate = 48_000.0;
+        let n = 96_000;
+        // A 1 kHz hum under seeded hiss, with a 300 Hz note in the second half.
+        let mut seed = 7u32;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let hiss = (seed >> 8) as f64 / 16_777_216.0 - 0.5;
+                let t = i as f64 / rate;
+                let note = if t > 1.0 { 0.3 * libm::sin(2.0 * core::f64::consts::PI * 300.0 * t) } else { 0.0 };
+                (0.05 * libm::sin(2.0 * core::f64::consts::PI * 1_000.0 * t) + 0.01 * hiss + note) as f32
+            })
+            .collect();
+        let areas = [1.0, 0.0, 40_000.0, 20.0, 22_000.0];
+        let null = core::ptr::null_mut::<f32>();
+        let (mut ol, mut st) = (vec![0f32; n], vec![0f64; 6]);
+        let rows = 64;
+        let (mut val, mut meas, mut cover) = (vec![0f32; rows], vec![0u8; rows], vec![0u8; rows]);
+        unsafe {
+            let ok = md_noise_render(x.as_ptr(), null, n, rate, areas.as_ptr(), 1, 24.0, 0.0, 150.0, 1, 1.0, 40.0, 0.5, ol.as_mut_ptr(), null, st.as_mut_ptr(), rows, 20.0, 22_000.0, val.as_mut_ptr(), meas.as_mut_ptr(), cover.as_mut_ptr());
+            assert_eq!(ok, 1);
+            assert!(st[0] < -15.0 && st[1] > 0.9 && st[4] == 1.0 && st[5] > 0.01, "{st:?}");
+            assert!(meas.iter().all(|&m| m == 1) && val.iter().all(|&v| v < -40.0), "{val:?}");
+            // The three pictures, then one written over the output it reads: refused, unwritten.
+            let (cols, prow) = (16, 32);
+            let mut pics = vec![0u8; 3 * cols * prow];
+            let (px, rest) = pics.split_at_mut(cols * prow);
+            let (py, pr) = rest.split_at_mut(cols * prow);
+            assert_eq!(md_noise_pictures(x.as_ptr(), core::ptr::null(), ol.as_ptr(), core::ptr::null(), n, rate, cols, prow, 20.0, 22_000.0, px.as_mut_ptr(), py.as_mut_ptr(), pr.as_mut_ptr()), 1);
+            assert!(px.iter().any(|&b| b > 0) && pr.iter().any(|&b| b > 0));
+            let mut o2 = vec![0.5f32; n];
+            assert_eq!(md_noise_pictures(x.as_ptr(), core::ptr::null(), o2.as_ptr(), core::ptr::null(), n, rate, cols, prow, 20.0, 22_000.0, px.as_mut_ptr(), o2.as_mut_ptr() as *mut u8, pr.as_mut_ptr()), 0);
+            assert!(o2.iter().all(|&v| v == 0.5));
+            // The rows over the output, or the stats over the input: refused, nothing written.
+            let mut o3 = vec![0.5f32; n];
+            assert_eq!(md_noise_render(x.as_ptr(), null, n, rate, areas.as_ptr(), 1, 24.0, 0.0, 150.0, 1, 1.0, 40.0, 0.5, o3.as_mut_ptr(), null, st.as_mut_ptr(), rows, 20.0, 22_000.0, o3.as_mut_ptr().add(10), meas.as_mut_ptr(), cover.as_mut_ptr()), 0);
+            assert!(o3.iter().all(|&v| v == 0.5));
+            assert_eq!(md_noise_render(x.as_ptr(), null, n, rate, areas.as_ptr(), 1, 24.0, 0.0, 150.0, 1, 1.0, 40.0, 0.5, o3.as_mut_ptr(), null, x.as_ptr() as *mut f64, 0, 0.0, 0.0, null, core::ptr::null_mut(), core::ptr::null_mut()), 0);
+            assert!(o3.iter().all(|&v| v == 0.5));
+            // No sample: the input comes back and nothing is measured.
+            assert_eq!(md_noise_render(x.as_ptr(), null, n, rate, areas.as_ptr(), 0, 24.0, 0.0, 150.0, 1, 1.0, 40.0, 0.5, o3.as_mut_ptr(), null, st.as_mut_ptr(), 0, 0.0, 0.0, null, core::ptr::null_mut(), core::ptr::null_mut()), 1);
+            assert_eq!(o3, x);
+            assert!(st[0].is_nan() && st[4] == 0.0 && st[5] == 0.0);
         }
     }
 

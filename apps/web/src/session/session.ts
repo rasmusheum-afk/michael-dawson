@@ -7,7 +7,7 @@ import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1880,7 +1880,7 @@ export class Session {
     else this.#freeResonance();
     const kind = hostOf(this.project, host)?.modules.find((x) => x.id === module)?.kind;
     const up = Math.round(20 * Math.log10(this.#deltaGain(this.project, host, module)));
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : kind === "reverb" ? "Playback plays only the reverb, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : kind === "spectral" ? `Playback plays only what the Spectral Attenuator takes out, ${up} dB louder.` : "Playback plays only what the clip's effects take out, 6 dB louder.");
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : kind === "reverb" ? "Playback plays only the reverb, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : kind === "spectral" ? `Playback plays only what the Spectral Attenuator takes out, ${up} dB louder.` : kind === "noise" ? `Playback plays only what the Noise editor takes out, ${up} dB louder.` : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
 
@@ -1921,11 +1921,64 @@ export class Session {
   #noiseViews = new Map<string, NoiseView>();
 
   /** What the Noise editor measured on the host's last render (a set reports its first member). */
-  noiseStats = (hostId: string, moduleId: string): NoiseStats | null => {
+  noiseStats = (hostId: string, moduleId: string): NoiseLookStats | null => {
     const set = this.project.sets.find((x) => x.id === hostId);
     const id = set ? set.ids[0] : hostId;
     const st = this.#noiseStats.get(`${id}:${moduleId}`);
     return st && !("kind" in st) ? st : null;
+  };
+  /** The Noise editor's window after the owner's artifact: the host's (first) clip's measures and
+   *  model, every member's pictures placed in the window's time (source samples for a clip,
+   *  timeline samples for a set), the status, and how much louder "Removed noise" plays. */
+  noiseLook = (hostId: string, moduleId: string): NoiseLook | null => {
+    const p = this.project;
+    const host = hostOf(p, hostId);
+    const m = host?.modules.find((x) => x.id === moduleId);
+    if (!m || m.kind !== "noise") return null;
+    const set = p.sets.find((x) => x.id === hostId);
+    // The span the window shows, as the spectrogram's (`noiseView`): nothing when there is no audio.
+    let span: { clipFrom: number; clipTo: number; at: number } | null = null;
+    if (set) {
+      const sp = setPieces(p, set);
+      if (sp && sp.to > sp.from) span = { clipFrom: sp.from, clipTo: sp.to, at: sp.from };
+    } else {
+      const c = this.#noiseClip(hostId);
+      const a = c ? this.audio.get(c.source) : undefined;
+      if (c && a && c.length > 0) {
+        const clipTo = c.sourceStart + Math.min(c.length, a.channels[0]!.length - c.sourceStart);
+        if (clipTo > c.sourceStart) span = { clipFrom: c.sourceStart, clipTo, at: c.start };
+      }
+    }
+    if (!span) return null;
+    const ids = set ? set.ids : [hostId];
+    const pics: NoisePicture[] = [];
+    let stereo = false;
+    for (const id of ids) {
+      const t = p.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
+      const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
+      if (!t || !c) continue;
+      const pieces = clipPieces(p, t, c.id);
+      stereo ||= pieces.some((x) => (this.audio.get(x.source)?.channels.length ?? 1) > 1);
+      const st = this.#noiseStats.get(`${id}:${moduleId}`);
+      if (!st || "kind" in st || !st.pics) continue;
+      // The render's buffer starts at the clip's first piece; a clip's window counts in source
+      // samples, a set's in timeline samples.
+      const at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
+      const from = set ? at : at - c.start + c.sourceStart;
+      const g = st.pics;
+      pics.push({ from, to: from + g.length, cols: g.cols, rows: g.rows, fmin: g.fmin, fmax: g.fmax, x: g.x, y: g.y, r: g.r });
+    }
+    const first = this.#noiseStats.get(`${ids[0]}:${moduleId}`);
+    const stats = first && !("kind" in first) ? first : null;
+    const state = this.fxState(hostId) ?? "solid";
+    const clipId = ids[0];
+    const why = clipId ? this.#fxFailWhy.get(clipId) : undefined;
+    const failed = why && clipId && this.graph.has(clipNode(clipId)) && this.#fxFailed.get(clipId) === this.graph.key(clipNode(clipId)) ? why : null;
+    // The artifact's words: its draft render is not made here, so a render is its final one.
+    // A render that stood without its pictures says so (the window then shows the input alone).
+    const [status, kind]: [string, NoiseLook["state"]] = failed ? [`Render problem: ${failed}`, "err"] : state === "hatched" ? ["Updating…", "busy"] : state !== "solid" || !stats ? ["Final render…", "busy"] : stats.picsWhy ? [`Ready. ${stats.picsWhy} The spectrogram shows the input.`, "ok"] : ["Ready", "ok"];
+    const fresh: NoiseLook["fresh"] = failed || !stats ? (state === "solid" || failed ? "none" : "busy") : state === "solid" ? "final" : state === "hatched" ? "stale" : "busy";
+    return { stats, pics, status, state: kind, fresh, removedDb: 20 * Math.log10(this.#deltaGain(p, hostId, moduleId)), stereo, ...span, rate: p.rate };
   };
   /** Pitch's window: the trace and notes of the host's last render, with the clip's span. */
   pitchView = (hostId: string, moduleId: string): PitchView | null => {
@@ -2390,17 +2443,19 @@ export class Session {
     return { stats, at, length, rate: p.rate, stereo, matchDb, deltaDb: 20 * Math.log10(this.#deltaGain(p, hostId, moduleId)), status, state: kind, fresh, tamer: m.tamer?.mode ?? null };
   };
   /** The Delta's make-up gain for a host's module: the High-End Tamer artifact's for a Spectral
-   *  Attenuator (up to 12 dB, with what was taken out peaking at 0.9), 6 dB for the others. */
+   *  Attenuator (up to 12 dB, with what was taken out peaking at 0.9), the Spectrogram Noise
+   *  Editor artifact's for the Noise editor (up to 18 dB, the same peak), 6 dB for the others. */
   #deltaGain(p: Project, hostId: string, moduleId: string): number {
     const m = hostOf(p, hostId)?.modules.find((x) => x.id === moduleId);
-    if (m?.kind !== "spectral") return 2;
+    if (m?.kind !== "spectral" && m?.kind !== "noise") return 2;
     const set = p.sets.find((x) => x.id === hostId);
     let pk = 0;
     for (const id of set ? set.ids : [hostId]) {
       const st = this.#noiseStats.get(`${id}:${moduleId}`);
       if (st && "kind" in st && st.kind === "spectral") pk = Math.max(pk, st.removedPeak);
+      else if (st && !("kind" in st)) pk = Math.max(pk, st.removedPeak);
     }
-    return Math.min(this.engine.dbToGain(12), 0.9 / Math.max(pk, 1e-4));
+    return Math.min(this.engine.dbToGain(m.kind === "noise" ? 18 : 12), 0.9 / Math.max(pk, 1e-4));
   }
   #noiseStats = new Map<string, ClipStats>();
 
@@ -2649,6 +2704,8 @@ export class Session {
     if (span && span.to > span.from) {
       if (this.playing) this.stop();
       this.setView({ ...this.view, playhead: span.from });
+      // Where the playhead was last set, so Space after the end plays the span again.
+      this.#cue = span.from;
       void this.#play(span.from, span.to);
     }
     this.#changed();

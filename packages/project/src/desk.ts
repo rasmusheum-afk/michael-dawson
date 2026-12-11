@@ -746,13 +746,22 @@ export function setNoise(p: Project, hostId: string, moduleId: string, patch: Pa
   return withModule(p, hostId, moduleId, (m) => (m.kind === "noise" ? { ...m, ...patch } : "That module is not the Noise editor."));
 }
 
-/** Replace the Noise editor's areas (drawn, moved, resized, typed or deleted; p. 40). */
+/** The most areas a Noise editor draws (the owner's spectrogram noise editor artifact's 12). */
+export const NOISE_MAX_AREAS = 12;
+
+/** Replace the Noise editor's areas (drawn, moved, resized, typed or deleted; p. 40). A thirteenth
+ *  area is refused in words (the artifact ignores it); a project from before the cap keeps its
+ *  areas and can still move, resize and delete them. */
 export function setNoiseAreas(p: Project, hostId: string, moduleId: string, areas: readonly NoiseArea[]): Edit {
   for (const a of areas) {
     if (!Number.isSafeInteger(a.from) || !Number.isSafeInteger(a.to) || a.from < 0 || a.to <= a.from) return refuse("An area needs a start before its end, in whole samples.");
     if (!(a.low >= 10 && a.high <= 24_000 && a.high > a.low)) return refuse("An area's pitch range runs from a low edge up to a higher one, between 10 Hz and 24 kHz.");
   }
-  return withModule(p, hostId, moduleId, (m) => (m.kind === "noise" ? { ...m, areas } : "That module is not the Noise editor."));
+  return withModule(p, hostId, moduleId, (m) => {
+    if (m.kind !== "noise") return "That module is not the Noise editor.";
+    if (areas.length > NOISE_MAX_AREAS && areas.length > m.areas.length) return `The Noise editor holds ${NOISE_MAX_AREAS} areas at most. Delete one to draw another.`;
+    return { ...m, areas };
+  });
 }
 
 /** A clip's or set's new reverb mix: 30 % wet. */

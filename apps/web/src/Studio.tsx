@@ -622,6 +622,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             renderState={s.renderState}
             noiseView={s.noiseView}
             noiseStats={s.noiseStats}
+            noiseLook={s.noiseLook}
             pitchView={s.pitchView}
             bloomView={s.bloomView}
             bloomLoomView={s.bloomLoomView}

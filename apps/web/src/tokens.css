@@ -33,6 +33,18 @@
   --md-red: #FF6B5E;
   --md-green: #3FD18A;
   --md-amber: #F2C33B;
+  /* The Noise editor's noise samples (the owner's spectrogram noise editor artifact's). */
+  --md-cyan: #4CC9F0;
+  /* The spectrogram's heat map, low to high: the artifact's magma, its black end a deep plum. */
+  --md-heat-0: #100510;
+  --md-heat-1: #1C1044;
+  --md-heat-2: #4F127B;
+  --md-heat-3: #812581;
+  --md-heat-4: #B5367A;
+  --md-heat-5: #E55064;
+  --md-heat-6: #FB8761;
+  --md-heat-7: #FEC287;
+  --md-heat-8: #FCFDBF;
   /* Channel identity hues (p. 18, dark values), in the order channels are added. */
   --md-hue-0: #F0A45A;
   --md-hue-1: #77A1FF;

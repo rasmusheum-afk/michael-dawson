@@ -208,13 +208,58 @@ export interface SatLoud {
   readonly message: string | null;
 }
 
-/** What the Noise editor measured on its last render (the engine's report). */
+/** What the Noise editor measured on its last render (the engine's report, the artifact's tiles). */
 export interface NoiseStats {
-  readonly reductionDb: number;
+  /** The noise inside the samples after versus before, dB (negative is quieter); null when the
+   *  samples lie outside every treat area or there is no sample. */
+  readonly noiseDb: number | null;
   readonly cover: number;
   readonly frames: number;
   readonly levelDb: number;
   readonly modelled: boolean;
+  readonly removedPeak: number;
+  /** The model as display rows (row 0 lowest, the pictures' axis): dB re a full-scale sine,
+   *  measured there, reached there. */
+  readonly model: { readonly val: Float32Array; readonly meas: Uint8Array; readonly cover: Uint8Array } | null;
+  /** How long the render and its pictures took, ms (display only). */
+  readonly ms?: number;
+}
+
+/** One clip's pictures in the Noise editor (the artifact's): its input, its output and what was
+ *  taken out, `cols × rows` bytes each (row 0 lowest, `fmin` to `fmax` on a log axis, −120..0 dB
+ *  as 0..255), over `from` to `to` in the window's time (source samples for a clip, timeline
+ *  samples for a set). */
+export interface NoisePicture {
+  readonly from: number;
+  readonly to: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly fmin: number;
+  readonly fmax: number;
+  readonly x: Uint8Array;
+  readonly y: Uint8Array;
+  readonly r: Uint8Array;
+}
+
+/** The Noise editor's window after the artifact: the host's (first) clip's last render, every
+ *  member's pictures, the status and how much louder "Removed noise" plays. */
+export interface NoiseLook {
+  readonly stats: NoiseStats | null;
+  readonly pics: readonly NoisePicture[];
+  readonly status: string;
+  readonly state: "ok" | "busy" | "err";
+  /** The Processed button's dot: no render yet, rendering, out of date, or up to date. */
+  readonly fresh: "none" | "busy" | "stale" | "final";
+  /** How much louder "Removed noise" plays, dB. */
+  readonly removedDb: number;
+  /** Whether any of the audio is stereo (the Recording row). */
+  readonly stereo: boolean;
+  /** The window's span: a clip's span of its source in source samples, a set's from its first
+   *  clip to its last in timeline samples; where `clipFrom` sits on the timeline; the rate. */
+  readonly clipFrom: number;
+  readonly clipTo: number;
+  readonly at: number;
+  readonly rate: number;
 }
 
 /** A part of the spectrogram: source samples [from, to), pitch fmin to fmax, at a size in cells. */
@@ -439,10 +484,11 @@ export interface DeskProps {
   /** Move the playhead to a source sample of the clip (the Noise editor's ruler). */
   onNoiseSeek?(hostId: string, sourceSample: number): void;
   /** What playback lets you hear of a Noise editor: the clip processed, as it was, or only what
-   *  was taken out (played 6 dB louder). View state, never an undo step. */
+   *  was taken out (played louder: see `NoiseLook.removedDb`). View state, never an undo step. */
   noiseAudition?: NoiseAudition;
   onNoiseAudition?(hostId: string, moduleId: string, mode: NoiseAudition["mode"]): void;
   noiseStats?(hostId: string, moduleId: string): NoiseStats | null;
+  noiseLook?(hostId: string, moduleId: string): NoiseLook | null;
   /** Pitch's traces and notes for a clip or set (its first clip); null until it has rendered. */
   pitchView?(hostId: string, moduleId: string): PitchView | null;
   /** Bloom's chords, pedal and report for a clip or set (its first clip). */

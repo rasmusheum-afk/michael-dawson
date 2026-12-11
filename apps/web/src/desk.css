@@ -181,12 +181,6 @@
 .md-copy-target { outline: 2px dashed var(--md-blue); outline-offset: 2px; }
 
 /* The Noise editor (pp. 40–42): areas table, settings and result tiles. */
-.md-noise { max-height: calc(100vh - 140px); overflow-y: auto; overflow-x: hidden; }
-.md-noise-bar { flex-wrap: wrap; gap: 14px; margin-bottom: 6px; }
-.md-noise-strip { display: block; background: var(--md-well); border-radius: 6px; margin-bottom: 3px; cursor: pointer; touch-action: none; }
-.md-noise-view { margin: 4px 0 0; font-size: 11.5px; }
-.md-noise-lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.md-noise-lower .md-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .md-areas { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
 .md-areas th { text-align: left; font-weight: 500; color: var(--md-text-3); padding: 2px 4px; }
 .md-areas td { padding: 2px 4px; }
@@ -628,7 +622,6 @@
    from every edge. */
 .md-win.md-big { box-sizing: border-box; }
 .md-big > .md-wbody { display: flex; flex-direction: column; gap: 8px; }
-.md-big .md-noise { flex: 1 1 auto; min-height: 0; max-height: none; overflow: visible; display: flex; flex-direction: column; }
 .md-fill { position: relative; flex: 1 1 0; min-height: 200px; min-width: 0; }
 .md-fill > canvas, .md-fill > svg { position: absolute; left: 0; top: 0; }
 .md-fx-state { font: 500 12px var(--md-sans); color: var(--md-text-2); }
@@ -1087,3 +1080,67 @@
   .md-st-knobs .md-pp-knob { width: 76px; min-width: 76px; }
 }
 @media (prefers-reduced-motion: reduce) { .md-st-fdot[data-s="busy"] { animation: none; } }
+
+/* The Noise editor after the owner's spectrogram noise editor artifact: its three cards, the
+   spectrogram with the spectrum strip beside it (rows on the same pitches), Floor and Ceiling with
+   the colour bar and the legend, the Subtraction sliders with what each does, and the areas table. */
+.md-nz-ed { gap: 10px; border-top: 3px solid var(--md-teal); }
+.md-nz-heard { flex: 1 1 140px; min-width: 0; font-size: 12px; color: var(--md-text-2); }
+.md-nz-tbg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.md-nz-sp { margin-left: 10px; }
+.md-nz-view { font: 500 11px var(--md-mono); color: var(--md-text-2); white-space: nowrap; }
+.md-nz-swn, .md-nz-swa { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.md-nz-swn { border-top-style: dashed; border-color: var(--md-cyan); }
+.md-nz-swa { border-color: var(--md-amber); }
+.md-pp-seg button[aria-pressed="true"] .md-nz-swa { border-color: color-mix(in srgb, var(--md-amber) 62%, var(--md-bg)); }
+.md-pp-seg button[aria-pressed="true"] .md-nz-swn { border-color: color-mix(in srgb, var(--md-cyan) 62%, var(--md-bg)); }
+.md-nz-ovw { display: block; width: 100%; height: 26px; border-radius: 6px; background: var(--md-surface-2); cursor: pointer; touch-action: none; }
+.md-nz-ovw:focus-visible, .md-nz-sgc canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-nz-edwrap { display: flex; gap: 8px; align-items: stretch; }
+.md-nz-sgc { position: relative; flex: 1 1 auto; min-width: 0; height: clamp(270px, 58cqw, calc(100vh - 470px)); border-radius: 8px; overflow: hidden; background: var(--md-surface-2); }
+.md-nz-sgc canvas, .md-nz-spc canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.md-nz-sgc canvas:last-child { touch-action: none; }
+.md-nz-spc { position: relative; flex: 0 0 auto; width: clamp(96px, 17%, 168px); min-height: 270px; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-nz-disp { gap: 8px 16px; }
+.md-nz-amt { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--md-text-2); }
+.md-nz-amt input { width: 110px; accent-color: var(--md-blue); }
+.md-nz-amt output { font: 500 12px var(--md-mono); color: var(--md-text); min-width: 3.6ch; }
+.md-nz-cbar { width: 120px; height: 10px; border-radius: 5px; border: 1px solid var(--md-line); }
+.md-nz-leg { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--md-text-2); margin-left: auto; }
+.md-nz-leg i, .md-nz-nm i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+/* As specific as the line rule above and after it, so each swatch keeps its colour and style. */
+i.md-nz-li-n { border-top-color: var(--md-cyan); border-top-style: dashed; }
+i.md-nz-li-a { border-top-color: var(--md-amber); }
+i.md-nz-li-m { border-top-color: var(--md-blue); }
+i.md-nz-li-mx { border-top-color: var(--md-blue); border-top-style: dotted; }
+i.md-nz-li-o { border-top-color: var(--md-text-2); }
+i.md-nz-li-p { border-top-color: var(--md-teal); }
+.md-nz-ed .md-nz-unit { margin-left: 0; }
+.md-nz-sl { display: grid; grid-template-columns: minmax(86px, 0.8fr) minmax(0, 1.6fr) 62px; align-items: center; gap: 2px 10px; padding: 4px 0; }
+.md-nz-sl label, .md-nz-sll { font-size: 12.5px; color: var(--md-text); }
+.md-nz-sl input[type="range"] { width: 100%; min-width: 0; accent-color: var(--md-blue); margin: 0; height: 28px; }
+.md-nz-sl output { font: 500 12px var(--md-mono); text-align: right; color: var(--md-text); }
+.md-nz-d { grid-column: 1 / -1; font-size: 11.5px; color: var(--md-text-2); margin-top: -3px; }
+.md-nz-sl.md-nz-row2 { grid-template-columns: minmax(86px, 0.8fr) 1fr; }
+.md-nz-sl.md-nz-row2 > .md-pp-seg, .md-nz-sl.md-nz-row2 > .md-pp-btn { justify-self: start; }
+.md-nz-tw { overflow-x: auto; }
+.md-nz-at { width: 100%; border-collapse: collapse; }
+.md-nz-at th { font: 600 11px var(--md-sans); letter-spacing: 0.03em; color: var(--md-text-2); text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--md-line); white-space: nowrap; }
+.md-nz-at td { padding: 3px 4px; border-bottom: 1px solid var(--md-line); font: 500 12.5px var(--md-mono); }
+.md-nz-at tr.md-nz-sel td { background: var(--md-surface-1); }
+.md-nz-at tr:last-child td { border-bottom: 0; }
+.md-nz-at input { width: 7.2ch; font: 500 12.5px var(--md-mono); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 5px; min-height: 28px; box-sizing: border-box; }
+.md-nz-at input.md-nz-hzf { width: 8.2ch; }
+.md-nz-at input:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-nz-nm { font: 600 12px var(--md-sans) !important; white-space: nowrap; }
+.md-nz-nm button { all: unset; cursor: pointer; border-radius: 4px; padding: 2px 4px; }
+.md-nz-nm button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+.md-nz-nm button:focus-visible { outline: 2px solid var(--md-blue); }
+.md-nz-nm i { width: 12px; }
+.md-nz-sr { position: absolute; left: -9999px; }
+.md-nz-empty { margin: 0; font-size: 12.5px; color: var(--md-text-2); padding: 6px 2px; }
+@container (max-width: 520px) {
+  .md-nz-spc { display: none; }
+  .md-nz-sl { grid-template-columns: 78px minmax(0, 1fr) 54px; }
+  .md-nz-leg { margin-left: 0; }
+}

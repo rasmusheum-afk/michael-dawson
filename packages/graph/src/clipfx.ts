@@ -7,7 +7,7 @@
 import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusQuadParams, type ChorusQuadStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | ReverbQuadClipStats | SpectralStats;
+export type ClipStats = NoiseClipStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | ReverbQuadClipStats | SpectralStats;
 
 /** What the Reverb after the owner's Quad Reverb artifact reports to its window from a clip's
  *  render: what it draws, and the reverb alone at its level (stereo, tail included): what "Reverb
@@ -73,11 +73,71 @@ export function bloomLoomParams(l: BloomLoom): BloomLoomParams {
   return { harmonics: l.harmonics, bias: l.bias, q: l.q, decay: l.decay, dampers: l.dampers, wet: l.wet, gainDb: l.gainDb, strings: l.strings, lanes: l.lanes };
 }
 
+/** What the Noise editor reports to its window from a clip's render (after the owner's
+ *  Spectrogram Noise Editor artifact): the engine's measures and model rows, the artifact's three
+ *  pictures of the render (the input, the output and what was taken out, over the render's
+ *  buffer) and how long it took (display only). */
+export interface NoiseClipStats extends NoiseStats {
+  readonly pics: NoisePics | null;
+  /** Why the pictures are missing when the render itself stood (their memory could not be had). */
+  readonly picsWhy?: string;
+  readonly ms?: number;
+}
+
+/** The Noise editor's pictures: `cols × rows` bytes each, row 0 the lowest on a log axis from
+ *  `fmin` to `fmax`, over `length` samples of the render's buffer. */
+export interface NoisePics {
+  readonly cols: number;
+  readonly rows: number;
+  readonly fmin: number;
+  readonly fmax: number;
+  readonly length: number;
+  readonly x: Uint8Array<ArrayBuffer>;
+  readonly y: Uint8Array<ArrayBuffer>;
+  readonly r: Uint8Array<ArrayBuffer>;
+}
+
+/** The Noise editor's display rows (pitch up), its model's too: the artifact's 360 and a third
+ *  more, so a zoomed pitch view keeps its detail. */
+export const NOISE_ROWS = 480;
+export const NOISE_FMIN = 20;
+/** The artifact's top, 22 kHz, or the rate's Nyquist frequency when that is lower. */
+export const noiseFmax = (rate: number): number => Math.min(22_000, rate / 2);
+/** Columns of the Noise editor's pictures: the artifact's 1200, and one every 21 ms (a quarter
+ *  of the display window) for a clip longer than 25 s, up to 4800. */
+export function noiseCols(length: number, rate: number): number {
+  return Math.min(4800, Math.max(1200, Math.round((length / rate) * 48)));
+}
+
+/** The Noise editor over `input`, into `output`: its measures, model rows and pictures. */
+function noiseRun(engine: Engine, rate: number, input: readonly EngineBuffer[], areas: readonly { noise: boolean; from: number; to: number; low: number; high: number }[], m: NoiseModule, output: readonly EngineBuffer[], part: { from: number; length: number }, look: boolean, clock?: () => number): NoiseClipStats {
+  const t0 = clock?.() ?? 0;
+  const fmax = noiseFmax(rate);
+  // The model rows and the pictures are for the window, so only made when its stats are kept.
+  const st = engine.noiseRender(input, rate, areas, m, output, look ? { rows: NOISE_ROWS, fmin: NOISE_FMIN, fmax } : undefined);
+  // The pictures are of this clip's part of the buffer (a set's render reads its noise samples
+  // ahead of it). They are display only: when their memory cannot be had the render still stands
+  // and the window says the pictures are missing.
+  const cut = (b: EngineBuffer): EngineBuffer => ({ ptr: b.ptr + part.from * 4, length: part.length });
+  let pics: NoisePics | null = null;
+  if (look && part.length >= 2) {
+    const cols = noiseCols(part.length, rate);
+    try {
+      const got = engine.noisePictures(input.map(cut), output.map(cut), rate, cols, NOISE_ROWS, NOISE_FMIN, fmax);
+      pics = { cols, rows: NOISE_ROWS, fmin: NOISE_FMIN, fmax, length: part.length, ...got };
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+      return { ...st, pics: null, picsWhy: e.message, ...(clock ? { ms: clock() - t0 } : {}) };
+    }
+  }
+  return { ...st, pics, ...(clock ? { ms: clock() - t0 } : {}) };
+}
+
 /** Columns of the Spectral Attenuator's pictures kept for its window (time across): the High-End
  *  Tamer artifact's 800. */
 export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { type BloomLoom, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type BloomLoom, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -267,8 +327,8 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip,
  *  `energy`, when given, receives the K-weighted power (ΣE) of the clip's own audio and of the
  *  result, each as the channel plays it, tail included: auto-gain (owner's notes, 2026-12-10)
  *  then holds the selection as loud as it was with one gain (`fxGain`). `clock`, when given,
- *  times the Spectral Attenuator for its window's Render time (display only: nothing rendered
- *  reads it). */
+ *  times the Spectral Attenuator and the Noise editor for their windows' Render time (display
+ *  only: nothing rendered reads it). */
 export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>, energy?: { dry: number; wet: number }, clock?: () => number): Float32Array<ArrayBuffer>[] | null {
   const pieces = clipPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
@@ -381,9 +441,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         }
         const ol = engine.alloc(pre + len);
         const or = r ? engine.alloc(pre + len) : null;
-        let st: NoiseStats;
+        let st: NoiseClipStats;
         try {
-          st = engine.noiseRender(xr ? [xl, xr] : [xl], p.rate, areas, m, or ? [ol, or] : [ol]);
+          st = noiseRun(engine, p.rate, xr ? [xl, xr] : [xl], areas, m, or ? [ol, or] : [ol], { from: pre, length: len }, stats !== undefined, clock);
           engine.write(l, engine.read(ol).subarray(pre));
           if (r && or) engine.write(r, engine.read(or).subarray(pre));
         } finally {
@@ -406,9 +466,9 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           .filter((a) => a.to > a.from);
         const ol = engine.alloc(l.length);
         const or = r ? engine.alloc(r.length) : null;
-        let st: NoiseStats;
+        let st: NoiseClipStats;
         try {
-          st = engine.noiseRender(r ? [l, r] : [l], p.rate, areas, m, or ? [ol, or] : [ol]);
+          st = noiseRun(engine, p.rate, r ? [l, r] : [l], areas, m, or ? [ol, or] : [ol], { from: 0, length: len }, stats !== undefined, clock);
         } catch (e) {
           engine.free(ol);
           if (or) engine.free(or);

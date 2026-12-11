@@ -95,7 +95,8 @@ interface Exports {
   md_audible_end(l: number, r: number, n: number, rate: number): number;
   md_sync_refine(bandL: number, bandR: number, partL: number, partR: number, n: number, rate: number, around: number, range: number, out: number): number;
   md_mxf_analyze(aL: number, aR: number, aN: number, aCentre: number, bL: number, bR: number, bN: number, bCentre: number, rate: number, out: number, cap: number): number;
-  md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number): number;
+  md_noise_render(inL: number, inR: number, n: number, rate: number, areas: number, count: number, reduction: number, sensitivity: number, smoothing: number, linked: number, extend: number, edgeMs: number, edgeSt: number, outL: number, outR: number, stats: number, rows: number, fmin: number, fmax: number, rowVal: number, rowMeas: number, rowCover: number): number;
+  md_noise_pictures(xl: number, xr: number, yl: number, yr: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, px: number, py: number, pr: number): number;
   md_pitch_hop(rate: number): number;
   md_bloom_tail(decayS: number, rate: number): number;
   md_bloom_pedal(pedal: number, chords: number, nChords: number, n: number, rate: number, out: number, cap: number): number;
@@ -1383,26 +1384,62 @@ export class Engine {
     }
   }
 
-  /** The Noise editor (pp. 40–42) over one or two channels; the outputs are the inputs' length.
-   *  Areas are in samples of the input and hertz. */
-  noiseRender(input: readonly EngineBuffer[], rate: number, areas: readonly NoiseArea[], p: NoiseParams, out: readonly EngineBuffer[]): NoiseStats {
+  /** The Noise editor (pp. 40–42; after the owner's Spectrogram Noise Editor artifact) over one
+   *  or two channels; the outputs are the inputs' length. Areas are in samples of the input and
+   *  hertz. With `rows`, the model comes back as that many display rows from `fmin` to `fmax`.
+   *  Throws, in words, when the arguments are not usable or the memory cannot be had. */
+  noiseRender(input: readonly EngineBuffer[], rate: number, areas: readonly NoiseArea[], p: NoiseParams, out: readonly EngineBuffer[], rows?: { readonly rows: number; readonly fmin: number; readonly fmax: number }): NoiseStats {
     const x = this.#x;
     const l = input[0]!;
     const r = input[1] ?? null;
     if ((r === null) !== (out[1] === undefined)) throw new RangeError("The Noise editor's output has as many channels as its input.");
     const count = areas.length;
+    const nr = rows ? Math.max(0, Math.round(rows.rows)) : 0;
     const ap = x.md_alloc_f64(Math.max(1, count * 5));
-    const st = x.md_alloc_f64(5);
+    const st = x.md_alloc_f64(6);
+    const rv = nr > 0 ? x.md_alloc(nr) : 0;
+    const rm = nr > 0 ? x.md_alloc_bytes(nr) : 0;
+    const rc = nr > 0 ? x.md_alloc_bytes(nr) : 0;
     try {
       const v = new Float64Array(x.memory.buffer, ap, Math.max(1, count * 5));
       areas.forEach((a, i) => v.set([a.noise ? 1 : 0, a.from, a.to, a.low, a.high], i * 5));
-      const ok = x.md_noise_render(l.ptr, r ? r.ptr : 0, l.length, rate, ap, count, p.reductionDb, p.sensitivityDb, p.smoothingMs, p.linked ? 1 : 0, p.extend, p.edgeMs, p.edgeSt, out[0]!.ptr, out[1]?.ptr ?? 0, st);
-      if (!ok) throw new RangeError("The Noise editor could not render with those settings.");
-      const s = new Float64Array(x.memory.buffer, st, 5);
-      return { reductionDb: s[0]!, cover: s[1]!, frames: s[2]!, levelDb: s[3]!, modelled: s[4] === 1 };
+      const ok = x.md_noise_render(l.ptr, r ? r.ptr : 0, l.length, rate, ap, count, p.reductionDb, p.sensitivityDb, p.smoothingMs, p.linked ? 1 : 0, p.extend, p.edgeMs, p.edgeSt, out[0]!.ptr, out[1]?.ptr ?? 0, st, nr, rows?.fmin ?? 0, rows?.fmax ?? 0, rv, rm, rc);
+      if (ok === -3) throw new RangeError(`The Noise editor needs more memory than there is for a ${(l.length / rate).toFixed(1)} s clip. Nothing was changed.`);
+      if (ok !== 1) throw new RangeError("The Noise editor could not render with those settings.");
+      const s = new Float64Array(x.memory.buffer, st, 6);
+      const modelled = s[4] === 1;
+      const model = nr > 0 && modelled ? { val: new Float32Array(x.memory.buffer, rv, nr).slice(), meas: new Uint8Array(x.memory.buffer, rm, nr).slice(), cover: new Uint8Array(x.memory.buffer, rc, nr).slice() } : null;
+      return { noiseDb: Number.isNaN(s[0]!) ? null : s[0]!, cover: s[1]!, frames: s[2]!, levelDb: s[3]!, modelled, removedPeak: s[5]!, model };
     } finally {
       x.md_free_f64(ap, Math.max(1, count * 5));
-      x.md_free_f64(st, 5);
+      x.md_free_f64(st, 6);
+      if (nr > 0) {
+        x.md_free(rv, nr);
+        x.md_free_bytes(rm, nr);
+        x.md_free_bytes(rc, nr);
+      }
+    }
+  }
+
+  /** The Noise editor's three pictures of a render (the artifact's): the input, the output and
+   *  what was taken out, each `cols × rows` bytes (row 0 lowest, `fmin` to `fmax` on a log axis),
+   *  −120..0 dB as 0..255. One channel each for mono. Display only. */
+  noisePictures(input: readonly EngineBuffer[], output: readonly EngineBuffer[], rate: number, cols: number, rows: number, fmin: number, fmax: number): { readonly x: Uint8Array<ArrayBuffer>; readonly y: Uint8Array<ArrayBuffer>; readonly r: Uint8Array<ArrayBuffer> } {
+    const x = this.#x;
+    const len = cols * rows;
+    if (input.length !== output.length || input.some((b) => b.length !== input[0]!.length) || output.some((b) => b.length !== input[0]!.length)) throw new RangeError("The Noise editor's pictures need the input and the output alike.");
+    const px = x.md_alloc_bytes(len);
+    const py = x.md_alloc_bytes(len);
+    const pr = x.md_alloc_bytes(len);
+    try {
+      const ok = x.md_noise_pictures(input[0]!.ptr, input[1]?.ptr ?? 0, output[0]!.ptr, output[1]?.ptr ?? 0, input[0]!.length, rate, cols, rows, fmin, fmax, px, py, pr);
+      if (ok === -3) throw new RangeError("The Noise editor's pictures need more memory than there is.");
+      if (ok !== 1) throw new RangeError("The Noise editor's pictures need audio and a size.");
+      return { x: new Uint8Array(x.memory.buffer, px, len).slice(), y: new Uint8Array(x.memory.buffer, py, len).slice(), r: new Uint8Array(x.memory.buffer, pr, len).slice() };
+    } finally {
+      x.md_free_bytes(px, len);
+      x.md_free_bytes(py, len);
+      x.md_free_bytes(pr, len);
     }
   }
 
@@ -1681,7 +1718,9 @@ export class Engine {
     const len = cols * rows;
     const ptr = x.md_alloc_bytes(len);
     try {
-      if (!x.md_noise_spectrogram(input[0]!.ptr, input[1]?.ptr ?? 0, input[0]!.length, rate, cols, rows, fmin, fmax, ptr)) throw new RangeError("The spectrogram needs audio and a size.");
+      const ok = x.md_noise_spectrogram(input[0]!.ptr, input[1]?.ptr ?? 0, input[0]!.length, rate, cols, rows, fmin, fmax, ptr);
+      if (ok === -3) throw new RangeError("The Noise editor's spectrogram needs more memory than there is.");
+      if (ok !== 1) throw new RangeError("The spectrogram needs audio and a size.");
       return new Uint8Array(x.memory.buffer, ptr, len).slice();
     } finally {
       x.md_free_bytes(ptr, len);
@@ -2712,12 +2751,23 @@ export interface NoiseParams {
   readonly edgeSt: number;
 }
 
+/** What a Noise editor render measured (the artifact's tiles). */
 export interface NoiseStats {
-  readonly reductionDb: number;
+  /** The noise inside the samples, after versus before, in dB (negative is quieter): where the
+   *  samples meet the treat areas when there are any. Null when there is nothing to measure. */
+  readonly noiseDb: number | null;
+  /** The share of pitches the samples measured, 0 to 1. */
   readonly cover: number;
+  /** Independent frames behind a typical measured pitch. */
   readonly frames: number;
+  /** The overall level change, in dB. */
   readonly levelDb: number;
   readonly modelled: boolean;
+  /** The largest sample of what was taken out (the make-up for "Removed noise"). */
+  readonly removedPeak: number;
+  /** The model as display rows (when asked for and learnt): dB re a full-scale sine at the
+   *  display window, whether each row was measured, and whether the model reaches it. */
+  readonly model: { readonly val: Float32Array<ArrayBuffer>; readonly meas: Uint8Array<ArrayBuffer>; readonly cover: Uint8Array<ArrayBuffer> } | null;
 }
 
 /** The recipe of the first golden (crates/modules Recipe::GOLDEN). */
