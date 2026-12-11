@@ -162,7 +162,7 @@ fn end_fade(l: &mut [f64], r: &mut [f64], rate: f64, sec: f64) {
 }
 
 /// The demo's window of 1024 at 48 kHz, as the nearest power of two at this rate.
-fn win_len(base: usize, rate: f64) -> usize {
+pub(crate) fn win_len(base: usize, rate: f64) -> usize {
     let want = base as f64 * rate / 48_000.0;
     let mut n = 64;
     while (n as f64) < want / 1.414 {

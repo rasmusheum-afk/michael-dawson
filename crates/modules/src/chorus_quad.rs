@@ -244,7 +244,7 @@ impl Rng32 {
 }
 
 /// Gaussian noise, Box–Muller, as the artifact's `randn`.
-fn randn(r: &mut Rng32) -> f64 {
+pub(crate) fn randn(r: &mut Rng32) -> f64 {
     let mut u = 0.0;
     while u == 0.0 {
         u = r.next();
@@ -365,9 +365,9 @@ fn bp_noise(len: usize, rate: f64, fc: f64, q: f64, seed: u64) -> Vec<f32> {
 /// A biquad as the artifact designs it (low or high pass) and runs it (direct form I, 64-bit
 /// state, 32-bit samples).
 #[derive(Clone, Copy)]
-struct Bq([f64; 5]);
+pub(crate) struct Bq(pub(crate) [f64; 5]);
 
-fn biquad(lp: bool, fc: f64, fs: f64, q: f64) -> Bq {
+pub(crate) fn biquad(lp: bool, fc: f64, fs: f64, q: f64) -> Bq {
     // A corner the rate cannot hold (the Leslie's 9.5 kHz at 16 kHz, say) sits at 0.45 of it:
     // past Nyquist the filter would not be stable. At 44.1 kHz and above nothing moves.
     let w = TAU * fc.min(0.45 * fs) / fs;
@@ -1052,7 +1052,7 @@ fn leslie(sinc: &Sinc, x: &[f32], n: usize, m: usize, rate: f64, t0: u64, p: &Le
 }
 
 /// A monotone cubic through evenly spaced values over 0 to 1 (the artifact's `pchip`).
-fn pchip(y: &[f64]) -> impl Fn(f64) -> f64 + '_ {
+pub(crate) fn pchip(y: &[f64]) -> impl Fn(f64) -> f64 + '_ {
     let n = y.len();
     let d: Vec<f64> = (0..n - 1).map(|i| y[i + 1] - y[i]).collect();
     let mut mm = vec![0.0; n];

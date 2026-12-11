@@ -48,7 +48,7 @@ export function renderAux(engine: Engine, project: Project, auxId: string, sourc
     }
     for (const m of aux.modules) {
       if (!isRendered(m) || m.bypass) continue;
-      const [ol, or] = renderReverb(engine, m as ReverbModule, l, r, project.rate);
+      const [ol, or] = renderReverb(engine, m as ReverbModule, l, r, project.rate, sources);
       engine.free(l);
       engine.free(r);
       l = ol;

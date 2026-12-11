@@ -83,14 +83,25 @@ pub(crate) struct Fft {
 impl Fft {
     pub(crate) fn new(n: usize) -> Fft {
         let h = n / 2;
-        let mut c = vec![0.0; h];
-        let mut s = vec![0.0; h];
-        for i in 0..h {
+        Fft::fill(n, Vec::with_capacity(h), Vec::with_capacity(h), Vec::new())
+    }
+
+    /// As `new`, or None when the memory for its tables cannot be had (at most n / 2 swaps).
+    pub(crate) fn try_new(n: usize) -> Option<Fft> {
+        let h = n / 2;
+        let (mut c, mut s, mut swaps) = (Vec::new(), Vec::new(), Vec::new());
+        c.try_reserve_exact(h).ok()?;
+        s.try_reserve_exact(h).ok()?;
+        swaps.try_reserve_exact(h).ok()?;
+        Some(Fft::fill(n, c, s, swaps))
+    }
+
+    fn fill(n: usize, mut c: Vec<f64>, mut s: Vec<f64>, mut swaps: Vec<(u32, u32)>) -> Fft {
+        for i in 0..n / 2 {
             let a = -2.0 * PI * i as f64 / n as f64;
-            c[i] = libm::cos(a);
-            s[i] = libm::sin(a);
+            c.push(libm::cos(a));
+            s.push(libm::sin(a));
         }
-        let mut swaps = Vec::new();
         let mut j = 0;
         for i in 1..n {
             let mut bit = n >> 1;

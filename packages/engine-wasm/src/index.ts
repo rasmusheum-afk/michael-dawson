@@ -143,6 +143,13 @@ interface Exports {
   md_quad_tail(h: number): number;
   md_quad_render(h: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number): number;
   md_quad_free(h: number): void;
+  md_reverb_quad_ir(e: number, params: number, n: number, rate: number, fileL: number, fileR: number, fileN: number): number;
+  md_reverb_quad_ir_free(h: number): void;
+  md_reverb_quad_prepare(room: number, hall: number, plate: number, space: number, params: number, n: number, rate: number): number;
+  md_reverb_quad_report(h: number, out: number): number;
+  md_reverb_quad_tail(h: number, params: number, n: number): number;
+  md_reverb_quad_render(h: number, params: number, n: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, wetL: number, wetR: number): number;
+  md_reverb_quad_free(h: number): void;
   md_loud_match(inL: number, inR: number, outL: number, outR: number, n: number, rate: number, whole: number): number;
   md_loudness_series(l: number, r: number, n: number, rate: number, st: number, cap: number, int: number): number;
   md_loudness_block(rate: number): number;
@@ -1940,6 +1947,80 @@ export class Engine {
     this.#x.md_quad_free(h);
   }
 
+  /** Run `f` with the Quad Reverb's settings in the engine's memory. */
+  #withReverbQuad<T>(p: ReverbQuadParams, f: (pp: number) => T): T {
+    const x = this.#x;
+    const values = reverbQuadValues(p);
+    const pp = x.md_alloc_f64(REVERB_Q_PARAMS);
+    try {
+      new Float64Array(x.memory.buffer, pp, REVERB_Q_PARAMS).set(values);
+      return f(pp);
+    } finally {
+      x.md_free_f64(pp, REVERB_Q_PARAMS);
+    }
+  }
+
+  /** One of the Quad Reverb's engines' responses (0 Room, 1 Hall, 2 Plate, 3 Space) at these
+   *  settings. A Space made from a file takes the file's two sides, at the rate. Free it with
+   *  `reverbQuadIrFree`. */
+  reverbQuadIr(e: 0 | 1 | 2 | 3, p: ReverbQuadParams, rate: number, file?: readonly [EngineBuffer, EngineBuffer]): ReverbQuadIrHandle {
+    if (file && file[0].length !== file[1].length) throw new RangeError("A file's two sides must be the same length.");
+    const h = this.#withReverbQuad(p, (pp) => this.#x.md_reverb_quad_ir(e, pp, REVERB_Q_PARAMS, rate, file ? file[0].ptr : 0, file ? file[1].ptr : 0, file ? file[0].length : 0));
+    if (h === 0) throw new RangeError(p.space.lib === REVERB_Q_FILE && e === 3 && !file ? "The Space is made from a file, and the file is not there." : "Reverb's settings are out of range.");
+    return h as ReverbQuadIrHandle;
+  }
+
+  reverbQuadIrFree(h: ReverbQuadIrHandle): void {
+    this.#x.md_reverb_quad_ir_free(h);
+  }
+
+  /** Negotiate the four engines' responses (Room, Hall, Plate, Space, each made at these settings
+   *  and rate) and blend them. Free it with `reverbQuadFree`. */
+  reverbQuadPrepare(irs: readonly [ReverbQuadIrHandle, ReverbQuadIrHandle, ReverbQuadIrHandle, ReverbQuadIrHandle], p: ReverbQuadParams, rate: number): ReverbQuadHandle {
+    const h = this.#withReverbQuad(p, (pp) => this.#x.md_reverb_quad_prepare(irs[0], irs[1], irs[2], irs[3], pp, REVERB_Q_PARAMS, rate));
+    if (h === 0) throw new RangeError("Those responses were not made from these settings.");
+    return h as ReverbQuadHandle;
+  }
+
+  /** What the window draws from a prepared blend: how the engines agree, and each one's energy
+   *  over age. */
+  reverbQuadReport(h: ReverbQuadHandle): ReverbQuadReport {
+    const x = this.#x;
+    const op = x.md_alloc_f64(REVERB_Q_REPORT);
+    try {
+      if (x.md_reverb_quad_report(h, op) !== 0) throw new RangeError("That reverb is not prepared.");
+      const v = Array.from(new Float64Array(x.memory.buffer, op, REVERB_Q_REPORT));
+      const grid = (at: number) => [0, 1, 2, 3].map((a) => v.slice(at + 4 * a, at + 4 * a + 4));
+      return { rho: grid(0), lag: grid(16), pol: grid(32), impulse: [0, 1, 2, 3].map((e) => v.slice(48 + REVERB_Q_AGE_BINS * e, 48 + REVERB_Q_AGE_BINS * (e + 1))) };
+    } finally {
+      x.md_free_f64(op, REVERB_Q_REPORT);
+    }
+  }
+
+  /** Samples the prepared reverb adds after its input at these settings (the output stage may
+   *  differ from the ones it was prepared with; nothing else may). */
+  reverbQuadTail(h: ReverbQuadHandle, p: ReverbQuadParams): number {
+    const n = this.#withReverbQuad(p, (pp) => this.#x.md_reverb_quad_tail(h, pp, REVERB_Q_PARAMS));
+    if (n < 0) throw new RangeError("That reverb was prepared from other settings.");
+    return n;
+  }
+
+  /** Render a stereo input through the prepared reverb: the outputs are the input plus
+   *  `reverbQuadTail` long; `wet`, when given (as long), takes the reverb alone at its level in
+   *  the mix. */
+  reverbQuadRender(h: ReverbQuadHandle, p: ReverbQuadParams, inL: EngineBuffer, inR: EngineBuffer, outL: EngineBuffer, outR: EngineBuffer, wet?: readonly [EngineBuffer, EngineBuffer]): void {
+    if (inR.length !== inL.length) throw new RangeError("Reverb's two input channels are as long as each other.");
+    if (outR.length !== outL.length || (wet && (wet[0].length !== outL.length || wet[1].length !== outL.length))) throw new RangeError("Reverb's outputs are all as long as the input and its tail.");
+    const st = this.#withReverbQuad(p, (pp) => this.#x.md_reverb_quad_render(h, pp, REVERB_Q_PARAMS, inL.ptr, inR.ptr, inL.length, outL.ptr, outR.ptr, outL.length, wet ? wet[0].ptr : 0, wet ? wet[1].ptr : 0));
+    if (st === 1) throw new RangeError("That reverb was prepared from other settings.");
+    if (st === 3) throw new RangeError("There is not enough memory to render this Reverb: its response is too long at this sample rate.");
+    if (st !== 0) throw new RangeError("The reverb's outputs must be its input plus the tail long, apart from the input and each other.");
+  }
+
+  reverbQuadFree(h: ReverbQuadHandle): void {
+    this.#x.md_reverb_quad_free(h);
+  }
+
   /** Make `out` as loud as `input` (BS.1770): every short-term (3 s) window, or the whole clip
    *  as one gain. The right channels are both given or both null. */
   loudMatch(inL: EngineBuffer, inR: EngineBuffer | null, outL: EngineBuffer, outR: EngineBuffer | null, rate: number, over: "short-term" | "whole"): void {
@@ -1983,6 +2064,88 @@ export class Engine {
 export type QuadHandle = number & { readonly __quad: unique symbol };
 /** How many numbers Reverb's four engines take. */
 export const QUAD_PARAMS = 36;
+
+/** A Quad Reverb engine's response, and a prepared blend, in the engine's memory. */
+export type ReverbQuadIrHandle = number & { readonly __rqir: unique symbol };
+export type ReverbQuadHandle = number & { readonly __rq: unique symbol };
+/** Numbers in the Quad Reverb's settings (`modules::reverb_quad::from_params`). */
+export const REVERB_Q_PARAMS = 113;
+/** The first numbers, which a blend depends on; the rest are the output stage. */
+export const REVERB_Q_IR_PARAMS = 106;
+/** Where each engine's own settings sit, and the macros every engine hears. */
+export const REVERB_Q_ENGINE_AT: readonly (readonly [number, number])[] = [[0, 7], [7, 14], [14, 24], [24, 36]];
+export const REVERB_Q_MACROS_AT: readonly [number, number] = [102, 104];
+/** The Space's library index for a file. */
+export const REVERB_Q_FILE = 5;
+export const REVERB_Q_AGE_BINS = 110;
+export const REVERB_Q_REPORT = 48 + 4 * REVERB_Q_AGE_BINS;
+
+/** The Reverb after the owner's Quad Reverb artifact, in the artifact's ranges (see
+ *  `modules::reverb_quad::from_params`). Shares are per node, in the engines' order Room, Hall,
+ *  Plate, Space; `order` is the priority for Carve; `space.lib` is 0 to 4 in the library's order,
+ *  5 a file. */
+export interface ReverbQuadParams {
+  readonly room: { readonly size: number; readonly absorb: number; readonly spread: number; readonly sx: number; readonly sy: number; readonly lx: number; readonly ly: number };
+  readonly hall: { readonly decayS: number; readonly density: number; readonly motion: number; readonly low: number; readonly high: number; readonly buildMs: number; readonly seed: number };
+  readonly plate: { readonly spring: boolean; readonly decayS: number; readonly tone: number; readonly splash: number; readonly colour: number; readonly dx: number; readonly dy: number; readonly px: number; readonly py: number; readonly seed: number };
+  readonly space: { readonly lib: number; readonly trimStart: number; readonly trimEnd: number; readonly env: readonly number[]; readonly stretch: number; readonly pitch: number; readonly tone: number; readonly swell: number; readonly seed: number };
+  readonly bal: { readonly x: number; readonly y: number };
+  readonly trim: readonly number[];
+  readonly mute: readonly boolean[];
+  readonly solo: readonly boolean[];
+  readonly order: readonly number[];
+  readonly age: readonly (readonly number[])[];
+  readonly freq: readonly (readonly number[])[];
+  readonly size: number;
+  readonly tone: number;
+  readonly carve: number;
+  readonly align: boolean;
+  readonly clarity: number;
+  readonly holdMs: number;
+  readonly lowCut: number;
+  readonly highCut: number;
+  readonly width: number;
+  readonly preMs: number;
+  readonly mix: number;
+}
+
+/** How a prepared blend's engines agree (each 4×4, row by row: the strongest correlation over
+ *  their first 0.4 s, 100–800 Hz, its lag in samples and its polarity), and each engine's energy
+ *  over age (110 bins, 5 ms to 20 s). */
+export interface ReverbQuadReport {
+  readonly rho: readonly (readonly number[])[];
+  readonly lag: readonly (readonly number[])[];
+  readonly pol: readonly (readonly number[])[];
+  readonly impulse: readonly (readonly number[])[];
+}
+
+/** The Quad Reverb's settings as the engine reads them, in `modules::reverb_quad::from_params`
+ *  order. */
+export function reverbQuadValues(p: ReverbQuadParams): number[] {
+  const bit = (b: boolean) => (b ? 1 : 0);
+  const { room: r, hall: h, plate: pl, space: sp } = p;
+  const four = (a: readonly number[], what: string) => {
+    if (a.length !== 4) throw new RangeError(`${what} has one number per engine.`);
+    return a;
+  };
+  const nodes = (a: readonly (readonly number[])[], what: string) => {
+    if (a.length !== 6) throw new RangeError(`${what} has six nodes.`);
+    return a.flatMap((n) => four(n, what));
+  };
+  const v = [
+    r.size, r.absorb, r.spread, r.sx, r.sy, r.lx, r.ly,
+    h.decayS, h.density, h.motion, h.low, h.high, h.buildMs, h.seed,
+    bit(pl.spring), pl.decayS, pl.tone, pl.splash, pl.colour, pl.dx, pl.dy, pl.px, pl.py, pl.seed,
+    sp.lib, sp.trimStart, sp.trimEnd, ...four(sp.env, "The Space's envelope"), sp.stretch, sp.pitch, sp.tone, sp.swell, sp.seed,
+    p.bal.x, p.bal.y,
+    ...four(p.trim, "Trim"), ...four(p.mute.map(bit), "Mute"), ...four(p.solo.map(bit), "Solo"), ...four(p.order, "The priority order"),
+    ...nodes(p.age, "The age territory"), ...nodes(p.freq, "The frequency territory"),
+    p.size, p.tone,
+    p.carve, bit(p.align), p.clarity, p.holdMs, p.lowCut, p.highCut, p.width, p.preMs, p.mix,
+  ];
+  if (v.length !== REVERB_Q_PARAMS) throw new RangeError("Reverb's settings did not pack.");
+  return v;
+}
 
 /** Smart-rider's detector switches and Sensitivities (0 to 1). */
 export interface RiderDetectors {

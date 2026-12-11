@@ -8,9 +8,10 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
+import { checkQuadReverb } from "./reverb.ts";
 import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
@@ -357,7 +358,7 @@ function module(v: unknown): Module {
   if (kind === "comp") {
     return { id, kind, bypass, nodes: arr(o.nodes, "Curve nodes").map(node), attackMs: num(o.attackMs, "Attack"), releaseMs: num(o.releaseMs, "Release"), outDb: num(o.outDb, "Output"), measure: oneOf(o.measure, COMP_MEASURES, "The measure"), ...(o.autoGain === true ? { autoGain: true } : {}) };
   }
-  const reverb: ReverbModule = { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed") };
+  const reverb: ReverbModule = { id, kind, bypass, decayS: num(o.decayS, "Decay"), density: num(o.density, "Density"), predelayMs: num(o.predelayMs, "Pre-delay"), mix: num(o.mix, "Mix"), seed: int(o.seed, "The seed"), ...(o.quadReverb !== undefined ? { quadReverb: quadReverb(o.quadReverb) } : {}) };
   if (o.quad === undefined) return reverb;
   const q = obj(o.quad, "Reverb's engines");
   const flags = (v: unknown, what: string) => {
@@ -873,6 +874,52 @@ function chorusQuad(v: unknown): ChorusQuad {
   return q;
 }
 
+function impulse(v: unknown): ReverbImpulse {
+  const o = obj(v, "The impulse response");
+  return { name: str(o.name, "The impulse response's name"), fingerprint: str(o.fingerprint, "The impulse response's fingerprint") };
+}
+
+function quadReverb(v: unknown): QuadReverb {
+  const o = obj(v, "The Quad Reverb settings");
+  const four = <T>(x: unknown, what: string, each: (y: unknown, what: string) => T): readonly [T, T, T, T] => {
+    const a = arr(x, what);
+    if (a.length !== 4) throw new Bad(`${what} has one for each of the four engines.`);
+    return [each(a[0], what), each(a[1], what), each(a[2], what), each(a[3], what)];
+  };
+  const r = obj(o.room, "The Room engine"), h = obj(o.hall, "The Hall engine"), pl = obj(o.plate, "The Plate engine"), sp = obj(o.space, "The Space engine");
+  const bal = obj(o.bal, "The Blend puck");
+  const neg = obj(o.neg, "The Negotiate settings");
+  const q: QuadReverb = {
+    room: { size: num(r.size, "Room size"), absorb: num(r.absorb, "Absorb"), spread: num(r.spread, "Spread"), sx: num(r.sx, "The source"), sy: num(r.sy, "The source"), lx: num(r.lx, "The listener"), ly: num(r.ly, "The listener") },
+    hall: { decayS: num(h.decayS, "Hall decay"), density: num(h.density, "Density"), motion: num(h.motion, "Motion"), low: num(h.low, "Low decay"), high: num(h.high, "High decay"), buildMs: num(h.buildMs, "Build"), seed: num(h.seed, "The Hall's seed") },
+    plate: {
+      spring: bool(pl.spring, "Plate or spring"), decayS: num(pl.decayS, "Plate decay"), tone: num(pl.tone, "Plate tone"), splash: num(pl.splash, "Splash"), colour: num(pl.colour, "Colour"),
+      dx: num(pl.dx, "The drive"), dy: num(pl.dy, "The drive"), px: num(pl.px, "The pickup"), py: num(pl.py, "The pickup"), seed: num(pl.seed, "The Plate's seed"),
+    },
+    space: {
+      lib: oneOf(sp.lib, [...QUAD_SPACES, "file"] as const, "The Space"), ...(sp.file !== undefined ? { file: impulse(sp.file) } : {}),
+      trimStart: num(sp.trimStart, "The trim start"), trimEnd: num(sp.trimEnd, "The trim end"), env: four(sp.env, "The Space's envelope", num),
+      stretch: num(sp.stretch, "Stretch"), pitch: num(sp.pitch, "Pitch"), tone: num(sp.tone, "Space tone"), swell: num(sp.swell, "Swell"), seed: num(sp.seed, "The Space's seed"),
+    },
+    bal: { x: num(bal.x, "The Blend puck"), y: num(bal.y, "The Blend puck") },
+    trim: four(o.trim, "The engines' trims", num),
+    mute: four(o.mute, "The engines' mutes", bool),
+    solo: four(o.solo, "The engines' solos", bool),
+    order: four(o.order, "The priority order", num),
+    age: arr(o.age, "The age territory").map((n) => four(n, "An age node", num)),
+    freq: arr(o.freq, "The frequency territory").map((n) => four(n, "A frequency node", num)),
+    size: num(o.size, "Size"),
+    tone: num(o.tone, "Tone"),
+    neg: {
+      carve: num(neg.carve, "Carve"), align: bool(neg.align, "Align"), clarity: num(neg.clarity, "Clarity"), holdMs: num(neg.holdMs, "Hold"),
+      hp: num(neg.hp, "Low cut"), lp: num(neg.lp, "High cut"), width: num(neg.width, "Width"), preMs: num(neg.preMs, "Pre-delay"), mix: num(neg.mix, "Reverb's mix"),
+    },
+  };
+  const why = checkQuadReverb(q);
+  if (why) throw new Bad(why);
+  return q;
+}
+
 /** Format 29 adds Bloom after the owner's Loom B artifact (owner's notes, 2026-12-10). A Bloom
  *  already in a project keeps its settings and rings as it did. */
 function from28(o: Obj): Obj {
@@ -906,7 +953,14 @@ function from31(o: Obj): Obj {
   return { ...o, format: 32 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31 };
+/** Format 33 adds Reverb after the owner's Quad Reverb artifact (owner's notes, 2026-12-10): its
+ *  four engines with their own seeds, the age and frequency territories, Carve, Align, Clarity
+ *  and the output stage. A Reverb already in a project keeps its settings and sounds as it did. */
+function from32(o: Obj): Obj {
+  return { ...o, format: 33 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

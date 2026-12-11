@@ -162,12 +162,13 @@ function chorusSynced(m: ChorusModule): boolean {
   return m.quad ? m.quad.chr.sync && m.quad.pow[2] : m.sweep.syncBeats > 0;
 }
 
-/** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
-export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: Project, at: number): number {
+/** Samples the clip's effects add after its audio (the reverbs' tails, one after another). A
+ *  Reverb's Space made from a file reads it from `sources`. */
+export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: Project, at: number, sources?: ReadonlyMap<string, SourceAudio>): number {
   let n = 0;
   for (const m of fx) {
     if (m.kind === "delay") n += engine.delayTail(rate, delayParams(m, p, at, rate));
-    else if (m.kind === "reverb") n += reverbTail(engine, m, rate);
+    else if (m.kind === "reverb") n += reverbTail(engine, m, rate, sources);
     else if (m.kind === "bloom") n += m.loom ? engine.bloomLoomTail(bloomLoomParams(m.loom), rate) : engine.bloomTail(m.decayS, rate);
     else if (m.kind === "chorus") n += m.quad ? engine.chorusQuadTail(rate, chorusQuadParams(m.quad, p, { from: at, length: 1 }, at)) : engine.chorusTail(rate, m);
   }
@@ -240,11 +241,11 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
 
 /** Where a processed clip's cache sounds on the timeline: from its first piece, for its audio and
  *  its effects' tail. Null when the clip is not heard. */
-export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip): { from: number; length: number } | null {
+export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip, sources?: ReadonlyMap<string, SourceAudio>): { from: number; length: number } | null {
   const pieces = clipPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
   const { from, end } = bounds(pieces);
-  return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate, p, from) };
+  return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate, p, from, sources) };
 }
 
 /** Render a processed clip: its pieces alone, then its effects in chain order. Returns one
@@ -303,7 +304,7 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
     for (const m of fx) {
       if (m.kind === "reverb") {
         flush();
-        const [ol, or] = renderReverb(engine, m as ReverbModule, l, r ?? l, p.rate);
+        const [ol, or] = renderReverb(engine, m as ReverbModule, l, r ?? l, p.rate, sources);
         engine.free(l);
         if (r) engine.free(r);
         l = ol;

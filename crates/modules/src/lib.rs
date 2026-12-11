@@ -18,6 +18,7 @@ pub mod pitch;
 pub mod pitch_graph;
 pub mod quad;
 pub mod reverb;
+pub mod reverb_quad;
 pub mod rider;
 pub mod saturation;
 pub mod chorus;

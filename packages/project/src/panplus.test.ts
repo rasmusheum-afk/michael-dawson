@@ -262,7 +262,7 @@ describe("PAN+ after the owner's artifact (format 30)", () => {
     const old = channel().p;
     const f29 = parseProjectFile(JSON.stringify(projectFile("Older", 1, "", 0, { ...old, format: 29 })));
     if (!f29.ok) throw new Error(f29.reason);
-    expect(f29.migrated).toEqual([29, 30, 31]);
+    expect(f29.migrated).toEqual([29, 30, 31, 32]);
     expect(f29.value.project.tracks[0]!.panPlus).toBeUndefined();
     expect(f29.value.project.panPlus).toBeUndefined();
     // A setting out of range is refused, and nothing opens.

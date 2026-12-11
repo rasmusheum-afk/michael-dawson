@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound after the Quad Reverb artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -315,6 +315,19 @@ Read at the start of every session; update at the end. Keep it short.
   send-compensation test fails, as before). Reviewed by dsp-reviewer and browser-verifier; their
   fixes are in, the rest is in gaps.md ("Chorus after the Quad Chorus artifact, the window").
   Reverb is next.
+- Owner's revision list of 2026-12-10 (part two): Reverb's sound after the Quad Reverb artifact
+  (`crates/modules/src/reverb_quad.rs`, 64-bit): Room, Hall (32 lines), Plate or Spring, Space
+  (five spaces or an impulse response from `Impulses/`), the age and frequency territories,
+  Carve, Align, Clarity, the cuts, Width, Pre-delay and Mix, the five presets. Format 33
+  (`quadReverb`); an older Reverb keeps its sound until switched; new Reverbs get it with the
+  window. Each engine's response and each blend is kept, so the output stage renders from the same
+  blend. Proof: the artifact's own code against the engine in 24 cases at 44.1 and 48 kHz within
+  10⁻⁵ of the peak (`apps/web/src/session/reverb-parity.test.ts`), 18 module tests, the boundary
+  test, `packages/graph/src/reverb-quad.test.ts`, `packages/project/src/reverb.test.ts`. From the
+  review: the render wrapper checks its lengths, the reverb comes in over a clip's first 5 ms
+  where it would start before it, and a render without the memory it needs is refused in words.
+  Renders of existing recipes unchanged. Cargo 47 + 5 + 211, unit 702. The rest is in gaps.md
+  ("Reverb after the Quad Reverb artifact, the sound"). The window is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and

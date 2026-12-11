@@ -1326,6 +1326,177 @@ pub unsafe extern "C" fn md_quad_free(h: *mut modules::quad::Prepared) {
     }
 }
 
+// ---- Reverb after the owner's Quad Reverb artifact (owner's notes, 2026-12-10). ----
+
+/// One engine's response, kept with what it was made from, so that a blend takes only the
+/// engine, rate and settings it was made for.
+pub struct ReverbQuadIr {
+    ir: modules::reverb_quad::Ir,
+    e: usize,
+    rate: f64,
+    key: Vec<f64>,
+}
+
+/// The numbers engine `e`'s response depends on: its own section and the two macros.
+fn reverb_quad_key(v: &[f64], e: usize) -> Vec<f64> {
+    use modules::reverb_quad::{HALL_AT, MACROS_AT, PLATE_AT, ROOM_AT, SPACE_AT};
+    let at = [ROOM_AT, HALL_AT, PLATE_AT, SPACE_AT][e].clone();
+    let mut k = v[at].to_vec();
+    k.extend_from_slice(&v[MACROS_AT]);
+    k
+}
+
+/// Read `modules::reverb_quad::PARAMS` numbers (order in `modules::reverb_quad::from_params`).
+unsafe fn reverb_quad_params<'a>(params: *const f64, n: usize) -> Option<(&'a [f64], modules::reverb_quad::Params)> {
+    if params.is_null() || n != modules::reverb_quad::PARAMS {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(params, n);
+    modules::reverb_quad::from_params(v).map(|p| (v, p))
+}
+
+/// Make engine `e`'s response (0 Room, 1 Hall, 2 Plate, 3 Space) from the settings. A Space
+/// made from a file takes the file's two sides, `file_n` samples each at the rate (only the
+/// first 12 s are used); otherwise they may be null. Null when anything does not read; free
+/// with `md_reverb_quad_ir_free`.
+///
+/// # Safety
+/// `params` to `n` f64; `file_l` and `file_r` null or to `file_n` f32 each.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_ir(e: u32, params: *const f64, n: usize, rate: f64, file_l: *const f32, file_r: *const f32, file_n: usize) -> *mut ReverbQuadIr {
+    // A project's rates, 8 to 384 kHz: the responses are sized from the rate.
+    if e > 3 || !(8_000.0..=384_000.0).contains(&rate) || file_l.is_null() != file_r.is_null() {
+        return core::ptr::null_mut();
+    }
+    let Some((v, p)) = reverb_quad_params(params, n) else { return core::ptr::null_mut() };
+    let file = if file_l.is_null() || file_n == 0 { None } else { Some((std::slice::from_raw_parts(file_l, file_n), std::slice::from_raw_parts(file_r, file_n))) };
+    let e = e as usize;
+    match modules::reverb_quad::engine_ir(&p, e, rate, file) {
+        Some(ir) => Box::into_raw(Box::new(ReverbQuadIr { ir, e, rate, key: reverb_quad_key(v, e) })),
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// `h` from `md_reverb_quad_ir`, freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_ir_free(h: *mut ReverbQuadIr) {
+    if !h.is_null() {
+        drop(Box::from_raw(h));
+    }
+}
+
+/// Negotiate the four engines' responses and blend them (`modules::reverb_quad::prepare`). Each
+/// response must be its engine's, at `rate`, made from these settings. Null when anything does
+/// not read or does not belong; free with `md_reverb_quad_free`.
+///
+/// # Safety
+/// The four handles from `md_reverb_quad_ir`, not freed; `params` to `n` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_prepare(room: *const ReverbQuadIr, hall: *const ReverbQuadIr, plate: *const ReverbQuadIr, space: *const ReverbQuadIr, params: *const f64, n: usize, rate: f64) -> *mut modules::reverb_quad::Prepared {
+    let Some((v, p)) = reverb_quad_params(params, n) else { return core::ptr::null_mut() };
+    let hs = [room, hall, plate, space];
+    for (e, &h) in hs.iter().enumerate() {
+        if h.is_null() {
+            return core::ptr::null_mut();
+        }
+        let made: &ReverbQuadIr = &*h;
+        if made.e != e || made.rate != rate || made.key != reverb_quad_key(v, e) {
+            return core::ptr::null_mut();
+        }
+    }
+    let irs = [&(*room).ir, &(*hall).ir, &(*plate).ir, &(*space).ir];
+    Box::into_raw(Box::new(modules::reverb_quad::prepare(&p, irs, rate, &v[..modules::reverb_quad::IR_PARAMS])))
+}
+
+/// The settings, read, when their response is `h`'s.
+unsafe fn reverb_quad_for(h: *const modules::reverb_quad::Prepared, params: *const f64, n: usize) -> Option<modules::reverb_quad::Params> {
+    let (v, p) = reverb_quad_params(params, n)?;
+    if h.is_null() {
+        return None;
+    }
+    let made: &modules::reverb_quad::Prepared = &*h;
+    if made.key[..] != v[..modules::reverb_quad::IR_PARAMS] {
+        return None;
+    }
+    Some(p)
+}
+
+/// Write the prepared blend's report (`modules::reverb_quad::report`, `REPORT` numbers): the
+/// engines' agreement and the Impulse view's curves. Returns `MD_OK`, or 1 for a null handle.
+///
+/// # Safety
+/// `h` from `md_reverb_quad_prepare`, not freed; `out` to `REPORT` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_report(h: *const modules::reverb_quad::Prepared, out: *mut f64) -> i32 {
+    if h.is_null() || out.is_null() {
+        return 1;
+    }
+    std::slice::from_raw_parts_mut(out, modules::reverb_quad::REPORT).copy_from_slice(&modules::reverb_quad::report(&*h));
+    MD_OK
+}
+
+/// Samples the reverb adds after its input at these settings; −1 when they do not read or are
+/// not the ones `h` was made from.
+///
+/// # Safety
+/// `h` from `md_reverb_quad_prepare`, not freed; `params` to `n` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_tail(h: *const modules::reverb_quad::Prepared, params: *const f64, n: usize) -> f64 {
+    match reverb_quad_for(h, params, n) {
+        Some(p) => modules::reverb_quad::tail(&*h, &p.neg) as f64,
+        None => -1.0,
+    }
+}
+
+/// Render a stereo input through the prepared reverb at these settings: the outputs are the
+/// input plus `md_reverb_quad_tail` long; `wet_l` and `wet_r`, both or neither, take the reverb
+/// alone at its level in the mix. Returns `MD_OK`; 1 when the settings do not read or are not
+/// `h`'s; 2 when the lengths do not fit or an output overlaps an input or another output
+/// (nothing written).
+///
+/// # Safety
+/// `h` from `md_reverb_quad_prepare`, not freed; `params` to `n` f64; the inputs to `n_in` f32
+/// and the outputs to `n_out` f32, from `md_alloc`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_reverb_quad_render(h: *const modules::reverb_quad::Prepared, params: *const f64, n: usize, in_l: *const f32, in_r: *const f32, n_in: usize, out_l: *mut f32, out_r: *mut f32, n_out: usize, wet_l: *mut f32, wet_r: *mut f32) -> i32 {
+    let Some(p) = reverb_quad_for(h, params, n) else { return 1 };
+    if in_l.is_null() || in_r.is_null() || out_l.is_null() || out_r.is_null() || wet_l.is_null() != wet_r.is_null() || n_in == 0 {
+        return 2;
+    }
+    let mut outs = vec![(out_l as *const f32, n_out), (out_r as *const f32, n_out)];
+    if !wet_l.is_null() {
+        outs.push((wet_l as *const f32, n_out));
+        outs.push((wet_r as *const f32, n_out));
+    }
+    let ins = [(in_l, n_in), (in_r, n_in)];
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| overlaps(o, x)) || outs[i + 1..].iter().any(|&x| overlaps(o, x)) {
+            return 2;
+        }
+    }
+    let il = std::slice::from_raw_parts(in_l, n_in);
+    let ir = std::slice::from_raw_parts(in_r, n_in);
+    let ol = std::slice::from_raw_parts_mut(out_l, n_out);
+    let or = std::slice::from_raw_parts_mut(out_r, n_out);
+    let wet = if wet_l.is_null() { None } else { Some((std::slice::from_raw_parts_mut(wet_l, n_out), std::slice::from_raw_parts_mut(wet_r, n_out))) };
+    match modules::reverb_quad::render(&*h, &p.neg, il, ir, ol, or, wet) {
+        Ok(()) => MD_OK,
+        Err(modules::reverb_quad::Refused::Lengths) => 2,
+        Err(modules::reverb_quad::Refused::Memory) => 3,
+    }
+}
+
+/// # Safety
+/// `h` from `md_reverb_quad_prepare`, freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_free(h: *mut modules::reverb_quad::Prepared) {
+    if !h.is_null() {
+        drop(Box::from_raw(h));
+    }
+}
+
 /// dB to a gain multiplier in the engine's own maths (engine rule 4); −80 dB and below is off.
 #[no_mangle]
 pub extern "C" fn md_db_to_gain(db: f64) -> f64 {
@@ -3034,6 +3205,93 @@ mod tests {
                 let mut x: Vec<f32> = (0..300).map(|i| (libm::sin(i as f64 * 0.03) * 0.2) as f32).collect();
                 let r = pitch(&mut x, 48_000.0, [1.0, 0.0, 0.0, method, 0.0], &[2.0, 0.0, 60.0, 299.0, 60.0]);
                 assert!(r >= 0, "method {method}: {r}");
+            }
+        }
+    }
+
+    /// The Quad Reverb artifact's Warm hall, with a short hall and plate and the tiled room.
+    fn reverb_values() -> Vec<f64> {
+        let mut v = vec![0.5, 45.0, 50.0, 0.25, 0.5, 0.72, 0.5, 0.6, 0.7, 0.35, 1.3, 0.5, 30.0, 7.0, 0.0, 0.5, 0.2, 0.3, 0.4, 0.3, 0.35, 0.7, 0.65, 3.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 5.0, 0.62, 0.5];
+        v.extend_from_slice(&[0.0; 12]);
+        v.extend_from_slice(&[0.0, 1.0, 2.0, 3.0]);
+        for n in [[0.55, 0.05, 0.30, 0.10], [0.40, 0.15, 0.30, 0.15], [0.15, 0.30, 0.30, 0.25], [0.05, 0.40, 0.20, 0.35], [0.02, 0.45, 0.13, 0.40], [0.01, 0.47, 0.12, 0.40]] {
+            v.extend_from_slice(&n);
+        }
+        v.extend_from_slice(&[0.25; 24]);
+        v.extend_from_slice(&[0.0, 0.0, 0.35, 0.0, 3.0, 90.0, 20.0, 20000.0, 1.0, 0.0, 0.3]);
+        assert_eq!(v.len(), modules::reverb_quad::PARAMS);
+        v
+    }
+
+    #[test]
+    fn the_quad_reverb_takes_only_its_own_responses_and_refuses_what_does_not_fit() {
+        use modules::reverb_quad::{PARAMS, REPORT};
+        let null = core::ptr::null::<f32>();
+        unsafe {
+            let v = reverb_values();
+            let rate = 48_000.0;
+            let irs: Vec<*mut ReverbQuadIr> = (0..4).map(|e| md_reverb_quad_ir(e, v.as_ptr(), PARAMS, rate, null, null, 0)).collect();
+            assert!(irs.iter().all(|h| !h.is_null()));
+            // Not a fifth engine, not a rate outside a project's, not a file's one side.
+            assert!(md_reverb_quad_ir(4, v.as_ptr(), PARAMS, rate, null, null, 0).is_null());
+            assert!(md_reverb_quad_ir(0, v.as_ptr(), PARAMS, 4_000.0, null, null, 0).is_null());
+            let x = [0.5f32; 300];
+            assert!(md_reverb_quad_ir(3, v.as_ptr(), PARAMS, rate, x.as_ptr(), null, 300).is_null());
+            for (i, bad) in [(112, 1.5), (111, -201.0), (50, 1.0), (24, 5.5), (13, -1.0)] {
+                let mut w = v.clone();
+                w[i] = bad;
+                assert!(md_reverb_quad_ir(0, w.as_ptr(), PARAMS, rate, null, null, 0).is_null(), "value {i}");
+            }
+            // A Space from a file needs the file.
+            let mut f = v.clone();
+            f[24] = 5.0;
+            assert!(md_reverb_quad_ir(3, f.as_ptr(), PARAMS, rate, null, null, 0).is_null());
+            let file = md_reverb_quad_ir(3, f.as_ptr(), PARAMS, rate, x.as_ptr(), x.as_ptr(), 300);
+            assert!(!file.is_null());
+            // Engines in the wrong places, a response for other settings or another rate: refused.
+            let p = |a: usize, b: usize, c: usize, d: usize, w: &[f64], r: f64| md_reverb_quad_prepare(irs[a], irs[b], irs[c], irs[d], w.as_ptr(), PARAMS, r);
+            assert!(p(1, 0, 2, 3, &v, rate).is_null());
+            assert!(p(0, 1, 2, 3, &v, 44_100.0).is_null());
+            assert!(md_reverb_quad_prepare(irs[0], irs[1], irs[2], file, v.as_ptr(), PARAMS, rate).is_null());
+            let mut room = v.clone();
+            room[0] = 0.4;
+            assert!(p(0, 1, 2, 3, &room, rate).is_null());
+            // The Balance pad, territory and output stage need no new responses.
+            let mut pad = v.clone();
+            pad[36] = 0.2;
+            pad[60] = 0.3;
+            let other = p(0, 1, 2, 3, &pad, rate);
+            assert!(!other.is_null());
+            let h = p(0, 1, 2, 3, &v, rate);
+            assert!(!h.is_null());
+            let mut rep = vec![0.0; REPORT];
+            assert_eq!(md_reverb_quad_report(h, rep.as_mut_ptr()), MD_OK);
+            assert_eq!((rep[0], rep[5], rep[16], rep[32]), (1.0, 1.0, 0.0, 1.0));
+            assert!(rep[48..].iter().all(|c| c.is_finite() && *c >= 0.0) && rep[48..].iter().any(|&c| c > 0.0));
+            // Settings for another response are refused; the output stage alone is this one's.
+            let tail = md_reverb_quad_tail(h, v.as_ptr(), PARAMS);
+            assert!(tail > 0.0);
+            assert_eq!(md_reverb_quad_tail(h, pad.as_ptr(), PARAMS), -1.0);
+            let mut out_stage = v.clone();
+            out_stage[111] = 100.0;
+            assert_eq!(md_reverb_quad_tail(h, out_stage.as_ptr(), PARAMS), tail + 4800.0);
+            let n = 4_800;
+            let total = n + tail as usize;
+            let (il, ir) = (vec![0.1f32; n], vec![0.05f32; n]);
+            let (mut ol, mut or) = (vec![7f32; total], vec![7f32; total]);
+            let r = |pp: &[f64], ol: &mut [f32], or: &mut [f32], len: usize| md_reverb_quad_render(h, pp.as_ptr(), PARAMS, il.as_ptr(), ir.as_ptr(), n, ol.as_mut_ptr(), or.as_mut_ptr(), len, core::ptr::null_mut(), core::ptr::null_mut());
+            assert_eq!(r(&pad, &mut ol, &mut or, total), 1);
+            assert_eq!(r(&v, &mut ol, &mut or, total - 1), 2);
+            assert!(ol.iter().all(|&s| s == 7.0));
+            assert_eq!(md_reverb_quad_render(h, v.as_ptr(), PARAMS, ol.as_ptr(), ir.as_ptr(), n, ol.as_mut_ptr(), or.as_mut_ptr(), total, core::ptr::null_mut(), core::ptr::null_mut()), 2);
+            assert!(ol.iter().all(|&s| s == 7.0));
+            assert_eq!(r(&v, &mut ol, &mut or, total), MD_OK);
+            assert!(ol.iter().all(|s| s.is_finite()) && ol.iter().any(|&s| s != 7.0));
+            for x in [h, other] {
+                md_reverb_quad_free(x);
+            }
+            for x in irs.into_iter().chain([file]) {
+                md_reverb_quad_ir_free(x);
             }
         }
     }

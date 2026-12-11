@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 32;
+export const PROJECT_FORMAT = 33;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -282,6 +282,77 @@ export interface ReverbModule {
   /** The decorrelation seed, kept in the recipe (p. 67; engine rule 4). */
   readonly seed: number;
   readonly quad?: ReverbQuad;
+  /** Reverb after the owner's Quad Reverb artifact (owner's notes, 2026-12-10; format 33): when
+   *  set, these settings are the module and the ones above are not used. A Reverb from before
+   *  keeps them and sounds as it did. Its Match loudness is the Effects card's auto-gain. */
+  readonly quadReverb?: QuadReverb;
+}
+
+/** An impulse response in the Library's `Impulses/` folder: the file's name there and the
+ *  fingerprint of its content, so a changed or replaced file is not taken for it. */
+export interface ReverbImpulse {
+  readonly name: string;
+  readonly fingerprint: string;
+}
+
+/** The Quad Reverb artifact's state, as a module holds it (`reference/demos/quad-reverb.html`, its
+ *  `baseState`; ranges as its dials). Engines are numbered Room 0, Hall 1, Plate 2, Space 3. */
+export interface QuadReverb {
+  /** Room: size 0 to 1, absorb and spread 0 to 100, the source and the listener 0 to 1. */
+  readonly room: { readonly size: number; readonly absorb: number; readonly spread: number; readonly sx: number; readonly sy: number; readonly lx: number; readonly ly: number };
+  /** Hall: decay 0.4 to 12 s, density and motion 0 to 1, low decay ×0.4 to ×2.5 and high decay
+   *  ×0.2 to ×1.5 of it, build-up 0 to 150 ms; the seed of its noise and line spread. */
+  readonly hall: { readonly decayS: number; readonly density: number; readonly motion: number; readonly low: number; readonly high: number; readonly buildMs: number; readonly seed: number };
+  /** Plate, or Spring: decay 0.3 to 8 s, tone −1 to 1, splash and colour 0 to 1, the drive and
+   *  the pickup 0 to 1; the seed of its noise. */
+  readonly plate: { readonly spring: boolean; readonly decayS: number; readonly tone: number; readonly splash: number; readonly colour: number; readonly dx: number; readonly dy: number; readonly px: number; readonly py: number; readonly seed: number };
+  /** Space: a captured space, or an impulse response from the Library's `Impulses/` folder
+   *  (`file`: its name there and its content's fingerprint; its first 12 s are used), kept for
+   *  the menu while another space is chosen. Trimmed (0 to 1, at least 0.04 apart), shaped by four
+   *  envelope dots (−24 to +6 dB), stretched 0.5 to 2, pitched −12 to +12 semitones, tilted −1 to
+   *  1, swelled 0 to 1; the seed of its synthesis. */
+  readonly space: {
+    readonly lib: ReverbSpace | "file";
+    readonly file?: ReverbImpulse;
+    readonly trimStart: number;
+    readonly trimEnd: number;
+    readonly env: Four<number>;
+    readonly stretch: number;
+    readonly pitch: number;
+    readonly tone: number;
+    readonly swell: number;
+    readonly seed: number;
+  };
+  /** The Blend puck, 0 to 1 across (Room and Plate left) and down (Room and Hall top). */
+  readonly bal: { readonly x: number; readonly y: number };
+  /** dB, −24 to +6. */
+  readonly trim: Four<number>;
+  readonly mute: Four<boolean>;
+  readonly solo: Four<boolean>;
+  /** The engines in priority order, first to last: the first is never carved and the others
+   *  align to it, and the territories stack in this order. */
+  readonly order: Four<number>;
+  /** The age and frequency territories: six nodes each (5 ms to 20 s, 20 Hz to 20 kHz), with the
+   *  four engines' shares (they sum to 1). */
+  readonly age: readonly Four<number>[];
+  readonly freq: readonly Four<number>[];
+  /** The Size and Tone macros over all four, −1 to 1. */
+  readonly size: number;
+  readonly tone: number;
+  readonly neg: {
+    /** Carve 0 to 1; Align on or off; Clarity 0 to 9 dB with its hold, 0 to 400 ms. */
+    readonly carve: number;
+    readonly align: boolean;
+    readonly clarity: number;
+    readonly holdMs: number;
+    /** Low cut, 20 to 1000 Hz (22 and below is off); high cut, 2 to 20 kHz (19.5 kHz and above
+     *  is off); width 0 to 2; pre-delay −200 to +300 ms; mix 0 to 1. */
+    readonly hp: number;
+    readonly lp: number;
+    readonly width: number;
+    readonly preMs: number;
+    readonly mix: number;
+  };
 }
 
 /** One area drawn in the Noise editor (p. 40): a Noise sample the model is learnt from, or a

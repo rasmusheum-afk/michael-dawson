@@ -141,7 +141,7 @@ describe("Chorus after the Quad Chorus", () => {
     old.project.tracks[0].clips[0].effects[0] = older;
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([31]);
+    expect(o.migrated).toEqual([31, 32]);
     expect(chorus(o.value.project)).toEqual(older);
     expect(chorus(o.value.project)).not.toHaveProperty("quad");
     // Its edits are refused until it is switched; the switch is one step that keeps its seeds.
