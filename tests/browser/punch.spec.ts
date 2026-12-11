@@ -44,11 +44,13 @@ test("punches a take in over the area on the armed channel as one step", async (
   await expect(panel.getByTestId("calibration")).toHaveText(`${ROUND_TRIP} samples, typed in`);
   await panel.getByRole("button", { name: "Close Record" }).click();
 
-  // Highlight 3 s to 4 s (bar 2, beat 2 at 100 bpm) and punch.
-  await page.evaluate(() => {
+  // The guide lands on Bar 1, after the two bars that come before it (since 943b200).
+  const g0 = (await state(page)).clips[0]!.start;
+  // Highlight 3 s to 4 s into it (bar 2, beat 2 at 100 bpm) and punch.
+  await page.evaluate((at) => {
     const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
-    s.setView({ ...s.view, area: { from: 144_000, to: 192_000, first: 0, last: 0 }, selectedClips: [] });
-  });
+    s.setView({ ...s.view, area: { from: at + 144_000, to: at + 192_000, first: 0, last: 0 }, selectedClips: [] });
+  }, g0);
   await page.keyboard.press("Shift+R");
   await expect(page.getByTestId("status")).toHaveText(/^Recording Take 1 \(punch 2\.2\)/);
   await expect(page.getByTestId("status")).toHaveText(/^Take 1 \(punch 2\.2\) placed on Guide/, { timeout: 20_000 });
@@ -64,11 +66,11 @@ test("punches a take in over the area on the armed channel as one step", async (
   expect([src.family, src.synced]).toEqual([after.family, true]);
   expect(after.family).not.toBeNull();
   // The fake microphone sounds through the punch area, so the take starts 50 ms before it.
-  expect(take.start).toBe(144_000 - 0.05 * RATE);
+  expect(take.start).toBe(g0 + 144_000 - 0.05 * RATE);
   expect([take.fadeIn, take.fadeOut]).toEqual([0.005 * RATE, 0.005 * RATE]);
   expect(after.selected).toEqual([take.id]);
   // The guide is untouched underneath, so Original back is always possible.
-  expect(after.clips.map((c) => [c.start, c.length])).toEqual([[0, 6 * RATE]]);
+  expect(after.clips.map((c) => [c.start, c.length])).toEqual([[g0, 6 * RATE]]);
   await expect(page.getByTestId("takes-0")).toHaveText("1 take · ↑ ↓");
   // About 2 s of the recording follows the take's start (area plus post-roll), less the pre-roll kept.
   expect(take.length).toBeGreaterThan(1.5 * RATE);
@@ -116,24 +118,24 @@ test("punches a take in over the area on the armed channel as one step", async (
   // One step: undo brings back the guide alone.
   await page.keyboard.press("ControlOrMeta+z");
   const undone = await state(page);
-  expect(undone.clips.map((c) => [c.start, c.length])).toEqual([[0, 6 * RATE]]);
+  expect(undone.clips.map((c) => [c.start, c.length])).toEqual([[g0, 6 * RATE]]);
   expect(undone.takes).toEqual([]);
   await page.screenshot({ path: "test-results/punch.png" });
 
   // Without an area, ⇧R records from the playhead until Space stops it; the whole take is kept.
-  await page.evaluate(() => {
+  await page.evaluate((at) => {
     const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
-    s.setView({ ...s.view, area: null, selectedClips: [], playhead: 48_000 });
-  });
+    s.setView({ ...s.view, area: null, selectedClips: [], playhead: at + 48_000 });
+  }, g0);
   await page.keyboard.press("Shift+R");
   await expect(page.getByTestId("status")).toHaveText(/^Recording Take 1 \(punch 1\.2\) from the playhead\. Space, ⇧R or Esc stops\.$/);
   await page.waitForTimeout(1_500);
   await page.keyboard.press("Space");
-  await expect(page.getByTestId("status")).toHaveText(/^Take 1 \(punch 1\.2\) placed on Guide at 1\.000 s/, { timeout: 20_000 });
+  await expect(page.getByTestId("status")).toHaveText(new RegExp(`^Take 1 \\(punch 1\\.2\\) placed on Guide at ${((g0 + 48_000) / RATE).toFixed(3).replace(".", "\\.")} s`), { timeout: 20_000 });
   const cont = await state(page);
   const csrc = cont.pool.find((x) => x.name === "Take 1 (punch 1.2)")!;
   const ctake = cont.takes.find((c) => c.source === csrc.id)!;
-  expect(ctake.start).toBe(48_000);
+  expect(ctake.start).toBe(g0 + 48_000);
   expect(ctake.length).toBeGreaterThan(1.2 * RATE);
   expect(cont.undo).toBe("Record take");
   expect(errors).toEqual([]);
