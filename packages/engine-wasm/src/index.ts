@@ -89,6 +89,9 @@ interface Exports {
   md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
   md_master_metrics(l: number, r: number, n: number, rate: number, out: number): number;
   md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
+  md_meq_frames(n: number, rate: number, looped: number, maxFrames: number): number;
+  md_meq_render(l: number, r: number, n: number, rate: number, mono: number, ms: number, amount: number, matched: number, outDb: number, nodes: number, count: number, looped: number, anaM: number, anaS: number, frames: number, out: number): number;
+  md_meq_analyse(l: number, r: number, n: number, rate: number, looped: number, maxFrames: number, outM: number, outS: number, frames: number, out: number): number;
   md_punch_window(l: number, r: number, n: number, rate: number, preEnd: number, out: number): number;
   md_onsets(l: number, r: number, n: number, rate: number, minRiseDb: number, out: number, cap: number): number;
   md_gaps(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
@@ -303,6 +306,50 @@ export interface MasterEqReport {
   readonly sideOutDb: number;
   readonly outTp: number;
   /** Per band, in band order: the percentage of the song a dynamic band was active (0 if static). */
+  readonly active: readonly number[];
+}
+
+/** The Master EQ artifact's analysis bands (sixth-octave, 25 Hz to 18.1 kHz centres). */
+export const MEQ_BANDS = 58;
+
+/** A Master EQ band after the owner's Master EQ artifact (its node). A low cut is "highpass", a
+ *  high cut "lowpass"; a cut's slope is 12, 24 or 48 dB per octave. */
+export interface MeqNodeArgs {
+  readonly kind: "lowpass" | "highpass" | "peaking" | "lowshelf" | "highshelf";
+  readonly freq: number;
+  readonly gainDb: number;
+  readonly q: number;
+  readonly slope: 12 | 24 | 48;
+  readonly acts: "both" | "mid" | "side";
+  readonly on: boolean;
+  readonly dynamic: null | { readonly dir: "louder" | "quieter"; readonly thresholdDb: number; readonly rangeDb: number };
+}
+
+/** Band levels per frame (the artifact's analysis): `frames` × 58 dB values, frame-major, of Mid
+ *  and (in stereo) Side; frame j is centred at sample `c0 + j × hop`. */
+export interface MeqAnalysis {
+  readonly frames: number;
+  readonly hop: number;
+  readonly c0: number;
+  readonly m: Float32Array<ArrayBuffer>;
+  readonly s: Float32Array<ArrayBuffer> | null;
+}
+
+/** What a Master EQ after the artifact reports from a render. */
+export interface MeqReport {
+  readonly linear: true;
+  /** Loudness of its input and of the EQ's render (before Match and Output), LUFS. */
+  readonly inLufs: number;
+  readonly outLufs: number;
+  /** The gain Match loudness gave, dB. */
+  readonly matchDb: number;
+  /** The render's largest sample before Match and Output (linear). */
+  readonly outPeak: number;
+  /** True peak after Match and Output, dBTP. */
+  readonly outTp: number;
+  /** The analysis of its input: what the window's peak fields and dynamic bands read. */
+  readonly analysis: MeqAnalysis;
+  /** Each band's share of the song past its threshold, 0 to 1 (0 for a static band or a cut). */
   readonly active: readonly number[];
 }
 
@@ -1194,6 +1241,73 @@ export class Engine {
     } finally {
       x.md_free_f64(params, len);
       x.md_free_f64(out, 13);
+    }
+  }
+
+  /** The Master EQ after the owner's Master EQ artifact over a whole mix, in place: zero-phase,
+   *  analysed first so its dynamic bands can follow (and look ahead of) the music. In mono only
+   *  `l` is read and both sides are written. `looped` renders the mix as the artifact's loop. */
+  meqRender(l: EngineBuffer, r: EngineBuffer, rate: number, p: { readonly mono: boolean; readonly ms: boolean; readonly amount: number; readonly matched: boolean; readonly outDb: number; readonly nodes: readonly MeqNodeArgs[]; readonly looped?: boolean }): MeqReport {
+    const x = this.#x;
+    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
+    if (p.nodes.length > 8) throw new RangeError("The Master EQ holds at most 8 bands.");
+    const kinds = ["peaking", "lowshelf", "highshelf", "highpass", "lowpass"];
+    const looped = p.looped ? 1 : 0;
+    const frames = x.md_meq_frames(l.length, rate, looped, 0);
+    const cells = frames * MEQ_BANDS;
+    const len = p.nodes.length * 11 || 1;
+    const params = x.md_alloc_f64(len);
+    const out = x.md_alloc_f64(16);
+    const am = x.md_alloc(cells || 1);
+    const as = x.md_alloc(cells || 1);
+    try {
+      const v = new Float64Array(x.memory.buffer, params, len);
+      p.nodes.forEach((b, k) => {
+        if (kinds.indexOf(b.kind) < 0) throw new RangeError(`"${b.kind}" is not a band shape.`);
+        const d = b.dynamic;
+        v.set([kinds.indexOf(b.kind), b.freq, b.gainDb, b.q, b.slope, b.acts === "mid" ? 1 : b.acts === "side" ? 2 : 0, b.on ? 1 : 0, d ? 1 : 0, d?.dir === "quieter" ? 1 : 0, d ? d.thresholdDb : -30, d ? d.rangeDb : 0], k * 11);
+      });
+      const ok = x.md_meq_render(l.ptr, r.ptr, l.length, rate, p.mono ? 1 : 0, p.ms ? 1 : 0, p.amount, p.matched ? 1 : 0, p.outDb, params, p.nodes.length, looped, am, p.mono ? 0 : as, frames, out);
+      if (ok === -3) throw new RangeError("The Master EQ needs more memory than there is for a song this long, so the master plays without it.");
+      if (ok !== 1) throw new RangeError("The Master EQ's settings are out of range.");
+      const o = new Float64Array(x.memory.buffer, out, 16);
+      const analysis: MeqAnalysis = { frames, hop: o[6]!, c0: o[7]!, m: new Float32Array(x.memory.buffer, am, cells).slice(), s: p.mono ? null : new Float32Array(x.memory.buffer, as, cells).slice() };
+      return { linear: true, inLufs: o[0]!, outLufs: o[1]!, matchDb: o[2]!, outPeak: o[3]!, outTp: o[4]!, analysis, active: Array.from(o.subarray(8, 8 + p.nodes.length)) };
+    } finally {
+      x.md_free_f64(params, len);
+      x.md_free_f64(out, 16);
+      x.md_free(am, cells || 1);
+      x.md_free(as, cells || 1);
+    }
+  }
+
+  /** The Master EQ artifact's analysis of a signal (its reference tracks): Mid and Side with `r`,
+   *  the signal alone without; as a loop, or as a track of at most `maxFrames` frames (0: every
+   *  100 ms). A track under one window (about a third of a second) has no frames. */
+  meqAnalyse(l: Float32Array, r: Float32Array | null, rate: number, o: { readonly looped: boolean; readonly maxFrames: number }): MeqAnalysis {
+    const x = this.#x;
+    if (r && r.length !== l.length) throw new RangeError("Both sides of a track must be the same length.");
+    if (l.length === 0) throw new RangeError("There is no audio to analyse.");
+    const looped = o.looped ? 1 : 0;
+    const frames = x.md_meq_frames(l.length, rate, looped, o.maxFrames);
+    const cells = frames * MEQ_BANDS;
+    const bl = this.load(l);
+    const br = r ? this.load(r) : null;
+    const am = x.md_alloc(cells || 1);
+    const as = x.md_alloc(cells || 1);
+    const out = x.md_alloc_f64(3);
+    try {
+      const ok = x.md_meq_analyse(bl.ptr, br?.ptr ?? 0, l.length, rate, looped, o.maxFrames, am, br ? as : 0, frames, out);
+      if (ok === -3) throw new RangeError("Analysing this track needs more memory than there is.");
+      if (ok !== 1) throw new RangeError("The analysis needs audio at a usable rate.");
+      const v = new Float64Array(x.memory.buffer, out, 3);
+      return { frames, hop: v[1]!, c0: v[2]!, m: new Float32Array(x.memory.buffer, am, cells).slice(), s: br ? new Float32Array(x.memory.buffer, as, cells).slice() : null };
+    } finally {
+      this.free(bl);
+      if (br) this.free(br);
+      x.md_free(am, cells || 1);
+      x.md_free(as, cells || 1);
+      x.md_free_f64(out, 3);
     }
   }
 

@@ -941,3 +941,42 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - `packages/project/src/noise.test.ts`, 2 tests: a thirteenth area refused in words; an older project with 14 moves and deletes.
   - With the shared changes: the `a11y`, `guide` and `owner-revision2` specs pass.
 - **Still open.** For about 4 s after each edit the app's toast covers the legend (1440 × 900) or the plot's foot (800 × 900); the toast is shared by the whole app, so it is left for one change to all of it. The window header's focus rings are the browser's own, as noted for the Spectral Attenuator.
+
+### The Master EQ after the Master EQ artifact, the sound (owner's notes, 2026-12-10)
+- **What the owner asked.** "All FX should closely match their corresponding artifacts both in processing and interface"; the Master EQ's is the Master EQ artifact (`reference/demos/master-eq.html`, SHA-256 ac93a010…a7d311). This is step one of two: the sound and what the project stores. The window is next.
+- **Built: the sound.** The artifact's `EQDSP` in `crates/modules/src/master_eq_linear.rs`:
+  - Zero-phase (linear-phase) filtering. 8192-sample Hann windows sit in a 16384-point FFT every 2048 samples at 48 kHz. The curve is the sum of the bands' analog-prototype magnitudes (RBJ bell and shelves; Butterworth cuts of 12, 24 or 48 dB per octave) on a 1536-point log grid. Amount scales it, and it is applied to every bin.
+  - Left/Right gives both channels the bands on Both. Mid/Side gives Mid the bands on Both and Mid, and Side those on Both and Side. Mono gives its one signal the bands on Both and Mid. A band aimed at Mid or Side idles in Left/Right.
+  - The analysis: 58 sixth-octave band levels of Mid and Side every 100 ms, over 16384-sample windows. The dynamic bands read them now; the window's peak fields will draw them.
+  - A dynamic bell or shelf moves from its gain by its range as its region (its analysis band and the two beside it, on the path it acts on) crosses the threshold through a 6 dB knee. It releases by half a frame and looks ahead by 0.6 of one. The report gives each band's share of the song past the threshold (the artifact's "active N%").
+  - It keeps the artifact's 32-bit buffers and FFT twiddles, so a loop renders the artifact's samples bit for bit.
+  - Match loudness: the EQ's render is measured in gated loudness and brought to its input's, within ±12 dB. Output (±12 dB) comes after it.
+- **What the project stores.** Format 35 adds an optional `linear` to the Master EQ:
+  - Process (Left/Right or Mid/Side), Amount (0 to 200 %), Match loudness (on) and Output (±12 dB).
+  - The bands take the artifact's ranges: 20 Hz to 20 kHz, gain ±18 dB, Q 0.2 to 18, threshold −100 to 0 dB, range ±18 dB, and a cut's slope of 12, 24 or 48 dB per octave.
+  - A new Master EQ is the artifact's. One from before (a format-34 project's) keeps version one's filters and sounds as it did; ENGINE_VERSION stays 1. `useLinearMasterEq` brings an older one over in one step; its button comes with the window.
+  - The artifact's presets are in the model: Flat, "Fix the demo mix" (named "Fix the mix") and "Wider and airier (Mid/Side)". "Fix the mix" sets its dynamic band's threshold from the mix, at the 55th percentile as the artifact's does.
+- **Departures.**
+  - **A song is not a loop.** The artifact renders a 9.6 s loop that wraps round. A song is filtered with silence before and after it, and analysed as the artifact analyses an uploaded reference: frames inside it, the first centred half a window in. Its dynamic bands start from rest at each end instead of carrying the loop's end round to its start (that carry dipped a song's last second by 0.6 dB).
+  - **Rates.** Windows are the powers of two nearest the artifact's at 48 kHz: the same sizes at 44.1 kHz (8.8 % longer in milliseconds), half at 32 kHz (25 % shorter). The analysis hop is 100 ms at any rate. Levels read at every rate as at 48 kHz; a level per bin otherwise grows with the rate (+3 dB at 96 kHz, −0.4 dB at 44.1). Above 48 kHz the curve runs to the Nyquist frequency; the artifact's grid stops at 24 kHz, which would hold a high cut at its 24 kHz value above it. At 48 kHz none of this changes a sample.
+  - **Final quality only.** The artifact previews with a 2048-sample window while it renders; here there is one render.
+  - **Match loudness and Output are rendered.** The artifact applies them as it plays ("Match loudness when comparing") and has no export. Here they are in the master's render, so the modules after it, playback and Export hear them, as every module's auto-gain is (owner's notes, 2026-12-10). The Peak readout is the render's before them, as the artifact's.
+  - Mono is measured for loudness as a centred stereo signal, as the artifact measures it.
+- **Choices where the sources are silent.**
+  - The analysis and the dynamic bands read Mid and Side, not a mono sum (rule 7). This is the artifact's own; the owner may want it in `docs/decisions.md`.
+  - The engine refuses settings outside the project's ranges (8 bands, gains and ranges ±18 dB). Past them its curve could leave 32 bits.
+  - A threshold taken from the mix ("Fix the mix") is held to −100 to 0 dB, the knob's range.
+  - Until the window is rebuilt, the current one drives the new engine. Its readout shows the loudness in and out with the match, Sides to Middle before and after (the artifact's tile, from the analysis), and the true peak after.
+- **Render time.** About 7 s for a three-minute stereo song at 48 kHz with four bands, one of them dynamic, and 6 s with static bands only (Node on this machine). Frames whose dynamic gains did not change keep their curve. It renders in the background, like the master's other modules.
+- **Proof.**
+  - `apps/web/src/session/meq-parity.test.ts`: the artifact's FFT and `EQDSP`, copied unchanged into `meq-artifact.mjs`, run beside the engine at 48 kHz:
+    - 6 cases at 2 loop lengths: every shape and slope; Mid/Side with bands on Both, Mid and Side at Amount 150 %; dynamic bands, louder on Both and quieter on Side; Left/Right with a dynamic bell and a band switched off; the mono bounce; flat at Amount 0. The analysis and the samples are identical, bit for bit.
+    - The window's display maths (`packages/ui/src/desk/meq.ts`: curves, dynamic series, the levels after the EQ, the Side tile) are identical to the artifact's.
+    - A song against its loop with silence around it is identical in Left/Right, Mid/Side and mono.
+    - A reference track's analysis is identical.
+  - `crates/modules/src/master_eq_linear.rs`, 14 tests: V8's log10; the FFT there and back; the sizes per rate; white noise reading its variance; a flat EQ giving the mix back; bells and shelves reaching their curves at 44.1 and 48 kHz; cut slopes; Mid and Side bands keeping to their path; a dynamic band moving while its region is past the threshold, with its share reported; the knee, release and look-ahead; Match and Output; the same bits twice and a loop wrapping; a tone reading one level at every rate; a high cut falling to the Nyquist frequency above 48 kHz.
+  - `packages/graph/src/master.test.ts`: the master chain with the new engine (a Mid band in Mid/Side at 44.1 and 48 kHz with Side untouched, the band idling in Left/Right, the same hash twice; the mono bounce; Match and Output exact; refusals in words), with version one unchanged.
+  - `packages/project/src/file.test.ts` ("format 35…"): save and open, refusals in words, a format-34 Master EQ opening as it was, and the one-step switch.
+  - `tests/browser/master*.spec.ts`: the current window drives the new engine (bands, Mid and Side, dynamics, the active share, refusals, Link, the three bounces). One test now moves its dynamic band to the tone it follows (a band reads only its own region), and waits for the three bounces before its refusals.
+- **Still open.** No golden hash pins the new Master EQ yet (a stereo Mid/Side song with a dynamic band, at 44.1 and 48 kHz). It joins the approvals for ENGINE_VERSION 2. Reference tracks come with the window and move to the Library's `References/` with the Library rework (build prompt §12).
+- **Not built yet.** The window after the artifact: step two.

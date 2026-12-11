@@ -1,6 +1,6 @@
 # Master EQ (MEQ)
 
-**Status:** Partly built (Phase 7): bands on Both, Mid or Side, static or dynamic with "active x% of the song", rendered with the master chain. See `docs/spec/gaps.md`, "The Master EQ". Owner's notes, 2026-12-10: a band double-clicked below 100 Hz is a low shelf and above 5 kHz a high shelf, and the number keys pick bands while the window is open (`packages/project/src/desk.test.ts`; the channel EQ's browser test covers the same keys).
+**Status:** Partly built (Phase 7; owner's revision list of 2026-12-10). The sound is the Master EQ artifact's, step one of two: zero-phase bands on Both, Mid or Side with cut slopes, the artifact's analysis-led dynamic bands, Process, Amount, Match loudness and Output, rendered with the master chain and proved bit for bit against the artifact's code (format 35; an older Master EQ keeps version one). The window after the artifact is next. See `docs/spec/gaps.md`, "The Master EQ after the Master EQ artifact, the sound", and "The Master EQ" for version one. Owner's notes, 2026-12-10: a band double-clicked below 100 Hz is a low shelf and above 5 kHz a high shelf, and the number keys pick bands while the window is open (`packages/project/src/desk.test.ts`; the channel EQ's browser test covers the same keys).
 **Sources:** draft pp. 73–75; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/master-eq.html`.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
   });
 });
 
@@ -296,7 +296,7 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
     for (const m of old.project.tracks[0].modules) delete m.autoGain;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(ag(r.value.project)).toEqual([undefined, undefined]);
     expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
   });
@@ -328,7 +328,7 @@ describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the 
     m.source = "chromatic";
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
     // A curve out of order is refused in words.
     const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
@@ -375,7 +375,7 @@ describe("format 28: Smart-rider's Leveler after the loudness leveler artifact (
     old.project.tracks[0].modules[0] = { ...older, rangeDb: 12 };
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([27, 28, 29, 30, 31, 32, 33]);
+    expect(o.migrated).toEqual([27, 28, 29, 30, 31, 32, 33, 34]);
     expect(o.value.project.tracks[0]!.modules[0]).toEqual({ ...older, rangeDb: 12 });
     expect(o.value.project.tracks[0]!.modules[0]).not.toHaveProperty("leveler");
   });
@@ -429,7 +429,7 @@ describe("format 27: the Compressor after the LUFS compressor and gate artifact 
     old.project.tracks[0].modules[0] = older;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([26, 27, 28, 29, 30, 31, 32, 33]);
+    expect(r.migrated).toEqual([26, 27, 28, 29, 30, 31, 32, 33, 34]);
     expect(r.value.project.tracks[0]!.modules[0]).toEqual(older);
     const no = setCompLoom(r.value.project, tid, cid, { threshold: -30 });
     expect(no.ok ? "" : no.reason).toContain("older curve");
@@ -537,7 +537,70 @@ describe("format 31: the EQ after the Graph EQ artifact (owner's notes, 2026-12-
     old.project.tracks[0].modules[0].bands = older;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([30, 31, 32, 33]);
+    expect(r.migrated).toEqual([30, 31, 32, 33, 34]);
     expect(r.value.project.tracks[0]!.modules[0]).toMatchObject({ kind: "eq", bands: older });
+  });
+});
+
+describe("format 35: the Master EQ after the Master EQ artifact (owner's notes, 2026-12-10)", () => {
+  it("makes a new Master EQ the artifact's, keeps its settings and cut slopes through save and open, refuses in words what it cannot hold, and an older one keeps version one's sound", async () => {
+    const { addMasterModule, setMasterEq, setMasterEqBands, useLinearMasterEq, meqPreset, MEQ_LINEAR_DEFAULT } = await import("./master.ts");
+    let p = createProject(48_000);
+    const a = addMasterModule(p, "meq");
+    if (!a.ok) throw new Error(a.reason);
+    p = a.project;
+    const id = a.id!;
+    expect(p.master!.modules[0]).toEqual({ id, kind: "meq", bypass: false, bands: [], linear: MEQ_LINEAR_DEFAULT });
+    expect(MEQ_LINEAR_DEFAULT).toEqual({ proc: "lr", amount: 1, match: true, outDb: 0 });
+    // The artifact's "Wider and airier (Mid/Side)" plus its settings, in one step.
+    const wide = meqPreset("wide", -30);
+    const s = setMasterEq(p, id, { bands: wide.bands, linear: { ...wide.linear, amount: 1.5, match: false, outDb: -2.5 } });
+    if (!s.ok) throw new Error(s.reason);
+    expect(s.project.version).toBe(p.version + 1);
+    expect(s.project.master!.modules[0]).toMatchObject({ linear: { proc: "ms", amount: 1.5, match: false, outDb: -2.5 } });
+    expect((s.project.master!.modules[0] as { bands: readonly { slope?: number; acts: string }[] }).bands.map((b) => [b.slope, b.acts])).toEqual([[12, "side"], [undefined, "side"], [undefined, "side"], [undefined, "mid"]]);
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, s.project));
+    const back = parseProjectFile(text);
+    expect(back.ok && back.value.project).toEqual(s.project);
+    expect(back.ok && back.migrated).toEqual([]);
+    // In words, and nothing changes.
+    const why = (patch: Parameters<typeof setMasterEq>[2]) => {
+      const r = setMasterEq(s.project, id, patch);
+      return r.ok ? "" : r.reason;
+    };
+    const bell = { kind: "peaking" as const, freq: 1_000, q: 1, gainDb: 3, on: true, acts: "both" as const, dynamic: null };
+    expect(why({ linear: { amount: 2.5 } })).toBe("Amount goes from 0 to 200%.");
+    expect(why({ linear: { outDb: 12.5 } })).toBe("Output goes from −12 to +12 dB.");
+    expect(why({ bands: [{ ...bell, freq: 21_000 }] })).toBe("A band's frequency goes from 20 Hz to 20 kHz.");
+    expect(why({ bands: [{ ...bell, gainDb: 18.5 }] })).toBe("A band's gain goes from −18 to +18 dB.");
+    expect(why({ bands: [{ ...bell, q: 0.1 }] })).toBe("A band's width (Q) goes from 0.2 to 18.");
+    expect(why({ bands: [{ ...bell, slope: 24 }] })).toBe("Only a low or high cut has a slope.");
+    expect(why({ bands: [{ ...bell, dynamic: { dir: "louder", thresholdDb: -101, rangeDb: -6 } }] })).toBe("A threshold goes from −100 to 0 dB.");
+    expect(why({ bands: [{ ...bell, kind: "highpass", gainDb: 0, dynamic: { dir: "louder", thresholdDb: -30, rangeDb: -6 } }] })).toBe("A cut has no gain to move, so it stays static.");
+    const bad = parseProjectFile(text.replace('"proc":"ms"', '"proc":"xy"'));
+    expect(bad.ok ? "" : bad.reason).toContain("How the Master EQ processes");
+    const loud = parseProjectFile(text.replace('"amount":1.5', '"amount":3'));
+    expect(loud.ok ? "" : loud.reason).toContain("Amount goes from 0 to 200%.");
+    // A file from format 34 opens as it was: its Master EQ keeps version one's filters and limits.
+    const older = { kind: "peaking", freq: 2_000, q: 0.1, gainDb: -2, on: true, acts: "side", dynamic: { dir: "quieter", thresholdDb: -90, rangeDb: 3 } };
+    const old = JSON.parse(text);
+    old.project.format = 34;
+    delete old.project.master.modules[0].linear;
+    old.project.master.modules[0].bands = [older];
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([34]);
+    expect(r.value.project.master!.modules[0]).toEqual({ id, kind: "meq", bypass: false, bands: [older] });
+    const v1 = r.value.project;
+    const refused = setMasterEq(v1, id, { linear: { amount: 0.5 } });
+    expect(refused.ok ? "" : refused.reason).toBe("This Master EQ is from before the Master EQ artifact: switch it to the linear-phase EQ first.");
+    expect(setMasterEqBands(v1, id, [{ ...bell, kind: "highpass", gainDb: 0, slope: 24 }]).ok).toBe(false);
+    // Switching it over is one step: the artifact's defaults, each band inside the artifact's ranges.
+    const u = useLinearMasterEq(v1, id);
+    if (!u.ok) throw new Error(u.reason);
+    expect(u.project.version).toBe(v1.version + 1);
+    expect(u.project.master!.modules[0]).toEqual({ id, kind: "meq", bypass: false, bands: [{ ...older, q: 0.2 }], linear: MEQ_LINEAR_DEFAULT });
+    const again = useLinearMasterEq(u.project, id);
+    expect(again.ok ? "" : again.reason).toBe("This Master EQ is already the linear-phase EQ.");
   });
 });

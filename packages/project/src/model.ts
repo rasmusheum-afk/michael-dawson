@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 34;
+export const PROJECT_FORMAT = 35;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -1038,6 +1038,25 @@ export interface MasterEqModule {
   readonly kind: "meq";
   readonly bypass: boolean;
   readonly bands: readonly MasterEqBand[];
+  /** The Master EQ after the owner's Master EQ artifact (owner's notes, 2026-12-10; format 35):
+   *  when set, its bands are zero-phase (linear-phase) curves on the artifact's analysis, a cut
+   *  has a slope of 12, 24 or 48 dB per octave (24 when absent), and a dynamic band follows its
+   *  region's level over the whole song with the artifact's knee, release and look-ahead. Every
+   *  new Master EQ has it. Absent (a project from before): version one's filters, as it sounded. */
+  readonly linear?: MasterEqLinear;
+}
+
+/** The Master EQ artifact's settings beside its bands. */
+export interface MasterEqLinear {
+  /** Process Left/Right (both channels the bands on Both) or Mid/Side. Mono has one path. */
+  readonly proc: "lr" | "ms";
+  /** How much of the whole curve, 0 to 2 (the artifact's Amount, 0 to 200 %). */
+  readonly amount: number;
+  /** Match the EQ's loudness to its input's, within ±12 dB (the artifact's "Match loudness
+   *  when comparing", on by default). */
+  readonly match: boolean;
+  /** Gain after the EQ, dB, ±12 (the artifact's Output). */
+  readonly outDb: number;
 }
 
 /** A module on the master's own list (build prompt §13: Master only). The Master Compressor

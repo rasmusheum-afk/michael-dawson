@@ -2573,6 +2573,168 @@ pub unsafe extern "C" fn md_master_eq_render(l: *mut f32, r: *mut f32, n: usize,
     1
 }
 
+/// How many analysis frames the Master EQ after its artifact makes of `n` samples at `rate`: a
+/// loop's (`looped` 1), or a track's with at most `max_frames` (0: every 100 ms). 0 when the
+/// rate is out of range or the signal too short.
+#[no_mangle]
+pub extern "C" fn md_meq_frames(n: usize, rate: f64, looped: u32, max_frames: usize) -> usize {
+    use modules::master_eq_linear::{frames_of, Frames};
+    if !(8_000.0..=384_000.0).contains(&rate) || n == 0 {
+        return 0;
+    }
+    frames_of(n, rate, if looped != 0 { Frames::Loop } else { Frames::Track { max_frames } }).0
+}
+
+/// The Master EQ after the owner's Master EQ artifact, over a whole mix in place: `l` and `r`
+/// (the same mono signal in both when `mono` is 1; then only `l` is read and both are written).
+/// `nodes` holds `count` × 11 values per band: kind (0 bell, 1 low shelf, 2 high shelf, 3 low
+/// cut, 4 high cut), frequency, gain dB, Q, slope (12, 24 or 48), path (0 both, 1 mid, 2 side),
+/// on, dynamic, quieter, threshold dB, range dB, inside the project's ranges (at most 8 bands;
+/// 20 Hz to 20 kHz or the Nyquist frequency, gain and range ±18 dB, Q 0.2 to 18, threshold −100
+/// to 0 dB). `ms` 1 is Mid/Side; `amount` 0 to 2; `matched` 1 matches the output's loudness to the
+/// input's (within ±12 dB); `out_db` ±12 after it. `looped` 1 renders the mix as the artifact's
+/// loop (wrapping); 0 as a song. The input's analysis goes to `ana_m` and, in stereo, `ana_s`:
+/// `frames` × 58 levels each, `frames` as `md_meq_frames` gives it. `out` receives 16: loudness
+/// in and of the EQ's render, the match gain, the render's sample peak (before Match and Output),
+/// the true peak after (dBTP), frames, hop and the first frame's centre, then each band's share
+/// of the song past its threshold (8, 0 for a static band). Returns 1; 0 when the arguments are
+/// not usable or the buffers share memory (nothing is written); −3 when the render's memory
+/// cannot be had (the mix is unchanged).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `nodes` to `count` × 11 f64, `ana_m` (and `ana_s`
+/// unless mono) to `frames` × 58 f32, and `out` to 16 f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_meq_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, mono: u32, ms: u32, amount: f64, matched: u32, out_db: f64, nodes: *const f64, count: usize, looped: u32, ana_m: *mut f32, ana_s: *mut f32, frames: usize, out: *mut f64) -> i32 {
+    use modules::master_eq::Path;
+    use modules::master_eq_linear::{frames_of, render, Frames, Kind, Node, Params, MAX_NODES, NB};
+    if l.is_null() || r.is_null() || out.is_null() || (count > 0 && nodes.is_null()) || count > MAX_NODES || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if !(0.0..=2.0).contains(&amount) || !(-12.0..=12.0).contains(&out_db) || mono > 1 || ms > 1 || matched > 1 || looped > 1 {
+        return 0;
+    }
+    let want = if n == 0 { 0 } else { frames_of(n, rate, if looped != 0 { Frames::Loop } else { Frames::Track { max_frames: 0 } }).0 };
+    let Some(cells) = frames.checked_mul(NB) else { return 0 };
+    if frames != want || (frames > 0 && (ana_m.is_null() || (mono == 0 && ana_s.is_null()))) {
+        return 0;
+    }
+    let none = (std::ptr::null::<f32>(), 0);
+    let runs = [(l as *const f32, n), (r as *const f32, n), (out as *const f32, 2 * (8 + MAX_NODES)), if frames > 0 { (ana_m as *const f32, cells) } else { none }, if frames > 0 && mono == 0 { (ana_s as *const f32, cells) } else { none }];
+    for i in 0..runs.len() {
+        for j in i + 1..runs.len() {
+            // In mono `l` and `r` may be one buffer: only `l` is read.
+            if (mono == 1 && i == 0 && j == 1 && l == r) || runs[i].1 == 0 || runs[j].1 == 0 {
+                continue;
+            }
+            if overlaps(runs[i], runs[j]) {
+                return 0;
+            }
+        }
+    }
+    let v = if count == 0 { &[][..] } else { std::slice::from_raw_parts(nodes, count * 11) };
+    if v.iter().any(|x| !x.is_finite()) {
+        return 0;
+    }
+    let mut list = [Node { kind: Kind::Bell, f: 1_000.0, g: 0.0, q: 1.0, slope: 24.0, path: Path::Both, on: false, dynamic: false, quieter: false, thr: -30.0, range: 0.0 }; MAX_NODES];
+    for k in 0..count {
+        let b = &v[k * 11..k * 11 + 11];
+        let whole = |x: f64, hi: f64| x.fract() == 0.0 && (0.0..=hi).contains(&x);
+        if !whole(b[0], 4.0) || !whole(b[5], 2.0) || !whole(b[6], 1.0) || !whole(b[7], 1.0) || !whole(b[8], 1.0) || ![12.0, 24.0, 48.0].contains(&b[4]) {
+            return 0;
+        }
+        // The project's ranges: past them the curve can leave 32 bits.
+        if !(20.0..=(0.5 * rate).min(20_000.0)).contains(&b[1]) || !(-18.0..=18.0).contains(&b[2]) || !(0.2..=18.0).contains(&b[3]) || !(-100.0..=0.0).contains(&b[9]) || !(-18.0..=18.0).contains(&b[10]) {
+            return 0;
+        }
+        list[k] = Node {
+            kind: match b[0] as u32 { 1 => Kind::LowShelf, 2 => Kind::HighShelf, 3 => Kind::LowCut, 4 => Kind::HighCut, _ => Kind::Bell },
+            f: b[1],
+            g: b[2],
+            q: b[3],
+            slope: b[4],
+            path: match b[5] as u32 { 1 => Path::Mid, 2 => Path::Side, _ => Path::Both },
+            on: b[6] != 0.0,
+            dynamic: b[7] != 0.0,
+            quieter: b[8] != 0.0,
+            thr: b[9],
+            range: b[10],
+        };
+    }
+    let p = Params { ms: ms != 0, amount, matched: matched != 0, out_db, nodes: &list[..count] };
+    let ls = std::slice::from_raw_parts_mut(l, n);
+    let rep = if mono != 0 {
+        let Some(rep) = render(ls, None, rate, &p, looped != 0) else { return -3 };
+        if r != l {
+            std::slice::from_raw_parts_mut(r, n).copy_from_slice(std::slice::from_raw_parts(l, n));
+        }
+        rep
+    } else {
+        let Some(rep) = render(ls, Some(std::slice::from_raw_parts_mut(r, n)), rate, &p, looped != 0) else { return -3 };
+        rep
+    };
+    let a = &rep.analysis;
+    if frames > 0 {
+        std::slice::from_raw_parts_mut(ana_m, cells).copy_from_slice(&a.m[..cells]);
+        if let (Some(s), false) = (a.s.as_ref(), ana_s.is_null()) {
+            std::slice::from_raw_parts_mut(ana_s, cells).copy_from_slice(&s[..cells]);
+        }
+    }
+    let o = std::slice::from_raw_parts_mut(out, 8 + MAX_NODES);
+    o[..8].copy_from_slice(&[rep.in_lufs, rep.out_lufs, rep.match_db, rep.out_peak, rep.out_tp, a.nf as f64, a.hop as f64, a.c0 as f64]);
+    o[8..].copy_from_slice(&rep.active);
+    1
+}
+
+/// The Master EQ artifact's analysis of a signal (its reference tracks): `l` and, when not null,
+/// `r` (then Mid and Side), `n` samples at `rate`, as a loop (`looped` 1) or a track of at most
+/// `max_frames` frames. `out_m` (and `out_s` with `r`) receive `frames` × 58 levels, `frames` as
+/// `md_meq_frames` gives it; `out` receives frames, hop and the first frame's centre. Returns 1;
+/// 0 when the arguments are not usable or the buffers share memory; −3 when the memory cannot be
+/// had (nothing is written).
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32 samples, `out_m` (and `out_s` with `r`) to
+/// `frames` × 58 f32, `out` to 3 f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_meq_analyse(l: *const f32, r: *const f32, n: usize, rate: f64, looped: u32, max_frames: usize, out_m: *mut f32, out_s: *mut f32, frames: usize, out: *mut f64) -> i32 {
+    use modules::master_eq_linear::{analyse, frames_of, Frames, NB};
+    if l.is_null() || out.is_null() || n == 0 || !(8_000.0..=384_000.0).contains(&rate) || looped > 1 {
+        return 0;
+    }
+    let how = if looped != 0 { Frames::Loop } else { Frames::Track { max_frames } };
+    let Some(cells) = frames.checked_mul(NB) else { return 0 };
+    if frames != frames_of(n, rate, how).0 || (frames > 0 && (out_m.is_null() || (!r.is_null() && out_s.is_null()))) {
+        return 0;
+    }
+    let none = (std::ptr::null::<f32>(), 0);
+    let runs = [(l, n), (out as *const f32, 6), if r.is_null() { none } else { (r, n) }, if frames > 0 { (out_m as *const f32, cells) } else { none }, if frames > 0 && !r.is_null() { (out_s as *const f32, cells) } else { none }];
+    for i in 0..runs.len() {
+        for j in i + 1..runs.len() {
+            // The inputs may share memory (a mono file read as both sides); the outputs may not.
+            if (i == 0 && j == 2) || runs[i].1 == 0 || runs[j].1 == 0 {
+                continue;
+            }
+            if overlaps(runs[i], runs[j]) {
+                return 0;
+            }
+        }
+    }
+    let ls = std::slice::from_raw_parts(l, n);
+    let rs = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let Some(a) = analyse(ls, rs, rate, how) else { return -3 };
+    if frames > 0 {
+        std::slice::from_raw_parts_mut(out_m, cells).copy_from_slice(&a.m[..cells]);
+        if let Some(s) = a.s.as_ref() {
+            std::slice::from_raw_parts_mut(out_s, cells).copy_from_slice(&s[..cells]);
+        }
+    }
+    std::slice::from_raw_parts_mut(out, 3).copy_from_slice(&[a.nf as f64, a.hop as f64, a.c0 as f64]);
+    1
+}
+
 /// Master Metrics over a whole stereo mix, read-only (pp. 76–78). `out` receives 12: integrated
 /// loudness, loudness range, short-term maximum, true peak left and right, sample peak, RMS,
 /// DC left and right, mono-fold loss, L − R, S − M. Returns 1 measured, 0 when the rate is out

@@ -11,6 +11,7 @@ pub mod leveler;
 pub mod loom_comp;
 pub mod loudmatch;
 pub mod master_eq;
+pub mod master_eq_linear;
 pub mod maximizer;
 pub mod metrics;
 pub mod noise;

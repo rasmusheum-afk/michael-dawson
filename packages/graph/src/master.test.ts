@@ -2,7 +2,8 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, placeClip, masterModulesFor, setFormat, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, type Edit, type Project } from "@md/project";
+import { addMasterModule, addSource, addTrack, createProject, placeClip, masterModulesFor, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, type Edit, type MasterEqModule, type Project } from "@md/project";
+import type { MasterEqReport, MeqReport } from "@md/engine-wasm";
 import { applyMasterChain, masterKey } from "./master.ts";
 import { renderRange } from "./export.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
@@ -37,6 +38,35 @@ async function master(p: Project, sources: Map<string, SourceAudio>, n: number) 
   const pre = await renderRange(engine, p, sources, new Map(), 0, n, undefined, undefined, undefined, undefined, { premaster: true });
   return applyMasterChain(engine, p, pre!.l, pre!.r);
 }
+
+/** A project with a new Master EQ holding `bands`. */
+function createWith(rate: number, bands: Parameters<typeof setMasterEqBands>[2]): Project {
+  let p = createProject(rate);
+  const m = addMasterModule(p, "meq");
+  p = ok(m);
+  return ok(setMasterEqBands(p, m.ok ? m.id! : "", bands));
+}
+
+/** The project as one from before the Master EQ artifact: its Master EQ without the artifact's
+ *  settings, so version one's filters render it. */
+function older(p: Project): Project {
+  const modules = p.master!.modules.map((m) => {
+    if (m.kind !== "meq") return m;
+    const { linear: _l, ...rest } = m as MasterEqModule;
+    void _l;
+    return rest;
+  });
+  return { ...p, master: { ...p.master!, modules } };
+}
+
+const v1 = (r: MasterEqReport | MeqReport | null): MasterEqReport => {
+  if (!r || "linear" in r) throw new Error("not version one's report");
+  return r;
+};
+const v2 = (r: MasterEqReport | MeqReport | null): MeqReport => {
+  if (!r || !("linear" in r)) throw new Error("not the artifact's report");
+  return r;
+};
 
 const tp = (x: Float32Array) => {
   const b = engine.load(x);
@@ -139,12 +169,7 @@ describe("the Master EQ (pp. 73–75)", () => {
     for (let i = a.length / 2; i < a.length; i++) e += ((a[i]! + sign * b[i]!) / 2) ** 2;
     return e;
   };
-  const withEq = (rate: number, bands: Parameters<typeof setMasterEqBands>[2]) => {
-    let p = createProject(rate);
-    const m = addMasterModule(p, "meq");
-    p = ok(m);
-    return ok(setMasterEqBands(p, m.ok ? m.id! : "", bands));
-  };
+  const withEq = (rate: number, bands: Parameters<typeof setMasterEqBands>[2]) => older(createWith(rate, bands));
 
   it.each([44_100, 48_000])("a static Mid band leaves Side untouched at %i Hz, and renders the same bits twice", (rate) => {
     const p = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 6, on: true, acts: "mid", dynamic: null }]);
@@ -154,7 +179,7 @@ describe("the Master EQ (pp. 73–75)", () => {
     const sideDb = 10 * Math.log10(power(out.l, out.r, -1) / power(l, r, -1));
     expect(midDb).toBeCloseTo(6, 1);
     expect(Math.abs(sideDb)).toBeLessThan(0.01);
-    expect(out.eq!.sideOutDb).toBeLessThan(out.eq!.sideInDb - 5.9);
+    expect(v1(out.eq).sideOutDb).toBeLessThan(v1(out.eq).sideInDb - 5.9);
     const again = applyMasterChain(engine, p, l, r);
     expect(engine.hash(again.l)).toBe(engine.hash(out.l));
     expect(engine.hash(again.r)).toBe(engine.hash(out.r));
@@ -167,10 +192,10 @@ describe("the Master EQ (pp. 73–75)", () => {
     for (let i = 0; i < n; i++) l[i] = (i < n / 2 ? 0.316 : 0.01) * engine.sine(i, 1_000, rate);
     const quiet = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -25, rangeDb: -6 } }]);
     const out = applyMasterChain(engine, quiet, l, l.slice());
-    expect(out.eq!.active[0]).toBeGreaterThan(55);
-    expect(out.eq!.active[0]).toBeLessThan(75);
+    expect(v1(out.eq).active[0]).toBeGreaterThan(55);
+    expect(v1(out.eq).active[0]).toBeLessThan(75);
     const never = withEq(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: 0, rangeDb: -6 } }]);
-    expect(applyMasterChain(engine, never, l, l.slice()).eq!.active[0]).toBe(0);
+    expect(v1(applyMasterChain(engine, never, l, l.slice()).eq).active[0]).toBe(0);
   });
 
   it("refuses what it cannot keep, in plain words, and changes nothing", () => {
@@ -183,6 +208,107 @@ describe("the Master EQ (pp. 73–75)", () => {
     const far = setMasterEqBands(p, id, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -20, rangeDb: -30 } }]);
     expect(far.ok).toBe(false);
     expect(masterKey(p, 1)).not.toBeNull();
+  });
+});
+
+describe("the Master EQ after the owner's Master EQ artifact", () => {
+  const stereo = (rate: number, secs = 2) => {
+    const n = Math.round(rate * secs);
+    const l = new Float32Array(n);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const m = 0.3 * engine.sine(i, 1_000, rate);
+      const s = 0.1 * engine.sine(i, 1_000, rate);
+      l[i] = m + s;
+      r[i] = m - s;
+    }
+    return { l, r };
+  };
+  const power = (a: Float32Array, b: Float32Array, sign: 1 | -1) => {
+    let e = 0;
+    for (let i = Math.floor(a.length / 4); i < Math.floor((3 * a.length) / 4); i++) e += ((a[i]! + sign * b[i]!) / 2) ** 2;
+    return e;
+  };
+
+  it("every new Master EQ is the artifact's, with its defaults", () => {
+    const p = ok(addMasterModule(createProject(48_000), "meq"));
+    const m = p.master!.modules[0] as MasterEqModule;
+    expect(m.linear).toEqual({ proc: "lr", amount: 1, match: true, outDb: 0 });
+  });
+
+  it.each([44_100, 48_000])("at %i Hz a Mid band in Mid/Side leaves Side untouched, idles in Left/Right, and renders the same bits twice", (rate) => {
+    const id = (p: Project) => p.master!.modules[0]!.id;
+    const band = [{ kind: "peaking" as const, freq: 1_000, q: 1, gainDb: 6, on: true, acts: "mid" as const, dynamic: null }];
+    const lr = createWith(rate, band);
+    const ms = ok(setMasterEq(lr, id(lr), { linear: { proc: "ms", match: false } }));
+    const { l, r } = stereo(rate);
+    const out = applyMasterChain(engine, ms, l.slice(), r.slice());
+    expect(10 * Math.log10(power(out.l, out.r, 1) / power(l, r, 1))).toBeCloseTo(6, 1);
+    expect(Math.abs(10 * Math.log10(power(out.l, out.r, -1) / power(l, r, -1)))).toBeLessThan(0.01);
+    const rep = v2(out.eq);
+    expect(rep.analysis.frames).toBeGreaterThan(0);
+    expect(rep.analysis.s).not.toBeNull();
+    const again = applyMasterChain(engine, ms, l.slice(), r.slice());
+    expect(engine.hash(again.l)).toBe(engine.hash(out.l));
+    expect(engine.hash(again.r)).toBe(engine.hash(out.r));
+    // Left/Right: the Mid band idles (the artifact's note), and Match has nothing to match.
+    const idle = applyMasterChain(engine, ok(setMasterEq(lr, id(lr), { linear: { match: false } })), l.slice(), r.slice());
+    expect(Math.abs(10 * Math.log10(power(idle.l, idle.r, 1) / power(l, r, 1)))).toBeLessThan(0.01);
+  });
+
+  it("the Mono bounce is one signal: its bands on Both and Mid act, on Side idle, with Process set to Mid/Side", () => {
+    const rate = 48_000;
+    const n = rate * 2;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = 0.3 * engine.sine(i, 1_000, rate);
+    const level = (acts: "both" | "mid" | "side") => {
+      let p = createWith(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 6, on: true, acts, dynamic: null }]);
+      p = ok(setMasterEq(p, p.master!.modules[0]!.id, { linear: { proc: "ms", match: false } }));
+      p = ok(setFormat(p, "mono"));
+      const out = applyMasterChain(engine, p, x.slice(), x.slice());
+      expect(engine.hash(out.l)).toBe(engine.hash(out.r));
+      expect(v2(out.eq).analysis.s).toBeNull();
+      return 10 * Math.log10(power(out.l, out.l, 1) / power(x, x, 1));
+    };
+    expect(level("both")).toBeCloseTo(6, 1);
+    expect(level("mid")).toBeCloseTo(6, 1);
+    expect(Math.abs(level("side"))).toBeLessThan(0.01);
+  });
+
+  it("Match loudness and Output set the level after the EQ; the report keeps the EQ's own loudness and peak", () => {
+    const rate = 48_000;
+    const { l, r } = stereo(rate, 3);
+    const base = createWith(rate, [{ kind: "peaking", freq: 1_000, q: 1, gainDb: 6, on: true, acts: "both", dynamic: null }]);
+    const id = base.master!.modules[0]!.id;
+    const raw = applyMasterChain(engine, ok(setMasterEq(base, id, { linear: { match: false } })), l.slice(), r.slice());
+    const matched = applyMasterChain(engine, ok(setMasterEq(base, id, { linear: { outDb: -3 } })), l.slice(), r.slice());
+    const a = v2(raw.eq);
+    const b = v2(matched.eq);
+    expect(a.matchDb).toBe(0);
+    expect(b.matchDb).toBeCloseTo(a.inLufs - a.outLufs, 9);
+    expect(b.matchDb).toBeCloseTo(-6, 0);
+    expect(b.outPeak).toBe(a.outPeak);
+    const g = 10 ** ((b.matchDb - 3) / 20);
+    for (let i = 1_000; i < l.length; i += 7_919) expect(matched.l[i]).toBe(Math.fround(raw.l[i]! * g));
+  });
+
+  it("refuses what the artifact cannot keep, in plain words, and changes nothing", () => {
+    const p = ok(addMasterModule(createProject(48_000), "meq"));
+    const id = p.master!.modules[0]!.id;
+    const band = { kind: "peaking" as const, freq: 1_000, q: 1, gainDb: 0, on: true, acts: "both" as const, dynamic: null };
+    const why = (e: Edit) => (e.ok ? "" : e.reason);
+    expect(why(setMasterEqBands(p, id, [{ ...band, q: 0.1 }]))).toBe("A band's width (Q) goes from 0.2 to 18.");
+    expect(why(setMasterEqBands(p, id, [{ ...band, freq: 10 }]))).toBe("A band's frequency goes from 20 Hz to 20 kHz.");
+    expect(why(setMasterEqBands(p, id, [{ ...band, dynamic: { dir: "louder", thresholdDb: -101, rangeDb: -3 } }]))).toBe("A threshold goes from −100 to 0 dB.");
+    expect(why(setMasterEq(p, id, { linear: { amount: 2.5 } }))).toBe("Amount goes from 0 to 200%.");
+    expect(why(setMasterEq(p, id, { linear: { outDb: 13 } }))).toBe("Output goes from −12 to +12 dB.");
+    // A cut's slope is the artifact's, and only a cut has one.
+    expect(setMasterEqBands(p, id, [{ ...band, kind: "highpass", freq: 40, q: 0.71, slope: 48 }]).ok).toBe(true);
+    expect(why(setMasterEqBands(p, id, [{ ...band, slope: 12 }]))).toBe("Only a low or high cut has a slope.");
+    // Version one keeps its own limits: no slope, and none of the artifact's settings.
+    const old = older(p);
+    expect(why(setMasterEqBands(old, id, [{ ...band, kind: "highpass", freq: 40, q: 0.71, slope: 24 }]))).toBe("A Master EQ band has no slope: its cuts are 12 dB per octave.");
+    expect(why(setMasterEq(old, id, { linear: { amount: 1.5 } }))).toBe("This Master EQ is from before the Master EQ artifact: switch it to the linear-phase EQ first.");
   });
 });
 
@@ -230,7 +356,8 @@ describe("the three bounces (game plan, P7)", () => {
     p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
     const e = addMasterModule(p, "meq");
     p = ok(e);
-    p = ok(setMasterEqBands(p, e.ok ? e.id! : "", [{ kind: "peaking", freq: 3_000, q: 1, gainDb: 2, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -30, rangeDb: -2 } }]));
+    // A Master EQ from before the artifact (its biquads keep this long test quick).
+    p = older(ok(setMasterEqBands(p, e.ok ? e.id! : "", [{ kind: "peaking", freq: 3_000, q: 1, gainDb: 2, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -30, rangeDb: -2 } }])));
     const m = addMasterModule(p, "maximizer");
     p = ok(m);
     p = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: 8 }));
@@ -246,7 +373,7 @@ describe("the three bounces (game plan, P7)", () => {
       times.push(`${f} ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       expect(out.l.length).toBe(n);
       expect(Math.max(tp(out.l), tp(out.r))).toBeLessThanOrEqual(-1 + 1e-9);
-      expect(out.eq!.active[0]).toBeGreaterThan(0);
+      expect(v1(out.eq).active[0]).toBeGreaterThan(0);
     }
     expect(keys.size).toBe(3);
     console.log(`three bounces of a 3-minute song: ${times.join(", ")}`);

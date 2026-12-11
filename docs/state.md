@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound after the Master EQ artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -380,10 +380,25 @@ Read at the start of every session; update at the end. Keep it short.
   228, the unit suite, the 9 Noise browser tests and the a11y, guide and revision-2 specs.
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("The
   Noise editor after the Spectrogram Noise Editor artifact"). The Master EQ is next.
+- Owner's revision list of 2026-12-10 (part two): the Master EQ after the Master EQ artifact, step
+  one of two, the sound and what the project stores (`crates/modules/src/master_eq_linear.rs`).
+  The artifact's `EQDSP`: zero-phase bands (analog-prototype bells and shelves, Butterworth cuts
+  of 12, 24 or 48 dB per octave) on Both, Mid or Side, Left/Right or Mid/Side, Amount, the
+  sixth-octave analysis of Mid and Side, and dynamic bands that follow their region's level with
+  the artifact's knee, release and look-ahead and report their active share; Match loudness and
+  Output rendered after it. A loop renders the artifact's samples bit for bit
+  (`meq-parity.test.ts`, its code copied unchanged, 12 cases); a song filters exactly as its loop
+  with silence around it; the window's display maths (`packages/ui/src/desk/meq.ts`) draws what
+  the artifact draws. Songs start their dynamics from rest; every rate reads its levels as 48 kHz
+  does, and above 48 kHz the curve reaches the Nyquist frequency. Format 35: new Master EQs are
+  the artifact's; older ones keep version one (ENGINE_VERSION stays 1) until switched. About 7 s
+  to render a three-minute song. Cargo 47 + 7 + 242, unit 759, and all 193 browser tests
+  pass. Reviewed by dsp-reviewer; its fixes are in, the rest is in gaps.md ("The Master EQ after
+  the Master EQ artifact, the sound"). The window is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
-  interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: the Master EQ's window after its artifact; the
+  Maximizer, Metrics and the Desk against their artifacts, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -409,7 +424,7 @@ Read at the start of every session; update at the end. Keep it short.
   binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
   artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
   master); Saturation's window after the Saturator demo; Chorus, Reverb, the Spectral
-  Attenuator and the Noise editor after their artifacts.
+  Attenuator, the Noise editor and the Master EQ's sound after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).

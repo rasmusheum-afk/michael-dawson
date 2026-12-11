@@ -2,8 +2,8 @@
 // mix, then the format switch). Its modules run on the rendered path over the whole song, so the
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
-import type { Engine, MasterEqReport, MaximizerReport, MetricsReport } from "@md/engine-wasm";
-import { activeMaster, masterModulesFor, MASTER_ID, type Project, type SendSolution, type Track } from "@md/project";
+import type { Engine, MasterEqReport, MaximizerReport, MeqNodeArgs, MeqReport, MetricsReport } from "@md/engine-wasm";
+import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** The block the Master Compressor runs in over the whole song (any size gives the same samples). */
@@ -14,8 +14,8 @@ export interface MasterAudio {
   readonly r: Float32Array<ArrayBuffer>;
   /** The Maximizer's readouts, when it ran. */
   readonly report: MaximizerReport | null;
-  /** The Master EQ's readouts, when it ran. */
-  readonly eq: MasterEqReport | null;
+  /** The Master EQ's readouts, when it ran: version one's, or after the artifact its analysis too. */
+  readonly eq: MasterEqReport | MeqReport | null;
   /** Master Metrics' reading of the chain's output, when it is on. */
   readonly metrics: MetricsReport | null;
 }
@@ -34,10 +34,16 @@ export function masterKey(p: Project, engineVersion: number, compensation?: Read
   return JSON.stringify([engineVersion, body, compensation ? [...compensation].sort((a, b) => (a[0] < b[0] ? -1 : 1)) : []]);
 }
 
+/** A band as the Master EQ after the artifact reads it: a cut without a slope is 24 dB per
+ *  octave (the artifact's default). */
+export function meqNode(b: MasterEqBand): MeqNodeArgs {
+  return { kind: b.kind, freq: b.freq, gainDb: b.gainDb, q: b.q, slope: b.slope ?? 24, acts: b.acts, on: b.on, dynamic: b.dynamic ? { dir: b.dynamic.dir, thresholdDb: b.dynamic.thresholdDb, rangeDb: b.dynamic.rangeDb } : null };
+}
+
 /** Run the master's modules, in the master order, over the whole pre-master mix. */
 export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>): MasterAudio {
   let report: MaximizerReport | null = null;
-  let eq: MasterEqReport | null = null;
+  let eq: MasterEqReport | MeqReport | null = null;
   let metrics: MetricsReport | null = null;
   let outL = l;
   let outR = r;
@@ -53,11 +59,14 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
         engine.free(br);
       }
     } else if (m.kind === "meq") {
-      // One band set on the master sum, the EQ's engine with Mid/Side paths and dynamic bands.
+      // One band set on the master sum. After the owner's artifact: zero-phase, analysed first so
+      // its dynamic bands follow the song; the Mono bounce is one signal, its bands those on Both
+      // and Mid. Before it: the EQ's engine with Mid/Side paths and dynamic bands.
       const bl = engine.load(outL);
       const br = engine.load(outR);
       try {
-        eq = engine.masterEqRender(bl, br, p.rate, m.bands);
+        const lin = m.linear;
+        eq = lin ? engine.meqRender(bl, br, p.rate, { mono: formatOf(p) === "mono", ms: lin.proc === "ms", amount: lin.amount, matched: lin.match, outDb: lin.outDb, nodes: m.bands.map(meqNode) }) : engine.masterEqRender(bl, br, p.rate, m.bands);
         outL = engine.read(bl);
         outR = engine.read(br);
       } finally {

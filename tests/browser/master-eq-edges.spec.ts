@@ -207,14 +207,22 @@ test("meq: Static/Dynamic, Louder/Quieter, Threshold, Range, active % after rend
   expect(s.bands[0]!.dynamic!.rangeDb).toBe(-6);
   // The dashed handle for how far a dynamic band moves (p. 75).
   await expect(page.getByTestId("meq-graph").locator("g line[stroke-dasharray]")).toHaveCount(1);
-  // Active % appears after the master renders.
+  // Active % appears after the master renders. A band follows its own region, a sixth of an
+  // octave either side (the Master EQ artifact's detector): a 220 Hz tone leaves 1 kHz silent…
+  await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
+  await expect(page.getByTestId("meq-active")).toHaveText("active 0% of the song");
+  // …and fills its own: at 220 Hz the steady −6 dBFS sine sits above −45 dB.
+  const at = win.getByRole("spinbutton", { name: /Frequency/ });
+  s = await step(async () => { await at.fill("220"); await at.press("Enter"); }, "Master EQ · frequency");
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
   await expect(page.getByTestId("meq-active")).toHaveText(/^active \d+% of the song$/);
   const pct = Number(/(\d+)%/.exec(await page.getByTestId("meq-active").innerText())![1]);
   console.log(`active: ${pct}%`);
-  expect(pct).toBeGreaterThan(50); // a steady −6 dBFS sine sits above −45 dB
+  expect(pct).toBeGreaterThan(50);
   await expect(page.getByTestId("meq-readout")).toContainText("LUFS");
-  // Out-of-range values: refused in words and nothing changes (pp. 6, 16).
+  // Out-of-range values: refused in words and nothing changes (pp. 6, 16). The other two bounces
+  // finish first, so their message does not take the refusal's place.
+  await expect(page.getByTestId("status")).toContainText("All three bounces are ready", { timeout: 30_000 });
   const before = await state(page);
   await thr.fill("20");
   await thr.press("Enter");
@@ -223,7 +231,7 @@ test("meq: Static/Dynamic, Louder/Quieter, Threshold, Range, active % after rend
   const status = await page.getByTestId("status").innerText();
   console.log(`threshold 20 → stored ${after.bands[0]!.dynamic!.thresholdDb}, status "${status}"`);
   expect.soft(after.bands[0]!.dynamic!.thresholdDb, "an out-of-range threshold changes nothing").toBe(-45);
-  expect.soft(status, "an out-of-range threshold is refused in words").toContain("A threshold goes from -90 to 0 dB.");
+  expect.soft(status, "an out-of-range threshold is refused in words").toContain("A threshold goes from −100 to 0 dB.");
   const freq = win.getByRole("spinbutton", { name: /Frequency/ });
   await freq.fill("50000");
   await freq.press("Enter");

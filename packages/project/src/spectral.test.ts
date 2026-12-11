@@ -39,7 +39,7 @@ describe("Spectral Attenuator after the High-End Tamer", () => {
     // The artifact's 8 · 0.25^s for s = 0, ½ and 1; one from before it keeps version one's.
     expect((["low", "medium", "high"] as const).map((s) => spectralThresholdDb({ sensitivity: s, tamer: { mode: "print" } }))).toEqual([8, 4, 2]);
     expect((["low", "medium", "high"] as const).map((s) => spectralThresholdDb({ sensitivity: s }))).toEqual([10, 6.3, 4]);
-    expect(PROJECT_FORMAT).toBe(34);
+    expect(PROJECT_FORMAT).toBeGreaterThanOrEqual(34);
   });
 
   it("makes every edit one step inside its ranges and refuses the rest in words", () => {
@@ -91,7 +91,7 @@ describe("Spectral Attenuator after the High-End Tamer", () => {
     old.project.tracks[0].clips[0].effects[0] = older;
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([33]);
+    expect(o.migrated).toEqual([33, 34]);
     expect(spectral(o.value.project)).toEqual(older);
     expect(spectral(o.value.project)).not.toHaveProperty("tamer");
     expect(spectralThresholdDb(spectral(o.value.project))).toBe(4);

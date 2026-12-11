@@ -3,7 +3,7 @@
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
 import { checkBand, dbToGain, freshModule } from "./desk.ts";
 import { formatOf } from "./panplus.ts";
-import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
+import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
 export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
@@ -22,9 +22,56 @@ export const MEQ_Q: readonly [number, number] = [0.1, 18];
 export const MEQ_THRESHOLD: readonly [number, number] = [-90, 0];
 export const MEQ_RANGE_DB = 18;
 
-/** Why a Master EQ band set cannot be kept, or null. */
-export function checkMasterEq(bands: readonly MasterEqBand[], rate: number): string | null {
+/** The Master EQ after the owner's Master EQ artifact: its defaults (Left/Right, all of the curve,
+ *  Match loudness on, Output 0 dB) and its ranges (its knobs: Frequency 20 Hz to 20 kHz, Q 0.2 to
+ *  18, Threshold −100 to 0 dB, Range ±18 dB; Amount 0 to 200 %; Output ±12 dB). */
+export const MEQ_LINEAR_DEFAULT: MasterEqLinear = { proc: "lr", amount: 1, match: true, outDb: 0 };
+export const MEQ_HZ: readonly [number, number] = [20, 20_000];
+export const MEQ_LINEAR_Q: readonly [number, number] = [0.2, 18];
+export const MEQ_LINEAR_THRESHOLD: readonly [number, number] = [-100, 0];
+export const MEQ_AMOUNT: readonly [number, number] = [0, 2];
+export const MEQ_OUT_DB = 12;
+
+/** Why the artifact's settings cannot be kept, or null. */
+export function checkMeqLinear(l: MasterEqLinear): string | null {
+  if (l.proc !== "lr" && l.proc !== "ms") return "The Master EQ processes Left/Right or Mid/Side.";
+  if (!(l.amount >= MEQ_AMOUNT[0] && l.amount <= MEQ_AMOUNT[1])) return "Amount goes from 0 to 200%.";
+  if (typeof l.match !== "boolean") return "Match loudness is on or off.";
+  if (!(Math.abs(l.outDb) <= MEQ_OUT_DB)) return `Output goes from −${MEQ_OUT_DB} to +${MEQ_OUT_DB} dB.`;
+  return null;
+}
+
+/** Why a band of the Master EQ after the artifact cannot be kept, or null. */
+function checkLinearBand(b: MasterEqBand, rate: number): string | null {
+  const top = Math.min(MEQ_HZ[1], rate / 2);
+  if (!(b.freq >= MEQ_HZ[0] && b.freq <= top)) return `A band's frequency goes from ${MEQ_HZ[0]} Hz to ${top / 1000} kHz.`;
+  if (!(Math.abs(b.gainDb) <= MEQ_MAX_DB)) return `A band's gain goes from −${MEQ_MAX_DB} to +${MEQ_MAX_DB} dB.`;
+  if (!(b.q >= MEQ_LINEAR_Q[0] && b.q <= MEQ_LINEAR_Q[1])) return `A band's width (Q) goes from ${MEQ_LINEAR_Q[0]} to ${MEQ_LINEAR_Q[1]}.`;
+  const d = b.dynamic;
+  if (d) {
+    if ((["ratio", "kneeDb", "attackMs", "releaseMs", "detect", "listenHz"] as const).some((k) => d[k] !== undefined)) return "A Master EQ band moves by its threshold and range only.";
+    if (b.kind === "lowpass" || b.kind === "highpass") return "A cut has no gain to move, so it stays static.";
+    if (!(d.thresholdDb >= MEQ_LINEAR_THRESHOLD[0] && d.thresholdDb <= MEQ_LINEAR_THRESHOLD[1])) return `A threshold goes from −${-MEQ_LINEAR_THRESHOLD[0]} to ${MEQ_LINEAR_THRESHOLD[1]} dB.`;
+    if (!(Math.abs(d.rangeDb) <= MEQ_RANGE_DB)) return `A range goes from −${MEQ_RANGE_DB} to +${MEQ_RANGE_DB} dB.`;
+  }
+  if (b.place !== undefined) return "A Master EQ band acts on Both, Mid or Side.";
+  const bad = checkBand(b);
+  if (bad) return bad;
+  if (!["both", "mid", "side"].includes(b.acts)) return "A band acts on Both, Mid or Side.";
+  return null;
+}
+
+/** Why a Master EQ band set cannot be kept, or null: version one's limits, or with `linear` the
+ *  artifact's (a cut's slope allowed). */
+export function checkMasterEq(bands: readonly MasterEqBand[], rate: number, linear = false): string | null {
   if (bands.length > MEQ_MAX_BANDS) return `The Master EQ holds at most ${MEQ_MAX_BANDS} bands.`;
+  if (linear) {
+    for (const b of bands) {
+      const why = checkLinearBand(b, rate);
+      if (why) return why;
+    }
+    return null;
+  }
   for (const b of bands) {
     // The Master EQ's own limits first, narrower than a channel EQ's, so a refusal names them.
     if (!(Math.abs(b.gainDb) <= MEQ_MAX_DB)) return `A band's gain goes from −${MEQ_MAX_DB} to +${MEQ_MAX_DB} dB.`;
@@ -47,11 +94,56 @@ export function checkMasterEq(bands: readonly MasterEqBand[], rate: number): str
 
 /** Replace the Master EQ's bands (add, move, delete, or change one). */
 export function setMasterEqBands(p: Project, id: string, bands: readonly MasterEqBand[]): Edit {
+  return setMasterEq(p, id, { bands });
+}
+
+/** Change the Master EQ's bands and the artifact's settings beside them, in one step. */
+export function setMasterEq(p: Project, id: string, patch: { readonly bands?: readonly MasterEqBand[]; readonly linear?: Partial<MasterEqLinear> }): Edit {
   const cur = masterModulesFor(p).find((x): x is MasterEqModule => x.id === id && x.kind === "meq");
   if (!cur) return refuse("That Master EQ is no longer on the master.");
-  const why = checkMasterEq(bands, p.rate);
+  if (patch.linear && !cur.linear) return refuse("This Master EQ is from before the Master EQ artifact: switch it to the linear-phase EQ first.");
+  const linear = cur.linear && patch.linear ? { ...cur.linear, ...patch.linear } : cur.linear;
+  const bands = patch.bands ?? cur.bands;
+  const why = (linear ? checkMeqLinear(linear) : null) ?? checkMasterEq(bands, p.rate, !!linear);
   if (why) return refuse(why);
-  return done(putMasterModule(p, { ...cur, bands }));
+  return done(putMasterModule(p, { ...cur, bands, ...(linear ? { linear } : {}) }));
+}
+
+/** Bring a Master EQ from before the artifact over to it: the artifact's defaults, and each band
+ *  inside the artifact's ranges. Its sound changes (zero-phase, the artifact's dynamics). */
+export function useLinearMasterEq(p: Project, id: string): Edit {
+  const cur = masterModulesFor(p).find((x): x is MasterEqModule => x.id === id && x.kind === "meq");
+  if (!cur) return refuse("That Master EQ is no longer on the master.");
+  if (cur.linear) return refuse("This Master EQ is already the linear-phase EQ.");
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const bands = cur.bands.map((b): MasterEqBand => ({
+    ...b,
+    freq: clamp(b.freq, MEQ_HZ[0], Math.min(MEQ_HZ[1], p.rate / 2)),
+    q: clamp(b.q, MEQ_LINEAR_Q[0], MEQ_LINEAR_Q[1]),
+    dynamic: b.dynamic ? { dir: b.dynamic.dir, thresholdDb: clamp(b.dynamic.thresholdDb, MEQ_LINEAR_THRESHOLD[0], MEQ_LINEAR_THRESHOLD[1]), rangeDb: b.dynamic.rangeDb } : null,
+  }));
+  const why = checkMasterEq(bands, p.rate, true);
+  if (why) return refuse(why);
+  return done(putMasterModule(p, { ...cur, bands, linear: MEQ_LINEAR_DEFAULT }));
+}
+
+/** The artifact's presets, by name: Flat, its "Fix the demo mix" (here "Fix the mix": a low cut,
+ *  a cut in the mud, a dynamic dip where harshness sits and a little air) and "Wider and airier
+ *  (Mid/Side)". */
+export type MeqPresetName = "flat" | "fix" | "wide";
+export const MEQ_PRESETS: readonly (readonly [MeqPresetName, string])[] = [["flat", "Flat"], ["fix", "Fix the mix"], ["wide", "Wider and airier (Mid/Side)"]];
+
+/** A preset's bands and settings. `thr` is the dynamic band's threshold: the artifact sets it
+ *  from the mix (the 55th percentile of the band's level), so the caller measures it. */
+export function meqPreset(k: MeqPresetName, thr: number): { readonly bands: readonly MasterEqBand[]; readonly linear: Partial<MasterEqLinear> } {
+  const node = (kind: MasterEqBand["kind"], freq: number, gainDb: number, o: Partial<MasterEqBand> = {}): MasterEqBand => ({
+    kind, freq, gainDb, q: kind === "peaking" ? 1 : 0.71, on: true, acts: "both", dynamic: null,
+    ...(kind === "lowpass" || kind === "highpass" ? { slope: 24 as const } : {}),
+    ...o,
+  });
+  if (k === "fix") return { linear: { proc: "lr", amount: 1 }, bands: [node("highpass", 35, 0), node("peaking", 250, -3.5, { q: 1.1 }), node("peaking", 3300, 0, { q: 2.2, dynamic: { dir: "louder", thresholdDb: Math.round(Math.min(0, Math.max(-100, thr))), rangeDb: -7 } }), node("highshelf", 11000, 1.5, { q: 0.71 })] };
+  if (k === "wide") return { linear: { proc: "ms", amount: 1 }, bands: [node("highpass", 120, 0, { slope: 12, acts: "side" }), node("peaking", 300, -2, { acts: "side" }), node("highshelf", 8000, 3, { q: 0.71, acts: "side" }), node("peaking", 2800, 1.5, { acts: "mid" })] };
+  return { linear: { proc: "lr", amount: 1 }, bands: [] };
 }
 
 /** Switch a Master EQ or Maximizer in or out (the Master Compressor goes through the channel route). */
@@ -99,7 +191,7 @@ export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   if (m.modules.some((x) => x.kind === kind)) return refuse(`The master already has a ${MASTER_NAMES[kind]}.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
-  const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [] };
+  const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [], linear: MEQ_LINEAR_DEFAULT };
   const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : (freshModule(id, "comp", seed) as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);

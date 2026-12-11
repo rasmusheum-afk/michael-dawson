@@ -5,7 +5,7 @@
 import { History, type Entry } from "./history.ts";
 import { GRID_BPM_MAX, GRID_BPM_MIN, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type Meter } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
-import { checkMasterEq, checkMaximizer } from "./master.ts";
+import { checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
 import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
@@ -500,8 +500,10 @@ function master(v: unknown, rate: number): Master {
           dynamic: d ? { dir: oneOf(d.dir, ["louder", "quieter"] as const, "A dynamic band's direction"), thresholdDb: num(d.thresholdDb, "A band threshold"), rangeDb: num(d.rangeDb, "A band range") } : null,
         };
       });
-      const meq = { id: str(m.id, "A module id"), kind: "meq" as const, bypass: bool(m.bypass, "A module's bypass"), bands };
-      const why = checkMasterEq(meq.bands, rate);
+      const lo = m.linear === undefined ? null : obj(m.linear, "The Master EQ's settings");
+      const linear = lo ? { proc: oneOf(lo.proc, ["lr", "ms"] as const, "How the Master EQ processes"), amount: num(lo.amount, "The Master EQ's amount"), match: bool(lo.match, "Match loudness"), outDb: num(lo.outDb, "The Master EQ's output") } : null;
+      const meq = { id: str(m.id, "A module id"), kind: "meq" as const, bypass: bool(m.bypass, "A module's bypass"), bands, ...(linear ? { linear } : {}) };
+      const why = (linear ? checkMeqLinear(linear) : null) ?? checkMasterEq(meq.bands, rate, !!linear);
       if (why) throw new Bad(why);
       return meq;
     }
@@ -969,7 +971,15 @@ function from32(o: Obj): Obj {
   return { ...o, format: 33 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33 };
+/** Format 35 adds the Master EQ after the owner's Master EQ artifact (owner's notes, 2026-12-10):
+ *  a new Master EQ is zero-phase, with the artifact's analysis-led dynamics, cut slopes, Process,
+ *  Amount, Match loudness and Output. A Master EQ already in a project keeps version one's
+ *  filters and sounds as it did. */
+function from34(o: Obj): Obj {
+  return { ...o, format: 35 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

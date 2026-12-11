@@ -4,18 +4,19 @@
 // panel holds Type, Acts on, Frequency, Gain, Q, Static or Dynamic with Louder or Quieter,
 // Threshold and Range, and a dynamic band's "active x% of the song". Readouts come from the
 // last master render. Every change is one named step.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  MEQ_MAX_BANDS, MEQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
+  MEQ_MAX_BANDS, MEQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MEQ_LINEAR_THRESHOLD, MEQ_RANGE_DB, MEQ_THRESHOLD, countText, newBandKind, setMasterBypass, removeMasterModule, setMasterEqBands,
   type BandKind, type BandPath, type Edit, type MasterEqBand, type MasterEqModule, type Project,
 } from "@md/project";
 import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
 import { frameFor, useFill, useMovable } from "./movable.ts";
+import { meqAfter, meqSideToMid } from "./meq.ts";
 
-/** What the Master EQ reports after a master render (p. 75, Readouts). */
-export interface MasterEqReadout {
+/** What a Master EQ from before the artifact reports after a master render (p. 75, Readouts). */
+export interface MasterEqV1Readout {
   readonly inLufs: number;
   readonly outLufs: number;
   readonly sideInDb: number;
@@ -23,6 +24,21 @@ export interface MasterEqReadout {
   readonly outTp: number;
   readonly active: readonly number[];
 }
+
+/** What the Master EQ after the owner's artifact reports: its loudness before and after, the
+ *  match, the render's peak and the analysis of its input (frames × 58 band levels, dB). */
+export interface MeqReadout {
+  readonly linear: true;
+  readonly inLufs: number;
+  readonly outLufs: number;
+  readonly matchDb: number;
+  readonly outPeak: number;
+  readonly outTp: number;
+  readonly analysis: { readonly frames: number; readonly hop: number; readonly c0: number; readonly m: Float32Array; readonly s: Float32Array | null };
+  readonly active: readonly number[];
+}
+
+export type MasterEqReadout = MasterEqV1Readout | MeqReadout;
 
 interface Props {
   readonly project: Project;
@@ -250,8 +266,18 @@ export function MasterEqWindow(p: Props) {
   };
   const label = (k: MasterEqBand, i: number) =>
     `Band ${i + 1}: ${KIND_NAME[k.kind]} at ${hz(k.freq)}${hasGain(k.kind) ? `, ${fmtDb(k.gainDb)} dB` : ""}, ${PATHS.find((x) => x[0] === k.acts)![1]}${k.dynamic ? `, dynamic ${k.dynamic.dir} than ${k.dynamic.thresholdDb} dB by ${fmtDb(k.dynamic.rangeDb)} dB` : ""}${k.on ? "" : " (off)"}`;
-  const r = p.report;
-  const active = (i: number) => (r && r.active.length === bands.length ? r.active[i] : undefined);
+  const r = p.report && !("linear" in p.report) ? p.report : null;
+  // The Master EQ after the artifact reports the share as 0 to 1, and its Side readout comes from
+  // its analysis (the artifact's tile): before, and after the bands as they are now.
+  const lin = p.report && "linear" in p.report ? p.report : null;
+  const active = (i: number) => (r ? (r.active.length === bands.length ? r.active[i] : undefined) : lin && lin.active.length === bands.length ? lin.active[i]! * 100 : undefined);
+  const sides = useMemo(() => {
+    if (!lin || !mod.linear || !lin.analysis.s) return null;
+    const before = meqSideToMid(lin.analysis, rate);
+    const after = meqSideToMid(meqAfter(lin.analysis, bands, mod.linear, false), rate);
+    return before === null || after === null ? null : ([before, after] as const);
+  }, [lin, mod.linear, bands, rate]);
+  const thrRange = mod.linear ? MEQ_LINEAR_THRESHOLD : MEQ_THRESHOLD;
 
   return (
     <div
@@ -364,7 +390,7 @@ export function MasterEqWindow(p: Props) {
                       <label key={d}><input type="radio" name={`meq-dir-${mod.id}`} checked={b.dynamic!.dir === d} onChange={() => set({ dynamic: { ...b.dynamic!, dir: d } }, d === "louder" ? "louder" : "quieter")} /> {d === "louder" ? "Louder" : "Quieter"}</label>
                     ))}
                   </span>
-                  <NumberField refuse label="Threshold" unit="dB" value={b.dynamic.thresholdDb} min={MEQ_THRESHOLD[0]} max={MEQ_THRESHOLD[1]} onCommit={(v) => set({ dynamic: { ...b.dynamic!, thresholdDb: v } }, "threshold")} />
+                  <NumberField refuse label="Threshold" unit="dB" value={b.dynamic.thresholdDb} min={thrRange[0]} max={thrRange[1]} onCommit={(v) => set({ dynamic: { ...b.dynamic!, thresholdDb: v } }, "threshold")} />
                   <NumberField refuse label="Range" unit="dB" value={b.dynamic.rangeDb} min={-MEQ_RANGE_DB} max={MEQ_RANGE_DB} onCommit={(v) => set({ dynamic: { ...b.dynamic!, rangeDb: v } }, "range")} />
                   <span data-testid="meq-active">{active(sel) === undefined ? (p.rendering ? "active …" : "active — (renders with the master)") : `active ${active(sel)!.toFixed(0)}% of the song`}</span>
                 </>
@@ -378,6 +404,12 @@ export function MasterEqWindow(p: Props) {
               <dt>Loudness</dt><dd>{fmt(r.inLufs)} → {fmt(r.outLufs)} LUFS</dd>
               <dt>Sides to Middle</dt><dd>{fmt(r.sideInDb)} → {fmt(r.sideOutDb)} dB</dd>
               <dt>Peak</dt><dd>{fmt(r.outTp)} dBTP after the EQ</dd>
+            </>
+          ) : lin ? (
+            <>
+              <dt>Loudness</dt><dd>{fmt(lin.inLufs)} → {fmt(lin.outLufs)} LUFS{mod.linear?.match ? `, matched by ${lin.matchDb >= 0 ? "+" : ""}${fmt(lin.matchDb)} dB` : ""}</dd>
+              {sides && (<><dt>Sides to Middle</dt><dd>{fmt(sides[0])} → {fmt(sides[1])} dB</dd></>)}
+              <dt>Peak</dt><dd>{fmt(lin.outTp)} dBTP after the EQ</dd>
             </>
           ) : (
             <dd>{p.rendering ? "Rendering the master…" : "The readouts appear when the master has rendered."}</dd>
