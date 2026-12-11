@@ -340,6 +340,34 @@ pub unsafe extern "C" fn md_corr_series(l: *const f32, r: *const f32, n: usize, 
     modules::chain::corr_series(l, r, rate, rho, low, side)
 }
 
+/// The Graph EQ artifact's analyser planes (`modules::noise::eq_planes`): `cols × rows` bytes of
+/// the Mid at `pm` and of the Side at `ps`, row by row. `r` may be null for one channel (its Side
+/// is then silence). Display only. 1 when written, 0 when not.
+///
+/// # Safety
+/// `l` (and `r` when not null) must point to `n` floats, `pm` and `ps` each to `cols × rows` bytes.
+/// The planes are written while the input is read: when either plane shares memory with the
+/// other or with the input, nothing is written and the answer is 0.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_eq_planes(l: *const f32, r: *const f32, n: usize, rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, pm: *mut u8, ps: *mut u8) -> u32 {
+    if l.is_null() || pm.is_null() || ps.is_null() || n < 2 || cols == 0 || rows == 0 {
+        return 0;
+    }
+    let Some(len) = cols.checked_mul(rows) else { return 0 };
+    let clash = |a: usize, an: u64, b: usize, bn: u64| (a as u64) < b as u64 + bn && (b as u64) < a as u64 + an;
+    let (nb, lb) = (n as u64 * 4, len as u64);
+    let (pm_a, ps_a) = (pm as usize, ps as usize);
+    if clash(pm_a, lb, ps_a, lb) || clash(pm_a, lb, l as usize, nb) || clash(ps_a, lb, l as usize, nb) || (!r.is_null() && (clash(pm_a, lb, r as usize, nb) || clash(ps_a, lb, r as usize, nb))) {
+        return 0;
+    }
+    let l = std::slice::from_raw_parts(l, n);
+    let r = if r.is_null() { l } else { std::slice::from_raw_parts(r, n) };
+    let pm = std::slice::from_raw_parts_mut(pm, len);
+    let ps = std::slice::from_raw_parts_mut(ps, len);
+    u32::from(modules::noise::eq_planes(l, r, rate, cols, rows, fmin, fmax, pm, ps))
+}
+
 /// # Safety
 /// `c` must be a live handle from `md_chain_new`.
 #[no_mangle]

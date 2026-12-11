@@ -589,12 +589,9 @@
    from every edge. */
 .md-win.md-big { box-sizing: border-box; }
 .md-big > .md-wbody { display: flex; flex-direction: column; gap: 8px; }
-.md-big .md-eqbody, .md-big .md-noise { flex: 1 1 auto; min-height: 0; max-height: none; overflow: visible; display: flex; flex-direction: column; }
+.md-big .md-noise { flex: 1 1 auto; min-height: 0; max-height: none; overflow: visible; display: flex; flex-direction: column; }
 .md-fill { position: relative; flex: 1 1 0; min-height: 200px; min-width: 0; }
 .md-fill > canvas, .md-fill > svg { position: absolute; left: 0; top: 0; }
-.md-eq-lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
-.md-eq-lower > :only-child { grid-column: 1 / -1; }
-.md-eq-lower > .md-panel, .md-eq-lower > section { margin: 0; }
 .md-fx-state { font: 500 12px var(--md-sans); color: var(--md-text-2); }
 .md-fx-state.md-busy { color: var(--md-amber); }
 .md-fx-ag { display: inline-flex; align-items: center; gap: 6px; font: 500 12.5px var(--md-sans); color: var(--md-text); cursor: pointer; }
@@ -610,7 +607,6 @@
 /* In the larger windows a gain slider runs the width of its row, and the EQ's Shape menu shows
    "Low shelf" and "High shelf" whole. */
 .md-mwin .md-row > .md-hbar { flex: 1 1 auto; width: auto; min-width: 200px; }
-.md-eqbody .md-panel select { width: auto; min-width: 112px; }
 
 /* The display serif (draft p. 7): the wordmark and the project title in the top bar. */
 .md-wordmark { font: 400 20px/1 var(--md-serif) !important; letter-spacing: 0.01em; }
@@ -696,3 +692,155 @@
 .md-loom-msg { margin: 8px 0 0; min-height: 18px; font-size: 12px; color: var(--md-text-3); }
 /* On a short screen the hint gives way (its keys are in the Guide and the lanes' name). */
 @media (max-height: 700px) { .md-loom-cvw { min-height: 140px; } .md-loom-t b { font-size: 16px; } .md-loom-hint { display: none; } }
+
+/* The EQ after the owner's Graph EQ artifact (reference/demos/graph-eq.html), in the dark plum: the
+   toolbar, the view row, the graph taking what is left, the regions under it, the room row with
+   the readouts, the points as chips, then the point panel beside the Sweep, each scrolling inside
+   itself when the screen is short, so the graph keeps its room and never jumps. */
+.md-wsub { flex: 0 1 auto; min-width: 0; font: 12px var(--md-sans); color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.md-big .md-geq { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 5px; position: relative; }
+.md-geq > * { flex: none; min-width: 0; }
+.md-geq kbd { font: 500 10.5px var(--md-mono); }
+.md-geq select { font: 500 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 8px; padding: 2px 6px; min-height: 26px; max-width: 100%; }
+.md-geq input[type="range"] { accent-color: var(--md-blue); }
+.md-geq-small { font-size: 12px; color: var(--md-text-2); }
+.md-geq-lbl { font: 600 10.5px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); white-space: nowrap; }
+.md-geq-mono { font: 500 12px var(--md-mono); color: var(--md-text-2); font-variant-numeric: tabular-nums; }
+
+/* The toolbar and its two menus. */
+.md-geq-bar { position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 12px; }
+.md-geq-bar .md-pp-btn, .md-geq-bar > .md-pp-seg button { min-height: 30px; }
+.md-geq-gear { width: 32px; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
+.md-geq-chk { display: inline-flex; align-items: center; gap: 7px; font: 500 12.5px var(--md-sans); color: var(--md-text); cursor: pointer; min-height: 28px; white-space: nowrap; }
+.md-geq-chk input { width: 15px; height: 15px; margin: 0; accent-color: var(--md-blue); }
+.md-geq-chk output { min-width: 8ch; }
+.md-geq-dlab { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--md-amber); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-pop { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid rgba(245, 238, 244, 0.14); border-radius: 10px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+.md-geq-pop h3 { margin: 0; font: 600 11px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); }
+.md-geq-bar > .md-geq-pmenu { left: 0; top: calc(100% + 4px); width: min(380px, calc(100vw - 48px)); max-height: min(600px, calc(100vh - 200px)); overflow: auto; gap: 2px; }
+.md-geq-pitem { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--md-text); text-align: left; font: inherit; cursor: pointer; }
+.md-geq-pitem b { font: 600 13px var(--md-sans); }
+.md-geq-pitem span { font-size: 12px; color: var(--md-text-2); }
+.md-geq-pitem:hover { background: var(--md-surface-3); }
+.md-geq-pitem:focus-visible { background: var(--md-surface-3); outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-geq-pmenu > .md-pp-btn { align-self: flex-start; margin-top: 6px; }
+.md-geq-lib { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--md-line); }
+.md-geq-lib > .md-row { margin: 6px 0 0 !important; padding: 0 !important; border: 0 !important; }
+.md-geq-bar > .md-geq-gearp { right: 0; top: calc(100% + 4px); width: min(520px, calc(100vw - 48px)); }
+.md-geq-g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.md-geq-g1 { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.md-geq-g1 > .md-pp-seg { align-self: flex-start; }
+.md-geq-mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.md-geq-pop p { margin: 0; }
+
+/* The view and listen row, and what the view means. */
+.md-geq-viewrow { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 10px; }
+.md-geq-viewrow .md-pp-seg button, .md-geq-viewrow > .md-pp-btn { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+.md-geq-viewrow .md-pp-seg button { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+.md-geq-viewrow .md-pp-seg kbd { margin: 0 0 0 5px; }
+.md-geq-tightsl { display: inline-flex; align-items: center; gap: 8px; }
+.md-geq-tightsl input { width: 120px; margin: 0; }
+.md-geq-tightsl output { min-width: 7ch; color: var(--md-text); }
+.md-geq-vhint { margin: 0; height: 16px; font-size: 12px; line-height: 16px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The graph: a frame drawn inside it (amber while you hear only part of the sound or the sweep),
+   a ring when it has the keyboard. */
+.md-geq .md-geq-gvw { flex: 1 1 0; min-height: 290px; overflow: hidden; border-radius: 8px; background: var(--md-well); outline: 2px solid var(--md-line); outline-offset: -2px; }
+.md-geq-gvw.md-geq-amber { outline-color: var(--md-amber); }
+.md-geq-gvw:focus-within { box-shadow: 0 0 0 2px var(--md-blue); }
+.md-geq-gvw > canvas.md-graph { background: transparent; }
+.md-geq-gvw > canvas.md-graph:focus-visible { outline: none; }
+.md-geq-tip { position: absolute; z-index: 5; max-width: 92%; padding: 4px 9px; border-radius: 6px; background: var(--md-text); color: var(--md-bg); font: 500 12px var(--md-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.md-geq-tip[hidden] { display: none; }
+.md-geq-banner { position: absolute; z-index: 6; left: 50%; top: 6px; transform: translateX(-50%); max-width: 92%; padding: 4px 14px; border-radius: 999px; background: var(--md-amber); color: #1b0d1a; font: 600 12.5px var(--md-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.md-geq-hearl { position: absolute; z-index: 4; right: 16px; top: 30px; padding: 1px 9px; border: 1px solid var(--md-line); border-radius: 999px; background: var(--md-surface-1); color: var(--md-text-2); font: 500 11px var(--md-sans); pointer-events: none; }
+.md-geq-ctx { position: absolute; z-index: 20; min-width: 210px; max-height: calc(100% - 8px); overflow-y: auto; display: flex; flex-direction: column; padding: 5px; border: 1px solid rgba(245, 238, 244, 0.14); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+.md-geq-ctx button { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 26px; padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--md-text); font: 500 12.5px var(--md-sans); text-align: left; cursor: pointer; }
+.md-geq-ctx button > span { flex: 1; }
+.md-geq-ctx button:hover:not(:disabled) { background: var(--md-surface-3); }
+.md-geq-ctx button:focus-visible { background: var(--md-surface-3); outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-geq-ctx button[aria-checked="true"]::after { content: "✓"; color: var(--md-text-2); }
+.md-geq-ctx button:disabled { opacity: 0.4; cursor: default; }
+.md-geq-ctx hr { width: auto; margin: 4px 2px; border: 0; border-top: 1px solid var(--md-line); }
+.md-geq-ch { padding: 4px 10px 2px; font: 600 10px var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); }
+.md-geq-ctx kbd { color: var(--md-text-2); }
+
+/* The regions under the graph, each its own colour, the one with more room underlined. */
+.md-geq-regions { position: relative; height: 20px; }
+.md-geq-region { position: absolute; top: 0; height: 20px; box-sizing: border-box; padding: 0 2px; border: 0; border-top: 3px solid var(--rc); border-radius: 0 0 4px 4px; background: transparent; color: var(--md-text-2); font: 500 10.5px var(--md-sans); white-space: nowrap; overflow: hidden; cursor: pointer; }
+.md-geq-region:hover { background: var(--md-surface-1); color: var(--md-text); }
+.md-geq-region[aria-pressed="true"] { background: var(--md-surface-2); color: var(--md-text); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.md-geq-region:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-geq-roomrow { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 26px; }
+.md-geq-roomrow > .md-geq-small { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-readout { flex: none; font-size: 12px; color: var(--md-text-2); white-space: nowrap; }
+.md-geq-readout b { font: 500 12px var(--md-mono); color: var(--md-text); font-variant-numeric: tabular-nums; }
+
+/* The points, low to high. */
+.md-geq-chips { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 1px 1px 2px; overflow-x: auto; scrollbar-width: thin; }
+.md-geq-chips > * { flex: none; }
+.md-geq-cp { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 2px 10px 2px 8px; border: 1px solid var(--md-line); border-radius: 999px; background: var(--md-surface-1); color: var(--md-text); font: 500 12px var(--md-sans); cursor: pointer; }
+.md-geq-cp i, .md-geq-dot { flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--cc); background: var(--md-surface-1); }
+.md-geq-dot { width: 12px; height: 12px; border-width: 3px; }
+.md-geq-cp i.md-geq-d, .md-geq-dot.md-geq-d { border-radius: 2px; transform: rotate(45deg) scale(0.9); }
+.md-geq-cp b { padding: 0 4px; border-radius: 3px; background: var(--md-text); color: var(--md-bg); font-weight: 700; font-size: 10px; }
+.md-geq-cp[aria-pressed="true"] { border-color: var(--md-text); box-shadow: inset 0 0 0 1px var(--md-text); }
+.md-geq-cp.md-geq-mu { opacity: 0.55; text-decoration: line-through; }
+/* The point's number, as the digit keys pick it. */
+.md-geq-cp .md-geq-no { min-width: 9px; font: 600 10.5px var(--md-mono); color: var(--md-text-2); text-align: center; }
+.md-geq-m { font: 500 11.5px var(--md-mono); color: var(--md-text-2); }
+
+/* The point panel and the Sweep, side by side. */
+.md-geq .md-geq-lower { flex: 0 1 220px; min-height: 132px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.md-geq-lower.md-geq-one { grid-template-columns: minmax(0, 1fr); }
+.md-geq-lower > * { min-height: 0; margin: 0; overflow: auto; box-sizing: border-box; border-radius: 8px; background: var(--md-surface-1); padding: 8px 12px; scrollbar-width: thin; }
+.md-geq-hint { display: flex; align-items: center; justify-content: center; text-align: center; color: var(--md-text-2); font-size: 13.5px; }
+.md-geq-hint b { color: var(--md-text); font-weight: 600; }
+.md-geq-npan { display: flex; flex-direction: column; gap: 8px; }
+.md-geq-npan > * { flex: none; }
+.md-geq-ph { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.md-geq-ttl { display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 13px var(--md-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-ttl span { overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--md-text-2); }
+.md-geq-acts { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.md-geq-acts .md-pp-btn { display: inline-flex; align-items: center; gap: 5px; }
+.md-geq .md-pp-btn:disabled { opacity: 0.4; cursor: default; }
+.md-geq-pb { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; }
+.md-geq-pb > .md-geq-fld { flex: 1 1 150px; }
+.md-geq-pb > .md-geq-fld:first-child { flex: 0 1 130px; }
+/* Reacts names its choice in full. */
+.md-geq-dynr > .md-geq-fld:first-child { flex: 0 0 auto; }
+.md-geq-pb > .md-geq-fld:has(> .md-pp-seg) { flex: 0 1 auto; }
+.md-geq-pb > .md-geq-thr { flex: 2 1 230px; }
+.md-geq-pb > .md-pp-btn { flex: none; }
+.md-geq-fld { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.md-geq-fld > label, .md-geq-fld > .md-geq-lab { display: flex; justify-content: space-between; gap: 6px; font: 600 10.5px var(--md-sans); letter-spacing: 0.07em; text-transform: uppercase; color: var(--md-text-2); white-space: nowrap; }
+.md-geq-fld > label output, .md-geq-lo { overflow: hidden; text-overflow: ellipsis; font: 500 11px var(--md-mono); letter-spacing: 0; text-transform: none; color: var(--md-text); }
+.md-geq-fld .md-pp-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.md-geq-fr { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.md-geq-fr input[type="range"], .md-geq-fld > input[type="range"] { flex: 1; min-width: 0; height: 24px; margin: 0; }
+.md-geq-fr input.md-geq-mx[type="range"] { opacity: 0.45; }
+.md-geq input.md-geq-num { flex: none; width: 10ch; min-height: 26px; padding: 3px 6px; border: 1px solid var(--md-line); border-radius: 8px; background: var(--md-surface-2); color: var(--md-text); font: 500 12px var(--md-mono); text-align: right; }
+.md-geq input.md-geq-num::placeholder { color: var(--md-text-2); opacity: 1; }
+.md-geq-mw { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.md-geq-mw canvas { flex: 1; min-width: 0; height: 26px; display: block; border: 1px solid var(--md-line); border-radius: 6px; box-sizing: border-box; touch-action: none; cursor: ew-resize; }
+.md-geq-mw canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-geq .md-geq-morepop { width: min(460px, calc(100vw - 48px)); overflow: auto; }
+.md-geq-sweep { display: flex; flex-direction: column; gap: 6px; }
+.md-geq-sweep > * { flex: none; }
+.md-geq-swh { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.md-geq-swh h2 { margin: 0; font: 600 13px var(--md-sans); }
+.md-geq-sub { min-width: 0; font-size: 12px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-strip { display: block; width: 100%; height: 76px; border-radius: 6px; background: var(--md-well); touch-action: none; cursor: ew-resize; }
+.md-geq-strip:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-geq-read { margin: 0; font-size: 12.5px; color: var(--md-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-read b { font-weight: 700; }
+.md-geq-rm { font: 500 12px var(--md-mono); color: var(--md-text-2); }
+.md-geq-swc { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; }
+.md-geq-swc > .md-geq-fld { flex: 1 1 140px; }
+.md-geq-swc > .md-geq-fld:first-child { flex: 1 1 250px; }
+.md-geq-swc > .md-geq-fld:last-child { flex: 0 1 auto; }
+.md-geq-swb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.md-geq-resnote { margin: 0; line-height: 1.45; }
+.md-geq-help { margin: 0; height: 16px; font-size: 11.5px; line-height: 16px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-geq-help kbd { padding: 0 4px; border: 1px solid var(--md-line); border-radius: 4px; background: var(--md-surface-1); color: var(--md-text); }

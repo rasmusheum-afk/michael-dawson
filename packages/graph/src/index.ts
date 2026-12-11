@@ -23,4 +23,5 @@ export * from "./master.ts";
 export * from "./reverb.ts";
 export * from "./scope.ts";
 export * from "./compview.ts";
+export * from "./eqview.ts";
 export type { BinauralMeta } from "@md/engine-wasm";

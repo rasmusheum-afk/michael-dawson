@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound after the Graph EQ artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -263,6 +263,18 @@ Read at the start of every session; update at the end. Keep it short.
   2, as it turns some silent −0 samples to +0. Cargo 47 + 2 + 172, unit 599 and the EQ browser tests pass. Reviewed three
   times by dsp-reviewer; its fixes are in, the rest is in gaps.md ("The EQ after the Graph EQ
   artifact, the sound"). The window is next.
+- Owner's revision list of 2026-12-10 (part two): the EQ after the Graph EQ artifact, step two,
+  the window: Presets with preview, A|B, Bypass, Match level, Delta and the range; View and
+  Listen; Tighten the low end; the artifact's analyser (its own specPlanes, byte for byte at 48 kHz),
+  handles, pairs and right-click menus; Room for; numbered chips; the point panel with Mute, Solo,
+  Placement and the artifact's dynamics; the readouts; the Sweep. The analyser, the points' levels
+  (meter, Auto) and the readouts are measured in the mix worker at what the EQ hears (after
+  Utility and the modules before it, at the auto-gains playback uses), never where playback is
+  fed. Fixed on the way: Solo and Mute clicked (a point switched at once, and back on from stale
+  filters), and so did the EQ's Bypass, B and X; a point, and the whole EQ, now crossfade over
+  10 ms (proved sample by sample) and come back from silence. Renders unchanged. Cargo 47 + 2 +
+  178, unit 612 and 35 browser tests pass. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
+  rest is in gaps.md ("The EQ after the Graph EQ artifact, the window"). The other FX are next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and
@@ -288,7 +300,9 @@ Read at the start of every session; update at the end. Keep it short.
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
   auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch, the
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
-  binaural render in playback) after their artifacts.
+  binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
+  artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
+  master).
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).

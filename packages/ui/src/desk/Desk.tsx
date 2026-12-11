@@ -11,7 +11,7 @@ import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type Lev
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type CompLoomModule,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -144,12 +144,55 @@ export interface NoiseAudition {
 
 /** What Smart-rider's window shows (pp. 68–69): its analysis state, the events (null until the
  *  analysis of the present input arrives), the ride the fader lane plays and the net change. */
-/** A channel's long-term spectrum before its modules, for the EQ's graph: power in dB per row,
- *  rows on a log axis from fmin to fmax (row 0 lowest). Display only. */
+/** What an EQ hears (its channel's clips through Utility and the live modules before it), for
+ *  its graph (the Graph EQ artifact's analyser): rows on a log axis from fmin to fmax (row 0
+ *  lowest). Display only. */
 export interface EqSpectrum {
   readonly fmin: number;
   readonly fmax: number;
+  /** Each row's mean power over the song, Mid and Side together, in dB. */
   readonly db: Float32Array;
+  /** The analyser's frames: `cols` snapshots across the song, row by row (`[row * cols + col]`),
+   *  −120..0 dB as 0..255, of the Mid and of the Side (null for a mono channel). Column `c` is
+   *  centred on project sample `from + (c + 0.5) × span / cols`. */
+  readonly cols: number;
+  readonly mid: Uint8Array;
+  readonly side: Uint8Array | null;
+  readonly from: number;
+  readonly span: number;
+}
+
+/** What the EQ window's Listen plays (the Graph EQ artifact): the output's Mid, Side, Left or
+ *  Right alone, or a mono sum, on both speakers. View state, never an undo step. */
+export interface EqListen {
+  readonly strip: string;
+  readonly module: string;
+  readonly mode: "mid" | "side" | "left" | "right" | "mono";
+}
+
+/** The EQ points heard alone (the artifact's Solo): the EQ's other points are left out of what
+ *  plays. View state, never an undo step. */
+export interface EqSolo {
+  readonly strip: string;
+  readonly module: string;
+  readonly bands: readonly number[];
+}
+
+/** The EQ's stereo readouts at the playhead (the artifact's): the correlation of Left and Right
+ *  after the EQ and before it, the same below 150 Hz, and the Side's share of the power. */
+export interface EqReadout {
+  readonly rho: number;
+  readonly rho0: number;
+  readonly low: number;
+  readonly side: number;
+}
+
+/** One EQ point's level as its detector reads it over the song, at the EQ's input: one value in
+ *  dB every `blk` samples from project sample `from`. */
+export interface EqLevels {
+  readonly levels: Float32Array;
+  readonly from: number;
+  readonly blk: number;
 }
 
 export interface RiderView {
@@ -329,13 +372,23 @@ export interface DeskProps {
   /** Play or stop, as Space does. */
   onTogglePlay?(): void;
   /** The channel's spectrum before its modules, behind the EQ's curve; null for an aux or master. */
-  eqSpectrum?(stripId: string): EqSpectrum | null;
+  eqSpectrum?(stripId: string, moduleId: string): EqSpectrum | null;
   riderAudition?: RiderAudition;
   /** The EQ's Sweep (design chat p. 110): view state, heard while on. */
   eqSweep?: EqSweep;
   onEqSweep?(s: EqSweep | null): void;
-  /** Make the swept cut a point on its EQ, static or dynamic (one step). */
-  onEqSweepCommit?(kind: "static" | "dynamic"): void;
+  /** Make the swept cut a point on its EQ, static or dynamic (one step): the sweep heard, or the
+   *  settings given while it is off. */
+  onEqSweepCommit?(kind: "static" | "dynamic", s?: EqSweep): void;
+  /** The EQ window's Listen and Solo (view state), its readouts at the playhead and a point's
+   *  level over the song (display only). */
+  eqListen?: EqListen;
+  onEqListen?(strip: string, module: string, mode: EqListen["mode"] | null): void;
+  eqSolo?: EqSolo;
+  onEqSolo?(strip: string, module: string, bands: readonly number[]): void;
+  eqReadout?(strip: string, module: string): EqReadout | null;
+  /** "measuring" while the level is being made. */
+  eqLevels?(strip: string, module: string, band: EqBand): EqLevels | null | "measuring";
   /** How far a dynamic EQ point has moved now, in dB. */
   eqMoved?(trackId: string, moduleId: string, band: number): number;
   panView?(stripId: string): PanView | null;

@@ -64,6 +64,7 @@ interface Exports {
   md_chain_eq_level(c: number, i: number, b: number): number;
   md_eq_band_levels(l: number, r: number, n: number, rate: number, place: number, kind: number, freq: number, q: number, listenHz: number, attackMs: number, releaseMs: number, rms: number, out: number, outLen: number): number;
   md_corr_series(l: number, r: number, n: number, rate: number, out: number, cap: number): number;
+  md_eq_planes(l: number, r: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, pm: number, ps: number): number;
   md_chain_eq_moved(c: number, i: number, b: number): number;
   md_chain_process(c: number, l: number, r: number, n: number): void;
   md_chain_set_sat(c: number, i: number, bypass: number, params: number): number;
@@ -568,6 +569,58 @@ export class Engine {
       this.free(lb);
       if (rb) this.free(rb);
       this.free(out);
+    }
+  }
+
+  /** `eqBandLevels` over two engine buffers (or one), read in place: for a whole song, where a
+   *  copy out of the engine and back would double the memory. */
+  eqBandLevelsOf(l: EngineBuffer, r: EngineBuffer | null, rate: number, band: { readonly place?: "stereo" | "mid" | "side" | "left" | "right"; readonly kind: FilterKind; readonly freq: number; readonly q: number; readonly dynamic?: EqBandDynamic | null }): Float32Array {
+    const k = FILTER_KINDS.indexOf(band.kind);
+    if (k < 0) throw new RangeError(`"${band.kind}" is not a filter kind.`);
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    const blk = Math.max(1, Math.round((rate * 2) / 3_000));
+    const out = this.alloc(Math.floor(n / blk) + 1);
+    try {
+      const d = band.dynamic;
+      const pl = ["stereo", "mid", "side", "left", "right"].indexOf(band.place ?? "stereo");
+      const got = this.#x.md_eq_band_levels(l.ptr, r ? r.ptr : 0, n, rate, pl < 0 ? 0 : pl, k, band.freq, band.q, d?.listenHz ?? 0, d?.attackMs ?? 10, d?.releaseMs ?? 120, d?.detect === "rms" ? 1 : 0, out.ptr, out.length);
+      return this.read(out).slice(0, got);
+    } finally {
+      this.free(out);
+    }
+  }
+
+  /** `corrSeries` over engine buffers, read in place. */
+  corrSeriesOf(l: EngineBuffer, r: EngineBuffer | null, rate: number): { rho: Float32Array; low: Float32Array; side: Float32Array; hop: number } {
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    const hop = Math.max(1, Math.round(rate / 4));
+    const cap = (n >= 2 * hop ? Math.floor((n - 2 * hop) / hop) + 1 : 1) + 1;
+    const out = this.alloc(3 * cap);
+    try {
+      const got = this.#x.md_corr_series(l.ptr, r ? r.ptr : 0, n, rate, out.ptr, cap);
+      const all = this.read(out);
+      return { rho: all.slice(0, got), low: all.slice(cap, cap + got), side: all.slice(2 * cap, 2 * cap + got), hop };
+    } finally {
+      this.free(out);
+    }
+  }
+
+  /** The Graph EQ artifact's analyser for the EQ's window: `cols` frames of its 16384-sample
+   *  window (rescaled to the rate), read as a loop, as `rows` rows from `fmin` to `fmax` of the Mid
+   *  (L + R) / 2 and the Side (L − R) / 2, each byte −120..0 dB as 0..255, row by row. Without `r`
+   *  the Side is silence. Display only. */
+  eqPlanes(l: EngineBuffer, r: EngineBuffer | null, rate: number, cols: number, rows: number, fmin: number, fmax: number): { mid: Uint8Array<ArrayBuffer>; side: Uint8Array<ArrayBuffer> } {
+    const x = this.#x;
+    const len = cols * rows;
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    const pm = x.md_alloc_bytes(len);
+    const ps = x.md_alloc_bytes(len);
+    try {
+      if (!x.md_eq_planes(l.ptr, r ? r.ptr : 0, n, rate, cols, rows, fmin, fmax, pm, ps)) throw new RangeError("The analyser needs audio and a size.");
+      return { mid: new Uint8Array(x.memory.buffer, pm, len).slice(), side: new Uint8Array(x.memory.buffer, ps, len).slice() };
+    } finally {
+      x.md_free_bytes(pm, len);
+      x.md_free_bytes(ps, len);
     }
   }
 

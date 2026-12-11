@@ -531,6 +531,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onEqSweep={s.onEqSweep}
             onEqSweepCommit={s.commitEqSweep}
             eqMoved={s.eqMoved}
+            {...(s.eqListen ? { eqListen: s.eqListen } : {})}
+            onEqListen={s.onEqListen}
+            {...(s.eqSolo ? { eqSolo: s.eqSolo } : {})}
+            onEqSolo={s.onEqSolo}
+            eqReadout={s.eqReadout}
+            eqLevels={s.eqLevels}
             onSeek={s.onSeek}
           />
         ) : (

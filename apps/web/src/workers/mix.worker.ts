@@ -5,12 +5,12 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { compInputKey, compSlot, compView, renderCompInput, type CompInput, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
-import type { LanePoint, OutFormat, Project, RideEvent } from "@md/project";
+import type { EqBand, LanePoint, OutFormat, Project, RideEvent } from "@md/project";
 
 export type MixRequest =
   | { readonly type: "init"; readonly module: WebAssembly.Module }
@@ -24,10 +24,16 @@ export type MixRequest =
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** The Compressor window's lanes and figures: the artifact's render of what the compressor
    *  hears at its settings (owner's LUFS compressor artifact, 2026-12-10). */
-  | { readonly type: "compview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly project: Project }
+  | { readonly type: "compview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly gains: [string, AutoGainValue][]; readonly project: Project }
   /** Smart-rider window's lanes and figures: what the whole ride does to the channel, measured
    *  as the loudness leveler artifact measures its render (owner's notes, 2026-12-10). */
   | { readonly type: "rideview"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  /** The EQ window's analyser (when `spectrum`) and the level series of `bands`, over what the EQ
+   *  hears (the owner's Graph EQ artifact, 2026-12-10). `key` is the EQ's input key. */
+  | { readonly type: "eqview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly spectrum: boolean; readonly bands: readonly EqBand[]; readonly gains: [string, AutoGainValue][]; readonly project: Project }
+  /** The EQ window's stereo readouts over the 500 ms from `at` (the project as heard, Solo
+   *  included). */
+  | { readonly type: "eqreadout"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly at: number; readonly gains: [string, AutoGainValue][]; readonly project: Project }
   /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
@@ -66,6 +72,9 @@ export type MixReply =
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly message?: string }
   | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
   | { readonly type: "rideview"; readonly strip: string; readonly key: string; readonly view: RideLanes | null; readonly message?: string }
+  /** `spectrum` only when it was asked for; `levels` by each band's detector key. */
+  | { readonly type: "eqview"; readonly strip: string; readonly module: string; readonly key: string; readonly spectrum?: EqSpectrumData | null; readonly levels: readonly (readonly [string, EqLevelsData | null])[]; readonly message?: string }
+  | { readonly type: "eqreadout"; readonly strip: string; readonly module: string; readonly key: string; readonly readout: EqReadoutData | null; readonly message?: string }
   /** `recipe` is the binaural recipe the bounce was made from (what the page compares with the
    *  project it plays), `iacc` its ear correlation (the artifact's), measured here once per bounce. */
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly recipe: string | null; readonly iacc: number | null; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
@@ -396,7 +405,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -427,13 +436,14 @@ function clearCaches(e: Engine): void {
   solves.clear();
   compInput = null;
   rideInput = null;
+  eqInput = null;
   autoGainsAt = null;
   formatsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" }>;
+type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -452,6 +462,8 @@ function drain(): void {
   else if (m.type === "ride") runRide(engine, m);
   else if (m.type === "compview") runCompView(engine, m);
   else if (m.type === "rideview") runRideView(engine, m);
+  else if (m.type === "eqview") runEqView(engine, m);
+  else if (m.type === "eqreadout") runEqReadout(engine, m);
   else if (m.type === "binaural") runBin(engine, m);
   else if (m.type === "sendcomp") runSendComp(engine, m);
   else if (m.type === "autogain") runAutoGain(engine, m);
@@ -576,11 +588,12 @@ function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): v
     ensureClips(e, m.project);
     const t = m.project.tracks.find((x) => x.id === m.strip);
     const s = t ? compSlot(t, m.module) : null;
-    const key = t ? compInputKey(m.project, t, m.module, e.version) : null;
+    // The page's measured auto-gains for the modules before it, as its playback uses them.
+    const key = t ? compInputKey(m.project, t, m.module, e.version, m.gains) : null;
     if (!t || !s || key === null) throw new Error("That compressor is no longer on a channel.");
     if (compInput?.key !== key) {
       compInput = null;
-      const input = renderCompInput(e, m.project, t, m.module, sources);
+      const input = renderCompInput(e, m.project, t, m.module, sources, m.gains);
       if (!input) throw new Error("The channel has no audio to measure yet.");
       compInput = { key, input, energy: new Map() };
     }
@@ -589,6 +602,47 @@ function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): v
     self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: compInput.input.from, view } satisfies MixReply, bufs);
   } catch (err) {
     self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: 0, view: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+/** The last EQ input rendered (one at a time: it is a whole channel), with its key. */
+let eqInput: { readonly key: string; readonly input: CompInput } | null = null;
+
+function runEqView(e: Engine, m: Extract<MixRequest, { type: "eqview" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    // The page's measured auto-gains for the modules before it, as its playback uses them.
+    const key = t ? eqInputKey(m.project, t, m.module, e.version, m.gains) : null;
+    if (!t || key === null) throw new Error("That EQ is no longer on a channel.");
+    if (eqInput?.key !== key) {
+      eqInput = null;
+      const input = renderEqInput(e, m.project, t, m.module, sources, m.gains);
+      if (!input) throw new Error("The channel has no audio to measure yet.");
+      eqInput = { key, input };
+    }
+    const spectrum = m.spectrum ? eqSpectrumOf(e, eqInput.input, m.project.rate) : undefined;
+    const got = eqLevelsOf(e, eqInput.input, m.project.rate, m.bands);
+    const levels = m.bands.map((b, i) => [eqDetectorKey(b), got[i] ?? null] as const);
+    const bufs: ArrayBuffer[] = [];
+    if (spectrum) bufs.push(spectrum.db.buffer, spectrum.mid.buffer, ...(spectrum.side ? [spectrum.side.buffer] : []));
+    for (const x of got) if (x) bufs.push(x.levels.buffer);
+    self.postMessage({ type: "eqview", strip: m.strip, module: m.module, key: m.key, ...(spectrum !== undefined ? { spectrum } : {}), levels } satisfies MixReply, bufs);
+  } catch (err) {
+    const levels = m.bands.map((b) => [eqDetectorKey(b), null] as const);
+    self.postMessage({ type: "eqview", strip: m.strip, module: m.module, key: m.key, ...(m.spectrum ? { spectrum: null } : {}), levels, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+function runEqReadout(e: Engine, m: Extract<MixRequest, { type: "eqreadout" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    if (!t) throw new Error("That EQ is no longer on a channel.");
+    const readout = eqReadoutOf(e, m.project, t, m.module, sources, m.at, m.gains);
+    self.postMessage({ type: "eqreadout", strip: m.strip, module: m.module, key: m.key, readout } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "eqreadout", strip: m.strip, module: m.module, key: m.key, readout: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 

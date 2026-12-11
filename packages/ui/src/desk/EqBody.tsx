@@ -1,443 +1,1850 @@
-// The channel EQ's window (draft pp. 42–47, revised by the owner in the design chat pp. 109–110):
-// add a point, drag it; everything else only for the selected point. A point acts on both sides
-// alike, or as a strictly complementary pair (Mid against Side, Left against Right); it can be
-// dynamic; a region of the frequency axis can be given more room; and the Sweep moves a narrow
-// cut along the frequencies so you hear what it would remove before any point is set.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+// The channel EQ's window after the owner's Graph EQ artifact (reference/demos/graph-eq.html;
+// owner's notes, 2026-12-10: "All FX should closely match their corresponding artifacts both in
+// processing and interface"). Add a point, drag it; everything else appears when a point is
+// selected. The toolbar (Presets, A|B, Bypass, Match level, Delta, the graph's range, Options),
+// the View and Listen rows and Tighten the low end; the graph with the channel's analyser at the
+// playhead, its curves, points, pairs, handles and dynamic ranges, and the Sweep's tab; the
+// regions under it that take more room; the chips; the selected point's panel; the readouts; and
+// the Sweep. Points are project state (each change one named step); the view, Listen, Solo,
+// Bypass and Delta are view state.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, EQ_RANGE_DB, EQ_THRESHOLD, SWEEP_DEFAULT, SWEEP_DEPTH, SWEEP_WIDTH, countText, newBandKind, newBandQ, qOfOctaves, setEqBands,
-  type BandKind, type EqBand, type EqModule, type EqPlace, type EqSweep,
+  EQ_DYN_DEFAULT, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, EQ_PRESETS, EQ_TIGHT, SWEEP_DEFAULT, autoThreshold, countText, newBandKind, presetPoints, qOfOctaves, setEqBands, sweepPoint,
+  setModuleAutoGain, switchEqSetting, tightIndex, type BandDynamic, type EqBand, type EqModule, type EqPlace, type EqSweep,
 } from "@md/project";
 import type { WinProps } from "./windows.tsx";
-import type { EqSpectrum } from "./Desk.tsx";
-import { AutoGainControl, NumberField, paintSetup } from "./windows.tsx";
-import { rove } from "./BloomBody.tsx";
-import { bandDb, fmtDb, wheelFactor } from "./taper.ts";
+import type { EqLevels, EqReadout } from "./Desk.tsx";
+import { PresetRow, paintSetup } from "./windows.tsx";
+import { TYPING } from "./LoomCompBody.tsx";
 import { frameFor, useFill } from "./movable.ts";
+import { EqPanel, tidy } from "./EqPanel.tsx";
+import { EqSweepCard, useSweepFacts } from "./EqSweepCard.tsx";
+import {
+  BARK, EDGES, MINUS, NAME, PAD, PARTNER, REGIONS, REGION_COLOUR, REGION_TIPS, TYPES, axisMap, barkSpan, chipText, columnsAt, curvePlan, dotDb, dotGain, dotImage, dotRange,
+  fLabel, fOfX, fTicks, fmtDb, fmtHz, g1Of, hasGain, imageDb, imagesOf, isCut, isPair, isShelf, layerBadge, niceStep, octavesOfQ, placeOf, planes, pointDb, qOfWidth, regionGradient,
+  regionOf, roundHz, rowCurves, rowFreq, rowOfFreq, signOn, smooth, snapFreq, snapGain, specTop, swLabel, tipText, typeName, viewPow, withAlpha, withG1, xOfF,
+  type AxisMap, type SnapF, type SnapG,
+} from "./geq.ts";
 
-const KINDS: readonly [BandKind, string][] = [["peaking", "Bell"], ["lowshelf", "Low shelf"], ["highshelf", "High shelf"], ["highpass", "High-pass"], ["lowpass", "Low-pass"]];
+// ---- view settings, kept while the app runs (never part of the project) ----
 
-/** The Graph EQ demo's eight regions and their edges. */
-const REGIONS = ["Sub", "Bass", "Low-mid", "Mid", "Upper-mid", "Presence", "Brilliance", "Air"] as const;
-const EDGES = [EQ_MIN_HZ, 60, 250, 500, 2_000, 4_000, 6_000, 12_000, EQ_MAX_HZ] as const;
-/** The share of the width a region with extra room takes (the demo's "about 60 %"). */
-const ROOM = 0.6;
+interface Opts {
+  /** The analyser shows the sound after the EQ, before it, or both. */
+  readonly an: "pre" | "post" | "both";
+  readonly smooth: "3" | "6" | "12";
+  readonly snapF: SnapF;
+  readonly snapG: SnapG;
+  readonly detent: boolean;
+}
+let OPTS: Opts = { an: "post", smooth: "3", snapF: "off", snapG: "0.5", detent: true };
+/** What ⌘C copied, for ⌘V in any EQ window (the artifact's). */
+let CLIP: EqBand[] = [];
 
-const PLACES: readonly EqPlace[] = ["stereo", "mid", "side", "left", "right"];
-/** The graph's dB ranges (the demo's ±6 to ±36). */
 const RANGES = [6, 12, 18, 36] as const;
-/** Each region's colour in the strip under the graph, low to high, as the demo's. */
-const REGION_COLOUR = ["--md-red", "--md-orange", "--md-amber", "--md-green", "--md-teal", "--md-blue", "--md-purple", "--md-pink"] as const;
-const NOTE = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"] as const;
+const VIEWS: readonly (readonly [EqPlace, string])[] = [["stereo", "All"], ["mid", "Mid"], ["side", "Side"], ["left", "Left"], ["right", "Right"]];
+type ListenMode = "mid" | "side" | "left" | "right" | "mono";
+const LISTENS: readonly (readonly [ListenMode | null, string, string])[] = [[null, "Output", ""], ["mid", "Mid", "⌥M"], ["side", "Side", "⌥S"], ["left", "Left", "⌥L"], ["right", "Right", "⌥R"], ["mono", "Mono", ""]];
+const LISTEN_KEY: Readonly<Record<string, ListenMode>> = { KeyM: "mid", KeyS: "side", KeyL: "left", KeyR: "right" };
+const LISTEN_T: Readonly<Record<ListenMode, string>> = {
+  mid: "Hearing Mid only, not your output.",
+  side: "Hearing Side only, not your output.",
+  left: "Hearing the left channel only, not your output.",
+  right: "Hearing the right channel only, not your output.",
+  mono: "Hearing a mono sum, not your output.",
+};
+const LISTEN_N: Readonly<Record<ListenMode | "out", string>> = { out: "Output", mid: "Mid", side: "Side", left: "Left", right: "Right", mono: "Mono" };
+const VHINT: Readonly<Record<EqPlace, string>> = {
+  stereo: "New points affect both channels the same way.",
+  mid: "Mid view: a new point is a Mid / Side pair. What Mid gains, Side loses by the same amount, with the same frequency, width and shape.",
+  side: "Side view: a new point is a Mid / Side pair. What Side gains, Mid loses by the same amount, with the same frequency, width and shape.",
+  left: "Left view: a new point is a Left / Right pair. What Left gains, Right loses by the same amount, with the same frequency, width and shape.",
+  right: "Right view: a new point is a Left / Right pair. What Right gains, Left loses by the same amount, with the same frequency, width and shape.",
+};
+const RSHORT = ["Sub", "Bass", "Lo-mid", "Mid", "Hi-mid", "Pres.", "Brill.", "Air"] as const;
+const OTHER: Readonly<Partial<Record<EqPlace, EqPlace>>> = { mid: "side", side: "mid", left: "right", right: "left" };
+/** Pixels between the curves' points. */
+const NP = 2;
 
-/** A frequency's nearest note, such as "D♯7". */
-export function noteOf(f: number): string {
-  const m = Math.round(69 + 12 * Math.log2(f / 440));
-  return `${NOTE[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** Frequencies to a tenth of a hertz below 1 kHz and to the hertz above; gains to a hundredth. */
+const rf = roundHz;
+const rg = (g: number) => Math.round(clamp(g, -EQ_MAX_DB, EQ_MAX_DB) * 100) / 100;
+const limF = (b: Pick<EqBand, "kind">): [number, number] => (isCut(b) ? [EQ_MIN_HZ, 20_000] : [EQ_MIN_HZ, EQ_MAX_HZ]);
+/** A point kept inside its limits. */
+function fit(b: EqBand): EqBand {
+  const [a, z] = limF(b);
+  return { ...b, freq: rf(clamp(b.freq, a, z)), gainDb: rg(b.gainDb), q: Math.round(clamp(b.q, 0.1, 30) * 1000) / 1000 };
 }
+/** A bell's width in octaves; the other types count as an octave (the artifact's default w). */
+const widthOf = (b: EqBand) => (b.kind === "peaking" ? octavesOfQ(b.q) : 1);
+const nDots = (b: EqBand) => (isPair(b) ? 2 : 1);
 
-/** How far a row stands out from the third of an octave around it, in dB (its own row and the
- *  next on each side left out of the surroundings). */
-function prominence(s: EqSpectrum, row: number): number {
-  const n = s.db.length;
-  const per = n / Math.log2(s.fmax / s.fmin);
-  const half = Math.max(3, Math.round(per / 3));
-  let sum = 0;
-  let k = 0;
-  for (let r = row - half; r <= row + half; r++) {
-    if (r < 0 || r >= n || Math.abs(r - row) <= 1) continue;
-    sum += s.db[r]!;
-    k++;
-  }
-  return k ? s.db[row]! - sum / k : 0;
-}
+type Hit =
+  | { readonly kind: "out" }
+  | { readonly kind: "empty" }
+  | { readonly kind: "probe" }
+  | { readonly kind: "node"; readonly i: number; readonly dot: 0 | 1 }
+  | { readonly kind: "handle"; readonly i: number; readonly dot: 0 | 1; readonly side: -1 | 1 }
+  | { readonly kind: "marker"; readonly i: number; readonly dot: 0 | 1 }
+  | { readonly kind: "line"; readonly f: number; readonly k: EqPlace };
 
-const rowOf = (s: EqSpectrum, f: number) => Math.min(s.db.length - 1, Math.max(0, Math.floor((Math.log(f / s.fmin) / Math.log(s.fmax / s.fmin)) * s.db.length)));
-const freqOf = (s: EqSpectrum, row: number) => s.fmin * (s.fmax / s.fmin) ** ((row + 0.5) / s.db.length);
+type Drag =
+  | { mode: "probe" }
+  | { mode: "move"; x0: number; y0: number; ax: number; ay: number; k: number; base: { i: number; f: number; g: number; u: number }[]; prim: number; dot: 0 | 1; moved: boolean; lock: "x" | "y" | null }
+  | { mode: "pull"; x0: number; y0: number; moved: boolean; i: number | null; k: EqPlace; dot: 0 | 1 }
+  | { mode: "handle"; i: number; dot: 0 | 1; side: -1 | 1; x0: number; y0: number; w0: number; f0: number; moved: boolean }
+  | { mode: "marker"; i: number; dot: 0 | 1; x0: number; y0: number; moved: boolean }
+  | { mode: "marq"; x0: number; y0: number; x1: number; y1: number; moved: boolean; add: boolean };
 
-/** The resonances the Sweep's ‹ Peak and Peak › step to: rows louder than both neighbours, within
- *  40 dB of the loudest row, that stand out by 3 dB or more from their surroundings, low to high. */
-export function peaksOf(s: EqSpectrum): { freq: number; db: number }[] {
-  const out: { freq: number; db: number }[] = [];
-  let top = -Infinity;
-  for (const d of s.db) top = Math.max(top, d);
-  for (let r = 1; r < s.db.length - 1; r++) {
-    if (s.db[r]! < s.db[r - 1]! || s.db[r]! < s.db[r + 1]! || s.db[r]! < top - 40) continue;
-    const d = prominence(s, r);
-    if (d >= 3) out.push({ freq: freqOf(s, r), db: d });
-  }
-  return out;
-}
-
-/** The Sweep's reading: "2.5 kHz D♯7 · stands out by +10.2 dB from its surroundings". */
-function standsOut(s: EqSpectrum, f: number): string {
-  const r = rowOf(s, f);
-  let best = r;
-  for (let k = r - 1; k <= r + 1; k++) if (k >= 0 && k < s.db.length && s.db[k]! > s.db[best]!) best = k;
-  const d = prominence(s, best);
-  return `${fmtHz(f)} ${noteOf(f)} · ${d >= 1 ? `stands out by ${fmtDb(d)} dB from its surroundings` : "nothing stands out here"}`;
-}
-const LETTER: Record<EqPlace, string> = { stereo: "", mid: "M", side: "S", left: "L", right: "R" };
-const PARTNER: Record<EqPlace, EqPlace> = { stereo: "stereo", mid: "side", side: "mid", left: "right", right: "left" };
-const VIEW_NAMES: Record<EqPlace, string> = { stereo: "All", mid: "Mid", side: "Side", left: "Left", right: "Right" };
-
-const hasGain = (b: Pick<EqBand, "kind">) => b.kind === "peaking" || b.kind === "lowshelf" || b.kind === "highshelf";
-const placeOf = (b: EqBand): EqPlace => b.place ?? "stereo";
-const fmtHz = (f: number) => (f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(f >= 10_000 ? 1 : 2)} kHz`);
-
-/** Where each point acts, in words: for the menu and for screen readers. */
-function placeName(b: EqBand, pl: EqPlace = placeOf(b)): string {
-  if (pl === "stereo") return "Stereo";
-  const n = VIEW_NAMES[pl];
-  return hasGain(b) ? `${n}, ${VIEW_NAMES[PARTNER[pl]]} opposite` : `${n} only`;
-}
-
-/** The gain a point gives one image of the sound (its own, its partner's, or none). */
-function bandOn(b: EqBand, image: EqPlace): number | null {
-  const pl = placeOf(b);
-  if (pl === "stereo" || pl === image) return 1;
-  if (hasGain(b) && PARTNER[pl] === image) return -1;
-  return null;
-}
+type MenuItem = { readonly h: string } | { readonly sep: true } | { readonly l: string; readonly k?: string; readonly chk?: boolean; readonly dis?: boolean; f(): void };
 
 export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const t = p.track;
   const rate = p.project.rate;
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [sel, setSel] = useState<number | null>(null);
+  const host = !!p.host;
+  const P = useRef(p);
+  P.current = p;
+
+  // ---- the points, and a change being made ----
   const [draft, setDraft] = useState<readonly EqBand[] | null>(null);
-  const [view, setView] = useState<EqPlace>("stereo");
-  const [room, setRoom] = useState<number | null>(null);
-  const [idle, setIdle] = useState<Partial<EqSweep>>({});
-  const drag = useRef<{ i: number; sign: 1 | -1; fx: number; gy: number; x0: number; y0: number; moved: boolean } | null>(null);
-  const wheelTimer = useRef(0);
   const bands = draft ?? p.m.bands;
-  // The Graph EQ demo's large graph, filling what the window leaves after its rows of controls:
-  // the EQ's window takes most of the screen (owner's notes, 2026-12-10), on a strip, a clip or a set.
+  const [sel, setSel] = useState<number[]>([]);
+  const [dot, setDot] = useState<0 | 1>(0);
+  const selOk = sel.filter((i) => i < bands.length);
+  const [view, setView] = useState<EqPlace>("stereo");
+  const [range, setRange] = useState<number>(18);
+  const [opts, setOptsState] = useState<Opts>(OPTS);
+  const setOpts = (o: Partial<Opts>) => setOptsState((q) => (OPTS = { ...q, ...o }));
+  const [tips, setTips] = useState(0);
+  const tip = (n: number) => setTips((q) => Math.max(q, n));
+  const [pop, setPop] = useState<"presets" | "options" | null>(null);
+  const [preview, setPreview] = useState<readonly EqBand[] | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: readonly MenuItem[] } | null>(null);
+  const [said, setSaid] = useState("");
+  const announce = (s: string) => setSaid((q) => (q === s ? `${s} ` : s));
+
+  const pending = useRef<{ next: readonly EqBand[]; what: string } | null>(null);
+  const timer = useRef(0);
+  /** A change as one named step, now (a pending one is its own step first). */
+  const commit = (next: readonly EqBand[], what: string) => {
+    window.clearTimeout(timer.current);
+    const q = pending.current;
+    pending.current = null;
+    const pp = P.current;
+    if (q && q.next !== next) pp.onEdit(`EQ ${q.what} · ${pp.track.name}`, (x) => setEqBands(x, pp.track.id, pp.m.id, q.next));
+    setDraft(null);
+    pp.onPreview(null);
+    pp.onEdit(`EQ ${what} · ${pp.track.name}`, (x) => setEqBands(x, pp.track.id, pp.m.id, next));
+  };
+  /** Heard at once, and one step when the hand rests (350 ms, the artifact's). */
+  const soon = (next: readonly EqBand[], what: string) => {
+    pending.current = { next, what };
+    setDraft(next);
+    const pp = P.current;
+    const r = setEqBands(pp.project, pp.track.id, pp.m.id, next);
+    if (r.ok) pp.onPreview(r.project);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const q = pending.current;
+      if (q) commit(q.next, q.what);
+    }, 350);
+  };
+  /** Heard at once while the hand is on it (a drag); `commit` ends it. */
+  const preview1 = (next: readonly EqBand[]) => {
+    setDraft(next);
+    const pp = P.current;
+    const r = setEqBands(pp.project, pp.track.id, pp.m.id, next);
+    if (r.ok) pp.onPreview(r.project);
+  };
+  const flush = () => {
+    const q = pending.current;
+    if (q) commit(q.next, q.what);
+  };
+  const refuse = (what: string, reason: string) => p.onEdit(`EQ ${what}`, () => ({ ok: false, reason }));
+  useEffect(() => () => {
+    // Closing the window keeps what was being changed.
+    window.clearTimeout(timer.current);
+    const q = pending.current;
+    if (q) {
+      const pp = P.current;
+      pp.onEdit(`EQ ${q.what} · ${pp.track.name}`, (x) => setEqBands(x, pp.track.id, pp.m.id, q.next));
+      pp.onPreview(null);
+    }
+  }, []);
+
+  // ---- Solo (view state): the soloed points alone are heard ----
+  const soloState = p.eqSolo && p.eqSolo.strip === t.id && p.eqSolo.module === p.m.id ? p.eqSolo.bands : [];
+  const solo = soloState.some((i) => i >= bands.length) ? [] : soloState;
+  const setSolo = (s: readonly number[]) => p.onEqSolo?.(t.id, p.m.id, s);
+  /** The points as heard: muted ones out, and with a Solo only the soloed ones. */
+  const heard = useMemo(() => (solo.length ? bands.map((b, i) => (solo.includes(i) ? b : { ...b, on: false })) : bands), [bands, solo.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- the axis: a region can take more room (the artifact's lens, opening over 340 ms) ----
+  const [lens, setLens] = useState<{ sel: number | null; a: number; b: number; k: number }>({ sel: null, a: 0, b: 0, k: 0 });
+  const lensNow = useRef(lens);
+  lensNow.current = lens;
+  const anim = useRef(0);
+  const lensTo = (i: number | null) => {
+    cancelAnimationFrame(anim.current);
+    const L = lensNow.current;
+    const open = i !== null;
+    const ta = open ? EDGES[i]! : L.a || 1000;
+    const tb = open ? EDGES[i + 1]! : L.b || 2000;
+    const from = open && L.k < 0.002 ? { a: ta, b: tb, k: 0 } : { a: L.a || ta, b: L.b || tb, k: L.k };
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) {
+      setLens(open ? { sel: i, a: ta, b: tb, k: 1 } : { sel: null, a: 0, b: 0, k: 0 });
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const q = clamp((now - t0) / 340, 0, 1);
+      const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2;
+      const lerp = (x: number, y: number) => x + (y - x) * e;
+      if (q < 1) {
+        setLens({ sel: i, a: Math.exp(lerp(Math.log(from.a), Math.log(ta))), b: Math.exp(lerp(Math.log(from.b), Math.log(tb))), k: lerp(from.k, open ? 1 : 0) });
+        anim.current = requestAnimationFrame(step);
+      } else setLens(open ? { sel: i, a: ta, b: tb, k: 1 } : { sel: null, a: 0, b: 0, k: 0 });
+    };
+    anim.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  const ax: AxisMap = useMemo(() => axisMap(lens.k > 0 ? lens : null), [lens.a, lens.b, lens.k]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- the graph's size: it fills what the rows leave ----
   const [fill, size] = useFill<HTMLDivElement>({ w: frameFor("big").w - 26, h: 300 }, { w: 420, h: 200 });
   const W = size.w;
   const H = size.h;
-  /** The graph's dB range (view only, like the demo's ±6 to ±36): never part of the recipe. */
-  // The view opens at ±18 dB, the artifact's default (points may now reach ±24).
-  const [range, setRange] = useState<number>(18);
-  const spectrum = p.aux || p.host ? null : p.eqSpectrum?.(t.id) ?? null;
+  const x0 = PAD.l;
+  const x1 = W - PAD.r;
+  const y0 = PAD.t;
+  const y1 = H - PAD.b;
+  const pw = x1 - x0;
+  const ph = y1 - y0;
+  const X = (f: number) => xOfF(ax, f, x0, pw);
+  const F = (x: number) => fOfX(ax, x, x0, pw);
+  const Y = (db: number) => y0 + ((range - db) / (2 * range)) * ph;
+  const D = (y: number) => range - ((y - y0) / ph) * 2 * range;
 
-  // The frequency axis: log, with one region given ROOM of the width when asked (chat p. 110).
-  const span = (k: number) => Math.log(EDGES[k + 1]! / EDGES[k]!);
-  const total = Math.log(EQ_MAX_HZ / EQ_MIN_HZ);
-  const widthOf = (k: number) => (room === null ? span(k) / total : k === room ? ROOM : ((1 - ROOM) * span(k)) / (total - span(room)));
-  const lx = (f: number) => {
-    const g = Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, f));
-    let x = 0;
-    for (let k = 0; k < REGIONS.length; k++) {
-      if (g <= EDGES[k + 1]!) return (x + (widthOf(k) * Math.log(g / EDGES[k]!)) / span(k)) * W;
-      x += widthOf(k);
-    }
-    return W;
-  };
-  const fx = (px: number) => {
-    let x = 0;
-    const u = Math.min(1, Math.max(0, px / W));
-    for (let k = 0; k < REGIONS.length; k++) {
-      const w = widthOf(k);
-      if (u <= x + w || k === REGIONS.length - 1) return EDGES[k]! * Math.exp(((u - x) / w) * span(k));
-      x += w;
-    }
-    return EQ_MAX_HZ;
-  };
-  const gy = (db: number) => H / 2 - (db / range) * (H / 2 - 8);
-  const yg = (y: number) => ((H / 2 - y) / (H / 2 - 8)) * range;
-  const images: EqPlace[] = (() => {
-    const out: EqPlace[] = [];
-    if (bands.some((b) => b.place === "mid" || b.place === "side")) out.push("mid", "side");
-    if (bands.some((b) => b.place === "left" || b.place === "right")) out.push("left", "right");
-    return out.length ? out : ["stereo"];
-  })();
-  const curve = (image: EqPlace, f: number) => bands.reduce((s, b) => {
-    if (!b.on) return s;
-    const sign = image === "stereo" ? (placeOf(b) === "stereo" ? 1 : null) : bandOn(b, image);
-    return sign === null ? s : s + bandDb({ ...b, gainDb: b.gainDb * sign }, f, rate);
-  }, 0);
+  // ---- what the window reads from the session ----
+  const spectrum = host ? null : (p.eqSpectrum?.(t.id, p.m.id) ?? null);
   const sweep = p.eqSweep && p.eqSweep.strip === t.id && p.eqSweep.module === p.m.id ? p.eqSweep : null;
-  const canSweep = !!p.onEqSweep && !p.host;
-  const dotY = (b: EqBand, sign: 1 | -1) => Math.min(H - 6, Math.max(6, hasGain(b) ? gy(b.gainDb * sign) : gy(0)));
-  const peaks = spectrum ? peaksOf(spectrum) : [];
-  const label = (b: EqBand) => `${KINDS.find((k) => k[0] === b.kind)?.[1]} at ${fmtHz(b.freq)}${hasGain(b) ? `, ${fmtDb(b.gainDb)} dB` : ""}, Q ${b.q.toFixed(2)}${placeOf(b) === "stereo" ? "" : `, ${placeName(b)}`}${b.dynamic ? `, dynamic: ${b.dynamic.dir} than ${b.dynamic.thresholdDb} dB moves ${fmtDb(b.dynamic.rangeDb)} dB` : ""}`;
-
-  useEffect(() => {
-    const c = canvas.current;
-    const s = c && paintSetup(c);
-    if (!s) return;
-    const { g, v } = s;
-    // The song's spectrum before the EQ, in grey behind everything (the demo): its loudest row
-    // sits a little above 0 dB on the graph and 60 dB below it at the bottom.
-    if (spectrum) {
-      const n = spectrum.db.length;
-      let top = -Infinity;
-      for (const d of spectrum.db) top = Math.max(top, d);
-      const y0 = gy(range * 0.55);
-      g.beginPath();
-      g.moveTo(0, H);
-      for (let row = 0; row < n; row++) {
-        const f = spectrum.fmin * (spectrum.fmax / spectrum.fmin) ** ((row + 0.5) / n);
-        g.lineTo(lx(f), Math.min(H, y0 + ((top - spectrum.db[row]!) / 60) * (H - y0)));
-      }
-      g.lineTo(W, H);
-      g.closePath();
-      g.fillStyle = v("--md-text-3");
-      g.globalAlpha = 0.24;
-      g.fill();
-      g.globalAlpha = 1;
-    }
-    g.strokeStyle = v("--md-line");
-    g.lineWidth = 1;
-    for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) {
-      g.globalAlpha = [20, 100, 1000, 10000].includes(f) ? 1 : 0.45;
-      g.beginPath();
-      g.moveTo(Math.round(lx(f)) + 0.5, 0);
-      g.lineTo(Math.round(lx(f)) + 0.5, H);
-      g.stroke();
-    }
-    const step = range <= 6 ? 2 : range <= 12 ? 4 : range <= 18 ? 6 : 12;
-    for (let d = -range; d <= range; d += step) {
-      g.globalAlpha = d === 0 ? 1 : 0.6;
-      g.beginPath();
-      g.moveTo(0, Math.round(gy(d)) + 0.5);
-      g.lineTo(W, Math.round(gy(d)) + 0.5);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = v("--md-text-3");
-    g.font = `10px ${v("--md-mono")}`;
-    for (let d = -range + step; d < range; d += step) g.fillText(d > 0 ? `+${d}` : String(d), 4, gy(d) - 3);
-    let lastX = -99;
-    for (const [f, l] of [[20, "20"], [30, "30"], [50, "50"], [70, "70"], [100, "100"], [200, "200"], [300, "300"], [500, "500"], [700, "700"], [1000, "1k"], [2000, "2k"], [3000, "3k"], [5000, "5k"], [7000, "7k"], [10000, "10k"], [20000, "20k"]] as const) {
-      const x = lx(f);
-      const tw = g.measureText(l).width;
-      if (x - tw / 2 < lastX + 6 || x + tw / 2 > W) continue;
-      g.fillText(l, Math.max(2, x - tw / 2), H - 4);
-      lastX = x + tw / 2;
-    }
-    if (room !== null) {
-      // The region with room is named along the top, so the squeeze never reads as a scale.
-      g.fillStyle = v("--md-blue");
-      g.globalAlpha = 0.08;
-      g.fillRect(lx(EDGES[room]!), 0, lx(EDGES[room + 1]!) - lx(EDGES[room]!), H);
-      g.globalAlpha = 1;
-      g.fillStyle = v("--md-text-2");
-      g.fillText(`${REGIONS[room]} · more room`, lx(EDGES[room]!) + 4, 12);
-    }
-    if (sweep) {
-      // The sweep: its band, and the cut it stands for (dotted, never part of the curve).
-      const a = lx(sweep.freq * 2 ** (-sweep.widthOct / 2));
-      const b = lx(sweep.freq * 2 ** (sweep.widthOct / 2));
-      g.fillStyle = v("--md-blue");
-      g.globalAlpha = 0.14;
-      g.fillRect(a, 0, Math.max(b - a, 4), H);
-      g.globalAlpha = 1;
-      g.strokeStyle = v("--md-blue");
-      g.setLineDash([2, 3]);
-      g.beginPath();
-      const cut = { kind: "peaking" as const, freq: sweep.freq, q: qOfOctaves(sweep.widthOct), gainDb: -sweep.depthDb };
-      for (let x = 0; x <= W; x += 2) {
-        const y = gy(Math.max(-EQ_MAX_DB, bandDb(cut, fx(x), rate)));
-        if (x === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.stroke();
-      g.setLineDash([]);
-      g.fillStyle = v("--md-blue");
-      const txt = `Sweep ${fmtHz(sweep.freq)}`;
-      const tw = g.measureText(txt).width;
-      const sx = lx(sweep.freq) + 4 + tw > W - 4 ? lx(sweep.freq) - 4 - tw : lx(sweep.freq) + 4;
-      g.fillText(txt, Math.max(2, sx), H - 16);
-    }
-    if (sel !== null && bands[sel]) {
-      const b = bands[sel]!;
-      g.fillStyle = v("--md-blue");
-      g.globalAlpha = 0.18;
-      g.beginPath();
-      g.moveTo(0, gy(0));
-      for (let x = 0; x <= W; x += 2) g.lineTo(x, gy(Math.max(-EQ_MAX_DB, Math.min(EQ_MAX_DB, bandDb(b, fx(x), rate)))));
-      g.lineTo(W, gy(0));
-      g.fill();
-      g.globalAlpha = 1;
-    }
-    // One curve per image the points shape: solid for Mid and Left, dashed for Side and Right,
-    // each named at its right end, so colour is never the only cue.
-    const DASH: Record<EqPlace, number[]> = { stereo: [], mid: [], side: [6, 4], left: [12, 3], right: [2, 3] };
-    const ends: { im: EqPlace; y: number; colour: string }[] = [];
-    for (const im of images) {
-      if (p.m.bypass) g.strokeStyle = v("--md-text-3");
-      else if (im === "stereo") {
-        // The demo's curve runs through the regions' colours, low to high.
-        const grad = g.createLinearGradient(0, 0, W, 0);
-        ["--md-red", "--md-orange", "--md-amber", "--md-green", "--md-teal", "--md-blue", "--md-purple"].forEach((c, k, all) => grad.addColorStop(k / (all.length - 1), v(c)));
-        g.strokeStyle = grad;
-      } else g.strokeStyle = im === "left" || im === "right" ? v("--md-teal") : v("--md-orange");
-      g.lineWidth = 2;
-      g.setLineDash(p.m.bypass ? [4, 4] : DASH[im]);
-      g.beginPath();
-      let last = 0;
-      for (let x = 0; x <= W; x += 2) {
-        const y = gy(Math.max(-EQ_MAX_DB - 2, Math.min(EQ_MAX_DB + 2, curve(im, fx(x)))));
-        if (x === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-        last = y;
-      }
-      g.stroke();
-      g.setLineDash([]);
-      if (im !== "stereo") ends.push({ im, y: Math.min(H - 14, Math.max(10, last - 4)), colour: typeof g.strokeStyle === "string" ? g.strokeStyle : v("--md-orange") });
-    }
-    // The names at the right end, stacked at least 11 px apart so none hides another.
-    ends.sort((a, b) => a.y - b.y);
-    for (let k = 1; k < ends.length; k++) ends[k]!.y = Math.max(ends[k]!.y, ends[k - 1]!.y + 11);
-    const shift = Math.max(0, (ends[ends.length - 1]?.y ?? 0) - (H - 4));
-    g.font = `600 10px ${v("--md-mono")}`;
-    for (const e of ends) {
-      g.fillStyle = e.colour;
-      g.fillText(VIEW_NAMES[e.im], W - 38, e.y - shift);
-    }
-    bands.forEach((b, i) => {
-      const pl = placeOf(b);
-      const pair = pl !== "stereo" && hasGain(b);
-      for (const sign of pair ? ([1, -1] as const) : ([1] as const)) {
-        const y = dotY(b, sign);
-        const lead = sign === 1;
-        g.beginPath();
-        g.arc(lx(b.freq), y, i === sel ? 7 : 5.5, 0, Math.PI * 2);
-        g.fillStyle = !lead ? v("--md-bg") : b.on ? v("--md-text") : v("--md-surface-3");
-        g.fill();
-        g.strokeStyle = i === sel ? v("--md-blue") : lead ? v("--md-bg") : v("--md-text-2");
-        g.lineWidth = 2;
-        g.stroke();
-        g.fillStyle = lead ? v("--md-bg") : v("--md-text-2");
-        g.font = `600 8px ${v("--md-mono")}`;
-        g.fillText(String(i + 1), lx(b.freq) - 2.5, y + 3);
-        const letter = LETTER[lead ? pl : PARTNER[pl]];
-        if (letter) {
-          g.fillStyle = v("--md-text-2");
-          g.fillText(letter, lx(b.freq) + 8, y + 3);
-        }
-        if (b.dynamic && lead) {
-          // A dynamic point carries a ring and an arrow toward where it moves.
-          g.strokeStyle = v("--md-amber");
-          g.lineWidth = 1.5;
-          g.beginPath();
-          g.arc(lx(b.freq), y, 10, 0, Math.PI * 2);
-          g.stroke();
-          const to = gy(b.gainDb + b.dynamic.rangeDb);
-          g.setLineDash([2, 2]);
-          g.beginPath();
-          g.moveTo(lx(b.freq), y);
-          g.lineTo(lx(b.freq), to);
-          g.stroke();
-          g.setLineDash([]);
-        }
-      }
-    });
-  });
-
-  const commit = (next: readonly EqBand[], what: string) => p.onEdit(`EQ ${what} · ${t.name}`, (q) => setEqBands(q, t.id, p.m.id, next));
-  /** The point under the pointer, and whether its lead dot (1) or its partner (−1) was hit. */
-  const hit = (x: number, y: number): { i: number; sign: 1 | -1 } | null => {
-    for (let i = 0; i < bands.length; i++) {
-      const b = bands[i]!;
-      if (Math.hypot(lx(b.freq) - x, dotY(b, 1) - y) < 9) return { i, sign: 1 };
-      if (placeOf(b) !== "stereo" && hasGain(b) && Math.hypot(lx(b.freq) - x, dotY(b, -1) - y) < 9) return { i, sign: -1 };
-    }
-    return null;
-  };
-  const at = (e: { clientX: number; clientY: number }) => {
-    const r = canvas.current!.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H] as const;
-  };
-  const clampBand = (b: EqBand): EqBand => ({ ...b, freq: Math.min(EQ_MAX_HZ, Math.max(EQ_MIN_HZ, b.freq)), gainDb: Math.round(Math.min(EQ_MAX_DB, Math.max(-EQ_MAX_DB, b.gainDb)) * 10) / 10 });
-
-  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
-    const [x, y] = at(e);
-    const h = hit(x, y);
-    e.currentTarget.focus();
-    if (!h) return setSel(null);
-    setSel(h.i);
-    if (e.altKey) {
-      commit(bands.filter((_, k) => k !== h.i), "remove point");
-      setSel(null);
+  const canSweep = !!p.onEqSweep && !host;
+  const [idle, setIdle] = useState<Partial<EqSweep>>({});
+  const sw: EqSweep = sweep ?? { strip: t.id, module: p.m.id, ...SWEEP_DEFAULT, mode: "difference", ...idle };
+  const facts = useSweepFacts(canSweep ? spectrum : null, heard, rate);
+  const setSweep = (patch: Partial<EqSweep>) => (sweep ? p.onEqSweep?.({ ...sw, ...patch }) : setIdle((q) => ({ ...q, ...patch })));
+  const turnSweep = (on: boolean, patch: Partial<EqSweep> = {}) => {
+    if (!on) {
+      setIdle({ freq: sw.freq, widthOct: sw.widthOct, depthDb: sw.depthDb, mode: sw.mode });
+      p.onEqSweep?.(null);
+      announce("Sweep off");
       return;
     }
+    p.onEqSweep?.({ ...sw, ...patch });
+    // Turning the sweep on plays (the artifact's).
+    if (!p.playing) p.onTogglePlay?.();
+    announce(`Sweep on. You hear what a cut at ${fmtHz(patch.freq ?? sw.freq)} would remove.`);
+  };
+  // The sweep ends when its window closes.
+  useEffect(() => () => {
+    const pp = P.current;
+    if (pp.eqSweep && pp.eqSweep.strip === pp.track.id && pp.eqSweep.module === pp.m.id) pp.onEqSweep?.(null);
+  }, []);
+
+  // A dynamic point's movement now, read from its chain while playing.
+  const [moved, setMoved] = useState<ReadonlyMap<number, number>>(new Map());
+  const dynKey = bands.map((b, i) => (b.dynamic && hasGain(b) ? i : -1)).filter((i) => i >= 0).join();
+  useEffect(() => {
+    if (!dynKey || !p.playing || !p.eqMoved) {
+      setMoved((q) => (q.size ? new Map() : q));
+      return;
+    }
+    const ids = dynKey.split(",").map(Number);
+    const id = window.setInterval(() => {
+      const pp = P.current;
+      setMoved(new Map(ids.map((i) => [i, pp.eqMoved!(pp.track.id, pp.m.id, i)])));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [dynKey, p.playing, t.id, p.m.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The readouts at the playhead, four times a second.
+  const [readout, setReadout] = useState<EqReadout | null>(null);
+  useEffect(() => {
+    if (!p.eqReadout || host) return;
+    const get = () => {
+      const pp = P.current;
+      const r = pp.eqReadout?.(pp.track.id, pp.m.id) ?? null;
+      setReadout((q) => (q === r || (q && r && q.rho === r.rho && q.rho0 === r.rho0 && q.low === r.low && q.side === r.side) ? q : r));
+    };
+    get();
+    const id = window.setInterval(get, 250);
+    return () => window.clearInterval(id);
+  }, [host, t.id, p.m.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The first selected dynamic point's level over the song at the EQ's input, for its meter,
+  // made in the background: while a moved point's is made, the last one it showed stays, so a drag
+  // never blanks the meter.
+  const dynMemory = useRef(new Map<number, BandDynamic>());
+  const dynIdx = selOk.find((i) => !!bands[i]!.dynamic && hasGain(bands[i]!)) ?? -1;
+  const dynSel = dynIdx >= 0 ? bands[dynIdx]! : null;
+  const lastLevels = useRef<{ i: number; v: EqLevels | null }>({ i: -1, v: null });
+  const gotLevels = dynSel && p.eqLevels && !host ? p.eqLevels(t.id, p.m.id, dynSel) : null;
+  const levels = gotLevels === "measuring" ? (lastLevels.current.i === dynIdx ? lastLevels.current.v : null) : gotLevels;
+  useEffect(() => {
+    if (gotLevels !== "measuring") lastLevels.current = { i: dynIdx, v: gotLevels };
+  });
+  // Every point's level is asked for as the window shows it, so the automatic threshold is at
+  // hand when Dynamic or Auto is pressed; so are the presets' dynamic points while their list is
+  // open, and the Sweep's dynamic cut.
+  if (p.eqLevels && !host) {
+    bands.forEach((b, i) => {
+      if (hasGain(b)) p.eqLevels!(t.id, p.m.id, { ...b, dynamic: b.dynamic ?? dynMemory.current.get(i) ?? EQ_DYN_DEFAULT });
+    });
+    if (pop === "presets") for (const pr of EQ_PRESETS) for (const b of presetPoints(pr)) if (b.dynamic) p.eqLevels(t.id, p.m.id, b);
+    if (canSweep) p.eqLevels(t.id, p.m.id, sweepPoint(sw, "dynamic"));
+  }
+  /** A point's automatic threshold: its level's 75th percentile (the artifact's); "measuring"
+   *  while its level is being made; null without audio to measure. */
+  const autoFor = (b: EqBand): number | null | "measuring" => {
+    if (host || !p.eqLevels) return null;
+    const lv = p.eqLevels(t.id, p.m.id, { ...b, dynamic: b.dynamic ?? EQ_DYN_DEFAULT });
+    return lv === "measuring" ? lv : lv ? autoThreshold(lv.levels) : null;
+  };
+  const MEASURING = "The level is still being measured for the automatic threshold: try again in a moment.";
+
+  // ---- Bypass and Delta (view state): B held, X latched, D held ----
+  const heardMode: "original" | "removed" | null = host
+    ? p.noiseAudition && p.noiseAudition.host === t.id && p.noiseAudition.module === p.m.id && (p.noiseAudition.mode === "original" || p.noiseAudition.mode === "removed") ? p.noiseAudition.mode : null
+    : p.compAudition && p.compAudition.strip === t.id && p.compAudition.module === p.m.id ? p.compAudition.mode : null;
+  const latched = useRef<"original" | "removed" | null>(heardMode);
+  const held = useRef<string | null>(null);
+  const [holding, setHolding] = useState<string | null>(null);
+  const hear = (mode: "original" | "removed" | null) => {
+    const pp = P.current;
+    if (pp.host) pp.onNoiseAudition?.(pp.track.id, pp.m.id, mode ?? "processed");
+    else pp.onCompAudition?.(pp.track.id, pp.m.id, mode);
+  };
+  const choose = (mode: "original" | "removed" | null) => {
+    latched.current = mode;
+    if (!held.current) hear(mode);
+  };
+  // ---- Listen (view state): the buttons latch, ⌥M ⌥S ⌥L ⌥R hold ----
+  const listenLatched = p.eqListen && p.eqListen.strip === t.id && p.eqListen.module === p.m.id ? p.eqListen.mode : null;
+  const listenL = useRef<ListenMode | null>(listenLatched);
+  const listenH = useRef<string | null>(null);
+  const listenTo = (mode: ListenMode | null) => P.current.onEqListen?.(P.current.track.id, P.current.m.id, mode);
+  const pickListen = (mode: ListenMode | null) => {
+    listenL.current = mode;
+    if (!listenH.current) listenTo(mode);
+    announce(mode ? LISTEN_T[mode] : "Listening to the output");
+  };
+  const keysLive = useRef<{ down(e: globalThis.KeyboardEvent): void; release(code?: string): void }>({ down: () => undefined, release: () => undefined });
+  keysLive.current = {
+    down: (e) => {
+      // ⌘Z and ⌘⇧Z undo what was being changed as its own step.
+      if ((e.metaKey || e.ctrlKey) && (e.code === "KeyZ" || e.code === "KeyY")) {
+        flush();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey) return;
+      if (e.key === "Escape" && (menu || pop)) {
+        // Esc closes the open menu first, wherever the focus is, a field's included (the
+        // artifact's); the window stays open.
+        e.preventDefault();
+        e.stopPropagation();
+        if (pop) closePop();
+        if (menu) {
+          setMenu(null);
+          cvs.current?.focus();
+        }
+        return;
+      }
+      if ((e.target as HTMLElement).closest(TYPING)) return;
+      if (e.altKey && !e.shiftKey && LISTEN_KEY[e.code]) {
+        // The Deck's ⌥L (normalize) and the others never see these while the EQ is open.
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        listenH.current = e.code;
+        listenTo(LISTEN_KEY[e.code]!);
+        return;
+      }
+      if (e.altKey) return;
+      if (e.code === "KeyX" && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) choose(latched.current === "original" ? null : "original");
+      } else if (e.code === "KeyB" || e.code === "KeyD") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        held.current = e.code;
+        setHolding(e.code);
+        hear(e.code === "KeyB" ? "original" : "removed");
+      }
+    },
+    release: (code) => {
+      if (held.current && (!code || code === held.current)) {
+        held.current = null;
+        setHolding(null);
+        hear(latched.current);
+      }
+      if (listenH.current && (!code || code === listenH.current || code === "AltLeft" || code === "AltRight")) {
+        listenH.current = null;
+        listenTo(listenL.current);
+      }
+    },
+  };
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current;
+    if (!box) return;
+    const kd = (e: globalThis.KeyboardEvent) => keysLive.current.down(e);
+    const ku = (e: globalThis.KeyboardEvent) => {
+      if (e.code !== held.current && e.code !== listenH.current && !(listenH.current && (e.code === "AltLeft" || e.code === "AltRight"))) return;
+      e.stopPropagation();
+      keysLive.current.release(e.code);
+    };
+    const lost = () => keysLive.current.release();
+    const hidden = () => document.hidden && lost();
+    box.addEventListener("keydown", kd);
+    window.addEventListener("keyup", ku, true);
+    window.addEventListener("blur", lost);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      box.removeEventListener("keydown", kd);
+      window.removeEventListener("keyup", ku, true);
+      window.removeEventListener("blur", lost);
+      document.removeEventListener("visibilitychange", hidden);
+      // Closing the window ends what it was playing.
+      const pp = P.current;
+      if (held.current || latched.current) {
+        if (pp.host) pp.onNoiseAudition?.(pp.track.id, pp.m.id, "processed");
+        else pp.onCompAudition?.(pp.track.id, pp.m.id, null);
+      }
+    };
+  }, []);
+  const listenNow: ListenMode | "out" = (listenH.current ? LISTEN_KEY[listenH.current] : listenLatched) ?? "out";
+
+  // ---- selecting ----
+  const select = (ids: readonly number[], add = false) => {
+    let next = ids.slice();
+    if (add) {
+      const s = new Set(selOk);
+      for (const i of ids) {
+        if (s.has(i)) s.delete(i);
+        else s.add(i);
+      }
+      next = [...s];
+    }
+    setSel(next);
+    setDot(0);
+    if (next.length === 1) announce(`Selected ${chipText(bands[next[0]!]!)}, ${REGIONS[regionOf(bands[next[0]!]!.freq)]}, ${barkSpan(bands[next[0]!]!.freq, 0).replace(/, .*/, "")}`);
+    else if (next.length > 1) announce(`${next.length} points selected`);
+  };
+  /** Delete points; the selection and Solo follow. */
+  const remove = (ids: readonly number[]) => {
+    if (!ids.length) return;
+    flush();
+    const next = bands.filter((_, i) => !ids.includes(i));
+    const shift = (i: number) => i - ids.filter((d) => d < i).length;
+    if (solo.length) setSolo(solo.filter((i) => !ids.includes(i)).map(shift));
+    setSel([]);
+    tip(3);
+    commit(next, ids.length > 1 ? "delete points" : "delete point");
+    announce(ids.length > 1 ? "Points removed" : "Point removed");
+  };
+  /** A new point, selected, as one step. */
+  const add = (nb: EqBand, what: string, d: 0 | 1 = 0) => {
+    flush();
+    if (bands.length >= EQ_MAX_BANDS) return refuse("add point", `An EQ holds at most ${EQ_MAX_BANDS} points.`);
+    commit([...bands, tidy(fit(nb))], what);
+    setSel([bands.length]);
+    setDot(d);
+    tip(1);
+    announce("Point added");
+  };
+  /** What a new point becomes in the view: Stereo on All, a Mid / Side pair on Mid or Side, a
+   *  Left / Right pair on Left or Right (its first image leads). */
+  const armPlace = (): EqPlace | undefined => (view === "stereo" ? undefined : view === "mid" || view === "side" ? "mid" : "left");
+  const armSign = view === "side" || view === "right" ? -1 : 1;
+  const addWhat = (place: EqPlace | undefined) => (!place || place === "stereo" ? "add point" : place === "mid" || place === "side" ? "add Mid / Side pair" : "add Left / Right pair");
+  const addAt = (x: number, y: number, place = armPlace(), d: 0 | 1 = armSign === -1 ? 1 : 0) => {
+    const f = snapFreq(F(clamp(x, x0, x1)), opts.snapF, false);
+    const kind = newBandKind(f);
+    const sg = place && place !== "stereo" && d === 1 ? -1 : 1;
+    const db = snapGain(D(y), opts.snapG, opts.detent, false);
+    let g = (kind === "peaking" ? db : db * 2) * sg;
+    if (kind === "peaking" && Math.abs(g) < 0.2) g = 3 * sg;
+    add({ kind, freq: f, q: kind === "peaking" ? qOfWidth(1) : 0.71, gainDb: g, on: true, ...(place ? { place } : {}) }, addWhat(place), d);
+  };
+  const addCentre = () => add({ kind: "peaking", freq: 1000, q: qOfWidth(1), gainDb: 3 * armSign, on: true, ...(armPlace() ? { place: armPlace()! } : {}) }, addWhat(armPlace()), armSign === -1 ? 1 : 0);
+
+  // ---- the panel's actions ----
+  const toggleDyn = () => {
+    flush();
+    const ids = selOk.filter((i) => hasGain(bands[i]!));
+    if (!ids.length) return;
+    const on = !ids.every((i) => !!bands[i]!.dynamic);
+    let waits = false;
+    const next = bands.map((b, i) => {
+      if (!ids.includes(i)) return b;
+      if (!on) {
+        if (b.dynamic) dynMemory.current.set(i, b.dynamic);
+        return tidy({ ...b, dynamic: null });
+      }
+      if (b.dynamic) return b;
+      const d = dynMemory.current.get(i) ?? EQ_DYN_DEFAULT;
+      // The threshold is the automatic one each time (the artifact's), −40 dB without audio.
+      const thr = autoFor({ ...b, dynamic: d });
+      if (thr === "measuring") waits = true;
+      return tidy({ ...b, dynamic: { ...d, thresholdDb: typeof thr === "number" ? thr : d.thresholdDb } });
+    });
+    if (waits) return refuse("dynamic on", MEASURING);
+    tip(3);
+    commit(next, on ? "dynamic on" : "dynamic off");
+    announce(on ? "Dynamic on" : "Dynamic off");
+  };
+  const toggleMute = () => {
+    flush();
+    const v = !selOk.every((i) => !bands[i]!.on);
+    commit(bands.map((b, i) => (selOk.includes(i) ? { ...b, on: !v } : b)), v ? "mute point" : "unmute point");
+  };
+  const toggleSolo = () => {
+    const v = !selOk.every((i) => solo.includes(i));
+    setSolo(v ? selOk : []);
+    announce(v ? "Solo: only the selected points are heard" : "Solo off");
+  };
+  const autoThr = () => {
+    flush();
+    const ids = selOk.filter((i) => !!bands[i]!.dynamic && hasGain(bands[i]!));
+    const got = ids.map((i) => autoFor(bands[i]!));
+    if (got.includes("measuring")) return refuse("threshold", MEASURING);
+    const next = bands.map((b, i) => {
+      const v = got[ids.indexOf(i)];
+      return typeof v !== "number" ? b : { ...b, dynamic: { ...b.dynamic!, thresholdDb: v } };
+    });
+    if (next.every((b, i) => b === bands[i])) return refuse("threshold", host ? "Auto measures a channel's own audio: on a clip, set the threshold on the meter." : "Auto needs audio on this channel to measure.");
+    commit(next, "threshold");
+  };
+  const copySel = () => {
+    CLIP = selOk.map((i) => bands[i]!);
+    if (CLIP.length) announce(CLIP.length > 1 ? `${CLIP.length} points copied` : "Point copied");
+  };
+  const paste = () => {
+    if (!CLIP.length) return;
+    flush();
+    if (bands.length + CLIP.length > EQ_MAX_BANDS) return refuse("paste", `An EQ holds at most ${EQ_MAX_BANDS} points: there is room for ${countText(EQ_MAX_BANDS - bands.length, "more point", "more points")}.`);
+    const added = CLIP.map((b) => fit({ ...b, freq: Math.min(limF(b)[1], b.freq * 1.06) }));
+    commit([...bands, ...added], added.length > 1 ? "paste points" : "paste point");
+    setSel(added.map((_, k) => bands.length + k));
+    setDot(0);
+  };
+  const setPlaceOf = (ids: readonly number[], v: "stereo" | "ms" | "lr" | EqPlace) => {
+    flush();
+    commit(bands.map((b, i) => {
+      if (!ids.includes(i)) return b;
+      const pl: EqPlace = v === "stereo" ? "stereo" : isCut(b) ? (v === "ms" ? "mid" : v === "lr" ? "left" : v) : v === "ms" || v === "mid" || v === "side" ? (placeOf(b) === "side" ? "side" : "mid") : placeOf(b) === "right" ? "right" : "left";
+      return tidy({ ...b, place: pl });
+    }), "placement");
+    setDot(0);
+    tip(2);
+  };
+  const setTypeOf = (ids: readonly number[], k: EqBand["kind"]) => {
+    flush();
+    commit(bands.map((b, i) => {
+      if (!ids.includes(i) || b.kind === k) return b;
+      const nb: EqBand = { ...b, kind: k };
+      if (isCut(nb)) return tidy(fit({ ...nb, gainDb: 0, dynamic: null, q: 0.71, slope: b.slope ?? 24, ...(isPair(b) ? { place: placeOf(b) === "side" || placeOf(b) === "mid" ? "mid" : "left" } : {}) }));
+      return tidy(fit({ ...nb, gainDb: isCut(b) ? b.gainDb || 3 : b.gainDb, q: k === "peaking" ? (b.kind === "peaking" ? b.q : qOfWidth(1)) : 0.71 }));
+    }), "type");
+  };
+
+  // ---- Tighten the low end: a Side low cut, its frequency on a slider ----
+  const ti = tightIndex(bands);
+  const [tightPos, setTightPos] = useState<number | null>(null);
+  const tightOf = (f: number) => Math.round((1000 * Math.log(f / EQ_TIGHT[0])) / Math.log(EQ_TIGHT[1] / EQ_TIGHT[0]));
+  const toggleTight = () => {
+    if (ti >= 0) {
+      remove([ti]);
+      announce("Low-end tightening removed");
+      return;
+    }
+    add({ kind: "highpass", freq: 100, q: 0.71, gainDb: 0, on: true, slope: 24, place: "side" }, "tighten the low end");
+    tip(2);
+    announce("Everything below 100 Hz on the sides is removed, so the bass is mono.");
+  };
+
+  // ---- presets ----
+  const applyPreset = (id: string) => {
+    flush();
+    const pr = EQ_PRESETS.find((x) => x.id === id);
+    if (!pr) return;
+    let waits = false;
+    const pts = presetPoints(pr, (b) => {
+      const v = autoFor(b);
+      if (v === "measuring") waits = true;
+      return typeof v === "number" ? v : null;
+    });
+    if (waits) return refuse(`preset ${pr.name}`, MEASURING);
+    setSel([]);
+    if (solo.length) setSolo([]);
+    commit(pts, `preset ${pr.name}`);
+    announce(`Preset: ${pr.name}`);
+  };
+  const startOver = () => {
+    flush();
+    setSel([]);
+    if (solo.length) setSolo([]);
+    commit([], "start over");
+    announce("All points removed");
+  };
+
+  // ---- curves: each image's response along the plot, at rest and live ----
+  const live = (b: EqBand, i: number) => b.gainDb + (b.dynamic && hasGain(b) ? (moved.get(i) ?? 0) : 0);
+  const cs = useMemo(() => {
+    const n = Math.max(2, Math.floor(pw / NP) + 1);
+    const fg = new Float64Array(n);
+    for (let k = 0; k < n; k++) fg[k] = fOfX(ax, x0 + k * NP, x0, pw);
+    const mk = () => ({ stereo: new Float32Array(n), mid: new Float32Array(n), side: new Float32Array(n), left: new Float32Array(n), right: new Float32Array(n) });
+    const acc = mk();
+    const per = new Map<number, [Float32Array | null, Float32Array | null]>();
+    heard.forEach((b, i) => {
+      if (!b.on) return;
+      const im = imagesOf(b);
+      const parts: [EqPlace, number, 0 | 1][] = im ? [[im[0], dotGain(b, 0), 0], [im[1], dotGain(b, 1), 1]] : [[placeOf(b), b.gainDb, 0]];
+      const pr: [Float32Array | null, Float32Array | null] = [null, null];
+      for (const [layer, g, d] of parts) {
+        const c = new Float32Array(n);
+        for (let k = 0; k < n; k++) c[k] = pointDb({ ...b, gainDb: g }, fg[k]!, rate);
+        pr[d] = c;
+        const a = acc[layer];
+        for (let k = 0; k < n; k++) a[k] = a[k]! + c[k]!;
+      }
+      per.set(i, pr);
+    });
+    const sum = (A: ReturnType<typeof mk>) => {
+      const o = mk();
+      o.stereo = A.stereo;
+      for (const k of ["mid", "side", "left", "right"] as const) for (let q = 0; q < n; q++) o[k][q] = A.stereo[q]! + A[k][q]!;
+      return o;
+    };
+    return { n, fg, img: sum(acc), per };
+  }, [heard, ax, pw, rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const anyDyn = heard.some((b) => b.on && !!b.dynamic && hasGain(b));
+  const liveImg = useMemo(() => {
+    if (!anyDyn || !moved.size) return null;
+    const n = cs.n;
+    const mk = () => ({ stereo: new Float32Array(n), mid: new Float32Array(n), side: new Float32Array(n), left: new Float32Array(n), right: new Float32Array(n) });
+    const acc = mk();
+    heard.forEach((b, i) => {
+      if (!b.on) return;
+      const lb = { ...b, gainDb: live(b, i) };
+      const im = imagesOf(lb);
+      const parts: [EqPlace, number][] = im ? [[im[0], dotGain(lb, 0)], [im[1], dotGain(lb, 1)]] : [[placeOf(lb), lb.gainDb]];
+      for (const [layer, g] of parts) {
+        const a = acc[layer];
+        for (let k = 0; k < n; k++) a[k] = a[k]! + pointDb({ ...lb, gainDb: g }, cs.fg[k]!, rate);
+      }
+    });
+    for (const k of ["mid", "side", "left", "right"] as const) for (let q = 0; q < n; q++) acc[k][q] = acc.stereo[q]! + acc[k][q]!;
+    return acc;
+  }, [anyDyn, moved, heard, cs, rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = curvePlan(heard, view);
+
+  // ---- the analyser at the playhead ----
+  const rcRest = useMemo(() => (spectrum ? rowCurves(spectrum, heard, rate) : null), [spectrum, heard, rate]);
+  const top = useMemo(() => (spectrum ? specTop(spectrum, opts.smooth, rate) : 0), [spectrum, opts.smooth, rate]);
+
+  // ---- the painter ----
+  const cvs = useRef<HTMLCanvasElement>(null);
+  const hov = useRef<Hit | null>(null);
+  const ghost = useRef<{ x: number; y: number; f: number; db: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const actUntil = useRef(0);
+  const paint = useRef<() => void>(() => undefined);
+  const dotPos = (b: EqBand, d: 0 | 1) => {
+    const x = X(b.freq);
+    if (x < x0 - 14 || x > x1 + 14) return null;
+    return { x, y: clamp(Y(dotDb(b, d, rate)), y0 - 12, y1 + 12) };
+  };
+  const markerY = (b: EqBand, d: 0 | 1) => clamp(Y(dotDb(b, d, rate, dotGain(b, d) + dotRange(b, d))), y0 - 12, y1 + 12);
+  const handlesOf = (b: EqBand, d: 0 | 1) => {
+    const w = widthOf(b);
+    const a = X(b.freq * 2 ** (-w / 2));
+    const z = X(b.freq * 2 ** (w / 2));
+    const y = Y(dotGain(b, d) / 2);
+    if (z < x0 - 20 || a > x1 + 20) return null;
+    return [{ x: a, y, side: -1 as const }, { x: z, y, side: 1 as const }];
+  };
+  const dimOf = (b: EqBand, d: 0 | 1): number | null => {
+    if (view === "stereo" || placeOf(b) === "stereo") return null;
+    const dv = dotImage(b, d);
+    if (dv === view) return null;
+    if (isPair(b) && imagesOf(b)!.includes(view)) return 0.7;
+    return 0.38;
+  };
+  paint.current = () => {
+    const c = cvs.current;
+    const s0 = c && paintSetup(c);
+    if (!s0) return;
+    const { g, v } = s0;
+    const ink = v("--md-text");
+    const ink2 = v("--md-text-2");
+    const line = v("--md-line");
+    const surface = v("--md-surface-1");
+    const s2 = v("--md-surface-3");
+    const focus = v("--md-blue");
+    const warn = v("--md-amber");
+    const MONO = `11px ${v("--md-mono")}`;
+    const SANS = `600 10.5px ${v("--md-sans")}`;
+    g.font = MONO;
+    g.textBaseline = "middle";
+    const col = (f: number) => v(REGION_COLOUR[regionOf(f)]!);
+
+    // The analyser: the sound at the playhead (half a second each side), after the EQ unless
+    // Options says before; the image you look at filled, the other one dashed.
+    if (spectrum && rcRest) {
+      const [c0, c1] = columnsAt(spectrum, p.playhead, rate);
+      const { pm, ps } = planes(spectrum, c0, c1);
+      const post = opts.an !== "pre";
+      const rc = liveImg && moved.size ? rowCurves(spectrum, heard.map((b, i) => ({ ...b, gainDb: live(b, i) })), rate) : rcRest;
+      const hi = top;
+      const lo = hi - 62;
+      const yS = (db: number) => y1 - clamp((db - lo) / (hi - lo), 0, 1.1) * ph * 0.8;
+      const path = (Pw: Float64Array, close: boolean) => {
+        const sm = smooth(Pw, spectrum, opts.smooth);
+        g.beginPath();
+        for (let r = 0; r < sm.length; r++) {
+          const x = X(rowFreq(spectrum, r));
+          const y = yS(10 * Math.log10(sm[r]! + 1e-13));
+          if (r === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        if (close) {
+          g.lineTo(X(rowFreq(spectrum, sm.length - 1)), y1);
+          g.lineTo(X(rowFreq(spectrum, 0)), y1);
+          g.closePath();
+        }
+      };
+      g.save();
+      g.beginPath();
+      g.rect(x0, y0, pw, ph);
+      g.clip();
+      path(viewPow(view, pm, ps, post ? rc : null), true);
+      g.fillStyle = withAlpha(ink, 0.13);
+      g.fill();
+      g.strokeStyle = withAlpha(ink, 0.34);
+      g.lineWidth = 1;
+      g.stroke();
+      if (opts.an === "both") {
+        path(viewPow(view, pm, ps, null), false);
+        g.strokeStyle = withAlpha(ink, 0.3);
+        g.setLineDash([3, 3]);
+        g.stroke();
+        g.setLineDash([]);
+      }
+      const oth = OTHER[view];
+      if (oth && spectrum.side) {
+        path(viewPow(oth, pm, ps, post ? rc : null), false);
+        g.strokeStyle = withAlpha(ink, 0.26);
+        g.lineWidth = 1.2;
+        g.setLineDash([2, 3]);
+        g.stroke();
+        g.setLineDash([]);
+      }
+      g.restore();
+    }
+
+    // The grid.
+    const dbT = niceStep(2 * range, ph, 26);
+    const ft = fTicks(ax, x0, pw);
+    g.lineWidth = 1;
+    g.strokeStyle = withAlpha(line, 0.55);
+    g.beginPath();
+    for (let d = Math.ceil(-range / dbT) * dbT; d <= range + 1e-9; d += dbT) {
+      if (Math.abs(d) < 1e-9) continue;
+      const y = Math.round(Y(d)) + 0.5;
+      g.moveTo(x0, y);
+      g.lineTo(x1, y);
+    }
+    for (const [, x] of ft) {
+      g.moveTo(Math.round(x) + 0.5, y0);
+      g.lineTo(Math.round(x) + 0.5, y1);
+    }
+    g.stroke();
+    g.strokeStyle = ink2;
+    g.globalAlpha = 0.7;
+    g.beginPath();
+    g.moveTo(x0, Math.round(Y(0)) + 0.5);
+    g.lineTo(x1, Math.round(Y(0)) + 0.5);
+    g.stroke();
+    g.globalAlpha = 1;
+    g.strokeStyle = line;
+    g.strokeRect(x0 + 0.5, y0 + 0.5, pw - 1, ph - 1);
+
+    // The Bark bands: 24 ticks along the top; those a point touches light up while it moves.
+    const dr = drag.current;
+    const moving = performance.now() < actUntil.current || (dr && dr.mode !== "marq" && dr.mode !== "probe");
+    const an = moving ? (dr && dr.mode === "move" ? dr.base.map((x) => x.i) : dr && (dr.mode === "pull" || dr.mode === "handle" || dr.mode === "marker") && dr.i !== null ? [dr.i] : selOk) : [];
+    const lit: number[] = [];
+    const n0 = an.length ? bands[an[0]!] : undefined;
+    if (n0) {
+      const lo = n0.freq * 2 ** (-widthOf(n0) / 2);
+      const hi = n0.freq * 2 ** (widthOf(n0) / 2);
+      for (let k = 1; k <= 24; k++) if (BARK[k]! > lo && (BARK[k - 1] || 1) < hi) lit.push(k);
+    }
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0 - 14, pw, ph + 14);
+    g.clip();
+    for (const k of lit) {
+      const a = X(Math.max(BARK[k - 1]!, 5));
+      const z = X(BARK[k]!);
+      g.fillStyle = withAlpha(ink, 0.07);
+      g.fillRect(a, y0, z - a, ph);
+      g.fillStyle = withAlpha(ink, 0.5);
+      g.fillRect(a, y0 - 9, z - a, 4);
+    }
+    g.strokeStyle = withAlpha(ink, 0.35);
+    g.beginPath();
+    for (let k = 1; k <= 24; k++) {
+      const x = Math.round(X(BARK[k]!)) + 0.5;
+      g.moveTo(x, y0 - 9);
+      g.lineTo(x, y0 - 3);
+    }
+    g.stroke();
+    g.restore();
+
+    // The sweep: its band, and the cut it stands for (never part of the EQ).
+    if (sweep) {
+      const xm = X(sweep.freq);
+      const hw = Math.max(X(sweep.freq * 2 ** (sweep.widthOct / 2)) - X(sweep.freq * 2 ** (-sweep.widthOct / 2)), 6);
+      g.save();
+      g.beginPath();
+      g.rect(x0, y0, pw, ph);
+      g.clip();
+      g.fillStyle = withAlpha(focus, 0.14);
+      g.fillRect(xm - hw / 2, y0, hw, ph);
+      g.strokeStyle = focus;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(Math.round(xm) + 0.5, y0);
+      g.lineTo(Math.round(xm) + 0.5, y1);
+      g.stroke();
+      const cut = { kind: "peaking" as const, freq: sweep.freq, q: qOfOctaves(sweep.widthOct), gainDb: -sweep.depthDb };
+      g.beginPath();
+      for (let k = 0; k < cs.n; k++) {
+        const y = clamp(Y(pointDb(cut, cs.fg[k]!, rate)), y0 - 30, y1 + 30);
+        if (k === 0) g.moveTo(x0, y);
+        else g.lineTo(x0 + k * NP, y);
+      }
+      g.lineWidth = 2;
+      g.setLineDash([5, 4]);
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
+
+    // The curves: a point's own shape softly under the selected and hovered ones, each image's
+    // sum filled, then drawn, the first image solid and the second dashed.
+    const grS = regionGradient(g, ax, x0, pw, v);
+    const grF = regionGradient(g, ax, x0, pw, v, 0.16);
+    const shown = new Set(selOk);
+    const hv = hov.current;
+    if (hv && (hv.kind === "node" || hv.kind === "handle" || hv.kind === "marker")) shown.add(hv.i);
+    if (dr && dr.mode === "move") for (const x of dr.base) shown.add(x.i);
+    const fillTo0 = (arr: Float32Array) => {
+      g.beginPath();
+      g.moveTo(x0, Y(0));
+      for (let k = 0; k < cs.n; k++) g.lineTo(x0 + k * NP, clamp(Y(arr[k]!), y0 - 30, y1 + 30));
+      g.lineTo(x0 + (cs.n - 1) * NP, Y(0));
+      g.closePath();
+    };
+    for (const i of shown) {
+      const b = heard[i];
+      if (!b || !b.on) continue;
+      const pr = cs.per.get(i);
+      if (!pr) continue;
+      for (const d of [0, 1] as const) {
+        const arr = pr[d];
+        if (!arr) continue;
+        fillTo0(arr);
+        g.fillStyle = withAlpha(col(b.freq), (selOk.includes(i) ? 0.2 : 0.26) * (d ? 0.55 : 1));
+        g.fill();
+      }
+    }
+    const curve = (arr: Float32Array, lw: number, style: string | CanvasGradient, dash: readonly number[], a: number) => {
+      g.save();
+      g.globalAlpha = a;
+      g.beginPath();
+      for (let k = 0; k < cs.n; k++) {
+        const y = clamp(Y(arr[k]!), y0 - 30, y1 + 30);
+        if (k === 0) g.moveTo(x0, y);
+        else g.lineTo(x0 + k * NP, y);
+      }
+      g.lineWidth = lw;
+      g.strokeStyle = style;
+      g.lineJoin = "round";
+      g.setLineDash(dash as number[]);
+      g.stroke();
+      g.restore();
+    };
+    const fa = plan.length > 2 ? 0.45 : plan.length > 1 ? 0.7 : 1;
+    for (const pl of plan) {
+      g.save();
+      g.globalAlpha = pl.a * fa;
+      fillTo0(cs.img[pl.k]);
+      g.fillStyle = grF;
+      g.fill();
+      g.restore();
+    }
+    for (const pl of plan) curve(cs.img[pl.k], pl.lw, grS, pl.dash, pl.a);
+    if (preview && preview.length) {
+      // A preset under the pointer, dashed: its first images, and its second ones where it has pairs.
+      const pv = new Float32Array(cs.n);
+      const pv2 = new Float32Array(cs.n);
+      let two = false;
+      for (const b of preview) {
+        const im = imagesOf(b);
+        for (let k = 0; k < cs.n; k++) {
+          const f = cs.fg[k]!;
+          if (im) {
+            two = true;
+            pv[k] = pv[k]! + pointDb({ ...b, gainDb: dotGain(b, 0) }, f, rate);
+            pv2[k] = pv2[k]! + pointDb({ ...b, gainDb: dotGain(b, 1) }, f, rate);
+          } else {
+            const db = pointDb(b, f, rate);
+            if (placeOf(b) === "stereo" || placeOf(b) === "mid" || placeOf(b) === "left") pv[k] = pv[k]! + db;
+            if (placeOf(b) === "stereo" || placeOf(b) === "side" || placeOf(b) === "right") {
+              pv2[k] = pv2[k]! + db;
+              if (placeOf(b) !== "stereo") two = true;
+            }
+          }
+        }
+      }
+      curve(pv, 2.2, ink, [5, 4], 0.85);
+      if (two) curve(pv2, 1.6, ink, [2, 4], 0.6);
+    }
+    if (liveImg) for (const pl of plan) {
+      curve(liveImg[pl.k], 1.6, surface, pl.dash, 0.9 * pl.a);
+      curve(liveImg[pl.k], 1.1, grS, pl.dash, pl.a);
+    }
+
+    // Dynamic points: a bar from the resting dot to the end of its range, and a live dot.
+    bands.forEach((b, i) => {
+      if (!b.dynamic || !hasGain(b) || !b.on) return;
+      const isSel = selOk.includes(i);
+      const cl = col(b.freq);
+      const lv = live(b, i);
+      for (let d = 0 as 0 | 1; d < nDots(b); d = (d + 1) as 0 | 1) {
+        const q = dotPos(b, d);
+        if (!q) continue;
+        const my = markerY(b, d);
+        const ly = clamp(Y(dotDb({ ...b, gainDb: lv }, d, rate)), y0 - 12, y1 + 12);
+        const dm = dimOf(b, d);
+        g.save();
+        g.globalAlpha = (isSel ? 1 : 0.6) * (dm ?? 1);
+        g.fillStyle = withAlpha(cl, 0.3);
+        g.fillRect(q.x - 4, Math.min(q.y, my), 8, Math.abs(my - q.y));
+        g.strokeStyle = cl;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(q.x, q.y);
+        g.lineTo(q.x, my);
+        g.stroke();
+        if (isSel && selOk.length === 1 && d === (isPair(b) ? dot : 0)) {
+          const up = my < q.y;
+          g.fillStyle = surface;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(q.x, my + (up ? -6 : 6));
+          g.lineTo(q.x - 6, my + (up ? 5 : -5));
+          g.lineTo(q.x + 6, my + (up ? 5 : -5));
+          g.closePath();
+          g.fill();
+          g.stroke();
+        }
+        g.fillStyle = cl;
+        g.beginPath();
+        g.arc(q.x, ly, 3.4, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = surface;
+        g.lineWidth = 1.2;
+        g.stroke();
+        g.restore();
+      }
+    });
+
+    // The selected bell's handles: its width, an edge each side.
+    if (selOk.length === 1) {
+      const b = bands[selOk[0]!]!;
+      const d = isPair(b) ? dot : 0;
+      const hs = b.kind === "peaking" && b.on ? handlesOf(b, d) : null;
+      const q = hs && dotPos(b, d);
+      if (hs && q) {
+        const cl = col(b.freq);
+        g.save();
+        g.strokeStyle = withAlpha(cl, 0.55);
+        g.lineWidth = 1;
+        g.setLineDash([3, 3]);
+        for (const h of hs) {
+          g.beginPath();
+          g.moveTo(q.x, q.y);
+          g.lineTo(h.x, h.y);
+          g.stroke();
+        }
+        g.setLineDash([]);
+        const hot = (hv && hv.kind === "handle") || (dr && dr.mode === "handle");
+        for (const h of hs) {
+          g.beginPath();
+          g.arc(h.x, h.y, 5.5, 0, Math.PI * 2);
+          g.fillStyle = surface;
+          g.fill();
+          g.lineWidth = 2;
+          g.strokeStyle = cl;
+          g.stroke();
+          if (hot) {
+            g.beginPath();
+            g.arc(h.x, h.y, 8.5, 0, Math.PI * 2);
+            g.strokeStyle = focus;
+            g.lineWidth = 1.5;
+            g.stroke();
+          }
+        }
+        g.restore();
+      }
+    }
+
+    // The sweep's tab along the top.
+    if (sweep) {
+      const x = X(sweep.freq);
+      g.save();
+      g.font = SANS;
+      g.textAlign = "center";
+      const tx = swLabel(sweep.freq);
+      const w = g.measureText(tx).width + 16;
+      const y = y0 + 12;
+      const xx = clamp(x, x0 + w / 2, x1 - w / 2);
+      g.fillStyle = focus;
+      g.beginPath();
+      g.roundRect(xx - w / 2, y - 10, w, 20, 10);
+      g.fill();
+      g.fillStyle = v("--md-bg");
+      g.fillText(tx, xx, y + 0.5);
+      g.strokeStyle = focus;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(xx - 4, y + 13);
+      g.lineTo(xx, y + 17);
+      g.lineTo(xx + 4, y + 13);
+      g.stroke();
+      g.restore();
+    }
+
+    // The points, the selected ones on top; a pair is two dots with a thin line between them.
+    const drawDot = (x: number, y: number, o: { col: string; sel?: boolean; act?: boolean; hot?: boolean; ring?: boolean; diamond?: boolean; badge?: string; mute?: boolean; solo?: boolean; dim?: number | null; ghost?: boolean }) => {
+      const r = o.sel ? 9 : o.hot ? 8.5 : 7.5;
+      g.save();
+      if (o.dim != null) g.globalAlpha = o.dim;
+      const shape = (rr: number) => {
+        g.beginPath();
+        if (o.diamond) {
+          const q = rr * 1.25;
+          g.moveTo(x, y - q);
+          g.lineTo(x + q, y);
+          g.lineTo(x, y + q);
+          g.lineTo(x - q, y);
+          g.closePath();
+        } else g.arc(x, y, rr, 0, Math.PI * 2);
+      };
+      if (o.ring) {
+        g.beginPath();
+        g.arc(x, y, r + 4.5, 0, Math.PI * 2);
+        g.lineWidth = 1.5;
+        g.strokeStyle = o.col;
+        g.stroke();
+      }
+      shape(r);
+      g.fillStyle = o.mute ? s2 : surface;
+      g.fill();
+      g.lineWidth = o.mute ? 2 : 3;
+      g.strokeStyle = o.col;
+      if (o.mute) g.setLineDash([3, 2.5]);
+      g.stroke();
+      g.setLineDash([]);
+      if (o.sel) {
+        shape(r + 4);
+        g.lineWidth = o.act ? 1.8 : 1;
+        g.strokeStyle = focus;
+        g.stroke();
+      }
+      g.font = SANS;
+      g.textAlign = "center";
+      if (o.badge) {
+        const bx = x + r + 4;
+        const by = y - r - 3;
+        g.fillStyle = ink;
+        g.beginPath();
+        g.roundRect(bx - 5.5, by - 6, 11, 12, 3);
+        g.fill();
+        g.fillStyle = surface;
+        g.fillText(o.badge, bx, by + 0.5);
+      }
+      if (o.solo && !o.ghost) {
+        g.fillStyle = warn;
+        g.beginPath();
+        g.arc(x - r - 4, y - r - 3, 6, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = v("--md-bg");
+        g.fillText("S", x - r - 4, y - r - 2.5);
+      }
+      g.restore();
+    };
+    const order = [...bands.keys()].filter((i) => !selOk.includes(i)).concat(selOk);
+    for (const i of order) {
+      const b = bands[i]!;
+      const isSel = selOk.includes(i);
+      const cl = col(b.freq);
+      const k = nDots(b);
+      if (k === 2) {
+        const a = dotPos(b, 0);
+        const z = dotPos(b, 1);
+        if (a && z) {
+          g.save();
+          g.globalAlpha = (isSel ? 0.85 : 0.45) * (b.on ? 1 : 0.5);
+          g.strokeStyle = cl;
+          g.lineWidth = isSel ? 1.8 : 1.3;
+          g.setLineDash([2, 3]);
+          g.beginPath();
+          g.moveTo(a.x, a.y);
+          g.lineTo(z.x, z.y);
+          g.stroke();
+          g.restore();
+        }
+      }
+      for (let d = 0 as 0 | 1; d < k; d = (d + 1) as 0 | 1) {
+        const q = dotPos(b, d);
+        if (!q) continue;
+        const im = dotImage(b, d);
+        drawDot(q.x, q.y, {
+          col: cl, sel: isSel, act: isSel && d === (isPair(b) ? dot : 0), hot: !!hv && hv.kind === "node" && hv.i === i && hv.dot === d,
+          ring: !!b.dynamic && hasGain(b), diamond: d === 1 || (k === 1 && (placeOf(b) === "side" || placeOf(b) === "right")),
+          badge: im ? NAME[im][0]! : "", mute: !b.on, solo: solo.includes(i), dim: dimOf(b, d),
+        });
+      }
+    }
+
+    // Where a double-click would put a point, and the marquee.
+    const gh = ghost.current;
+    if (gh && !dr) {
+      const kind = newBandKind(gh.f);
+      const place = armPlace();
+      const cl = col(gh.f);
+      g.save();
+      g.globalAlpha = 0.55;
+      if (place) {
+        const my = Y(-gh.db);
+        g.save();
+        g.globalAlpha = 0.5;
+        g.strokeStyle = cl;
+        g.setLineDash([2, 3]);
+        g.lineWidth = 1.3;
+        g.beginPath();
+        g.moveTo(gh.x, gh.y);
+        g.lineTo(gh.x, my);
+        g.stroke();
+        g.restore();
+        drawDot(gh.x, my, { col: cl, diamond: view === "mid" || view === "left", badge: NAME[PARTNER[view]][0]!, ghost: true, dim: 0.8 });
+      }
+      drawDot(gh.x, gh.y, { col: cl, diamond: view === "side" || view === "right", badge: place ? NAME[view][0]! : "", ghost: true });
+      g.restore();
+      void kind;
+    }
+    if (dr && dr.mode === "marq" && dr.moved) {
+      g.fillStyle = withAlpha(focus, 0.12);
+      g.strokeStyle = focus;
+      g.lineWidth = 1;
+      g.setLineDash([4, 3]);
+      const x = Math.min(dr.x0, dr.x1);
+      const y = Math.min(dr.y0, dr.y1);
+      g.fillRect(x, y, Math.abs(dr.x1 - dr.x0), Math.abs(dr.y1 - dr.y0));
+      g.strokeRect(x + 0.5, y + 0.5, Math.abs(dr.x1 - dr.x0), Math.abs(dr.y1 - dr.y0));
+      g.setLineDash([]);
+    }
+
+    // The legend: what the solid and the dashed curves are.
+    if (plan.length > 1) {
+      g.font = SANS;
+      g.textAlign = "right";
+      let x = x1 - 8;
+      const yl = y0 + 30;
+      for (let i = plan.length - 1; i >= 0; i--) {
+        const pl = plan[i]!;
+        const nm = NAME[pl.k];
+        const tw = g.measureText(nm).width;
+        g.globalAlpha = pl.a < 1 ? 0.5 : 1;
+        g.fillStyle = ink2;
+        g.fillText(nm, x, yl);
+        x -= tw + 5;
+        g.strokeStyle = ink;
+        g.lineWidth = 2;
+        g.setLineDash(pl.dash.length ? [5, 3] : []);
+        g.beginPath();
+        g.moveTo(x - 20, yl);
+        g.lineTo(x, yl);
+        g.stroke();
+        g.setLineDash([]);
+        x -= 30;
+        g.globalAlpha = 1;
+      }
+    }
+
+    // The axes.
+    g.font = MONO;
+    g.fillStyle = ink2;
+    g.textAlign = "right";
+    for (let d = Math.ceil(-range / dbT) * dbT; d <= range + 1e-9; d += dbT) {
+      const y = Y(d);
+      if (y < y0 + 4 || y > y1 - 4) continue;
+      g.fillText(`${d > 0 ? "+" : d < 0 ? MINUS : ""}${Math.abs(Math.round(d * 10) / 10)}`, x0 - 7, y);
+    }
+    g.textAlign = "center";
+    for (const [f, x] of ft) if (x >= x0 + 8 && x <= x1 - 8) g.fillText(fLabel(f), x, y1 + 11);
+    g.textAlign = "left";
+    g.fillText("dB", 3, y0 - 12);
+  };
+  useEffect(() => paint.current());
+  const raf = useRef(0);
+  const redraw = () => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      paint.current();
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  // ---- the tooltip ----
+  const tipEl = useRef<HTMLDivElement>(null);
+  const showTip = (x: number, y: number, text: string | null) => {
+    const el = tipEl.current;
+    if (!el) return;
+    if (!text) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.textContent = text;
+    const tw = el.offsetWidth;
+    let l = x + 14;
+    if (l + tw > W - 4) l = x - tw - 14;
+    el.style.left = `${Math.max(4, l)}px`;
+    el.style.top = `${clamp(y - 34, 4, H - 30)}px`;
+  };
+  const partnerTxt = (b: EqBand, d: 0 | 1) => {
+    const im = imagesOf(b);
+    return im ? ` · ${NAME[im[1 - d]!]} ${fmtDb(dotDb(b, (1 - d) as 0 | 1, rate))}` : "";
+  };
+
+  // ---- hit testing ----
+  const probeAt = (x: number, y: number) => {
+    if (!sweep) return false;
+    const px = clamp(X(sweep.freq), x0 + 18, x1 - 18);
+    return Math.abs(y - (y0 + 12)) <= 13 && Math.abs(x - px) <= 24;
+  };
+  const hitTest = (x: number, y: number): Hit => {
+    const R0 = 14;
+    if (x < x0 - 2 || x > x1 + 2 || y < y0 - 2 || y > y1 + 2) return { kind: "out" };
+    if (probeAt(x, y)) return { kind: "probe" };
+    if (selOk.length === 1) {
+      const i = selOk[0]!;
+      const b = bands[i]!;
+      const d = isPair(b) ? dot : 0;
+      if (b.on && b.kind === "peaking") for (const h of handlesOf(b, d) ?? []) if (Math.hypot(h.x - x, h.y - y) <= R0 - 3) return { kind: "handle", i, dot: d, side: h.side };
+      if (b.on && b.dynamic && hasGain(b)) {
+        const q = dotPos(b, d);
+        if (q && Math.hypot(q.x - x, markerY(b, d) - y) <= R0 - 3) return { kind: "marker", i, dot: d };
+      }
+    }
+    const order = [...bands.keys()].filter((i) => !selOk.includes(i)).concat(selOk);
+    for (let k = order.length - 1; k >= 0; k--) {
+      const i = order[k]!;
+      const b = bands[i]!;
+      let best: 0 | 1 | null = null;
+      let bd = 1e9;
+      for (let d = 0 as 0 | 1; d < nDots(b); d = (d + 1) as 0 | 1) {
+        const q = dotPos(b, d);
+        if (!q) continue;
+        const dd = Math.hypot(q.x - x, q.y - y);
+        if (dd <= R0 && dd < bd) {
+          bd = dd;
+          best = d;
+        }
+      }
+      if (best !== null) return { kind: "node", i, dot: best };
+    }
+    const f = F(x);
+    const hits: { k: EqPlace; d: number; py: number; a: number }[] = [];
+    for (const pl of plan) {
+      const py = Y(imageDb(heard, pl.k, f, rate));
+      const d = Math.abs(py - y);
+      if (d <= 9) hits.push({ k: pl.k, d, py, a: pl.a });
+    }
+    if (hits.length) {
+      let k: EqPlace;
+      if (view === "stereo") {
+        const ys = hits.map((h) => h.py);
+        // The curves of a pair lie on each other where nothing separates them: that is Stereo.
+        k = hits.length > 1 && Math.max(...ys) - Math.min(...ys) < 4 ? "stereo" : [...hits].sort((a, b) => a.d - b.d)[0]!.k;
+      } else {
+        const pref = hits.filter((h) => h.a >= 1);
+        k = (pref.length ? pref : hits).sort((a, b) => a.d - b.d)[0]!.k;
+      }
+      return { kind: "line", f, k };
+    }
+    return { kind: "empty" };
+  };
+
+  // ---- pointer ----
+  const posOf = (e: { clientX: number; clientY: number }) => {
+    const r = cvs.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const cur = useRef<readonly EqBand[]>(bands);
+  const hover = (x: number, y: number, alt: boolean, meta: boolean) => {
+    const h = hitTest(x, y);
+    let cursor = "default";
+    hov.current = null;
+    ghost.current = null;
+    if (h.kind === "probe") {
+      cursor = "ew-resize";
+      showTip(x, y, `Sweep at ${fmtHz(sweep!.freq)} · drag to move along the frequencies`);
+    } else if (h.kind === "node" || h.kind === "handle" || h.kind === "marker") {
+      hov.current = h;
+      const b = bands[h.i]!;
+      cursor = h.kind === "node" ? "grab" : h.kind === "marker" ? "ns-resize" : "ew-resize";
+      if (h.kind === "node") showTip(x, y, tipText(b.freq, dotDb(b, h.dot, rate), dotImage(b, h.dot), `${b.dynamic && hasGain(b) ? ", dynamic" : ""}${partnerTxt(b, h.dot)}`));
+      else if (h.kind === "handle") showTip(x, y, `Width ${+widthOf(b).toFixed(2)} oct · drag sideways for width`);
+      else showTip(x, y, `Range ${fmtDb(dotRange(b, h.dot))} · drag to set how far it moves`);
+    } else if (h.kind === "line") {
+      cursor = "pointer";
+      showTip(x, y, tipText(h.f, imageDb(heard, h.k, h.f, rate), h.k === "stereo" ? null : h.k, " · drag to pull a point out of the line"));
+    } else if (h.kind === "empty") {
+      cursor = "crosshair";
+      const f = snapFreq(F(x), opts.snapF, meta);
+      const db = snapGain(D(y), opts.snapG, opts.detent, meta);
+      ghost.current = { x, y, f, db };
+      const shelf = newBandKind(f) !== "peaking";
+      showTip(x, y, `${tipText(f, db, view === "stereo" ? null : view)}${shelf ? " · shelf" : ""}${view !== "stereo" ? ` · ${NAME[PARTNER[view]]} gets ${fmtDb(-db)}` : ""}`);
+    } else showTip(0, 0, null);
+    void alt;
+    if (cvs.current) cvs.current.style.cursor = cursor;
+    redraw();
+  };
+  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2) return;
+    setMenu(null);
+    e.currentTarget.focus({ preventScroll: true });
+    const { x, y } = posOf(e);
+    ghost.current = null;
+    hov.current = null;
+    showTip(0, 0, null);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const b = bands[h.i]!;
-    drag.current = { i: h.i, sign: h.sign, fx: lx(b.freq), gy: gy(b.gainDb * h.sign), x0: x, y0: y, moved: false };
+    const h = hitTest(x, y);
+    cur.current = bands;
+    if (h.kind === "out") return;
+    if (h.kind === "probe") {
+      drag.current = { mode: "probe" };
+      return;
+    }
+    if (h.kind === "handle") {
+      setDot(h.dot);
+      const b = bands[h.i]!;
+      drag.current = { mode: "handle", i: h.i, dot: h.dot, side: h.side, x0: x, y0: y, w0: widthOf(b), f0: b.freq, moved: false };
+      return;
+    }
+    if (h.kind === "marker") {
+      drag.current = { mode: "marker", i: h.i, dot: h.dot, x0: x, y0: y, moved: false };
+      return;
+    }
+    if (h.kind === "node") {
+      if (e.altKey) {
+        // ⌥-click deletes, as the artifact's.
+        remove([h.i]);
+        return;
+      }
+      let ids = selOk;
+      if (e.shiftKey) {
+        const s = new Set(selOk);
+        if (s.has(h.i)) s.delete(h.i);
+        else s.add(h.i);
+        ids = [...s];
+        setSel(ids);
+      } else if (!selOk.includes(h.i)) {
+        ids = [h.i];
+        setSel(ids);
+        announce(`Selected ${chipText(bands[h.i]!)}`);
+      }
+      if (!ids.includes(h.i)) return;
+      const b = bands[h.i]!;
+      setDot(isPair(b) ? h.dot : 0);
+      tip(1);
+      drag.current = { mode: "move", x0: x, y0: y, ax: x, ay: y, k: 1, base: ids.map((i) => ({ i, f: bands[i]!.freq, g: g1Of(bands[i]!), u: ax.uOf(bands[i]!.freq) })), prim: h.i, dot: isPair(b) ? h.dot : 0, moved: false, lock: null };
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) {
+      peakCut(x);
+      return;
+    }
+    if (h.kind === "line") {
+      drag.current = { mode: "pull", x0: x, y0: y, moved: false, i: null, k: h.k, dot: h.k === "side" || h.k === "right" ? 1 : 0 };
+      return;
+    }
+    drag.current = { mode: "marq", x0: x, y0: y, x1: x, y1: y, moved: false, add: e.shiftKey };
   };
   const move = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const { x, y } = posOf(e);
     const d = drag.current;
-    if (!d) return;
-    const [x, y] = at(e);
-    const k = e.altKey ? 0.2 : 1;
-    const b = bands[d.i]!;
-    const next = bands.slice();
-    // Either dot of a pair moves both: the partner mirrors the gain.
-    next[d.i] = clampBand({ ...b, freq: Math.round(fx(d.fx + (x - d.x0) * k)), gainDb: yg(d.gy + (y - d.y0) * k) * d.sign });
-    d.moved = true;
-    setDraft(next);
-    const r = setEqBands(p.project, t.id, p.m.id, next);
-    if (r.ok) p.onPreview(r.project);
+    if (!d) return hover(x, y, e.altKey, e.metaKey || e.ctrlKey);
+    if (d.mode !== "probe" && !d.moved && Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
+    // The house's modifiers: ⌥ fine (the artifact's ⇧), ⇧ keeps one axis (the artifact's ⌘), ⌘
+    // lets go of the magnet (the artifact's ⌥).
+    const free = e.metaKey || e.ctrlKey;
+    const base = cur.current;
+    if (d.mode === "probe") {
+      setSweep({ freq: Math.round(clamp(F(clamp(x, x0, x1)), 20, 20_000)) });
+      return;
+    }
+    if (!d.moved) return;
+    actUntil.current = performance.now() + 700;
+    if (d.mode === "marq") {
+      d.x1 = x;
+      d.y1 = y;
+      redraw();
+      return;
+    }
+    if (d.mode === "move") {
+      const k = e.altKey ? 0.2 : 1;
+      if (k !== d.k) {
+        d.k = k;
+        d.ax = x;
+        d.ay = y;
+        const now = cur.current;
+        d.base = d.base.map((q) => ({ i: q.i, f: now[q.i]!.freq, g: g1Of(now[q.i]!), u: ax.uOf(now[q.i]!.freq) }));
+      }
+      let dx = (x - d.ax) * d.k;
+      let dy = (y - d.ay) * d.k;
+      if (e.shiftKey) {
+        if (!d.lock && Math.hypot(x - d.x0, y - d.y0) > 6) d.lock = Math.abs(x - d.x0) >= Math.abs(y - d.y0) ? "x" : "y";
+        if (d.lock === "x") dy = 0;
+        else if (d.lock === "y") dx = 0;
+      } else d.lock = null;
+      const prim = d.base.find((q) => q.i === d.prim);
+      const pn = base[d.prim];
+      if (!prim || !pn) return;
+      const dU = (dx / pw) * (ax.u1 - ax.u0);
+      const dDb = (-dy / ph) * 2 * range;
+      // The second dot of a pair moves the other way: dragging it up lowers the first image.
+      const sg = d.dot === 1 && isPair(pn) ? -1 : 1;
+      let fNew = ax.fOfU(prim.u + dU);
+      let gNew = prim.g + sg * dDb * (isShelf(pn) ? 2 : 1);
+      fNew = snapFreq(fNew, opts.snapF, free);
+      gNew = isCut(pn) ? prim.g : snapGain(gNew * sg, opts.snapG, opts.detent, free) * sg;
+      const ratio = fNew / prim.f;
+      const dg = gNew - prim.g;
+      const next = base.slice();
+      for (const q of d.base) {
+        const b = base[q.i];
+        if (!b) continue;
+        let nb: EqBand = { ...b, freq: q.f * ratio };
+        if (!isCut(b)) nb = withG1(nb, q.g + dg);
+        next[q.i] = fit(nb);
+      }
+      cur.current = next;
+      preview1(next);
+      tip(2);
+      const n = next[d.prim]!;
+      showTip(x, y, tipText(n.freq, dotDb(n, d.dot, rate), dotImage(n, d.dot), ` · ${barkSpan(n.freq, widthOf(n))}${partnerTxt(n, d.dot)}`));
+      return;
+    }
+    if (d.mode === "pull") {
+      let next = base.slice();
+      if (d.i === null) {
+        if (base.length >= EQ_MAX_BANDS) {
+          drag.current = null;
+          refuse("add point", `An EQ holds at most ${EQ_MAX_BANDS} points.`);
+          return;
+        }
+        const f0 = F(d.x0);
+        const kind = newBandKind(f0);
+        const place: EqPlace | undefined = d.k === "stereo" ? undefined : d.k === "mid" || d.k === "side" ? "mid" : "left";
+        next.push(tidy({ kind, freq: rf(f0), q: kind === "peaking" ? qOfWidth(1) : 0.71, gainDb: 0, on: true, ...(place ? { place } : {}) }));
+        d.i = next.length - 1;
+        setSel([d.i]);
+        setDot(d.dot);
+        tip(2);
+      }
+      const n = next[d.i]!;
+      const f = snapFreq(F(clamp(x, x0, x1)), opts.snapF, free);
+      const u = { ms: heard.some((b) => b.on && (placeOf(b) === "mid" || placeOf(b) === "side")), lr: heard.some((b) => b.on && (placeOf(b) === "left" || placeOf(b) === "right")) };
+      const key: EqPlace = d.k === "stereo" ? (u.ms ? "mid" : u.lr ? "left" : "stereo") : d.k;
+      const others = imageDb(next, key, f, rate, d.i);
+      const own = snapGain(D(y) - others, opts.snapG, opts.detent, free) * (d.dot ? -1 : 1);
+      next[d.i] = fit(withG1({ ...n, freq: f }, n.kind === "peaking" ? own : own * 2));
+      cur.current = next;
+      preview1(next);
+      const nn = next[d.i]!;
+      showTip(x, y, tipText(nn.freq, dotDb(nn, d.dot, rate), dotImage(nn, d.dot), ` · ${barkSpan(nn.freq, widthOf(nn))}${partnerTxt(nn, d.dot)}`));
+      return;
+    }
+    if (d.mode === "handle") {
+      const b = base[d.i]!;
+      const f = F(x);
+      let nf = d.f0;
+      let w: number;
+      if (e.altKey) {
+        // One edge only: it follows the pointer, the other stays, the centre moves.
+        const el = d.f0 * 2 ** (-d.w0 / 2);
+        const eh = d.f0 * 2 ** (d.w0 / 2);
+        const ed = d.side < 0 ? clamp(f, el / 8, eh / 1.05) : clamp(f, el * 1.05, eh * 8);
+        const lo = d.side < 0 ? ed : el;
+        const hi = d.side < 0 ? eh : ed;
+        nf = Math.sqrt(lo * hi);
+        w = clamp(Math.log2(hi / lo), 0.05, 6);
+      } else w = clamp(2 * Math.abs(Math.log2(f / d.f0)), 0.05, 6);
+      const next = base.slice();
+      next[d.i] = fit({ ...b, freq: nf, q: qOfWidth(w) });
+      cur.current = next;
+      preview1(next);
+      showTip(x, y, `Width ${+w.toFixed(2)} oct · ${barkSpan(nf, w)}`);
+      return;
+    }
+    if (d.mode === "marker") {
+      const b = base[d.i]!;
+      if (!b.dynamic) return;
+      // How far the end of the range is from the dot, on this image, in the point's own frame.
+      let r = (D(y) - dotDb(b, d.dot, rate)) * (isShelf(b) ? 2 : 1);
+      r = Math.round(r * 2) / 2;
+      if (Math.abs(r) < 0.5) r = r < 0 ? -0.5 : 0.5;
+      const im = imagesOf(b);
+      const own = clamp(r * (im ? (signOn(b, im[d.dot]) ?? 1) : 1), -24, 24);
+      const next = base.slice();
+      next[d.i] = { ...b, dynamic: { ...b.dynamic, rangeDb: own } };
+      cur.current = next;
+      preview1(next);
+      showTip(x, y, `Moves by up to ${fmtDb(dotRange(next[d.i]!, d.dot))}${im ? ` on ${NAME[im[d.dot]]}, the opposite on ${NAME[im[1 - d.dot]!]}` : ""}`);
+    }
   };
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    p.onPreview(null);
-    if (d?.moved && draft) commit(draft, "point");
-    setDraft(null);
+    actUntil.current = performance.now() + 500;
+    if (!d) return redraw();
+    if (d.mode === "marq") {
+      if (d.moved) {
+        const xa = Math.min(d.x0, d.x1);
+        const xb = Math.max(d.x0, d.x1);
+        const ya = Math.min(d.y0, d.y1);
+        const yb = Math.max(d.y0, d.y1);
+        const ids = [...bands.keys()].filter((i) => {
+          const b = bands[i]!;
+          for (let k = 0 as 0 | 1; k < nDots(b); k = (k + 1) as 0 | 1) {
+            const q = dotPos(b, k);
+            if (q && q.x >= xa && q.x <= xb && q.y >= ya && q.y <= yb) return true;
+          }
+          return false;
+        });
+        select(ids, d.add);
+      } else if (!d.add) setSel([]);
+    } else if (d.mode !== "probe" && d.moved) {
+      commit(cur.current, d.mode === "move" ? "point" : d.mode === "pull" ? (d.k === "stereo" ? "add point" : d.k === "mid" || d.k === "side" ? "add Mid / Side pair" : "add Left / Right pair") : d.mode === "handle" ? "width" : "range");
+      showTip(0, 0, null);
+    }
+    redraw();
+  };
+  const leave = () => {
+    if (drag.current) return;
+    hov.current = null;
+    ghost.current = null;
+    showTip(0, 0, null);
+    redraw();
   };
   const dbl = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const [x, y] = at(e);
-    if (hit(x, y)) return;
-    if (bands.length >= EQ_MAX_BANDS) return p.onEdit("EQ add point", () => ({ ok: false, reason: `An EQ holds at most ${EQ_MAX_BANDS} points.` }));
-    // The view decides what a new point becomes (chat p. 109): All a stereo point, Mid, Side,
-    // Left or Right a pair whose dot under the pointer is that image. Below 100 Hz it is a low
-    // shelf, above 5 kHz a high shelf, between them a bell (owner's notes, 2026-12-10).
-    const freq = Math.round(fx(x));
-    const kind = newBandKind(freq);
-    const nb: EqBand = clampBand({ kind, freq, q: newBandQ(kind), gainDb: yg(y), on: true, ...(view === "stereo" ? {} : { place: view }) });
-    commit([...bands, nb], view === "stereo" ? "add point" : `add ${VIEW_NAMES[view]} pair`);
-    setSel(bands.length);
+    const { x, y } = posOf(e);
+    const h = hitTest(x, y);
+    if (h.kind === "probe" || h.kind === "out") return;
+    if (h.kind === "node") {
+      const b = bands[h.i]!;
+      if (!isCut(b)) commit(bands.map((q, i) => (i === h.i ? { ...q, gainDb: 0 } : q)), "gain");
+      return;
+    }
+    if (h.kind === "empty" || h.kind === "line") addAt(x, y);
   };
-  // The width a wheel gesture has reached, unrounded, so a trackpad's small steps add up.
-  const wheelQ = useRef<{ i: number; q: number } | null>(null);
-  const wheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    const [x, y] = at(e);
-    const h = hit(x, y);
-    if (!h) return;
-    const next = bands.slice();
-    const b = next[h.i]!;
-    const from = wheelQ.current?.i === h.i ? wheelQ.current.q : b.q;
-    const q = Math.min(18, Math.max(0.1, from * wheelFactor(e, e.shiftKey)));
-    wheelQ.current = { i: h.i, q };
-    next[h.i] = { ...b, q: Math.round(q * 100) / 100 };
-    setSel(h.i);
-    setDraft(next);
-    const r = setEqBands(p.project, t.id, p.m.id, next);
-    if (r.ok) p.onPreview(r.project);
-    window.clearTimeout(wheelTimer.current);
-    wheelTimer.current = window.setTimeout(() => {
-      wheelQ.current = null;
-      p.onPreview(null);
-      commit(next, "width");
-      setDraft(null);
-    }, 400);
+  // ⌘-click: a narrow cut at the loudest frequency within a third of an octave (the artifact's).
+  const peakCut = (x: number) => {
+    if (!spectrum) return refuse("narrow cut", "⌘-click cuts the loudest frequency nearby: this strip has no audio to measure.");
+    const f = F(x);
+    const [c0, c1] = columnsAt(spectrum, p.playhead, rate);
+    const { pm, ps } = planes(spectrum, c0, c1);
+    const tot = new Float64Array(pm.length);
+    for (let r = 0; r < tot.length; r++) tot[r] = pm[r]! + ps[r]!;
+    const sm = smooth(tot, spectrum, opts.smooth);
+    const a = Math.round(rowOfFreq(spectrum, f / 2 ** (1 / 3)));
+    const z = Math.round(rowOfFreq(spectrum, f * 2 ** (1 / 3)));
+    let best = -1;
+    let bv = -1e9;
+    for (let r = a; r <= z; r++) if (sm[r]! > bv) {
+      bv = sm[r]!;
+      best = r;
+    }
+    if (best < 0) return;
+    const pf = rowFreq(spectrum, best);
+    add({ kind: "peaking", freq: pf, q: qOfWidth(0.12), gainDb: -6 * armSign, on: true, ...(armPlace() ? { place: armPlace()! } : {}) }, "narrow cut", armSign === -1 ? 1 : 0);
+    const px = X(pf);
+    showTip(px, y0 + 20, `Narrow cut at ${fmtHz(pf)}`);
+    window.setTimeout(() => showTip(0, 0, null), 1400);
   };
+  // The wheel over a point changes its width (a cut's slope, a shelf's slope) and nothing else.
+  const wacc = useRef(new Map<number, number>());
+  const wheelLive = useRef<(e: WheelEvent) => boolean>(() => false);
+  wheelLive.current = (e) => {
+    const { x, y } = posOf(e);
+    const h = hitTest(x, y);
+    if (h.kind !== "node") return false;
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    const base = pending.current?.next ?? bands;
+    const targets = selOk.includes(h.i) && selOk.length > 1 ? selOk : [h.i];
+    const next = base.map((b, i) => {
+      if (!targets.includes(i)) return b;
+      if (isCut(b)) {
+        const acc = (wacc.current.get(i) ?? 0) + dy;
+        if (Math.abs(acc) >= 60) {
+          wacc.current.set(i, 0);
+          const s = [12, 24, 48] as const;
+          const k = clamp(s.indexOf((b.slope ?? 24) as 12 | 24 | 48) + (acc < 0 ? -1 : 1), 0, 2);
+          return { ...b, slope: s[k]! };
+        }
+        wacc.current.set(i, acc);
+        return b;
+      }
+      const k = dy * 0.0016 * (e.altKey ? 0.3 : 1);
+      if (b.kind === "peaking") return fit({ ...b, q: qOfWidth(clamp(octavesOfQ(b.q) * Math.exp(k), 0.05, 6)) });
+      return fit({ ...b, q: clamp(b.q * Math.exp(-k), 0.3, 2) });
+    });
+    actUntil.current = performance.now() + 900;
+    tip(3);
+    const n = next[h.i]!;
+    showTip(x, y, n.kind === "peaking" ? `Width ${+octavesOfQ(n.q).toFixed(2)} oct · ${barkSpan(n.freq, octavesOfQ(n.q))}` : isCut(n) ? `${n.slope ?? 24} dB per octave` : `Shelf slope ${+n.q.toFixed(2)}`);
+    if (next.some((b, i) => b !== base[i])) soon(next, isCut(n) ? "slope" : "width");
+    return true;
+  };
+  useEffect(() => {
+    const c = cvs.current;
+    if (!c) return;
+    // React's wheel listener is passive: this one may keep the window from scrolling.
+    const on = (e: WheelEvent) => {
+      if (wheelLive.current(e)) e.preventDefault();
+    };
+    c.addEventListener("wheel", on, { passive: false });
+    return () => c.removeEventListener("wheel", on);
+  }, []);
+
+  // ---- the right-click menu ----
+  const openMenu = (x: number, y: number, h: Hit) => {
+    setPop(null);
+    const items: MenuItem[] = [];
+    if (h.kind === "node" || h.kind === "handle" || h.kind === "marker") {
+      const ids = selOk.includes(h.i) ? selOk : [h.i];
+      if (!selOk.includes(h.i)) setSel([h.i]);
+      const ss = ids.map((i) => bands[i]!);
+      const ty = new Set(ss.map((b) => b.kind));
+      const canD = ss.some(hasGain);
+      const allCut = ss.every(isCut);
+      items.push({ h: "Type" });
+      for (const [k, l] of TYPES) items.push({ l, chk: ty.size === 1 && ty.has(k), f: () => setTypeOf(ids, k) });
+      items.push({ sep: true }, { l: "Dynamic", chk: canD && ss.filter(hasGain).every((b) => !!b.dynamic), dis: !canD, f: () => toggleDynFor(ids) }, { l: "Solo", k: "S", chk: ids.every((i) => solo.includes(i)), f: () => { setSel(ids); setSolo(ids.every((i) => solo.includes(i)) ? [] : ids); } }, { l: "Mute", k: "M", chk: ss.every((b) => !b.on), f: () => { const v = !ss.every((b) => !b.on); commit(bands.map((b, i) => (ids.includes(i) ? { ...b, on: !v } : b)), v ? "mute point" : "unmute point"); } });
+      items.push({ sep: true }, { h: "Placement" });
+      const opts2: readonly (readonly ["stereo" | "ms" | "lr" | EqPlace, string])[] = allCut ? [["stereo", "Stereo"], ["mid", "Mid only"], ["side", "Side only"], ["left", "Left only"], ["right", "Right only"]] : [["stereo", "Stereo (both channels)"], ["ms", "Mid / Side pair"], ["lr", "Left / Right pair"]];
+      for (const [v, l] of opts2) items.push({ l, chk: ss.every((b) => (allCut ? placeOf(b) === v : v === "stereo" ? placeOf(b) === "stereo" : v === "ms" ? placeOf(b) === "mid" || placeOf(b) === "side" : placeOf(b) === "left" || placeOf(b) === "right")), f: () => setPlaceOf(ids, v) });
+      if (ss.some(isPair)) items.push({ l: "Swap the two images", f: () => { setSel(ids); swapImagesOf(ids); } });
+      items.push({ sep: true }, { l: "Copy", k: "⌘C", f: () => { CLIP = ss; announce(ss.length > 1 ? `${ss.length} points copied` : "Point copied"); } }, { l: "Paste", k: "⌘V", dis: !CLIP.length, f: paste }, { l: "Delete", k: "⌫", f: () => remove(ids) });
+    } else {
+      const cx = clamp(x, x0, x1);
+      items.push({ l: `Add point here${view === "stereo" ? "" : ` (${NAME[view]} view)`}`, f: () => addAt(cx, y) });
+      const as = (place: EqPlace | undefined) => {
+        const db = snapGain(D(y), opts.snapG, opts.detent, false) || 3;
+        const f = snapFreq(F(cx), opts.snapF, false);
+        const kind = newBandKind(f);
+        add({ kind, freq: f, q: kind === "peaking" ? qOfWidth(1) : 0.71, gainDb: kind === "peaking" ? db : db * 2, on: true, ...(place ? { place } : {}) }, addWhat(place), 0);
+      };
+      if (view !== "stereo") items.push({ l: "Add as Stereo", f: () => as(undefined) });
+      if (view === "stereo" || view === "left" || view === "right") items.push({ l: "Add as Mid / Side pair", f: () => as("mid") });
+      if (view === "stereo" || view === "mid" || view === "side") items.push({ l: "Add as Left / Right pair", f: () => as("left") });
+      items.push({ sep: true }, { l: "Paste", k: "⌘V", dis: !CLIP.length, f: paste }, { l: "Select all", k: "⌘A", dis: !bands.length, f: () => select([...bands.keys()]) }, { l: "Give every region the same room", dis: lens.sel === null, f: () => lensTo(null) });
+    }
+    setMenu({ x, y, items });
+  };
+  const toggleDynFor = (ids: readonly number[]) => {
+    setSel([...ids]);
+    // The same as the panel's Dynamic, on these points.
+    const on = !ids.filter((i) => hasGain(bands[i]!)).every((i) => !!bands[i]!.dynamic);
+    flush();
+    let waits = false;
+    const next = bands.map((b, i) => {
+      if (!ids.includes(i) || !hasGain(b)) return b;
+      if (!on) {
+        if (b.dynamic) dynMemory.current.set(i, b.dynamic);
+        return tidy({ ...b, dynamic: null });
+      }
+      if (b.dynamic) return b;
+      const d = dynMemory.current.get(i) ?? EQ_DYN_DEFAULT;
+      const thr = autoFor({ ...b, dynamic: d });
+      if (thr === "measuring") waits = true;
+      return tidy({ ...b, dynamic: { ...d, thresholdDb: typeof thr === "number" ? thr : d.thresholdDb } });
+    });
+    if (waits) return refuse("dynamic on", MEASURING);
+    tip(3);
+    commit(next, on ? "dynamic on" : "dynamic off");
+  };
+  const swapImagesOf = (ids: readonly number[]) => {
+    flush();
+    commit(bands.map((b, i) => (ids.includes(i) && isPair(b) ? { ...b, gainDb: -b.gainDb, ...(b.dynamic ? { dynamic: { ...b.dynamic, rangeDb: -b.dynamic.rangeDb } } : {}) } : b)), "swap the two images");
+    announce("The two images swapped");
+  };
+  const menuEl = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const el = menuEl.current;
+    if (el) {
+      // Kept inside the graph.
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      el.style.left = `${clamp(menu.x, 4, Math.max(4, W - w - 4))}px`;
+      el.style.top = `${clamp(menu.y, 4, Math.max(4, H - h - 4))}px`;
+      el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    }
+    const away = (e: PointerEvent) => {
+      if (!menuEl.current?.contains(e.target as Node)) setMenu(null);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- keys on the graph (the artifact's) ----
+  const keys = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    const mod = e.metaKey || e.ctrlKey;
+    // Esc closes a menu first, then the window (the owner's notes); a click on empty space lets go
+    // of the points (the artifact's Esc does that first).
+    if (e.key === "Escape") {
+      if (menu || pop) {
+        e.stopPropagation();
+        setMenu(null);
+        setPop(null);
+      }
+      return;
+    }
+    if (mod) {
+      const k = e.key.toLowerCase();
+      if (k === "c" && selOk.length && !getSelection()?.toString()) {
+        e.preventDefault();
+        e.stopPropagation();
+        copySel();
+      } else if (k === "v" && CLIP.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        paste();
+      } else if (k === "a") {
+        e.preventDefault();
+        e.stopPropagation();
+        select([...bands.keys()]);
+      }
+      return;
+    }
+    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") && !selOk.length) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (e.code === "KeyM" && selOk.length && !e.altKey) {
+      stop();
+      toggleMute();
+      return;
+    }
+    if (e.code === "KeyS" && selOk.length && !e.altKey) {
+      stop();
+      toggleSolo();
+      return;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && selOk.length) {
+      stop();
+      remove(selOk);
+      return;
+    }
+    if (e.key === "Enter") {
+      stop();
+      addCentre();
+      return;
+    }
+    if (e.key.startsWith("Arrow")) {
+      stop();
+      if (!selOk.length) {
+        const ns = [...bands.keys()].sort((a, b) => bands[a]!.freq - bands[b]!.freq);
+        if (ns.length) select([e.key === "ArrowLeft" || e.key === "ArrowDown" ? ns[0]! : ns[ns.length - 1]!]);
+        return;
+      }
+      const dx = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const dy = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+      const fine = e.altKey;
+      const base = pending.current?.next ?? bands;
+      const next = base.map((b, i) => {
+        if (!selOk.includes(i)) return b;
+        let nb = b;
+        if (dx) nb = { ...nb, freq: nb.freq * 2 ** (dx * (fine ? 1 / 48 : 1 / 12)) };
+        if (dy && !isCut(nb)) nb = withG1(nb, g1Of(nb) + dy * (fine ? 0.1 : 0.5) * (isPair(nb) && dot === 1 ? -1 : 1));
+        return fit(nb);
+      });
+      actUntil.current = performance.now() + 700;
+      tip(2);
+      soon(next, "point");
+      return;
+    }
+    if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && selOk.length) {
+      stop();
+      const k = e.key === "+" || e.key === "=" ? -0.12 : 0.12;
+      const base = pending.current?.next ?? bands;
+      soon(base.map((b, i) => {
+        if (!selOk.includes(i)) return b;
+        const kk = k * (e.altKey ? 0.3 : 1);
+        if (b.kind === "peaking") return fit({ ...b, q: qOfWidth(clamp(octavesOfQ(b.q) * Math.exp(kk), 0.05, 6)) });
+        if (isShelf(b)) return fit({ ...b, q: clamp(b.q * Math.exp(-kk), 0.3, 2) });
+        return b;
+      }), "width");
+      return;
+    }
+    if (e.key === "Tab" && bands.length && selOk.length === 1) {
+      const ns = [...bands.keys()].sort((a, b) => bands[a]!.freq - bands[b]!.freq);
+      const j = ns.indexOf(selOk[0]!) + (e.shiftKey ? -1 : 1);
+      if (j >= 0 && j < ns.length) {
+        e.preventDefault();
+        select([ns[j]!]);
+      }
+    }
+  };
+
   // While the EQ is open the number keys pick its points (owner's notes, 2026-12-10): 1 the first,
   // 2 the second, and so on, wherever the focus is, except while typing in a field. Closed, the
   // keys are the Deck's set tiers again.
   const pick = useRef<(n: number) => void>(() => undefined);
   pick.current = (n) => {
     if (n > bands.length) {
-      p.onEdit(`EQ point ${n}`, () => ({ ok: false, reason: bands.length ? `This EQ has ${countText(bands.length, "point", "points")}: there is no point ${n}.` : "This EQ has no points yet: double-click the graph to add one." }));
+      refuse(`point ${n}`, bands.length ? `This EQ has ${countText(bands.length, "point", "points")}: there is no point ${n}.` : "This EQ has no points yet: double-click the graph to add one.");
       return;
     }
-    setSel(n - 1);
-    canvas.current?.focus();
+    setSel([n - 1]);
+    setDot(0);
+    cvs.current?.focus();
   };
   useEffect(() => {
     const on = (e: globalThis.KeyboardEvent) => {
@@ -453,211 +1860,297 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
   }, []);
-  // The wheel over a point changes its width and nothing else: the window never scrolls under it
-  // (owner's notes, 2026-12-10). React's wheel listener is passive, so this one is the browser's own.
-  const overPoint = useRef<(e: WheelEvent) => boolean>(() => false);
-  overPoint.current = (e) => {
-    const [x, y] = at(e);
-    return hit(x, y) !== null;
-  };
+
+  // The selected point's chip is kept in view in the row of chips.
+  const chipsEl = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const on = (e: WheelEvent) => {
-      if (overPoint.current(e)) e.preventDefault();
+    if (selOk.length !== 1) return;
+    chipsEl.current?.querySelector<HTMLElement>(`[data-point="${selOk[0]}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selOk.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- popovers: Presets and Options ----
+  const presetBtn = useRef<HTMLButtonElement>(null);
+  const gearBtn = useRef<HTMLButtonElement>(null);
+  const popEl = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pop) {
+      setPreview(null);
+      return;
+    }
+    popEl.current?.querySelector<HTMLElement>("button, select, input")?.focus();
+    const away = (e: PointerEvent) => {
+      const tg = e.target as Node;
+      if (popEl.current?.contains(tg) || presetBtn.current?.contains(tg) || gearBtn.current?.contains(tg)) return;
+      setPop(null);
     };
-    c.addEventListener("wheel", on, { passive: false });
-    return () => c.removeEventListener("wheel", on);
-  }, []);
-  const keys = (e: KeyboardEvent<HTMLCanvasElement>) => {
-    // From the keyboard alone: Enter adds a point at 1 kHz, 0 dB (as the New points row says);
-    // Page Down and Page Up pick the next and previous point.
-    if (e.key === "Enter") {
-      e.preventDefault();
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [pop]);
+  const closePop = () => {
+    const was = pop;
+    setPop(null);
+    (was === "presets" ? presetBtn : gearBtn).current?.focus();
+  };
+  const popKeys = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
       e.stopPropagation();
-      if (bands.length >= EQ_MAX_BANDS) return p.onEdit("EQ add point", () => ({ ok: false, reason: `An EQ holds at most ${EQ_MAX_BANDS} points.` }));
-      commit([...bands, { kind: "peaking", freq: 1_000, q: 1, gainDb: 0, on: true, ...(view === "stereo" ? {} : { place: view }) }], view === "stereo" ? "add point" : `add ${VIEW_NAMES[view]} pair`);
-      setSel(bands.length);
+      closePop();
       return;
     }
-    if ((e.key === "PageDown" || e.key === "PageUp") && bands.length) {
+    if (pop === "presets" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       e.stopPropagation();
-      const k = sel === null ? (e.key === "PageDown" ? 0 : bands.length - 1) : (sel + (e.key === "PageDown" ? 1 : bands.length - 1)) % bands.length;
-      setSel(k);
-      return;
+      const bs = [...(popEl.current?.querySelectorAll<HTMLButtonElement>("button[role=menuitem]") ?? [])];
+      const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+      bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length]?.focus();
     }
-    if (sel === null || !bands[sel]) return;
-    const b = bands[sel]!;
-    let nb: EqBand | null = null;
-    const fine = e.altKey ? 0.2 : 1;
-    if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      e.stopPropagation();
-      commit(bands.filter((_, k) => k !== sel), "remove point");
-      setSel(null);
-      return;
-    }
-    if (e.key === "ArrowUp") nb = { ...b, gainDb: b.gainDb + 0.5 * fine };
-    if (e.key === "ArrowDown") nb = { ...b, gainDb: b.gainDb - 0.5 * fine };
-    if (e.key === "ArrowRight") nb = { ...b, freq: Math.round(b.freq * 2 ** (fine / 12)) };
-    if (e.key === "ArrowLeft") nb = { ...b, freq: Math.round(b.freq / 2 ** (fine / 12)) };
-    if (!nb) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const next = bands.slice();
-    next[sel] = clampBand(nb);
-    commit(next, "point");
   };
 
-  const b = sel !== null ? bands[sel] : undefined;
-  const set = (patch: Partial<EqBand>, what = "point") => {
-    if (sel === null || !b) return;
-    const next = bands.slice();
-    const nb: EqBand = { ...b, ...patch };
-    // Stereo and static are the absence of a place and of dynamics, so files stay small.
-    const { place, dynamic, ...rest } = nb;
-    next[sel] = { ...rest, ...(place && place !== "stereo" ? { place } : {}), ...(dynamic && hasGain(nb) ? { dynamic } : {}) };
-    commit(next, what);
-  };
-
-  // A dynamic point's live reading ("now −x dB"), read from its chain while the window is open.
-  const [moved, setMoved] = useState(0);
-  useEffect(() => {
-    if (!b?.dynamic || !p.eqMoved || sel === null) return;
-    const i = sel;
-    const id = window.setInterval(() => setMoved(p.eqMoved!(t.id, p.m.id, i)), 100);
-    return () => window.clearInterval(id);
-  }, [b?.dynamic, sel, t.id, p.m.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The sweep ends when its window closes (the latest sweep and handler, read at closing).
-  const latest = useRef({ sweep, end: p.onEqSweep });
-  latest.current = { sweep, end: p.onEqSweep };
-  useEffect(() => () => {
-    if (latest.current.sweep) latest.current.end?.(null);
-  }, []);
-
-  // Settings change a sweep that is on; while it is off they are kept for the next one.
-  const sw: EqSweep = sweep ?? { strip: t.id, module: p.m.id, ...SWEEP_DEFAULT, mode: "difference", ...idle };
-  const setSweep = (patch: Partial<EqSweep>) => (sweep ? p.onEqSweep?.({ ...sw, ...patch }) : setIdle((q) => ({ ...q, ...patch })));
-  const sweepPos = (f: number) => Math.round((1000 * Math.log(f / 20)) / Math.log(1000));
-  const sweepF = (v: number) => Math.round(20 * 1000 ** (v / 1000));
+  // ---- what the window shows ----
+  const dlab = heardMode === "removed" || holding === "KeyD" ? `only what the EQ changes · ${LISTEN_N[listenNow]}` : "";
+  const hearing = holding === "KeyD" ? "removed" : holding === "KeyB" ? "original" : heardMode;
+  const banner = sweep
+    ? `Sweep: ${sweep.mode === "difference" ? `hearing what a cut at ${fmtHz(sweep.freq)} would remove` : `hearing the sound with a cut at ${fmtHz(sweep.freq)}`}${hearing === "original" ? ", from the original" : ""}${listenNow !== "out" ? `, ${LISTEN_N[listenNow]} only` : ""}.`
+    : listenNow !== "out" ? LISTEN_T[listenNow] : "";
+  const tight = ti >= 0 ? bands[ti]! : null;
+  const agOn = p.m.autoGain === true;
+  const agDb = agOn && !host ? (p.autoGainDb?.(t.id, p.index) ?? 0) : null;
+  const sgn = (v: number) => `${v >= 0 ? "+" : MINUS}${Math.abs(v).toFixed(2)}`;
+  const regionLabel = (i: number, wpx: number) => [REGIONS[i]!, RSHORT[i]!, REGIONS[i]!.slice(0, 3)].find((nm) => nm.length * 6.4 < wpx - 6) ?? "";
+  const zinfo = lens.sel !== null ? `${REGIONS[lens.sel]} has more room. Click it again for equal room.` : "Click a band under the graph to give it more room.";
+  const sorted = [...bands.keys()].sort((a, b) => bands[a]!.freq - bands[b]!.freq);
+  const kbd = (s: string): ReactNode => <kbd>{s}</kbd>;
 
   return (
-    <div className="md-eqbody">
-      <div className="md-row" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-        <span className="md-hint">New points</span>
-        <span role="radiogroup" aria-label="What a new point becomes" data-guide="eq-view" style={{ display: "inline-flex", gap: 4 }}>
-          {PLACES.map((v, i, all) => (
-            <button key={v} role="radio" aria-checked={view === v} tabIndex={view === v ? 0 : -1} className="md-wb" data-testid={`eq-view-${v}`}
-              title={v === "stereo" ? "A new point acts on both sides alike" : `A new point is a ${VIEW_NAMES[v]} point with ${VIEW_NAMES[PARTNER[v]]} opposite`}
-              onKeyDown={(e) => rove(e, all, i, setView)} onClick={() => setView(v)}>{VIEW_NAMES[v]}</button>
+    <div ref={root} className="md-geq">
+      <div className="md-geq-bar" role="toolbar" aria-label="EQ">
+        <button ref={presetBtn} type="button" className="md-pp-btn" data-testid="eq-presets" aria-haspopup="menu" aria-expanded={pop === "presets"} data-guide="eq-presets" onClick={() => setPop(pop === "presets" ? null : "presets")}>Presets ▾</button>
+        <div className="md-pp-seg" role="group" aria-label="Setting A or B" data-guide="eq-ab">
+          {(["A", "B"] as const).map((k) => (
+            <button key={k} type="button" data-testid={`eq-ab-${k}`} aria-pressed={(p.m.setting ?? "A") === k} title={`Setting ${k}: two settings to compare; B starts as a copy of A`}
+              onClick={() => {
+                if ((p.m.setting ?? "A") === k) return;
+                flush();
+                setSel([]);
+                if (solo.length) setSolo([]);
+                p.onEdit(`EQ setting ${k} · ${t.name}`, (q) => switchEqSetting(q, t.id, p.m.id));
+                announce(`Setting ${k}`);
+              }}>{k}</button>
           ))}
-        </span>
-        <span role="radiogroup" aria-label="Graph range" data-guide="eq-range" style={{ display: "inline-flex", gap: 2, marginLeft: "auto" }}>
-          {RANGES.map((r, i, all) => (
-            <button key={r} role="radio" aria-checked={range === r} tabIndex={range === r ? 0 : -1} className="md-wb" data-testid={`eq-range-${r}`}
-              onKeyDown={(e) => rove(e, all, i, setRange)} onClick={() => setRange(r)}>±{r}</button>
-          ))}
-        </span>
-        <AutoGainControl {...p} />
-        <label>Room for{" "}
-          <select data-testid="eq-room" data-guide="eq-room" value={room === null ? "" : String(room)} onChange={(e) => setRoom(e.target.value === "" ? null : Number(e.target.value))}>
-            <option value="">Equal for all</option>
-            {REGIONS.map((r, k) => <option key={r} value={k}>{r} · {fmtHz(EDGES[k]!)} to {fmtHz(EDGES[k + 1]!)}</option>)}
-          </select>
-        </label>
-      </div>
-      <div ref={fill} className="md-fill">
-      <canvas
-        ref={canvas}
-        className="md-graph"
-        style={{ width: W, height: H }}
-        tabIndex={0}
-        role="img"
-        data-testid="eq-graph"
-        aria-label={`EQ graph${room === null ? "" : `, ${REGIONS[room]} given more room`}. ${bands.length === 0 ? "No points." : bands.map((x, i) => `Point ${i + 1}: ${label(x)}${x.on ? "" : " (off)"}`).join(". ")}${sweep ? `. Sweep at ${fmtHz(sweep.freq)}.` : ""}`}
-        data-guide="eq-graph"
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onDoubleClick={dbl}
-        onWheel={wheel}
-        onKeyDown={keys}
-      />
-      </div>
-      <div className="md-eq-regions" role="group" aria-label="Room for a region: click one to give it more room" data-guide="eq-room" style={{ width: W }}>
-        {REGIONS.map((r, k) => (
-          <button key={r} className="md-eq-region" data-testid={`eq-region-${k}`} aria-pressed={room === k}
-            title={`${r}, ${fmtHz(EDGES[k]!)} to ${fmtHz(EDGES[k + 1]!)}: ${room === k ? "back to equal room" : "give it more room"}`}
-            style={{ width: widthOf(k) * W, ["--rc" as string]: `var(${REGION_COLOUR[k]})` }}
-            onClick={() => setRoom(room === k ? null : k)}>{widthOf(k) * W > 46 ? r : r.slice(0, 4)}</button>
-        ))}
-      </div>
-      <div className="md-eq-lower">
-      <div className="md-panel">
-        {!b ? (
-          <span className="md-hint" aria-live="polite">{bands.length === 0 ? `Double-click the graph, or press Return on it, to add a point${view === "stereo" ? "" : ` (a ${VIEW_NAMES[view]} pair)`}.` : "Drag a point to move it, scroll over it to change its width. Either dot of a pair moves both."}</span>
-        ) : (
-          <>
-            <label>Shape <select value={b.kind} onChange={(e) => set({ kind: e.target.value as BandKind, ...(hasGain({ kind: e.target.value as BandKind }) ? {} : { dynamic: null }) })}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            <NumberField label="Frequency" unit="Hz" value={b.freq} min={EQ_MIN_HZ} max={EQ_MAX_HZ} onCommit={(v) => set({ freq: Math.round(v) })} />
-            <NumberField label="Gain" unit="dB" value={b.gainDb} min={-EQ_MAX_DB} max={EQ_MAX_DB} onCommit={(v) => set({ gainDb: v })} />
-            <NumberField label="Q" unit="" value={b.q} min={0.1} max={18} onCommit={(v) => set({ q: v })} />
-            <label>Acts on <select data-testid="eq-place" style={{ width: 160 }} value={placeOf(b)} onChange={(e) => set({ place: e.target.value as EqPlace }, "placement")}>{PLACES.map((pl) => <option key={pl} value={pl}>{placeName(b, pl)}</option>)}</select></label>
-            <button className="md-wb" aria-pressed={b.on} onClick={() => set({ on: !b.on })}>{b.on ? "Point on" : "Point off"}</button>
-            {hasGain(b) && (
-              <button className="md-wb" data-testid="eq-dynamic" aria-pressed={!!b.dynamic} title="A dynamic point moves only while its band asks for it"
-                onClick={() => set({ dynamic: b.dynamic ? null : { dir: "louder", thresholdDb: -40, rangeDb: -4 } }, b.dynamic ? "static point" : "dynamic point")}>Dynamic</button>
+        </div>
+        <button type="button" className={`md-pp-btn${hearing === "original" ? " md-pp-bypass" : ""}`} data-testid="eq-bypass" aria-pressed={heardMode === "original"} data-guide="eq-bypass"
+          title="Hear the original. Hold B for the same, for as long as you hold it; X switches." onClick={() => choose(heardMode === "original" ? null : "original")}>Bypass</button>
+        {!host && (
+          <label className="md-geq-chk" data-guide="auto-gain" title="Match level: the output is held as loud as the input, measured over the whole song, so you hear what the EQ does and not only that it got louder.">
+            <input type="checkbox" data-testid="auto-gain" checked={agOn} onChange={(e) => p.onEdit(`Auto-gain ${e.currentTarget.checked ? "on" : "off"} · EQ · ${t.name}`, (q) => setModuleAutoGain(q, t.id, p.m.id, e.currentTarget.checked))} />
+            Match level
+            {agDb !== null && <output data-testid="auto-gain-db" className="md-geq-mono" aria-label={`Match level ${fmtDb(agDb)}`}>{fmtDb(agDb)}</output>}
+          </label>
+        )}
+        <button type="button" className={`md-pp-btn${hearing === "removed" ? " md-pp-bypass" : ""}`} data-testid="eq-delta" aria-pressed={heardMode === "removed"} data-guide="eq-delta"
+          title="Hear only what the EQ adds or removes. Hold D for the same." onClick={() => choose(heardMode === "removed" ? null : "removed")}>Delta</button>
+        <span className="md-geq-dlab" aria-live="polite">{dlab}</span>
+        <span style={{ flex: 1 }} />
+        <div className="md-pp-seg" role="group" aria-label="Graph range" data-guide="eq-range">
+          {RANGES.map((r) => <button key={r} type="button" data-testid={`eq-range-${r}`} aria-pressed={range === r} onClick={() => setRange(r)}>±{r}</button>)}
+        </div>
+        <button ref={gearBtn} type="button" className="md-pp-btn md-geq-gear" data-testid="eq-options" aria-label="Options" aria-haspopup="dialog" aria-expanded={pop === "options"} data-guide="eq-options" title="Options" onClick={() => setPop(pop === "options" ? null : "options")}>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+        </button>
+        {pop === "presets" && (
+          <div ref={popEl} className="md-geq-pop md-glass md-geq-pmenu" role="menu" aria-label="Presets" onKeyDown={popKeys} onPointerLeave={() => setPreview(null)}>
+            <h3>Presets</h3>
+            {EQ_PRESETS.map((pr) => (
+              <button key={pr.id} type="button" role="menuitem" className="md-geq-pitem" data-testid={`eq-preset-${pr.id}`}
+                onPointerEnter={() => setPreview(presetPoints(pr))} onFocus={() => setPreview(presetPoints(pr))}
+                onClick={() => { setPop(null); applyPreset(pr.id); cvs.current?.focus(); }}>
+                <b>{pr.name}</b><span>{pr.tip}</span>
+              </button>
+            ))}
+            <button type="button" role="menuitem" className="md-pp-btn md-pp-sm" data-testid="eq-start-over" onFocus={() => setPreview(null)} onPointerEnter={() => setPreview(null)}
+              onClick={() => { setPop(null); startOver(); cvs.current?.focus(); }}>Start over: remove all points</button>
+            {p.presets && t.id !== "master" && (
+              <div className="md-geq-lib">
+                <h3>Your presets</h3>
+                <PresetRow presets={p.presets} hostId={t.id} moduleId={p.m.id} kind="eq" name="EQ" />
+              </div>
             )}
-            {b.dynamic && (
-              <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }} data-guide="eq-dynamic">
-                <label>Moves while its band is <select data-testid="eq-dyn-dir" style={{ width: 84 }} value={b.dynamic.dir} onChange={(e) => set({ dynamic: { ...b.dynamic!, dir: e.target.value as "louder" | "quieter" } }, "dynamic point")}><option value="louder">louder</option><option value="quieter">quieter</option></select></label>
-                <NumberField label="Threshold" unit="dB" value={b.dynamic.thresholdDb} min={EQ_THRESHOLD[0]} max={EQ_THRESHOLD[1]} onCommit={(v) => set({ dynamic: { ...b.dynamic!, thresholdDb: v } }, "dynamic point")} />
-                <NumberField label="Range" unit="dB" value={b.dynamic.rangeDb} min={-EQ_RANGE_DB} max={EQ_RANGE_DB} onCommit={(v) => set({ dynamic: { ...b.dynamic!, rangeDb: v } }, "dynamic point")} />
-                <output data-testid="eq-dyn-now" aria-live="off">now {fmtDb(moved)} dB</output>
-              </span>
-            )}
-          </>
+          </div>
+        )}
+        {pop === "options" && (
+          <div ref={popEl} className="md-geq-pop md-glass md-geq-gearp" role="dialog" aria-label="Options" onKeyDown={popKeys}>
+            <div className="md-geq-mrow"><h3 style={{ marginRight: "auto" }}>Options</h3><button type="button" className="md-pp-btn md-pp-sm" onClick={closePop}>Close</button></div>
+            <div className="md-geq-g2">
+              <div className="md-geq-g1">
+                <h3>Analyser</h3>
+                <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Analyser">
+                  {([["pre", "Before"], ["post", "After"], ["both", "Both"]] as const).map(([k, l]) => <button key={k} type="button" data-testid={`eq-an-${k}`} aria-pressed={opts.an === k} onClick={() => setOpts({ an: k })}>{l}</button>)}
+                </div>
+                <label className="md-geq-mrow"><span className="md-geq-small">Smoothing</span>
+                  <select value={opts.smooth} onChange={(e) => setOpts({ smooth: e.currentTarget.value as Opts["smooth"] })}>
+                    <option value="3">⅓ octave</option><option value="6">⅙ octave</option><option value="12">1/12 octave</option>
+                  </select>
+                </label>
+              </div>
+              <div className="md-geq-g1">
+                <h3>Snap</h3>
+                <div className="md-geq-mrow"><span className="md-geq-small">Frequency</span>
+                  <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Snap frequency">
+                    {([["off", "Off"], ["notes", "Notes"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={opts.snapF === k} onClick={() => setOpts({ snapF: k })}>{l}</button>)}
+                  </div>
+                </div>
+                <label className="md-geq-mrow"><span className="md-geq-small">Gain steps</span>
+                  <select value={opts.snapG} onChange={(e) => setOpts({ snapG: e.currentTarget.value as SnapG })}>
+                    <option value="off">Off</option><option value="0.5">0.5 dB</option><option value="1">1 dB</option><option value="3">3 dB</option>
+                  </select>
+                </label>
+                <label className="md-geq-chk"><input type="checkbox" checked={opts.detent} onChange={(e) => setOpts({ detent: e.currentTarget.checked })} />A detent at 0 dB</label>
+              </div>
+            </div>
+            <p className="md-geq-small">One phase mode for the whole EQ: zero latency, so Mid and Side always stay aligned. ⌘ while dragging lets go of the snapping.</p>
+          </div>
         )}
       </div>
-      {canSweep && (
-        <section className="md-panel" aria-label="Sweep" data-guide="eq-sweep" style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <b>Sweep</b>
-            <button className="md-wb" data-testid="eq-sweep" aria-pressed={!!sweep} onClick={() => p.onEqSweep!(sweep ? null : sw)}>Listen to the sweep</button>
-            <span role="radiogroup" aria-label="What the sweep plays" style={{ display: "inline-flex", gap: 4 }}>
-              {(["difference", "cut"] as const).map((mode, i, all) => (
-                <button key={mode} role="radio" aria-checked={sw.mode === mode} tabIndex={sw.mode === mode ? 0 : -1} className="md-wb" data-testid={`eq-sweep-${mode}`}
-                  onKeyDown={(e) => rove(e, all, i, (x) => sweep && setSweep({ mode: x }))} onClick={() => sweep && setSweep({ mode })} disabled={!sweep}>{mode === "difference" ? "The difference" : "With the cut"}</button>
-              ))}
-            </span>
-          </div>
-          {spectrum && (
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button className="md-wb" data-testid="eq-peak-prev" disabled={!sweep || !peaks.some((k) => k.freq < sw.freq * 0.995)} title="The nearest resonance below" onClick={() => { const k = [...peaks].reverse().find((x) => x.freq < sw.freq * 0.995); if (k) setSweep({ freq: Math.round(k.freq) }); }}>‹ Peak</button>
-              <button className="md-wb" data-testid="eq-peak-next" disabled={!sweep || !peaks.some((k) => k.freq > sw.freq * 1.005)} title="The nearest resonance above" onClick={() => { const k = peaks.find((x) => x.freq > sw.freq * 1.005); if (k) setSweep({ freq: Math.round(k.freq) }); }}>Peak ›</button>
-              <output data-testid="eq-sweep-reading" aria-live="polite" className="md-hint">{standsOut(spectrum, sw.freq)}</output>
-            </div>
-          )}
-          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ minWidth: 70 }}>{fmtHz(sw.freq)}</span>
-            <input type="range" min={0} max={1000} step={1} value={sweepPos(sw.freq)} data-testid="eq-sweep-freq" style={{ flex: 1 }}
-              aria-label="Sweep frequency" aria-valuetext={fmtHz(sw.freq)} disabled={!sweep}
-              onChange={(e) => setSweep({ freq: sweepF(Number(e.target.value)) })} />
+
+      <div className="md-geq-viewrow">
+        <span className="md-geq-lbl">View</span>
+        <div className="md-pp-seg" role="group" aria-label="View: which image you look at, and what a new point becomes" data-guide="eq-view">
+          {VIEWS.map(([v, l]) => (
+            <button key={v} type="button" data-testid={`eq-view-${v}`} aria-pressed={view === v} onClick={() => { setView(v); announce(`View: ${l}. ${VHINT[v]}`); }}>{l}</button>
+          ))}
+        </div>
+        <span className="md-geq-lbl">Listen</span>
+        <div className="md-pp-seg" role="group" aria-label="Listen: what playback plays" data-guide="eq-listen">
+          {LISTENS.map(([v, l, k]) => (
+            <button key={l} type="button" data-testid={`eq-listen-${v ?? "out"}`} aria-pressed={(listenLatched ?? null) === v} title={k ? `${l} only: hold ${k} to hear it for as long as you hold it` : undefined} onClick={() => pickListen(v)}>
+              {l}{k && <kbd>{k}</kbd>}
+            </button>
+          ))}
+        </div>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="md-pp-btn md-pp-sm" data-testid="eq-tight" aria-pressed={!!tight} data-guide="eq-tight" title="Makes everything below 100 Hz mono, so the bass stays solid in mono: a low cut on the Side" onClick={toggleTight}>Tighten the low end</button>
+        {tight && (
+          <label className="md-geq-tightsl">
+            <span className="md-geq-small">Below</span>
+            <input type="range" min={0} max={1000} step={1} data-testid="eq-tight-freq" aria-label="Tighten below" aria-valuetext={fmtHz(tight.freq)}
+              value={tightPos ?? tightOf(tight.freq)}
+              onFocus={() => setTightPos(tightOf(tight.freq))}
+              onBlur={() => setTightPos(null)}
+              onChange={(e) => {
+                // The slider stays where the hand puts it while it has the keyboard (the artifact's),
+                // though the frequency is a whole hertz.
+                const v = Number(e.currentTarget.value);
+                setTightPos(v);
+                soon(bands.map((b, i) => (i === ti ? { ...b, freq: Math.round(EQ_TIGHT[0] * (EQ_TIGHT[1] / EQ_TIGHT[0]) ** (v / 1000)) } : b)), "tighten below");
+              }} />
+            <output className="md-geq-mono">{fmtHz(tight.freq)}</output>
           </label>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <NumberField label="Width" unit="oct" value={sw.widthOct} min={SWEEP_WIDTH[0]} max={SWEEP_WIDTH[1]} onCommit={(v) => setSweep({ widthOct: v })} />
-            <NumberField label="Depth" unit="dB" value={sw.depthDb} min={SWEEP_DEPTH[0]} max={SWEEP_DEPTH[1]} onCommit={(v) => setSweep({ depthDb: v })} />
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button className="md-wb" data-testid="eq-sweep-static" disabled={!sweep} onClick={() => p.onEqSweepCommit?.("static")}>Make it a static cut</button>
-            <button className="md-wb" data-testid="eq-sweep-dynamic" disabled={!sweep} onClick={() => p.onEqSweepCommit?.("dynamic")}>Make it a dynamic cut</button>
-          </div>
-          <span className="md-hint">Nothing is added to the EQ until you make it a cut; the point gets exactly the width and depth you heard.</span>
-        </section>
-      )}
+        )}
       </div>
+      <p className="md-geq-vhint">{VHINT[view]}{view === "stereo" ? "" : " Cuts may sit on one image only."}</p>
+
+      <div ref={fill} className={`md-fill md-geq-gvw${listenNow !== "out" || sweep ? " md-geq-amber" : ""}`}>
+        <canvas ref={cvs} className="md-graph" style={{ width: W, height: H }} tabIndex={0} role="application" data-testid="eq-graph" data-guide="eq-graph"
+          aria-roledescription="equaliser graph"
+          aria-label={`Equaliser graph with ${countText(bands.length, "point", "points")}. Double-click or press Return to add one; the points are listed below. Arrow keys move the selected point, plus and minus change its width. A Mid/Side or Left/Right point is two linked dots, equal and opposite.${lens.sel !== null ? ` ${REGIONS[lens.sel]} given more room.` : ""}${sweep ? ` Sweep at ${fmtHz(sweep.freq)}.` : ""}`}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={leave} onDoubleClick={dbl}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const { x, y } = posOf(e);
+            openMenu(x, y, hitTest(x, y));
+          }}
+          onKeyDown={keys} />
+        <div ref={tipEl} className="md-geq-tip" role="presentation" hidden />
+        {banner && <div className="md-geq-banner" role="status">{banner}</div>}
+        {(hearing === "original" || hearing === "removed") && <div className="md-geq-hearl" role="status">{hearing === "removed" ? "Delta: what the EQ adds or removes" : "Original: the EQ is off"}</div>}
+        {menu && (
+          <div ref={menuEl} className="md-geq-ctx md-glass" role="menu" aria-label="Point menu"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setMenu(null);
+                cvs.current?.focus();
+              }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                const bs = [...(menuEl.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+                const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+                bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length]?.focus();
+              }
+            }}>
+            {menu.items.map((it, k) =>
+              "sep" in it ? <hr key={k} /> : "h" in it ? <div key={k} className="md-geq-ch">{it.h}</div> : (
+                <button key={k} type="button" role={it.chk === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={it.chk === undefined ? undefined : it.chk} disabled={it.dis}
+                  onClick={() => { setMenu(null); it.f(); cvs.current?.focus(); }}>
+                  <span>{it.l}</span>{it.k && <kbd>{it.k}</kbd>}
+                </button>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+      <div className="md-geq-regions" style={{ marginLeft: x0, width: pw }} role="group" aria-label="Room for a region: click one to give it more room" data-guide="eq-room">
+        {REGIONS.map((r, i) => {
+          const a = X(EDGES[i]!) - x0;
+          const z = X(EDGES[i + 1]!) - x0;
+          const on = lens.sel === i;
+          return (
+            <button key={r} type="button" className="md-geq-region" data-testid={`eq-region-${i}`} aria-pressed={on} aria-label={`${r}, ${fmtHz(EDGES[i]!)} to ${fmtHz(EDGES[i + 1]!)}`}
+              title={`${r}, ${fmtHz(EDGES[i]!)} to ${fmtHz(EDGES[i + 1]!)}: ${REGION_TIPS[i]}. ${on ? "Click to give every band the same room again." : "Click to give this band more room."}`}
+              style={{ left: a, width: Math.max(0, z - a), ["--rc" as string]: `var(${REGION_COLOUR[i]})` }}
+              onClick={() => { lensTo(on ? null : i); announce(on ? "The whole range has equal room again" : `${r} now has more room`); }}>{regionLabel(i, z - a)}</button>
+          );
+        })}
+      </div>
+      <div className="md-geq-roomrow">
+        <label className="md-geq-lbl" htmlFor="md-geq-room">Room for</label>
+        <select id="md-geq-room" data-testid="eq-room" data-guide="eq-room" value={lens.sel === null ? "" : String(lens.sel)} onChange={(e) => lensTo(e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}>
+          <option value="">Equal for all</option>
+          {REGIONS.map((r, i) => <option key={r} value={i}>{r} · {fmtHz(EDGES[i]!)} to {fmtHz(EDGES[i + 1]!)}</option>)}
+        </select>
+        <span className="md-geq-small" title={lens.sel !== null ? `${REGIONS[lens.sel]} has extra room; the rest of the range is squeezed to fit. Click the band again to give every band the same room.` : undefined}>{zinfo}</span>
+        <span style={{ flex: 1 }} />
+        <span className="md-geq-readout" data-testid="eq-readout" data-guide="eq-readouts">
+          {readout ? (
+            <>Correlation <b>{sgn(readout.rho)}</b> <span>(original {sgn(readout.rho0)})</span> · Low end <b>{sgn(readout.low)}</b> · Width <b>{Math.round(readout.side * 100)} %</b> · </>
+          ) : null}
+          Zero latency · 0 ms
+        </span>
+      </div>
+      <div ref={chipsEl} className="md-geq-chips" role="group" aria-label="Points, low to high" data-guide="eq-chips">
+        <button type="button" className="md-pp-btn md-pp-sm" data-testid="eq-add" title="Adds a point at 1 kHz" onClick={addCentre}>+ Add point</button>
+        {sorted.map((i) => {
+          const b = bands[i]!;
+          const badge = layerBadge(b);
+          return (
+            <button key={i} type="button" className={`md-geq-cp${b.on ? "" : " md-geq-mu"}`} data-testid={`eq-chip-${i}`} data-point={i} aria-pressed={selOk.includes(i)}
+              aria-label={`Point ${i + 1}: ${chipText(b)}${b.dynamic && hasGain(b) ? ", dynamic" : ""}${b.on ? "" : ", muted"}${solo.includes(i) ? ", soloed" : ""}`}
+              style={{ ["--cc" as string]: `var(${REGION_COLOUR[regionOf(b.freq)]})` }}
+              onClick={(e) => select([i], e.shiftKey || e.metaKey || e.ctrlKey)}>
+              <span className="md-geq-no" aria-hidden="true" title={`Press ${(i + 1) % 10} to select it`}>{i + 1}</span>
+              <i className={placeOf(b) === "side" || placeOf(b) === "right" ? "md-geq-d" : undefined} />{typeName(b.kind)}{badge && <b>{badge}</b>}
+              <span className="md-geq-m">{fmtHz(b.freq)}{isCut(b) ? "" : ` · ${fmtDb(b.gainDb)}`}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className={`md-geq-lower${canSweep ? "" : " md-geq-one"}`}>
+        <EqPanel bands={bands} sel={selOk} dot={dot} view={view} tips={tips} solo={solo} levels={levels} playhead={p.playhead} playing={p.playing} moved={moved}
+          soon={soon} now={(next, what) => { flush(); commit(next, what); }} onDynamic={toggleDyn} onMute={toggleMute} onSolo={toggleSolo} onDelete={() => remove(selOk)} onAuto={autoThr} />
+        {canSweep && (
+          <EqSweepCard spectrum={spectrum} facts={facts} rate={rate} ax={ax} sw={sw} on={!!sweep} set={setSweep} turn={turnSweep}
+            commit={(kind) => {
+              flush();
+              p.onEqSweepCommit?.(kind, sw);
+              announce(`${kind === "dynamic" ? "Dynamic" : "Static"} cut added at ${fmtHz(sw.freq)}.${sweep ? " The sweep stays on, so you can hear what is left." : ""}`);
+            }} />
+        )}
+      </div>
+      <p className="md-geq-help" title={`Space plays · Double-click to add a point · Drag the line to pull a point out · Mid/Side and Left/Right points move in pairs${canSweep ? " · Sweep: drag along the strip" : ""} · Scroll over a point to change its width · Hold B for the original, D for the difference · Right-click for more`}>
+        Double-click adds · Drag the line to pull a point out · Scroll over a point: width · Hold {kbd("B")}: original, {kbd("D")}: difference · Right-click for more
+      </p>
+      <div className="md-sr" aria-live="polite">{said}</div>
     </div>
   );
 }

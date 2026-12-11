@@ -8,7 +8,7 @@ import type { Engine, LoomEnergy, LoomView } from "@md/engine-wasm";
 
 export type { LoomView } from "@md/engine-wasm";
 import { isRendered, projectStart, resolveTrack, type CompLoomModule, type Module, type Project, type Track } from "@md/project";
-import { LiveChains } from "./chains.ts";
+import { autoGained, LiveChains, type AutoGainValue } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 
@@ -31,14 +31,35 @@ export function compSettingsKey(m: CompLoomModule): string {
 /** What the compressor's input depends on: the channel's pieces and processed clips, Utility and
  *  the live modules before it, and where the song starts. The settings of the compressor itself
  *  are left out: they change the render, not the input. */
-export function compInputKey(p: Project, t: Track, moduleId: string, engineVersion: number): string | null {
+export function compInputKey(p: Project, t: Track, moduleId: string, engineVersion: number, gains: InputGains = []): string | null {
   const s = compSlot(t, moduleId);
-  if (!s) return null;
+  return s ? inputKeyAt(p, t, s.at, engineVersion, gains) : null;
+}
+
+/** The measured auto-gains of the modules before a module, by id: what it hears depends on them. */
+export type InputGains = readonly (readonly [string, AutoGainValue])[];
+
+/** The measured auto-gains (`values`, by module id, as playback uses them) of the live modules
+ *  with auto-gain on before place `at` on a channel. */
+export function gainsBefore(t: Track, at: number, values: ReadonlyMap<string, AutoGainValue>): [string, AutoGainValue][] {
+  const out: [string, AutoGainValue][] = [];
+  for (const m of t.modules.slice(0, at)) {
+    const v = isRendered(m) || !autoGained(m) ? undefined : values.get(m.id);
+    if (v) out.push([m.id, v]);
+  }
+  return out;
+}
+
+/** What the input of the module at place `at` on a channel depends on: the channel's pieces and
+ *  processed clips, Utility and the live modules before it with their measured auto-gains, and
+ *  where the song starts. */
+export function inputKeyAt(p: Project, t: Track, at: number, engineVersion: number, gains: InputGains = []): string {
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
   const pieces = resolveTrack(t, p.rate).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
   const fx = [...t.clips, ...t.takes].map((c) => clipFxKey(p, t, c, engineVersion));
-  const before = t.modules.slice(0, s.at).filter((m) => !isRendered(m)).map(({ id: _id, ...rest }: Module) => rest);
-  return JSON.stringify({ v: engineVersion, rate: p.rate, from: projectStart(p), pieces, fx, utility: t.utility, before });
+  const before = t.modules.slice(0, at).filter((m) => !isRendered(m)).map(({ id: _id, ...rest }: Module) => rest);
+  const ag = gains.map(([id, v]) => [id, v.db, v.sig]);
+  return JSON.stringify({ v: engineVersion, rate: p.rate, from: projectStart(p), pieces, fx, utility: t.utility, before, ag });
 }
 
 /** The compressor's input over the song: from its first clip (`from`, a project sample) to its
@@ -49,15 +70,24 @@ export interface CompInput {
   readonly r: Float32Array<ArrayBuffer> | null;
 }
 
-export function renderCompInput(engine: Engine, p: Project, t: Track, moduleId: string, sources: ReadonlyMap<string, SourceAudio>): CompInput | null {
+export function renderCompInput(engine: Engine, p: Project, t: Track, moduleId: string, sources: ReadonlyMap<string, SourceAudio>, gains: InputGains = []): CompInput | null {
   const s = compSlot(t, moduleId);
-  if (!s) return null;
+  return s ? renderInputAt(engine, p, t, s.at, sources, gains) : null;
+}
+
+/** The input of the module at place `at` on a channel over the song: from its first clip
+ *  (`from`, a project sample) to its end, through Utility and the live modules before it, from
+ *  silence. A module before it with auto-gain on uses its measured gain from `gains`, as playback
+ *  does (without one, it measures as it goes, as playback does then). */
+export function renderInputAt(engine: Engine, p: Project, t: Track, at: number, sources: ReadonlyMap<string, SourceAudio>, gains: InputGains = []): CompInput | null {
   const from = projectStart(p);
   const total = fxEnd(p, sources) - from;
   if (total <= 0) return null;
-  const upTo: Track = { ...t, modules: t.modules.slice(0, s.at) };
+  const upTo: Track = { ...t, modules: t.modules.slice(0, at) };
   const q: Project = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? upTo : x)) };
   const chains = new LiveChains(engine, p.rate);
+  // Only the values given: never whatever the last job left behind.
+  chains.useAutoGains(new Map(gains), q);
   chains.sync(q);
   const tr = renderChannel(engine, q, upTo, sources, chains, from, total);
   try {

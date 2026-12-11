@@ -114,8 +114,9 @@ test("the EQ adds a point on double-click and the Compressor's threshold moves i
     await page.getByRole("menuitem", { name: k }).click();
   }
   await page.getByRole("button", { name: "EQ, Channel 1" }).click();
-  const graph = page.getByRole("img", { name: /^EQ graph/ });
-  await expect(graph).toHaveAttribute("aria-label", "EQ graph. No points.");
+  // The graph is the Graph EQ artifact's: an application the keys and the pointer work in.
+  const graph = page.getByRole("application", { name: /^Equaliser graph/ });
+  await expect(graph).toHaveAttribute("aria-label", /^Equaliser graph with 0 points\./);
   const g = (await graph.boundingBox())!;
   await page.mouse.dblclick(g.x + g.width * 0.6, g.y + g.height * 0.3);
   const bands = (await tracks(page))[0]!.modules[0]!.bands as { freq: number; gainDb: number }[];

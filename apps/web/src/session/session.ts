@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type CompView, type CompAudition } from "@md/ui";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -20,6 +20,7 @@ import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorde
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
+import { listenTo } from "./listen.ts";
 
 /** How many of PAN+'s whole-song measures the page keeps, by project. */
 const FORMATS_KEPT = 8;
@@ -1604,7 +1605,9 @@ export class Session {
     const empty = (message: string): CompView => ({ state: "empty", message, view: null, from: 0, rate });
     if (!t) return empty(stripId === MASTER_ID ? "On the master the lanes are not drawn yet; the transfer curve and every control work." : "On a group bus the lanes are not drawn yet; the transfer curve and every control work.");
     if (t.clips.length === 0 && t.takes.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
-    const inKey = compInputKey(p, t, m.id, this.engine.version);
+    // What it hears depends on the measured auto-gains of the modules before it, as heard.
+    const gains = gainsBefore(t, compSlot(t, m.id)?.at ?? 0, this.#autoGains);
+    const inKey = compInputKey(p, t, m.id, this.engine.version, gains);
     if (inKey === null) return empty("That compressor is no longer on this channel.");
     const key = `${inKey}|${compSettingsKey(m)}`;
     const have = this.#compViews.get(m.id);
@@ -1614,7 +1617,7 @@ export class Session {
       this.#compAsked.set(m.id, key);
       // The worker reads the settings shown, a drag's included.
       const q = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? { ...x, modules: x.modules.map((y) => (y.id === m.id ? m : y)) } : x)) };
-      this.#worker.postMessage({ type: "compview", id: ++this.#job, strip: stripId, module: m.id, key, project: q } satisfies MixRequest);
+      this.#worker.postMessage({ type: "compview", id: ++this.#job, strip: stripId, module: m.id, key, gains, project: q } satisfies MixRequest);
     }
     return { state: have?.key === key ? "ready" : "measuring", message: null, view: have?.view ?? null, from: have?.from ?? 0, rate };
   };
@@ -1641,40 +1644,174 @@ export class Session {
     this.#changed();
   };
 
-  /** A channel's long-term spectrum as its clips play, before its modules: the grey behind the
-   *  EQ's curve (the Graph EQ demo). Display only; kept until the channel's clips change. */
-  #eqSpectra = new Map<string, { key: string; v: EqSpectrum }>();
-  eqSpectrum = (stripId: string): EqSpectrum | null => {
-    const t = this.project.tracks.find((x) => x.id === stripId);
-    if (!t || (t.clips.length === 0 && t.takes.length === 0)) return null;
-    const key = `${this.peaksVersion}|${JSON.stringify([...t.clips, ...t.takes].map((c) => [c.id, c.source, c.start, c.length, c.sourceStart, c.gain]))}`;
-    const had = this.#eqSpectra.get(stripId);
-    if (had?.key === key) return had.v;
-    const from = projectStart(this.project);
-    const n = Math.max(0, projectLength(this.project) - from);
-    if (n < 4096) return null;
-    const r = renderTrack(this.engine, this.project, t, this.audio, from, n);
-    const ROWS = 240;
-    const COLS = 96;
-    let bytes: Uint8Array;
-    try {
-      bytes = this.engine.noiseSpectrogram(r.stereo ? [r.l, r.r] : [r.l], this.project.rate, COLS, ROWS, 20, 20_000);
-    } catch {
-      return null;
-    } finally {
-      freeTrack(this.engine, r);
-    }
-    // Each row's mean power over the song, back in dB (bytes are −120..0 dB as 0..255).
-    const db = new Float32Array(ROWS);
-    for (let row = 0; row < ROWS; row++) {
-      let sum = 0;
-      for (let c = 0; c < COLS; c++) sum += 10 ** (((bytes[row * COLS + c]! / 255) * 120 - 120) / 10);
-      db[row] = 10 * Math.log10(sum / COLS + 1e-12);
-    }
-    const v: EqSpectrum = { fmin: 20, fmax: 20_000, db };
-    this.#eqSpectra.set(stripId, { key, v });
+  /** The EQ window's measures (the Graph EQ artifact's; docs/spec/modules/eq.md), made in the mix
+   *  worker, never here where playback is fed: the analyser over what the EQ hears (the channel's
+   *  clips through Utility and the live modules before it) and its points' level series, by the
+   *  EQ's input key; and the stereo readouts at the playhead. One request per EQ at a time; what
+   *  is asked meanwhile goes with the next. Display only. */
+  #eqViews = new Map<string, { key: string; spectrum: EqSpectrum | null | undefined; levels: Map<string, EqLevels | null>; message: string | null }>();
+  #eqAsked = new Map<string, string>();
+  #eqWant = new Map<string, Map<string, EqBand>>();
+  /** The last analyser each EQ showed: it stays while the next is made. */
+  #eqShown = new Map<string, EqSpectrum | null>();
+
+  /** The channel an EQ is on and the key of what it hears (null when it hears nothing yet), worked
+   *  out once per project: the window asks for every point's level as it draws. */
+  #eqInputMemo = new Map<string, { p: Project; g: ReadonlyMap<string, AutoGainValue>; v: { t: Track; key: string; gains: [string, AutoGainValue][] } | null }>();
+  #eqInputOf(stripId: string, moduleId: string): { t: Track; key: string; gains: [string, AutoGainValue][] } | null {
+    const p = this.project;
+    const g = this.#autoGains;
+    const memo = this.#eqInputMemo.get(`${stripId}|${moduleId}`);
+    if (memo?.p === p && memo.g === g) return memo.v;
+    const t = p.tracks.find((x) => x.id === stripId);
+    // What it hears depends on the measured auto-gains of the modules before it, as heard.
+    const gains = t ? gainsBefore(t, eqSlot(t, moduleId)?.at ?? 0, g) : [];
+    const key = t && (t.clips.length > 0 || t.takes.length > 0) ? eqInputKey(p, t, moduleId, this.engine.version, gains) : null;
+    const v = t && key !== null ? { t, key, gains } : null;
+    if (this.#eqInputMemo.size > 16) this.#eqInputMemo.clear();
+    this.#eqInputMemo.set(`${stripId}|${moduleId}`, { p, g, v });
     return v;
+  }
+
+  /** Ask the worker for what the EQ's window lacks: its analyser and the wanted level series. */
+  #askEqView(t: Track, moduleId: string, key: string, gains: [string, AutoGainValue][]): void {
+    if (this.#eqAsked.has(moduleId)) return;
+    if (![...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) return;
+    const have = this.#eqViews.get(moduleId);
+    const same = have?.key === key;
+    const spectrum = !same || have.spectrum === undefined;
+    const want = this.#eqWant.get(moduleId);
+    const bands = [...(want?.entries() ?? [])].filter(([dk]) => !(same && have.levels.has(dk))).map(([, b]) => b);
+    this.#eqWant.delete(moduleId);
+    if (!spectrum && bands.length === 0) return;
+    this.#eqAsked.set(moduleId, key);
+    this.#worker.postMessage({ type: "eqview", id: ++this.#job, strip: t.id, module: moduleId, key, spectrum, bands, gains, project: this.project } satisfies MixRequest);
+  }
+
+  #onEqView(m: Extract<MixReply, { type: "eqview" }>): void {
+    if (this.#eqAsked.get(m.module) === m.key) this.#eqAsked.delete(m.module);
+    const had = this.#eqViews.get(m.module);
+    const v = had?.key === m.key ? had : { key: m.key, spectrum: undefined, levels: new Map<string, EqLevels | null>(), message: null };
+    if (m.spectrum !== undefined) v.spectrum = m.spectrum;
+    for (const [dk, lv] of m.levels) {
+      v.levels.delete(dk);
+      v.levels.set(dk, lv);
+    }
+    // The last 64 series stay (a drag measures a new one at each stop).
+    while (v.levels.size > 64) v.levels.delete(v.levels.keys().next().value!);
+    v.message = m.message ?? null;
+    this.#eqViews.set(m.module, v);
+    this.#changed();
+  }
+
+  /** The analyser over what an EQ hears: the last one stays while the next is made. */
+  eqSpectrum = (stripId: string, moduleId: string): EqSpectrum | null => {
+    const at = this.#eqInputOf(stripId, moduleId);
+    if (!at) return null;
+    const have = this.#eqViews.get(moduleId);
+    if (have?.key === at.key && have.spectrum !== undefined) {
+      this.#eqShown.set(moduleId, have.spectrum);
+      this.#askEqView(at.t, moduleId, at.key, at.gains);
+      return have.spectrum;
+    }
+    this.#askEqView(at.t, moduleId, at.key, at.gains);
+    return this.#eqShown.get(moduleId) ?? null;
   };
+
+  /** One EQ point's level over the song as its detector reads it, at the EQ's input (the Graph
+   *  EQ artifact's level series): for its threshold meter and the automatic threshold. "measuring"
+   *  while the worker makes it; null when there is nothing to measure. */
+  eqLevels = (stripId: string, moduleId: string, band: EqBand): EqLevels | null | "measuring" => {
+    const at = this.#eqInputOf(stripId, moduleId);
+    if (!at) return null;
+    const dk = eqDetectorKey(band);
+    const have = this.#eqViews.get(moduleId);
+    if (have?.key === at.key && have.levels.has(dk)) return have.levels.get(dk)!;
+    if (have?.key === at.key && have.message !== null && have.spectrum === null) return null;
+    let want = this.#eqWant.get(moduleId);
+    if (!want) this.#eqWant.set(moduleId, (want = new Map()));
+    want.set(dk, band);
+    this.#askEqView(at.t, moduleId, at.key, at.gains);
+    return "measuring";
+  };
+
+  /** The automatic threshold of a point (the artifact's: its level's 75th percentile). */
+  #autoThreshold(stripId: string, moduleId: string, band: EqBand): number | null | "measuring" {
+    const v = this.eqLevels(stripId, moduleId, band);
+    return v === "measuring" ? v : v ? autoThreshold(v.levels) : null;
+  }
+
+  /** The EQ window's stereo readouts at the playhead (the Graph EQ artifact's): over the 500 ms
+   *  around it, after the EQ and with the EQ bypassed, through the channel's live modules up to
+   *  the EQ, the EQ's Solo heard. Made in the worker four times a second at most; the last one
+   *  stays while the next is made. Display only. */
+  #eqReadouts = new Map<string, { key: string; v: EqReadout | null }>();
+  #eqReadoutAsked = new Map<string, string>();
+  eqReadout = (stripId: string, moduleId: string): EqReadout | null => {
+    const p = this.#soloed(this.heard);
+    const t = p.tracks.find((x) => x.id === stripId);
+    if (!t || (t.clips.length === 0 && t.takes.length === 0) || !eqSlot(t, moduleId)) return null;
+    const at = eqReadoutStart(p, this.view.playhead);
+    const upto = t.modules.slice(0, (eqSlot(t, moduleId)?.at ?? 0) + 1);
+    // The measured auto-gains playback uses, the EQ's own included.
+    const gains = gainsBefore(t, upto.length, this.#autoGains);
+    const key = `${at}|${this.#clipsKey(t)}|${JSON.stringify(upto)}|${JSON.stringify(t.utility)}|${JSON.stringify(gains)}|${this.engine.version}`;
+    const had = this.#eqReadouts.get(moduleId);
+    if (had?.key !== key && !this.#eqReadoutAsked.has(moduleId) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+      this.#eqReadoutAsked.set(moduleId, key);
+      this.#worker.postMessage({ type: "eqreadout", id: ++this.#job, strip: stripId, module: moduleId, key, at, gains, project: p } satisfies MixRequest);
+    }
+    return had?.v ?? null;
+  };
+
+  #onEqReadout(m: Extract<MixReply, { type: "eqreadout" }>): void {
+    if (this.#eqReadoutAsked.get(m.module) === m.key) this.#eqReadoutAsked.delete(m.module);
+    this.#eqReadouts.set(m.module, { key: m.key, v: m.readout });
+    // The window reads it at its next quarter second: nothing else waits for it.
+  }
+
+  /** What a channel's clips are, for what is measured from them. */
+  #clipsKey(t: Track): string {
+    return JSON.stringify([...t.clips, ...t.takes].map((c) => [c.id, c.source, c.start, c.length, c.sourceStart, c.gain, c.fadeIn, c.fadeOut, c.effects.length]));
+  }
+
+  /** The EQ window's Listen (the Graph EQ artifact): playback plays the output's Mid, Side, Left
+   *  or Right alone, or a mono sum. View state, never an undo step. */
+  eqListen: EqListen | undefined = undefined;
+  onEqListen = (strip: string, module: string, mode: EqListen["mode"] | null): void => {
+    const next = mode ? { strip, module, mode } : undefined;
+    if (next?.mode === this.eqListen?.mode && next?.strip === this.eqListen?.strip && next?.module === this.eqListen?.module) return;
+    this.eqListen = next;
+    this.#changed();
+  };
+
+  /** The EQ points heard alone (the artifact's Solo): the EQ's other points are off in what
+   *  plays. View state, never an undo step. */
+  eqSolo: EqSolo | undefined = undefined;
+  onEqSolo = (strip: string, module: string, bands: readonly number[]): void => {
+    const next = bands.length ? { strip, module, bands: [...bands].sort((a, b) => a - b) } : undefined;
+    const was = this.eqSolo;
+    if (next?.strip === was?.strip && next?.module === was?.module && next?.bands.join() === was?.bands.join()) return;
+    this.eqSolo = next;
+    this.#changed();
+  };
+  #soloFor: [Project, EqSolo, Project] | null = null;
+  /** The project as heard with the EQ's Solo: one object per project and Solo, so what is cached
+   *  by project stays. */
+  #soloed(p: Project): Project {
+    const s = this.eqSolo;
+    if (!s) return p;
+    if (this.#soloFor && this.#soloFor[0] === p && this.#soloFor[1] === s) return this.#soloFor[2];
+    const m = allStrips(p).find((x) => x.id === s.strip)?.modules.find((x) => x.id === s.module);
+    let q = p;
+    // A Solo naming a point that is gone (deleted, or undone away) is over, as the window shows it.
+    if (m?.kind === "eq" && s.bands.every((i) => i < m.bands.length)) {
+      const r = setEqBands(p, s.strip, s.module, m.bands.map((b, i) => (s.bands.includes(i) ? b : { ...b, on: false })));
+      if (r.ok) q = r.project;
+    }
+    this.#soloFor = [p, s, q];
+    return q;
+  }
 
   /** Move the playhead (the Reading and the events list); playing goes on from there. */
   onSeek = (at: number): void => {
@@ -1705,13 +1842,17 @@ export class Session {
     this.#changed();
   };
 
-  /** Make the swept cut a point on its EQ (one step); the sweep stays on. */
-  commitEqSweep = (kind: "static" | "dynamic"): void => {
-    const s = this.eqSweep;
+  /** Make the swept cut a point on its EQ (one step): the sweep heard, or the settings the
+   *  window holds while it is off (the artifact's buttons work either way). The sweep stays as it
+   *  is. A dynamic cut takes the automatic threshold (the artifact's) when the channel has audio. */
+  commitEqSweep = (kind: "static" | "dynamic", given?: EqSweep): void => {
+    const s = given ?? this.eqSweep;
     if (!s) return;
     const t = allStrips(this.project).find((x) => x.id === s.strip);
     const f = s.freq < 1000 ? `${Math.round(s.freq)} Hz` : `${(s.freq / 1000).toFixed(2)} kHz`;
-    this.edit(`EQ ${kind} cut at ${f} · ${t?.name ?? "strip"}`, (p) => commitSweep(p, s, kind));
+    const thr = kind === "dynamic" ? this.#autoThreshold(s.strip, s.module, sweepPoint(s, "dynamic")) : null;
+    if (thr === "measuring") return this.say(`The level at ${f} is still being measured for the automatic threshold: try again in a moment. Nothing was added.`, true);
+    this.edit(`EQ ${kind} cut at ${f} · ${t?.name ?? "strip"}`, (p) => commitSweep(p, s, kind, thr ?? undefined));
   };
 
   #sweepIn(p: Project): EqSweep | undefined {
@@ -2263,6 +2404,8 @@ export class Session {
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "compview") return this.#onCompView(m);
     if (m.type === "rideview") return this.#onRideView(m);
+    if (m.type === "eqview") return this.#onEqView(m);
+    if (m.type === "eqreadout") return this.#onEqReadout(m);
     if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "sendcomp") return this.#onSendComp(m);
     if (m.type === "autogain") return this.#onAutoGain(m);
@@ -2338,9 +2481,14 @@ export class Session {
       this.noiseAudition = undefined;
       this.#freeResonance();
     }
-    // And closing a Compressor's window its Original.
+    // And closing a Compressor's window (or an EQ's, whose Bypass and Delta are the same) its
+    // Original; closing the EQ's its Listen and its Solo.
     const ca = this.compAudition;
     if (ca && !next.some((w) => w.strip === ca.strip && w.key === ca.module)) this.compAudition = undefined;
+    const el = this.eqListen;
+    if (el && !next.some((w) => w.strip === el.strip && w.key === el.module)) this.eqListen = undefined;
+    const es = this.eqSolo;
+    if (es && !next.some((w) => w.strip === es.strip && w.key === es.module)) this.eqSolo = undefined;
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -3026,7 +3174,7 @@ export class Session {
       const peaks = new Map<string, [number, number]>();
       const ca = mix ? undefined : this.compAudition;
       if (ca?.mode === "removed") {
-        const heard = mix ?? this.heard;
+        const heard = mix ?? this.#soloed(this.heard);
         if (!this.#compChains) {
           // Both sides start from silence at the same sample and use the measured auto-gains as
           // they are, so the difference holds only what the compressor changes.
@@ -3054,7 +3202,7 @@ export class Session {
         this.#compChains.dispose();
         this.#compChains = null;
       }
-      const heard = ca ? original(mix ?? this.heard, ca) : (mix ?? this.heard);
+      const heard = ca ? original(mix ?? this.#soloed(this.heard), ca) : (mix ?? this.#soloed(this.heard));
       const a = mix ? undefined : this.noiseAudition;
       // Smart-rider's rides; hold B in its window to hear the channel without its ride, hold D to
       // hear only what the ride removed (dry minus ridden, p. 69).
@@ -3177,10 +3325,17 @@ export class Session {
     this.#standins.clear();
     this.#standinBlocks = 0;
     this.#standinsSaid = null;
+    // The EQ window's Listen plays the output's Mid, Side, Left, Right or a mono sum on both
+    // speakers (the Graph EQ artifact's); a change crossfades over one block. Playback starts in
+    // the mode set before it, with nothing to fade from.
+    let listened: EqListen["mode"] | "out" = mix ? "out" : (this.eqListen?.mode ?? "out");
     void player.stream((at, n) => {
       const out = block(at, n);
       played.set(formatOf(mix ?? this.heard), playedNow);
       this.#standinBlocks++;
+      const now = mix ? "out" : (this.eqListen?.mode ?? "out");
+      if (now !== "out" || listened !== "out") listenTo(out, n, listened, now);
+      listened = now;
       return out;
     }, end - from);
     const tick = () => {

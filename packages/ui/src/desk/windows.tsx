@@ -183,6 +183,7 @@ export function ModuleWindow(p: WinProps) {
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>{name}</b>
         <span className="md-chip">{p.label} · {t.name}</span>
+        {m?.kind === "eq" && <span className="md-wsub">Add a point, drag it. Everything else appears when a point is selected.</span>}
         <span style={{ flex: 1 }} />
         {m && t.id === "master" && <LinkButton project={p.project} id={m.id} name={name} onEdit={p.onEdit} />}
         {p.win.key !== "pan" && p.win.key !== "send" && (
@@ -225,7 +226,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "tape" && <TapeBody {...p} m={m} />}
         {m?.kind === "dither" && <DitherBody {...p} m={m} />}
         {p.win.key === "send" && <SendBody {...p} />}
-        {m && p.presets && t.id !== MASTER_ID && PRESET_KINDS.includes(m.kind) && <PresetRow presets={p.presets} hostId={t.id} moduleId={m.id} kind={m.kind} name={name} />}
+        {m && p.presets && t.id !== MASTER_ID && PRESET_KINDS.includes(m.kind) && m.kind !== "eq" && <PresetRow presets={p.presets} hostId={t.id} moduleId={m.id} kind={m.kind} name={name} />}
       </div>
     </div>
   );
@@ -233,7 +234,7 @@ export function ModuleWindow(p: WinProps) {
 
 /** Presets from the Library's Presets/<Module> folder: pick one and Load (one step), or save
  *  the settings as a new one under a name. */
-function PresetRow(p: { presets: NonNullable<WinProps["presets"]>; hostId: string; moduleId: string; kind: Module["kind"]; name: string }) {
+export function PresetRow(p: { presets: NonNullable<WinProps["presets"]>; hostId: string; moduleId: string; kind: Module["kind"]; name: string }) {
   const names = p.presets.names(p.kind);
   const [pick, setPick] = useState("");
   const [naming, setNaming] = useState<string | null>(null);

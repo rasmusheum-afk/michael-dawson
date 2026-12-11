@@ -649,6 +649,99 @@ pub fn render(l: &[f32], r: Option<&[f32]>, rate: f64, areas: &[Area], p: &Param
     }
 }
 
+/// The Graph EQ artifact's analyser window: its 16384 samples at 48 kHz, rescaled to the nearest
+/// power of two at `rate` (engine rule: windows are rescaled in milliseconds).
+pub fn eq_window(rate: f64) -> usize {
+    let target = 16_384.0 * rate / 48_000.0;
+    let mut n = 256usize;
+    while (n as f64) * libm::sqrt(2.0) < target && n < 1 << 17 {
+        n <<= 1;
+    }
+    n
+}
+
+/// The Graph EQ artifact's analyser (its `specPlanes`), for the EQ's window: `cols` frames of
+/// `eq_window(rate)` samples, Hann windowed, each centred on `(c + 0.5) × n / cols` and read round
+/// the end as a loop (the artifact plays its signal as one); the Mid (L + R) / 2 and the Side
+/// (L − R) / 2 from one complex FFT; `rows` rows on a log axis from `fmin` to `fmax`, a band average
+/// where a row spans a bin or more, else the two nearest bins' powers interpolated; each byte
+/// −120..0 dB re a full-scale sine as 0..255, row by row (`[row × cols + col]`). Display only,
+/// never the render path. False, writing nothing, when there is nothing to read.
+#[allow(clippy::too_many_arguments)]
+pub fn eq_planes(l: &[f32], r: &[f32], rate: f64, cols: usize, rows: usize, fmin: f64, fmax: f64, pm: &mut [u8], ps: &mut [u8]) -> bool {
+    let n = l.len().min(r.len());
+    let len = cols.saturating_mul(rows);
+    if n < 2 || cols == 0 || rows == 0 || pm.len() < len || ps.len() < len || !(rate > 0.0) || !(fmin > 0.0) || !(fmax > fmin) {
+        return false;
+    }
+    let nd = eq_window(rate);
+    let nb = nd / 2 + 1;
+    let df = rate / nd as f64;
+    let fft = Fft::new(nd);
+    let w = hann(nd);
+    let reference = (nd as f64 / 4.0) * (nd as f64 / 4.0);
+    let mut k0 = vec![0usize; rows];
+    let mut k1 = vec![0usize; rows];
+    let mut fr = vec![-1.0; rows];
+    for row in 0..rows {
+        let lo = fmin * libm::pow(fmax / fmin, row as f64 / rows as f64) / df;
+        let hi = fmin * libm::pow(fmax / fmin, (row + 1) as f64 / rows as f64) / df;
+        let a = { let c = libm::ceil(lo) as usize; if c < 1 { 1 } else { c } };
+        let b = { let c = libm::ceil(hi) as i64 - 1; if c > nb as i64 - 1 { nb - 1 } else if c < 0 { 0 } else { c as usize } };
+        if b >= a && hi - lo >= 1.0 {
+            k0[row] = a;
+            k1[row] = b;
+        } else {
+            let kc = clamp((lo + hi) / 2.0, 1.0, nb as f64 - 2.0);
+            let i = libm::floor(kc) as usize;
+            k0[row] = i;
+            k1[row] = i + 1;
+            fr[row] = kc - i as f64;
+        }
+    }
+    let byte = |db: f64| clamp(libm::round((db + 120.0) / 120.0 * 255.0), 0.0, 255.0) as u8;
+    let mut re = vec![0.0; nd];
+    let mut im = vec![0.0; nd];
+    let mut pk = vec![0.0; nb];
+    let mut sk = vec![0.0; nb];
+    for c in 0..cols {
+        // Rounded as the artifact's Math.round rounds (a half up, also below zero).
+        let s0 = libm::floor((c as f64 + 0.5) * n as f64 / cols as f64 - nd as f64 / 2.0 + 0.5) as i64;
+        for i in 0..nd {
+            let j = (s0 + i as i64).rem_euclid(n as i64) as usize;
+            let (a, b) = (l[j] as f64, r[j] as f64);
+            re[i] = (a + b) * 0.5 * w[i];
+            im[i] = (a - b) * 0.5 * w[i];
+        }
+        fft.run(&mut re, &mut im, false);
+        for k in 0..nb {
+            let k2 = (nd - k) & (nd - 1);
+            let (a, b) = ((re[k] + re[k2]) * 0.5, (im[k] - im[k2]) * 0.5);
+            let (cc, d) = ((im[k] + im[k2]) * 0.5, (re[k] - re[k2]) * 0.5);
+            pk[k] = (a * a + b * b) / reference;
+            sk[k] = (cc * cc + d * d) / reference;
+        }
+        for row in 0..rows {
+            let (a, b) = (k0[row], k1[row]);
+            let (dm, ds) = if fr[row] < 0.0 {
+                let (mut s, mut t) = (0.0, 0.0);
+                for k in a..=b {
+                    s += pk[k];
+                    t += sk[k];
+                }
+                let m = (b - a + 1) as f64;
+                (10.0 * libm::log10(s / m + 1e-13), 10.0 * libm::log10(t / m + 1e-13))
+            } else {
+                let f = fr[row];
+                (10.0 * libm::log10(pk[a] * (1.0 - f) + pk[b] * f + 1e-13), 10.0 * libm::log10(sk[a] * (1.0 - f) + sk[b] * f + 1e-13))
+            };
+            pm[row * cols + c] = byte(dm);
+            ps[row * cols + c] = byte(ds);
+        }
+    }
+    true
+}
+
 /// The display spectrogram (p. 40): `cols` × `rows` bytes, rows on a log axis from `fmin` to
 /// `fmax` (row 0 lowest), each byte −120..0 dB re a full-scale sine as 0..255. Mono sum of both
 /// channels' powers.
@@ -834,5 +927,42 @@ mod tests {
         let row = (libm::log(1000.0 / 20.0) / libm::log(22_000.0 / 20.0) * rows as f64) as usize;
         let at = |r: usize| out[r * cols + 10];
         assert!(at(row) > at(row + 20) + 40, "hum row {} vs {}", at(row), at(row + 20));
+    }
+
+    /// The Graph EQ artifact's analyser: its 16384-sample window at 44.1 and 48 kHz, rescaled.
+    #[test]
+    fn the_eq_analyser_window_is_the_artifacts() {
+        assert_eq!(eq_window(48_000.0), 16_384);
+        assert_eq!(eq_window(44_100.0), 16_384);
+        assert_eq!(eq_window(96_000.0), 32_768);
+    }
+
+    /// A tone in the Mid reads on its row and nowhere an octave away; the same tone in the Side
+    /// reads there instead. A tone of a whole number of periods reads the same at the ends as in
+    /// the middle, because the artifact reads its signal as a loop.
+    #[test]
+    fn the_eq_analyser_shows_mid_and_side_as_the_artifact_does() {
+        for rate in [44_100.0, 48_000.0] {
+            let n = (3.0 * rate) as usize;
+            let tone: Vec<f32> = (0..n).map(|i| (0.5 * libm::sin(2.0 * PI * 1000.0 * i as f64 / rate)) as f32).collect();
+            let minus: Vec<f32> = tone.iter().map(|v| -v).collect();
+            let (cols, rows) = (24, 360);
+            let row = (libm::log(1000.0 / 10.0) / libm::log(24_000.0 / 10.0) * rows as f64) as usize;
+            let far = row - 32; // an octave below
+            let (mut pm, mut ps) = (vec![0u8; cols * rows], vec![0u8; cols * rows]);
+            assert!(eq_planes(&tone, &tone, rate, cols, rows, 10.0, 24_000.0, &mut pm, &mut ps));
+            let db = |b: u8| b as f64 / 255.0 * 120.0 - 120.0;
+            for c in 0..cols {
+                assert!(db(pm[row * cols + c]) > -20.0, "Mid at 1 kHz, column {c}: {}", db(pm[row * cols + c]));
+                assert!(db(pm[far * cols + c]) < -100.0, "Mid an octave below, column {c}: {}", db(pm[far * cols + c]));
+                assert_eq!(ps[row * cols + c], 0, "Side of a mono tone");
+            }
+            // The ends read as the middle.
+            assert_eq!(pm[row * cols], pm[row * cols + cols / 2]);
+            assert!(eq_planes(&tone, &minus, rate, cols, rows, 10.0, 24_000.0, &mut pm, &mut ps));
+            assert!(db(ps[row * cols + 3]) > -20.0 && pm[row * cols + 3] == 0, "a tone in the Side");
+        }
+        let mut none = [0u8; 4];
+        assert!(!eq_planes(&[0.0], &[0.0], 48_000.0, 2, 2, 10.0, 24_000.0, &mut none.clone(), &mut none));
     }
 }
