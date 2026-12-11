@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 35;
+export const PROJECT_FORMAT = 36;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -1001,6 +1001,25 @@ export interface MaximizerModule {
   readonly softness: number;
   readonly lookaheadMs: number;
   readonly timing: MaxTiming;
+  /** The Maximizer after the owner's Maximizer artifact (owner's notes, 2026-12-10; format 36):
+   *  when set, it is the artifact's Feel, Lift, Squeeze and limiter, read from the whole song's
+   *  loudness, and the fields above are kept but not read. Absent (a project from before):
+   *  version one, as it sounded. */
+  readonly loudness?: MaxLoudness;
+}
+
+/** The Maximizer artifact's settings (its `newSet`): Feel, then Lift raises what sits under its
+ *  threshold (down to the floor) and Squeeze lowers what sits over its own, each by its amount,
+ *  then the limiter either pushes the mix into itself by a gain or finds the gain that reaches a
+ *  target loudness, under a true-peak ceiling with a softness. */
+export interface MaxLoudness {
+  readonly feel: MaxTiming;
+  /** Amount 0 to 1; threshold and floor in LUFS, whole numbers. */
+  readonly lift: { readonly on: boolean; readonly amt: number; readonly thr: number; readonly floor: number };
+  /** Amount 0 to 1; threshold in LUFS, a whole number. */
+  readonly squeeze: { readonly on: boolean; readonly amt: number; readonly thr: number };
+  /** Push in dB, target in LUFS, ceiling in dBTP (tenths), softness 0 to 1. */
+  readonly limit: { readonly on: boolean; readonly mode: "push" | "target"; readonly push: number; readonly target: number; readonly ceil: number; readonly soft: number };
 }
 
 /** Which part of the stereo mix a Master EQ band acts on (p. 75): both sides, the Mid or the Side. */

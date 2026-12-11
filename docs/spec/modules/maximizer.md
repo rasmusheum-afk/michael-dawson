@@ -1,6 +1,6 @@
 # Maximizer (MAX)
 
-**Status:** Phase 7, first part built: Lift, Squeeze and the true-peak limiter on the master, rendered over the whole song (cargo `maximizer`: true peak ≤ ceiling at 44.1 and 48 kHz for four settings, linked sides, same bits twice; vitest `packages/graph/src/master.test.ts`, stereo and mono; Playwright `master.spec.ts`). Open parts in `../gaps.md`.
+**Status:** Being rebuilt after the owner's Maximizer artifact (owner's notes, 2026-12-10). Step one, the sound, is built: the artifact's Feel, Lift, Squeeze and Push or Target limiter, bit for bit with the artifact at 48 kHz (`apps/web/src/session/max-parity.test.ts`; cargo `maximizer_lufs` and `jsmath`; vitest `packages/graph/src/master.test.ts` and `packages/project/src/file.test.ts`, format 36). Step two, the window after the artifact, is next; until then a new Maximizer is version one. Version one (Phase 7: Lift, Squeeze and the true-peak limiter; cargo `maximizer`; Playwright `master.spec.ts`) stays for projects from before. Open parts in `../gaps.md` ("The Maximizer after the Maximizer artifact, the sound").
 **Sources:** draft pp. 75–76; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/maximizer.html`.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

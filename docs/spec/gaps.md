@@ -1009,3 +1009,46 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - A binaural reference shorter than about 0.5 s: the artifact's circular room tail folds once more over its last base-delay samples (about −79 dB); the app renders one fold.
   - A dynamic band's threshold outside the level span shown puts its tick and handle off the graph, as in the artifact; the Threshold dial still sets it. Below about 440 px the 100 and 200 Hz labels touch, and the threshold label shortens to its level and share.
   - Found in passing, app-wide: on a small screen the Guide bar covers the header buttons of a window at the top; the big windows cover the top bar at 800 and 560 px. The Maximizer's and Metrics' header buttons keep their names until they are rebuilt after their artifacts.
+
+### The Maximizer after the Maximizer artifact, the sound (owner's notes, 2026-12-10)
+- **What the owner asked.** "All FX should closely match their corresponding artifacts both in processing and interface". The Maximizer's artifact is `reference/demos/maximizer.html` (SHA-256 f47d627a…6fbc). This is step one of two: the sound and what the project stores. The window comes next.
+- **Built: the sound.** The artifact's `MAXDSP`, in `crates/modules/src/maximizer_lufs.rs`, over the whole song on the master:
+  - **Measures.** K-weighted power per sample (the two sides' powers summed; the Mono bounce is one signal), in 20 ms frames and 100 ms segments, with the artifact's gated loudness and loudness range.
+  - **Feel.** Tight, Natural or Slow sets the level window (200 ms, 400 ms or 1 s, read a quarter of it ahead) and the limiter's release (40, 100 or 250 ms).
+  - **Lift and Squeeze.** Lift raises what sits under its threshold by its amount, through a 6 dB knee, capped softly at 12 dB and faded out below its floor. Squeeze lowers what sits over its own threshold. The gain glides in dB between frames.
+  - **The limiter.** A gain goes in front: Push, or in Target the gain that reaches the target loudness (a secant search, checked once on the real output; "reached" within 0.15 LU). Then comes the look-ahead limiter on true peaks (the artifact's 48-tap, 8× table) under the ceiling, through a knee set by Softness.
+  - **The report.** It holds what the window will draw: the input's level per frame at every Feel, the output's level, the limiter's reduction, and the peaks and powers per segment.
+  - **The browser's maths.** `Math.pow`, `log`, `log10` and `tanh` are V8's own, ported in `crates/modules/src/jsmath.rs` and checked against Node on 1.4 million inputs. The true-peak table is the artifact's numbers, by their bits. So a loop at 48 kHz renders the artifact's samples bit for bit.
+- **What the project stores.** Format 36 adds an optional `loudness` to the Maximizer:
+  - The settings are Feel, Lift (on, amount, threshold, floor), Squeeze (on, amount, threshold) and the limiter (on, Push or Target, push, target, ceiling, softness).
+  - The ranges are the artifact's (its LIMITS): Lift's threshold −60 to −14 LUFS, the floor −72 to −26, Squeeze's threshold −40 to −4, Push −12 to +24 dB, the target −30 to −4 LUFS, the ceiling −6 to −0.1 dBTP.
+  - Its fixSet keeps the order: thresholds and the floor in whole LUFS, Squeeze at least 6 dB over Lift, the floor at least 12 dB under Lift, the ceiling in tenths. The stage that moves stops; a Lift threshold that moves down takes the floor with it.
+  - A number outside its range is refused in words. A change that fixSet takes back entirely is refused with the reason ("Squeeze's threshold stays at least 6 dB over Lift's.").
+  - A Maximizer already in a project keeps version one and sounds as it did, so ENGINE_VERSION stays 1. `useLoudnessMaximizer` brings one over in one step, with the artifact's starting settings (its `newSet`). Version one's settings stay in the file but are not read.
+  - A new Maximizer stays version one until the window is rebuilt, because the current window drives version one's settings. The window step makes the artifact's the default.
+- **Departures.**
+  - **A song is not a loop.** The artifact renders its demo loop, which wraps round. A song is rendered as that loop with 5 s of silence before it and at least 5 s after it, to a whole segment. Its look-ahead and release have room, and nothing wraps from its end into its start. The song's samples are exactly what the artifact makes of that padded loop (tested). The report covers the song: its loudness range is read over the windows inside it, and the limiter's largest and average reduction over its own frames and samples, not the release running on into the silence.
+  - **Rates.** Frames, segments, windows, the warm-up and the release are seconds × rate in whole samples. The K-weighting uses the artifact's coefficients at exactly 48 kHz and the BS.1770 filters designed for the rate elsewhere. The true-peak table works in fractions of a sample, so it is the same at every rate.
+  - **Final quality only.** The artifact previews a draft while it renders; here there is one exact render, in the background like the master's other modules.
+  - **The starting settings.** The artifact opens on its Glue preset, with thresholds from the mix. A Maximizer switched over here starts from `newSet`: Natural, Lift by half under −26 LUFS over a −42 floor, Squeeze by half over −20, Target −14 LUFS under −1 dBTP, 40 % soft. The presets come with the window.
+  - **Limits.** Songs up to 30 minutes, as the master's other modules take; longer is refused in words and the master plays without it. A mix holding a sample that is not a number is refused in words; the artifact would carry it through.
+- **Choices where the sources are silent.**
+  - Loudness sums the K-weighted powers of the two sides (rule 7's loudness case). The true peak is the larger of the two sides', as the artifact's is.
+  - The ceiling is held by the artifact's own true-peak measure. The engine's older meter, which Export and Master Metrics still use, reads within 0.05 dB of it (0.011 dB higher on one chain test). Metrics after its artifact comes next.
+  - Found in passing: the Master EQ's own `js_log10` (`master_eq_linear.rs`) calls Rust's `log` for its mantissa where V8 uses fdlibm's. It differs from V8 by at most 2 units in the last place, in about 0.1 to 2 % of inputs depending on their range. Its 32-bit stores hide it, and the Master EQ's parity cases are bit for bit. It is left as it is, because changing it could change a render; it waits for ENGINE_VERSION 2.
+- **Render time.** About 6 s for a three-minute stereo song at 48 kHz in Target and 4 s in Push (wasm in Node on this machine), down from 9 s. Exact true peaks are worked out only where a proven bound says they could matter; the parity test shows the samples did not move.
+- **Proof.**
+  - `apps/web/src/session/max-parity.test.ts`: the artifact's `MAXDSP`, copied unchanged into `max-artifact.mjs`, runs beside the engine at 48 kHz on 8 cases. They are Natural Target −14; Tight Push +9 with a firm knee and a −0.3 ceiling; Slow with the limiter off and Lift at full; an unreachable target; every stage off; the Mono bounce with Squeeze only; a loop of an odd length; and the artifact's own 19.2 s loop. Every sample and every reading is identical, bit for bit. A song is also identical to the artifact on its padded loop. A last test checks that each case does what it is about.
+  - `crates/modules/src/jsmath.rs`, 3 tests: V8's `pow`, `log10`, `tanh`, `exp` and `round` against bits recorded from Node.
+  - `crates/modules/src/maximizer_lufs.rs`, 8 tests:
+    - the true-peak table is the artifact's expression;
+    - a song is the loop with silence around it (48 kHz Target, 44.1 kHz Push);
+    - the limiter's readouts are the song's own;
+    - the Mono bounce is dual mono;
+    - every stage off passes the song unchanged;
+    - the same bits twice;
+    - the target is reached under the ceiling at 44.1 and 48 kHz;
+    - Lift raises the quiet bar and Squeeze lowers the loud ones.
+  - `packages/graph/src/master.test.ts`, 5 tests: the chain at 44.1 and 48 kHz (the target reached under the ceiling in stereo and mono, the Mono bounce one signal, the same hash twice); Push; every stage off passing unchanged; version one kept until switched; the not-a-number refusal; Link off.
+  - `packages/project/src/file.test.ts` ("format 36…"): the switch, fixSet's order, refusals in words, save and open, bad files refused, and a format-35 Maximizer opening as it was.
+- **Still open.** No golden hash pins the new Maximizer yet. At 44.1 kHz only its own tests hold it (the same bits twice, the song against its padded loop); at 48 kHz the parity test holds it. A stereo song at both rates joins the approvals for ENGINE_VERSION 2. The window, its presets, Link and the mode switch's carry-over come in step two.

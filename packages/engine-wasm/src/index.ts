@@ -87,6 +87,8 @@ interface Exports {
   md_true_peak(ch: number, n: number): number;
   md_mono_peak(l: number, r: number, n: number): number;
   md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
+  md_max_dims(n: number, rate: number, looped: number, out: number): number;
+  md_max_render(l: number, r: number, n: number, rate: number, mono: number, looped: number, params: number, frames: number, segs: number, curves: number, out: number): number;
   md_master_metrics(l: number, r: number, n: number, rate: number, out: number): number;
   md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
   md_meq_frames(n: number, rate: number, looped: number, maxFrames: number): number;
@@ -285,6 +287,55 @@ export interface MaximizerArgs {
   readonly softness: number;
   readonly lookaheadMs: number;
   readonly timing: "tight" | "natural" | "slow";
+}
+
+/** The Maximizer after the owner's Maximizer artifact, as the engine reads it: its Feel, Lift,
+ *  Squeeze and Limit (the artifact's `newSet`), for the mono bounce or both sides, over a song or
+ *  (`looped`) a loop as the artifact renders its own. */
+export interface MaxArgs {
+  readonly mono: boolean;
+  readonly looped?: boolean;
+  readonly feel: "tight" | "natural" | "slow";
+  readonly lift: { readonly on: boolean; readonly amt: number; readonly thr: number; readonly floor: number };
+  readonly squeeze: { readonly on: boolean; readonly amt: number; readonly thr: number };
+  readonly limit: { readonly on: boolean; readonly mode: "push" | "target"; readonly push: number; readonly target: number; readonly ceil: number; readonly soft: number };
+}
+
+/** What a Maximizer after the artifact reports from a render, over the song: the readouts of
+ *  version one under the same names, and what the artifact's window draws. */
+export interface MaxReport {
+  readonly loudness: true;
+  /** The gain in front of the limiter it used, dB (0 with the limiter off). */
+  readonly push: number;
+  /** Whether the Target was reached (always with Push). */
+  readonly reached: boolean;
+  readonly inLufs: number;
+  readonly outLufs: number;
+  readonly inTp: number;
+  readonly outTp: number;
+  readonly inLra: number;
+  readonly outLra: number;
+  /** The highest sample peak in any 100 ms of the input, dB. */
+  readonly inPeakMax: number;
+  readonly limitMaxDb: number;
+  readonly limitAvgDb: number;
+  /** Samples per frame (20 ms) and per segment (100 ms). */
+  readonly hop: number;
+  readonly seg: number;
+  /** The input's level per frame for Tight, Natural and Slow, dB. */
+  readonly levIn: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
+  /** The input's mean K-weighted power and sample peak (dB) per segment. */
+  readonly segIn: Float64Array<ArrayBuffer>;
+  readonly pkIn: Float32Array<ArrayBuffer>;
+  /** The output's level per frame (dB) and mean K-weighted power per segment. */
+  readonly outLev: Float32Array<ArrayBuffer>;
+  readonly segOut: Float32Array<ArrayBuffer>;
+  /** The limiter's mean reduction per frame, dB (zeros when it reduced nothing). */
+  readonly glim: Float32Array<ArrayBuffer>;
+  /** The true peak into the limiter per segment, dB; null with the limiter off. */
+  readonly pkLimit: Float32Array<ArrayBuffer> | null;
+  /** The output's true peak per segment, dB. */
+  readonly pkOut: Float32Array<ArrayBuffer>;
 }
 
 /** One Master EQ band, as the engine reads it (pp. 73–75). */
@@ -1200,6 +1251,72 @@ export class Engine {
     } finally {
       x.md_free_f64(params, 15);
       x.md_free_f64(out, 7);
+    }
+  }
+
+  /** The Maximizer after the owner's Maximizer artifact over a whole mix, in place: in mono only
+   *  `l` is read and both sides receive the result. */
+  maxRender(l: EngineBuffer, r: EngineBuffer, rate: number, p: MaxArgs): MaxReport {
+    const x = this.#x;
+    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
+    const looped = p.looped ? 1 : 0;
+    const dims = x.md_alloc_f64(2);
+    let frames = 0;
+    let segs = 0;
+    try {
+      if (x.md_max_dims(l.length, rate, looped, dims) !== 1) throw new RangeError("The Maximizer cannot work at this sample rate.");
+      const d = new Float64Array(x.memory.buffer, dims, 2);
+      frames = d[0]!;
+      segs = d[1]!;
+    } finally {
+      x.md_free_f64(dims, 2);
+    }
+    const cells = 5 * frames + 4 * segs;
+    const params = x.md_alloc_f64(14);
+    const curves = x.md_alloc(cells || 1);
+    const out = x.md_alloc_f64(16 + segs);
+    try {
+      const L = p.lift;
+      const S = p.squeeze;
+      const M = p.limit;
+      new Float64Array(x.memory.buffer, params, 14).set([["tight", "natural", "slow"].indexOf(p.feel), L.on ? 1 : 0, L.amt, L.thr, L.floor, S.on ? 1 : 0, S.amt, S.thr, M.on ? 1 : 0, M.mode === "target" ? 1 : 0, M.push, M.target, M.ceil, M.soft]);
+      const ok = x.md_max_render(l.ptr, r.ptr, l.length, rate, p.mono ? 1 : 0, looped, params, frames, segs, curves, out);
+      if (ok === 2) throw new RangeError("The song is longer than the Maximizer takes (30 minutes), so the master plays without it.");
+      if (ok === -3) throw new RangeError("The Maximizer needs more memory than there is for a song this long, so the master plays without it.");
+      if (ok === -4) throw new RangeError("The mix going into the Maximizer holds samples that are not numbers, so the master plays without it.");
+      if (ok !== 1) throw new RangeError("The Maximizer's settings are out of range.");
+      const o = new Float64Array(x.memory.buffer, out, 16 + segs);
+      const c = new Float32Array(x.memory.buffer, curves, cells);
+      const part = (at: number, len: number) => c.slice(at, at + len);
+      const s0 = 5 * frames;
+      return {
+        loudness: true,
+        push: o[0]!,
+        reached: o[1] === 1,
+        inLufs: o[2]!,
+        inLra: o[3]!,
+        inTp: o[4]!,
+        inPeakMax: o[5]!,
+        outLufs: o[6]!,
+        outLra: o[7]!,
+        outTp: o[8]!,
+        limitMaxDb: o[9]!,
+        limitAvgDb: o[10]!,
+        hop: o[11]!,
+        seg: o[12]!,
+        levIn: [part(0, frames), part(frames, frames), part(2 * frames, frames)],
+        outLev: part(3 * frames, frames),
+        glim: part(4 * frames, frames),
+        pkIn: part(s0, segs),
+        segOut: part(s0 + segs, segs),
+        pkLimit: o[15] === 1 ? part(s0 + 2 * segs, segs) : null,
+        pkOut: part(s0 + 3 * segs, segs),
+        segIn: o.slice(16, 16 + segs),
+      };
+    } finally {
+      x.md_free_f64(params, 14);
+      x.md_free(curves, cells || 1);
+      x.md_free_f64(out, 16 + segs);
     }
   }
 

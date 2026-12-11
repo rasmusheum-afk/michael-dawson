@@ -43,7 +43,7 @@ describe("project files", () => {
   it("opens a format-1 project through its migration", () => {
     const r = parseProjectFile(readFileSync(new URL("../fixtures/format-1.json", import.meta.url), "utf8"));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(r.value.project.format).toBe(PROJECT_FORMAT);
     const t = r.value.project.tracks[0]!;
     expect(t.utility).toEqual({ db: 0, bypass: false });
@@ -68,7 +68,7 @@ describe("project files", () => {
     }
     const r = parseProject(four);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -80,7 +80,7 @@ describe("project files", () => {
     for (const t of five.tracks) for (const c of t.clips) delete c.effects;
     const r = parseProject(five);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(r.value).toEqual(r1.value.project);
   });
 
@@ -161,7 +161,7 @@ describe("format 11, the master strip", () => {
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 10 };
     const o = parseProject(old);
     expect(o.ok && o.value.master).toBeUndefined();
-    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(o.ok && o.migrated).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
   });
 });
 
@@ -184,7 +184,7 @@ describe("format 12, the Master EQ", () => {
     expect(parseProject(bad).ok).toBe(false);
     const old = { ...JSON.parse(JSON.stringify(createProject(48_000))), format: 11 };
     const o = parseProject(old);
-    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(o.ok && o.migrated).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("format 21: a set's Noise editor in timeline samples", () => {
     if (!r.ok) throw new Error(r.reason);
     const area = (r.value.project.sets[0]!.effects[0] as unknown as { areas: { from: number; to: number }[] }).areas[0]!;
     expect([area.from, area.to]).toEqual([101_000, 109_000]);
-    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
   });
 });
 
@@ -296,7 +296,7 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
     for (const m of old.project.tracks[0].modules) delete m.autoGain;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(ag(r.value.project)).toEqual([undefined, undefined]);
     expect(r.value.project.tracks[0]!.clips.map((c) => c.autoGain)).toEqual([false, undefined]);
   });
@@ -328,7 +328,7 @@ describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the 
     m.source = "chromatic";
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
     // A curve out of order is refused in words.
     const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
@@ -375,7 +375,7 @@ describe("format 28: Smart-rider's Leveler after the loudness leveler artifact (
     old.project.tracks[0].modules[0] = { ...older, rangeDb: 12 };
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(o.migrated).toEqual([27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(o.value.project.tracks[0]!.modules[0]).toEqual({ ...older, rangeDb: 12 });
     expect(o.value.project.tracks[0]!.modules[0]).not.toHaveProperty("leveler");
   });
@@ -429,7 +429,7 @@ describe("format 27: the Compressor after the LUFS compressor and gate artifact 
     old.project.tracks[0].modules[0] = older;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
     expect(r.value.project.tracks[0]!.modules[0]).toEqual(older);
     const no = setCompLoom(r.value.project, tid, cid, { threshold: -30 });
     expect(no.ok ? "" : no.reason).toContain("older curve");
@@ -537,7 +537,7 @@ describe("format 31: the EQ after the Graph EQ artifact (owner's notes, 2026-12-
     old.project.tracks[0].modules[0].bands = older;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([30, 31, 32, 33, 34]);
+    expect(r.migrated).toEqual([30, 31, 32, 33, 34, 35]);
     expect(r.value.project.tracks[0]!.modules[0]).toMatchObject({ kind: "eq", bands: older });
   });
 });
@@ -589,7 +589,7 @@ describe("format 35: the Master EQ after the Master EQ artifact (owner's notes, 
     old.project.master.modules[0].bands = [older];
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([34]);
+    expect(r.migrated).toEqual([34, 35]);
     expect(r.value.project.master!.modules[0]).toEqual({ id, kind: "meq", bypass: false, bands: [older] });
     const v1 = r.value.project;
     const refused = setMasterEq(v1, id, { linear: { amount: 0.5 } });
@@ -602,5 +602,78 @@ describe("format 35: the Master EQ after the Master EQ artifact (owner's notes, 
     expect(u.project.master!.modules[0]).toEqual({ id, kind: "meq", bypass: false, bands: [{ ...older, q: 0.2 }], linear: MEQ_LINEAR_DEFAULT });
     const again = useLinearMasterEq(u.project, id);
     expect(again.ok ? "" : again.reason).toBe("This Master EQ is already the linear-phase EQ.");
+  });
+});
+
+describe("format 36: the Maximizer after the Maximizer artifact (owner's notes, 2026-12-10)", () => {
+  it("switches an older Maximizer over in one step, keeps the artifact's settings through save and open, keeps their order the way the artifact does, refuses in words what it cannot hold, and an older one keeps version one", async () => {
+    const { addMasterModule, setMaximizer, setMaximizerLoudness, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, MAXIMIZER_DEFAULTS } = await import("./master.ts");
+    const ok = (e: { ok: true; project: Project } | { ok: false; reason: string }): Project => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.project;
+    };
+    const a = addMasterModule(createProject(48_000), "maximizer");
+    if (!a.ok) throw new Error(a.reason);
+    const id = a.id!;
+    expect(a.project.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id });
+    // The artifact's newSet.
+    expect(MAX_LOUDNESS_DEFAULT).toEqual({ feel: "natural", lift: { on: true, amt: 0.5, thr: -26, floor: -42 }, squeeze: { on: true, amt: 0.5, thr: -20 }, limit: { on: true, mode: "target", push: 6, target: -14, ceil: -1, soft: 0.4 } });
+    const u = ok(useLoudnessMaximizer(a.project, id));
+    expect(u.version).toBe(a.project.version + 1);
+    expect(u.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT });
+    const again = useLoudnessMaximizer(u, id);
+    expect(again.ok ? "" : again.reason).toBe("This Maximizer is already the artifact's Maximizer.");
+    const v1 = setMaximizer(u, id, { pushDb: 3 });
+    expect(v1.ok ? "" : v1.reason).toBe("This Maximizer is the Maximizer artifact's: its settings are Feel, Lift, Squeeze and the limiter.");
+    const loud = (p: Project) => (p.master!.modules[0] as { loudness: typeof MAX_LOUDNESS_DEFAULT }).loudness;
+    const why = (p: Project, patch: Parameters<typeof setMaximizerLoudness>[2], who: Parameters<typeof setMaximizerLoudness>[3]) => {
+      const r = setMaximizerLoudness(p, id, patch, who);
+      return r.ok ? "" : r.reason;
+    };
+    // The artifact's fixSet: the stage that moves stops; a Lift threshold that moves down takes the
+    // floor with it; thresholds in whole LUFS, the ceiling in tenths.
+    expect(why(u, { squeeze: { thr: -24 } }, "squeeze")).toBe("Squeeze's threshold stays at least 6 dB over Lift's.");
+    expect(why(u, { lift: { thr: -18 } }, "lift")).toBe("Lift's threshold stays at least 6 dB under Squeeze's.");
+    expect(loud(ok(setMaximizerLoudness(u, id, { squeeze: { thr: -9.6 } }, "squeeze"))).squeeze.thr).toBe(-10);
+    expect(loud(ok(setMaximizerLoudness(u, id, { lift: { thr: -40.4 } }, "lift"))).lift).toEqual({ on: true, amt: 0.5, thr: -40, floor: -52 });
+    const f = ok(setMaximizerLoudness(u, id, { lift: { floor: -30 } }, "lift"));
+    expect(loud(f).lift.floor).toBe(-38);
+    expect(why(f, { lift: { floor: -31 } }, "lift")).toBe("The floor stays at least 12 dB under Lift's threshold.");
+    expect(loud(ok(setMaximizerLoudness(u, id, { limit: { ceil: -0.34 } }, "limit"))).limit.ceil).toBe(-0.3);
+    expect(why(u, { feel: "natural" }, "lift")).toBe("The Maximizer already has that setting.");
+    // Out of range: refused in words, nothing changes.
+    expect(why(u, { limit: { target: -3 } }, "limit")).toBe("The target goes from −30 to −4 LUFS.");
+    expect(why(u, { limit: { ceil: 0 } }, "limit")).toBe("The ceiling goes from −6 to −0.1 dBTP.");
+    expect(why(u, { limit: { push: 24.5 } }, "limit")).toBe("Push goes from −12 to +24 dB.");
+    expect(why(u, { lift: { thr: -61 } }, "lift")).toBe("Lift's threshold goes from −60 to −14 LUFS.");
+    expect(why(u, { lift: { floor: -73 } }, "lift")).toBe("The floor goes from −72 to −26 LUFS.");
+    expect(why(u, { squeeze: { amt: 1.2 } }, "squeeze")).toBe("Squeeze's amount goes from 0 to 100%.");
+    expect(why(u, { limit: { soft: Number.NaN } }, "limit")).toBe("Softness goes from 0 to 100%.");
+    // Many settings at once are one step, and they come back from a file as they were.
+    const s = ok(setMaximizerLoudness(u, id, { feel: "tight", lift: { on: false, amt: 0.7 }, squeeze: { thr: -12 }, limit: { mode: "push", push: -2.5, soft: 0.1 } }, "squeeze"));
+    expect(s.version).toBe(u.version + 1);
+    expect(loud(s)).toEqual({ feel: "tight", lift: { on: false, amt: 0.7, thr: -26, floor: -42 }, squeeze: { on: true, amt: 0.5, thr: -12 }, limit: { on: true, mode: "push", push: -2.5, target: -14, ceil: -1, soft: 0.1 } });
+    const text = JSON.stringify(projectFile("Song", 1, "", 1, s));
+    const back = parseProjectFile(text);
+    expect(back.ok && back.value.project).toEqual(s);
+    expect(back.ok && back.migrated).toEqual([]);
+    const bad = (from: string, to: string) => {
+      const r = parseProjectFile(text.replace(from, to));
+      return r.ok ? "" : r.reason;
+    };
+    expect(bad('"mode":"push"', '"mode":"loud"')).toContain("The limiter's mode");
+    expect(bad('"thr":-12', '"thr":-22')).toContain("Squeeze's threshold stays at least 6 dB over Lift's.");
+    expect(bad('"floor":-42', '"floor":-20')).toContain("The floor goes from −72 to −26 LUFS.");
+    expect(bad('"thr":-26', '"thr":-26.5')).toContain("The thresholds and the floor are whole numbers of LUFS.");
+    expect(bad('"ceil":-1', '"ceil":-1.05')).toContain("The ceiling goes in tenths of a dB.");
+    // A file from format 35 opens as it was: its Maximizer keeps version one.
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, a.project)));
+    old.project.format = 35;
+    const r = parseProjectFile(JSON.stringify(old));
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.migrated).toEqual([35]);
+    expect(r.value.project.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id });
+    const v = setMaximizerLoudness(r.value.project, id, { feel: "slow" }, "lift");
+    expect(v.ok ? "" : v.reason).toBe("This Maximizer is from before the Maximizer artifact: switch it to the artifact's Maximizer first.");
   });
 });

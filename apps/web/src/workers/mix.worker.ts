@@ -6,7 +6,7 @@
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
 import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
-import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
+import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
@@ -89,7 +89,7 @@ export type MixReply =
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
   | { readonly type: "formats"; readonly key: string; readonly values: FormatValues | null; readonly message?: string }
   | { readonly type: "panplus"; readonly key: string; readonly gains: FormatValues | null; readonly mono: FormatValues | null; readonly overview: PanOverviewValues | null; readonly message?: string }
-  | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | null; readonly eq?: MasterEqReport | MeqReport | null; readonly metrics?: MetricsReport | null; readonly start?: number; readonly meqK?: number; readonly message?: string }
+  | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | MaxReport | null; readonly eq?: MasterEqReport | MeqReport | null; readonly metrics?: MetricsReport | null; readonly start?: number; readonly meqK?: number; readonly message?: string }
   | { readonly type: "meqref"; readonly ref: string; readonly format: OutFormat; readonly analysis: MeqAnalysis | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }

@@ -2,7 +2,7 @@
 // mix, then the format switch). Its modules run on the rendered path over the whole song, so the
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
-import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport, type MetricsReport } from "@md/engine-wasm";
+import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MaxReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport, type MetricsReport } from "@md/engine-wasm";
 import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type OutFormat, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
@@ -12,8 +12,9 @@ const BLOCK = 4096;
 export interface MasterAudio {
   readonly l: Float32Array<ArrayBuffer>;
   readonly r: Float32Array<ArrayBuffer>;
-  /** The Maximizer's readouts, when it ran. */
-  readonly report: MaximizerReport | null;
+  /** The Maximizer's readouts, when it ran: version one's, or after the artifact what its window
+   *  draws too. */
+  readonly report: MaximizerReport | MaxReport | null;
   /** The Master EQ's readouts, when it ran: version one's, or after the artifact its analysis too. */
   readonly eq: MasterEqReport | MeqReport | null;
   /** Master Metrics' reading of the chain's output, when it is on. */
@@ -50,7 +51,7 @@ export function meqNode(b: MasterEqBand): MeqNodeArgs {
 
 /** Run the master's modules, in the master order, over the whole pre-master mix. */
 export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>): MasterAudio {
-  let report: MaximizerReport | null = null;
+  let report: MaximizerReport | MaxReport | null = null;
   let eq: MasterEqReport | MeqReport | null = null;
   let metrics: MetricsReport | null = null;
   let outL = l;
@@ -121,10 +122,13 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
       outL = nl;
       outR = nr;
     } else if (m.kind === "maximizer") {
+      // After the owner's artifact: the whole song's loudness sets Lift, Squeeze and the push (or
+      // the gain that reaches the target); the Mono bounce is one signal. Before it: version one.
       const bl = engine.load(outL);
       const br = engine.load(outR);
       try {
-        report = engine.maximizerRender(bl, br, p.rate, m);
+        const s = m.loudness;
+        report = s ? engine.maxRender(bl, br, p.rate, { mono: formatOf(p) === "mono", feel: s.feel, lift: s.lift, squeeze: s.squeeze, limit: s.limit }) : engine.maximizerRender(bl, br, p.rate, m);
         outL = engine.read(bl);
         outR = engine.read(br);
       } finally {

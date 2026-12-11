@@ -5,10 +5,10 @@
 import { History, type Entry } from "./history.ts";
 import { GRID_BPM_MAX, GRID_BPM_MIN, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type Meter } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
-import { checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
+import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
@@ -484,6 +484,20 @@ function sendComp(v: unknown): SendComp {
   return c;
 }
 
+/** The Maximizer artifact's settings (format 36). */
+function maxLoudness(v: unknown): MaxLoudness {
+  const o = obj(v, "The Maximizer's settings");
+  const l = obj(o.lift, "The Maximizer's Lift");
+  const q = obj(o.squeeze, "The Maximizer's Squeeze");
+  const m = obj(o.limit, "The Maximizer's limiter");
+  return {
+    feel: oneOf(o.feel, ["tight", "natural", "slow"] as const, "The Maximizer's Feel"),
+    lift: { on: bool(l.on, "Lift's switch"), amt: num(l.amt, "Lift's amount"), thr: num(l.thr, "Lift's threshold"), floor: num(l.floor, "The floor") },
+    squeeze: { on: bool(q.on, "Squeeze's switch"), amt: num(q.amt, "Squeeze's amount"), thr: num(q.thr, "Squeeze's threshold") },
+    limit: { on: bool(m.on, "The limiter's switch"), mode: oneOf(m.mode, ["push", "target"] as const, "The limiter's mode"), push: num(m.push, "Push"), target: num(m.target, "The target"), ceil: num(m.ceil, "The ceiling"), soft: num(m.soft, "Softness") },
+  };
+}
+
 function master(v: unknown, rate: number): Master {
   const o = obj(v, "The master");
   const one = (x: unknown): MasterModule => {
@@ -516,14 +530,16 @@ function master(v: unknown, rate: number): Master {
       if (typeof m[k] !== "boolean") throw new Bad(`The Maximizer's ${k} is not on or off.`);
       return m[k] as boolean;
     };
+    const loudness = m.loudness === undefined ? null : maxLoudness(m.loudness);
     const mx: MaximizerModule = {
       id: str(m.id, "A module id"), kind: "maximizer", bypass: b("bypass"),
       liftOn: b("liftOn"), liftDb: num(m.liftDb, "Lift"), liftAtDb: num(m.liftAtDb, "Lift's point"), floorDb: num(m.floorDb, "The floor"),
       squeezeOn: b("squeezeOn"), squeezeDb: num(m.squeezeDb, "Squeeze"), squeezeAtDb: num(m.squeezeAtDb, "Squeeze's point"), ratio: num(m.ratio, "The ratio"),
       limitOn: b("limitOn"), pushDb: num(m.pushDb, "Push"), ceilingDb: num(m.ceilingDb, "The ceiling"), softness: num(m.softness, "Softness"), lookaheadMs: num(m.lookaheadMs, "Lookahead"),
       timing: oneOf(m.timing, ["tight", "natural", "slow"] as const, "Timing"),
+      ...(loudness ? { loudness } : {}),
     };
-    const why = checkMaximizer(mx);
+    const why = checkMaximizer(mx) ?? (loudness ? checkLoudness(loudness) : null);
     if (why) throw new Bad(why);
     return mx;
   };
@@ -979,7 +995,15 @@ function from34(o: Obj): Obj {
   return { ...o, format: 35 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34 };
+/** Format 36 adds the Maximizer after the owner's Maximizer artifact (owner's notes,
+ *  2026-12-10): Feel, Lift, Squeeze and a limiter that pushes or reaches a target loudness under a
+ *  true-peak ceiling, each read from the whole song. A Maximizer already in a project keeps
+ *  version one and sounds as it did. */
+function from35(o: Obj): Obj {
+  return { ...o, format: 36 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

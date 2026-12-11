@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound after the Maximizer artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -406,10 +406,24 @@ Read at the start of every session; update at the end. Keep it short.
   tests, the master and Guide specs, cargo 242 and unit 775. Reviewed by dsp-reviewer and
   browser-verifier (twice); their fixes are in, the rest is in gaps.md ("The Master EQ after the
   Master EQ artifact, the window"). The Maximizer is next.
+- Owner's revision list of 2026-12-10 (part two): the Maximizer after the Maximizer artifact, step
+  one of two, the sound and what the project stores (`crates/modules/src/maximizer_lufs.rs`). The
+  artifact's `MAXDSP`: Feel, Lift and Squeeze on the K-weighted level, then Push or the gain that
+  reaches a Target loudness into a look-ahead limiter on 8× true peaks under the ceiling, with the
+  measures its window draws. V8's own `pow`, `log`, `log10` and `tanh` are ported
+  (`crates/modules/src/jsmath.rs`), so a loop renders the artifact's samples bit for bit
+  (`max-parity.test.ts`, its code copied unchanged, 8 cases); a song renders exactly as its loop
+  with silence around it, and its readouts are the song's own. Format 36: an optional `loudness`
+  with the artifact's ranges and fixSet; older Maximizers keep version one (ENGINE_VERSION stays 1)
+  and `useLoudnessMaximizer` switches one over in one step. A new Maximizer stays version one until
+  the window is rebuilt. About 6 s to render a three-minute song. Cargo 47 + 7 + 253, unit 792,
+  and the master and project browser tests pass. Reviewed by dsp-reviewer; its fixes are in, the
+  rest is in gaps.md ("The Maximizer after the Maximizer artifact, the sound"). The window is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: the
-  Maximizer, Metrics and the Desk against their artifacts, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+  Maximizer's window (step two, which also makes the artifact's Maximizer the default), Metrics and
+  the Desk against their artifacts, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -455,7 +469,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), the Quad Chorus (each module and the remix, 44.1 and 48 kHz), the Quad Reverb (Warm hall and each engine, 44.1 and 48 kHz), the High-End Tamer (Print and Live, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer (version one, and the Maximizer artifact's at 44.1 and 48 kHz), the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), the Quad Chorus (each module and the remix, 44.1 and 48 kHz), the Quad Reverb (Warm hall and each engine, 44.1 and 48 kHz), the High-End Tamer (Print and Live, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural
@@ -464,7 +478,9 @@ Read at the start of every session; update at the end. Keep it short.
   digital silence to zero (it can sit in slow subnormal numbers for ever), which turns some silent
   −0 samples to +0 (2026-12-11; the EQ's older-recipe pins in `chain.rs` change with it). It could
   also bring the Noise editor to the artifact's 32-bit steps, so it matches the artifact to the
-  last bit (2026-12-11; the 20 pinned renders in `noise.rs` change with it).
+  last bit (2026-12-11; the 20 pinned renders in `noise.rs` change with it). And it could give the
+  Master EQ V8's own `log10` (`jsmath`), which its own port misses by up to 2 units in the last
+  place on a few inputs (2026-12-11).
   Pitch's golden, when approved, covers both engines: Harmonic for a new Pitch, PSOLA for one
   saved before format 26. Bloom's covers both too: Loom B's strings for a new Bloom, the earlier
   resonator for one saved before format 29.

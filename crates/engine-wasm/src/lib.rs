@@ -2517,6 +2517,129 @@ pub unsafe extern "C" fn md_maximizer_render(l: *mut f32, r: *mut f32, n: usize,
     1
 }
 
+/// The values the Maximizer after the artifact reports besides its curves (`md_max_render`).
+pub const MAX_SCALARS: usize = 16;
+
+/// Frames and segments the Maximizer after the artifact reports for `n` samples at `rate`: a
+/// loop's (`looped` 1), or those that cover a song. `out` receives both. Returns 0 when the rate
+/// is not usable.
+///
+/// # Safety
+/// `out` must point to 2 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_max_dims(n: usize, rate: f64, looped: u32, out: *mut f64) -> u32 {
+    if out.is_null() || looped > 1 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    let (f, s) = modules::maximizer_lufs::dims(n, rate, looped != 0);
+    let o = std::slice::from_raw_parts_mut(out, 2);
+    o[0] = f as f64;
+    o[1] = s as f64;
+    1
+}
+
+/// The Maximizer after the owner's Maximizer artifact over a whole mix, in place: `mono` 1 is the
+/// mono bounce (only `l` is read; `r` receives the same), `looped` 1 renders `n` samples as a
+/// loop, as the artifact renders its own. `params` holds 14 values: feel (0 tight, 1 natural,
+/// 2 slow), Lift on, amount, threshold, floor, Squeeze on, amount, threshold, Limit on, mode
+/// (0 Push, 1 Target), push, target, ceiling, softness. `frames` and `segs` are `md_max_dims`'s.
+/// `curves` receives, in order, the input's level per frame for Tight, Natural and Slow, the
+/// output's level and the limiter's reduction per frame (5 × `frames`), then the input's sample
+/// peak, the output's power, the peak into the limiter and the output's true peak per segment
+/// (4 × `segs`). `out` receives 16 values (push, reached, loudness, range, true peak and highest
+/// segment peak in, loudness, range and true peak out, limiter reduction most and mean, hop,
+/// segment, frames, segments, limiter on), then the input's power per segment (`segs`).
+/// Returns 1 rendered; 0 when a value is out of range, a loop is under 0.4 s or the buffers
+/// share memory; 2 when the mix is longer than the Maximizer takes; −3 when the memory cannot be
+/// had; −4 when a sample it reads is not a number (nothing is changed then).
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `params` to 14 f64, `curves` to 5 × `frames` +
+/// 4 × `segs` f32 and `out` to 16 + `segs` f64.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_max_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, mono: u32, looped: u32, params: *const f64, frames: usize, segs: usize, curves: *mut f32, out: *mut f64) -> i32 {
+    use modules::maximizer_lufs::{dims, render, sizes, Feel, Limit, Lift, Mode, Params, Squeeze, MAX_SECONDS};
+    if l.is_null() || r.is_null() || params.is_null() || curves.is_null() || out.is_null() || mono > 1 || looped > 1 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if (frames, segs) != dims(n, rate, looped != 0) || (looped != 0 && n < 4 * sizes(rate).seg) {
+        return 0;
+    }
+    let (Some(fc), Some(sc)) = (frames.checked_mul(5), segs.checked_mul(4)) else { return 0 };
+    let Some(cells) = fc.checked_add(sc) else { return 0 };
+    let runs = [(l as *const f32, n), (r as *const f32, n), (curves as *const f32, cells), (out as *const f32, 2 * (MAX_SCALARS + segs)), (params as *const f32, 28)];
+    for i in 0..runs.len() {
+        for j in i + 1..runs.len() {
+            // In mono `l` and `r` may be one buffer.
+            if (mono == 1 && i == 0 && j == 1 && l == r) || runs[i].1 == 0 || runs[j].1 == 0 {
+                continue;
+            }
+            if overlaps(runs[i], runs[j]) {
+                return 0;
+            }
+        }
+    }
+    let v = std::slice::from_raw_parts(params, 14);
+    if v.iter().any(|x| !x.is_finite()) {
+        return 0;
+    }
+    let flag = |x: f64| x == 0.0 || x == 1.0;
+    let within = |x: f64, lo: f64, hi: f64| (lo..=hi).contains(&x);
+    if ![0.0, 1.0, 2.0].contains(&v[0]) || !flag(v[1]) || !flag(v[5]) || !flag(v[8]) || !flag(v[9]) {
+        return 0;
+    }
+    // The artifact's ranges (its LIMITS, amounts and softness 0 to 1).
+    if !within(v[2], 0.0, 1.0) || !within(v[3], -60.0, -14.0) || !within(v[4], -72.0, -26.0) || !within(v[6], 0.0, 1.0) || !within(v[7], -40.0, -4.0) || !within(v[10], -12.0, 24.0) || !within(v[11], -30.0, -4.0) || !within(v[12], -6.0, -0.1) || !within(v[13], 0.0, 1.0) {
+        return 0;
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return 2;
+    }
+    // A sample that is not a number has no loudness or peak: refused, and nothing is changed.
+    if !std::slice::from_raw_parts(l, n).iter().all(|x| x.is_finite()) || (mono == 0 && !std::slice::from_raw_parts(r, n).iter().all(|x| x.is_finite())) {
+        return -4;
+    }
+    let p = Params {
+        feel: match v[0] as u32 { 0 => Feel::Tight, 2 => Feel::Slow, _ => Feel::Natural },
+        lift: Lift { on: v[1] != 0.0, amt: v[2], thr: v[3], floor: v[4] },
+        sq: Squeeze { on: v[5] != 0.0, amt: v[6], thr: v[7] },
+        lim: Limit { on: v[8] != 0.0, mode: if v[9] != 0.0 { Mode::Target } else { Mode::Push }, push: v[10], target: v[11], ceil: v[12], soft: v[13] },
+    };
+    let ls = std::slice::from_raw_parts_mut(l, n);
+    let rep = if mono != 0 {
+        let Some(rep) = render(ls, None, rate, &p, looped != 0) else { return -3 };
+        if r != l {
+            std::slice::from_raw_parts_mut(r, n).copy_from_slice(std::slice::from_raw_parts(l, n));
+        }
+        rep
+    } else {
+        let Some(rep) = render(ls, Some(std::slice::from_raw_parts_mut(r, n)), rate, &p, looped != 0) else { return -3 };
+        rep
+    };
+    let c = std::slice::from_raw_parts_mut(curves, cells);
+    let (f, s) = (frames, segs);
+    for (k, lev) in rep.lev_in.iter().enumerate() {
+        c[k * f..(k + 1) * f].copy_from_slice(lev);
+    }
+    c[3 * f..4 * f].copy_from_slice(&rep.out_lev);
+    c[4 * f..5 * f].copy_from_slice(&rep.glim);
+    let at = 5 * f;
+    c[at..at + s].copy_from_slice(&rep.pk_in);
+    c[at + s..at + 2 * s].copy_from_slice(&rep.seg_out);
+    if rep.pk_lim.len() == s {
+        c[at + 2 * s..at + 3 * s].copy_from_slice(&rep.pk_lim);
+    } else {
+        c[at + 2 * s..at + 3 * s].fill(f32::NEG_INFINITY);
+    }
+    c[at + 3 * s..at + 4 * s].copy_from_slice(&rep.pk_out);
+    let sz = sizes(rate);
+    let o = std::slice::from_raw_parts_mut(out, MAX_SCALARS + s);
+    o[..MAX_SCALARS].copy_from_slice(&[rep.push, if rep.reached { 1.0 } else { 0.0 }, rep.integ_in, rep.lra_in, rep.tp_in, rep.pk_max_in, rep.integ_out, rep.lra_out, rep.tp_out, rep.lim_max, rep.lim_avg, sz.hop as f64, sz.seg as f64, f as f64, s as f64, if p.lim.on { 1.0 } else { 0.0 }]);
+    o[MAX_SCALARS..].copy_from_slice(&rep.seg_in);
+    1
+}
+
 /// The Master EQ over a whole stereo mix, in place (pp. 73–75). `bands` holds `count` × 9
 /// values per band: kind (as `kind`), frequency, Q, gain dB, on, path (0 both, 1 mid, 2 side),
 /// dynamic (0 static, 1 louder, 2 quieter), threshold dB, range dB. `out` receives 5 + 8:

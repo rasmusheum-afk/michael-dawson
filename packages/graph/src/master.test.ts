@@ -2,8 +2,8 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, placeClip, masterModulesFor, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, type Edit, type MasterEqModule, type Project } from "@md/project";
-import type { MasterEqReport, MeqReport } from "@md/engine-wasm";
+import { addMasterModule, addSource, addTrack, createProject, formatOf, placeClip, masterModulesFor, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, setMaximizerLoudness, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, type Edit, type MasterEqModule, type Project } from "@md/project";
+import type { MasterEqReport, MaximizerReport, MaxReport, MeqReport } from "@md/engine-wasm";
 import { applyMasterChain, masterKey } from "./master.ts";
 import { renderRange } from "./export.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
@@ -339,6 +339,111 @@ describe("Master Metrics (pp. 76–78)", () => {
     const a = await master(q, sources, n);
     expect(Math.max(a.metrics!.tpL, a.metrics!.tpR)).toBeLessThanOrEqual(-1 + 1e-9);
     expect(a.metrics!.integrated).toBeCloseTo(a.report!.outLufs, 6);
+  });
+});
+
+describe("the Maximizer after the owner's Maximizer artifact", () => {
+  const art = (r: MaximizerReport | MaxReport | null): MaxReport => {
+    if (!r || !("loudness" in r)) throw new Error("not the artifact's report");
+    return r;
+  };
+  /** A two-second stereo song around −20 LUFS, a loud bar then a quiet one, with a version-one
+   *  Maximizer switched to the artifact's, then `patch`. */
+  const artifact = (rate: number, patch: Parameters<typeof setMaximizerLoudness>[2]) => {
+    let p = createProject(rate);
+    const n = rate * 2;
+    const l = new Float32Array(n);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const g = i < n / 2 ? 0.25 : 0.05;
+      const hit = i % Math.round(rate / 4) < 300 ? 2.5 : 1;
+      l[i] = g * hit * (engine.sine(i, 220, rate) + 0.4 * engine.sine(i, 3_100, rate));
+      r[i] = g * hit * (engine.sine(i, 220, rate) - 0.3 * engine.sine(i, 1_700, rate));
+    }
+    const s = addSource(p, { name: "Song", fingerprint: "song", length: n as never, channels: 2 });
+    p = ok(s);
+    const t = addTrack(p, "Song");
+    p = ok(t);
+    p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
+    const m = addMasterModule(p, "maximizer");
+    p = ok(m);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(l), engine.load(r)] }]]);
+    const id = m.ok ? m.id! : "";
+    const q = ok(useLoudnessMaximizer(p, id));
+    return { p: Object.keys(patch).length ? ok(setMaximizerLoudness(q, id, patch, "limit")) : q, sources, n, id, before: p };
+  };
+
+  it.each([44_100, 48_000])("at %i Hz it reaches the target under the ceiling in stereo and in mono, the Mono bounce one signal, and renders the same bits twice", async (rate) => {
+    const { p, sources, n } = artifact(rate, { limit: { target: -8, ceil: -1.5 } });
+    for (const q of [p, ok(setFormat(p, "mono"))]) {
+      const a = await master(q, sources, n);
+      const rep = art(a.report);
+      expect(rep.reached).toBe(true);
+      expect(Math.abs(rep.outLufs - -8)).toBeLessThan(0.05);
+      expect(rep.inLufs).toBeLessThan(-10);
+      // The artifact's limiter holds its own true-peak reading at the ceiling (to a float's
+      // rounding); the engine's meter, another oversampler, reads within 0.05 dB of it.
+      expect(rep.outTp).toBeLessThanOrEqual(-1.5 + 1e-5);
+      expect(rep.limitMaxDb).toBeGreaterThan(0);
+      expect(Math.abs(Math.max(tp(a.l), tp(a.r)) - rep.outTp)).toBeLessThan(0.05);
+      if (formatOf(q) === "mono") expect(a.r).toEqual(a.l);
+      expect(rep.levIn[1].length).toBe(Math.ceil(n / rep.hop));
+      expect(rep.pkOut.length).toBe(Math.ceil(n / rep.seg));
+      const b = await master(q, sources, n);
+      expect(engine.hash(b.l)).toBe(engine.hash(a.l));
+      expect(engine.hash(b.r)).toBe(engine.hash(a.r));
+    }
+  });
+
+  it("Push puts its gain into the limiter; with every stage off the mix passes unchanged", async () => {
+    const rate = 48_000;
+    const { p, sources, n } = artifact(rate, { limit: { mode: "push", push: 4.5 } });
+    const pushed = art((await master(p, sources, n)).report);
+    expect([pushed.push, pushed.reached]).toEqual([4.5, true]);
+    expect(pushed.outTp).toBeLessThanOrEqual(-1);
+    const id = p.master!.modules[0]!.id;
+    const off = ok(setMaximizerLoudness(ok(setMaximizerLoudness(p, id, { lift: { on: false }, squeeze: { on: false } }, "lift")), id, { limit: { on: false } }, "limit"));
+    const pre = await renderRange(engine, off, sources, new Map(), 0, n, undefined, undefined, undefined, undefined, { premaster: true });
+    const out = applyMasterChain(engine, off, pre!.l.slice(), pre!.r.slice());
+    expect(out.l).toEqual(pre!.l);
+    expect(out.r).toEqual(pre!.r);
+    expect(art(out.report).pkLimit).toBeNull();
+  });
+
+  it("a Maximizer from before keeps version one's render until it is switched, in one step", async () => {
+    const { p, sources, n, before } = artifact(48_000, {});
+    expect(p.master!.modules[0]).toMatchObject({ loudness: MAX_LOUDNESS_DEFAULT });
+    const old = await master(before, sources, n);
+    expect(old.report && "passes" in old.report).toBe(true);
+    expect(masterKey(p, 1)).not.toBe(masterKey(before, 1));
+    expect(art((await master(p, sources, n)).report).loudness).toBe(true);
+  });
+
+  it("refuses a mix holding a sample that is not a number, in words, and changes nothing", () => {
+    const n = 48_000;
+    const l = new Float32Array(n).fill(0.25);
+    const r = l.slice();
+    l[1234] = Number.NaN;
+    const bl = engine.load(l);
+    const br = engine.load(r);
+    try {
+      const run = () => engine.maxRender(bl, br, 48_000, { mono: false, ...MAX_LOUDNESS_DEFAULT });
+      expect(run).toThrow("The mix going into the Maximizer holds samples that are not numbers, so the master plays without it.");
+      expect(engine.read(br)).toEqual(r);
+      expect(Object.is(engine.read(bl)[1234], Number.NaN)).toBe(true);
+    } finally {
+      engine.free(bl);
+      engine.free(br);
+    }
+  });
+
+  it("with Link off, an edit to one format's settings leaves the other bounces' keys alone", () => {
+    const { p, id } = artifact(48_000, {});
+    const q = ok(setMasterLink(p, id, false));
+    const mono = masterKey(ok(setFormat(q, "mono")), 1);
+    const r = ok(setMaximizerLoudness(q, id, { feel: "slow" }, "lift"));
+    expect(masterKey(ok(setFormat(r, "mono")), 1)).toBe(mono);
+    expect(masterKey(r, 1)).not.toBe(masterKey(q, 1));
   });
 });
 

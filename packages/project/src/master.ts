@@ -3,7 +3,7 @@
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
 import { checkBand, dbToGain, freshModule } from "./desk.ts";
 import { formatOf } from "./panplus.ts";
-import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type Project } from "./model.ts";
+import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type MaxLoudness, type MaxTiming, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
 export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
@@ -203,13 +203,149 @@ export function removeMasterModule(p: Project, id: string): Edit {
   return done(withMaster(p, { ...m, modules: m.modules.filter((x) => x.id !== id) }));
 }
 
-export function setMaximizer(p: Project, id: string, patch: Partial<Omit<MaximizerModule, "id" | "kind">>): Edit {
+export function setMaximizer(p: Project, id: string, patch: Partial<Omit<MaximizerModule, "id" | "kind" | "loudness">>): Edit {
   const cur = masterModulesFor(p).find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
   if (!cur) return refuse("That Maximizer is no longer on the master.");
+  if (cur.loudness) return refuse("This Maximizer is the Maximizer artifact's: its settings are Feel, Lift, Squeeze and the limiter.");
   const next: MaximizerModule = { ...cur, ...patch };
   const why = checkMaximizer(next);
   if (why) return refuse(why);
   return done(putMasterModule(p, next));
+}
+
+/** The Maximizer after the owner's Maximizer artifact: its starting settings (its `newSet`:
+ *  Natural; Lift by half under −26 LUFS, down to a −42 LUFS floor; Squeeze by half over −20 LUFS;
+ *  the limiter reaching −14 LUFS under a −1 dBTP ceiling, 40 % soft, with a +6 dB push kept for
+ *  Push). */
+export const MAX_LOUDNESS_DEFAULT: MaxLoudness = {
+  feel: "natural",
+  lift: { on: true, amt: 0.5, thr: -26, floor: -42 },
+  squeeze: { on: true, amt: 0.5, thr: -20 },
+  limit: { on: true, mode: "target", push: 6, target: -14, ceil: -1, soft: 0.4 },
+};
+
+/** The artifact's ranges (its LIMITS): Lift's threshold, the floor and Squeeze's threshold in
+ *  LUFS, Push in dB, the target in LUFS and the ceiling in dBTP. Amounts and softness go from 0
+ *  to 1. */
+export const MAX_LIMITS = {
+  liftThr: [-60, -14], floor: [-72, -26], sqThr: [-40, -4], push: [-12, 24], target: [-30, -4], ceil: [-6, -0.1],
+} as const satisfies Record<string, readonly [number, number]>;
+
+/** The stage an edit comes from, as the artifact's fixSet takes it: an edit to Squeeze stops its
+ *  threshold 6 dB over Lift's; any other stops Lift's threshold 6 dB under Squeeze's. */
+export type MaxStage = "lift" | "squeeze" | "limit";
+
+/** A change to some of the artifact's settings. */
+export interface MaxLoudnessPatch {
+  readonly feel?: MaxTiming;
+  readonly lift?: Partial<MaxLoudness["lift"]>;
+  readonly squeeze?: Partial<MaxLoudness["squeeze"]>;
+  readonly limit?: Partial<MaxLoudness["limit"]>;
+}
+
+/** The artifact's own clamp. */
+const clampTo = (v: number, [a, b]: readonly [number, number]) => (v < a ? a : v > b ? b : v);
+
+/** The artifact's fixSet: thresholds and the floor in whole LUFS and inside their ranges, Squeeze's
+ *  threshold at least 6 dB over Lift's and the floor at least 12 dB under it (the stage that moved
+ *  stops; a Lift threshold that moves down takes the floor with it), the ceiling in tenths, and
+ *  every other number inside its range. */
+export function fixLoudness(s: MaxLoudness, who: MaxStage): MaxLoudness {
+  let lthr = clampTo(Math.round(s.lift.thr), MAX_LIMITS.liftThr);
+  let qthr = clampTo(Math.round(s.squeeze.thr), MAX_LIMITS.sqThr);
+  let floor = clampTo(Math.round(s.lift.floor), MAX_LIMITS.floor);
+  if (who === "squeeze") {
+    qthr = Math.max(qthr, lthr + 6);
+    if (qthr > MAX_LIMITS.sqThr[1]) {
+      qthr = MAX_LIMITS.sqThr[1];
+      lthr = qthr - 6;
+    }
+  } else {
+    lthr = Math.min(lthr, qthr - 6);
+    if (lthr < MAX_LIMITS.liftThr[0]) {
+      lthr = MAX_LIMITS.liftThr[0];
+      qthr = Math.max(qthr, lthr + 6);
+    }
+  }
+  floor = Math.max(Math.min(floor, lthr - 12), MAX_LIMITS.floor[0]);
+  const m = s.limit;
+  return {
+    feel: s.feel,
+    lift: { on: s.lift.on, amt: clampTo(s.lift.amt, [0, 1]), thr: lthr, floor },
+    squeeze: { on: s.squeeze.on, amt: clampTo(s.squeeze.amt, [0, 1]), thr: qthr },
+    limit: { on: m.on, mode: m.mode, push: clampTo(m.push, MAX_LIMITS.push), target: clampTo(m.target, MAX_LIMITS.target), ceil: clampTo(Math.round(m.ceil * 10) / 10, MAX_LIMITS.ceil), soft: clampTo(m.soft, [0, 1]) },
+  };
+}
+
+/** Why the artifact's settings are out of range, or null (whole numbers and order aside). */
+function checkLoudnessRanges(s: MaxLoudness): string | null {
+  const inside = (v: number, [lo, hi]: readonly [number, number]) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!(["tight", "natural", "slow"] as const).includes(s.feel)) return "Feel is Tight, Natural or Slow.";
+  if (typeof s.lift.on !== "boolean" || typeof s.squeeze.on !== "boolean" || typeof s.limit.on !== "boolean") return "Lift, Squeeze and the limiter are each on or off.";
+  if (s.limit.mode !== "push" && s.limit.mode !== "target") return "The limiter pushes by a gain or reaches a target.";
+  if (!inside(s.lift.amt, [0, 1])) return "Lift's amount goes from 0 to 100%.";
+  if (!inside(s.lift.thr, MAX_LIMITS.liftThr)) return "Lift's threshold goes from −60 to −14 LUFS.";
+  if (!inside(s.lift.floor, MAX_LIMITS.floor)) return "The floor goes from −72 to −26 LUFS.";
+  if (!inside(s.squeeze.amt, [0, 1])) return "Squeeze's amount goes from 0 to 100%.";
+  if (!inside(s.squeeze.thr, MAX_LIMITS.sqThr)) return "Squeeze's threshold goes from −40 to −4 LUFS.";
+  if (!inside(s.limit.push, MAX_LIMITS.push)) return "Push goes from −12 to +24 dB.";
+  if (!inside(s.limit.target, MAX_LIMITS.target)) return "The target goes from −30 to −4 LUFS.";
+  if (!inside(s.limit.ceil, MAX_LIMITS.ceil)) return "The ceiling goes from −6 to −0.1 dBTP.";
+  if (!inside(s.limit.soft, [0, 1])) return "Softness goes from 0 to 100%.";
+  return null;
+}
+
+/** Why the artifact's settings cannot be kept, or null: their ranges, whole LUFS for the
+ *  thresholds and the floor, tenths for the ceiling, and the order the artifact keeps. */
+export function checkLoudness(s: MaxLoudness): string | null {
+  const why = checkLoudnessRanges(s);
+  if (why) return why;
+  if (![s.lift.thr, s.lift.floor, s.squeeze.thr].every(Number.isInteger)) return "The thresholds and the floor are whole numbers of LUFS.";
+  if (Math.round(s.limit.ceil * 10) / 10 !== s.limit.ceil) return "The ceiling goes in tenths of a dB.";
+  if (s.squeeze.thr < s.lift.thr + 6) return "Squeeze's threshold stays at least 6 dB over Lift's.";
+  if (s.lift.floor > s.lift.thr - 12) return "The floor stays at least 12 dB under Lift's threshold.";
+  return null;
+}
+
+const sameLoudness = (a: MaxLoudness, b: MaxLoudness) =>
+  a.feel === b.feel &&
+  (["on", "amt", "thr", "floor"] as const).every((k) => a.lift[k] === b.lift[k]) &&
+  (["on", "amt", "thr"] as const).every((k) => a.squeeze[k] === b.squeeze[k]) &&
+  (["on", "mode", "push", "target", "ceil", "soft"] as const).every((k) => a.limit[k] === b.limit[k]);
+
+/** Change the artifact's settings, as its window does: a number outside its range is refused in
+ *  words; the rest goes through the artifact's fixSet for the stage it came from. A change that
+ *  fixSet takes back entirely is refused with the reason. One step. */
+export function setMaximizerLoudness(p: Project, id: string, patch: MaxLoudnessPatch, who: MaxStage): Edit {
+  const cur = masterModulesFor(p).find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
+  if (!cur) return refuse("That Maximizer is no longer on the master.");
+  const was = cur.loudness;
+  if (!was) return refuse("This Maximizer is from before the Maximizer artifact: switch it to the artifact's Maximizer first.");
+  const merged: MaxLoudness = {
+    feel: patch.feel ?? was.feel,
+    lift: { ...was.lift, ...patch.lift },
+    squeeze: { ...was.squeeze, ...patch.squeeze },
+    limit: { ...was.limit, ...patch.limit },
+  };
+  const why = checkLoudnessRanges(merged);
+  if (why) return refuse(why);
+  const next = fixLoudness(merged, who);
+  if (sameLoudness(next, was)) {
+    if (patch.squeeze?.thr !== undefined && Math.round(patch.squeeze.thr) !== next.squeeze.thr) return refuse("Squeeze's threshold stays at least 6 dB over Lift's.");
+    if (patch.lift?.thr !== undefined && Math.round(patch.lift.thr) !== next.lift.thr) return refuse("Lift's threshold stays at least 6 dB under Squeeze's.");
+    if (patch.lift?.floor !== undefined && Math.round(patch.lift.floor) !== next.lift.floor) return refuse("The floor stays at least 12 dB under Lift's threshold.");
+    return refuse("The Maximizer already has that setting.");
+  }
+  return done(putMasterModule(p, { ...cur, loudness: next }));
+}
+
+/** Bring a Maximizer from before the artifact over to it, with the artifact's starting settings.
+ *  Its sound changes; one undo brings version one back. */
+export function useLoudnessMaximizer(p: Project, id: string): Edit {
+  const cur = masterModulesFor(p).find((x): x is MaximizerModule => x.id === id && x.kind === "maximizer");
+  if (!cur) return refuse("That Maximizer is no longer on the master.");
+  if (cur.loudness) return refuse("This Maximizer is already the artifact's Maximizer.");
+  return done(putMasterModule(p, { ...cur, loudness: MAX_LOUDNESS_DEFAULT }));
 }
 
 /** The master modules as the given format (the active one by default) reads them: a module
