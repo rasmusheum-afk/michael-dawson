@@ -8,6 +8,7 @@ import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve
 import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
+import { QUAD_REVERB_DEFAULTS } from "./reverb.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -293,7 +294,9 @@ export function setUtility(p: Project, trackId: string, patch: { db?: number; by
 }
 
 export function freshModule(id: string, kind: Module["kind"], seed: number): Module {
-  if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed, quad: QUAD_DEFAULT } satisfies ReverbModule;
+  // A new Reverb is the owner's Quad Reverb (format 33), all reverb as an aux returns it; the
+  // settings before it stay for older ones.
+  if (kind === "reverb") return { id, kind, bypass: false, decayS: 2, density: 0.7, predelayMs: 20, mix: 1, seed, quadReverb: { ...QUAD_REVERB_DEFAULTS, neg: { ...QUAD_REVERB_DEFAULTS.neg, mix: 1 } } } satisfies ReverbModule;
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
@@ -775,7 +778,7 @@ export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edi
   // On a clip the dry sound is not heard beside the reverb, as it is past an aux, so a clip's
   // reverb starts part wet (docs/spec/gaps.md).
   const fresh = freshModule(id, kind, seed);
-  const m = fresh.kind === "reverb" ? { ...fresh, mix: CLIP_REVERB_MIX } : fresh;
+  const m = fresh.kind === "reverb" ? { ...fresh, mix: CLIP_REVERB_MIX, ...(fresh.quadReverb ? { quadReverb: { ...fresh.quadReverb, neg: { ...fresh.quadReverb.neg, mix: CLIP_REVERB_MIX } } } : {}) } : fresh;
   const modules = [...h.modules.slice(0, at), m, ...h.modules.slice(at)];
   return done(bump(withHostModules(q, hostId, modules)), id);
 }
@@ -1032,7 +1035,7 @@ export function checkQuad(q: ReverbQuad): string | null {
 export function setReverbQuad(p: Project, trackId: string, moduleId: string, quad: ReverbQuad): Edit {
   const why = checkQuad(quad);
   if (why) return refuse(why);
-  return withModule(p, trackId, moduleId, (m) => (m.kind !== "reverb" ? "That module is not a reverb." : !m.quad ? "This reverb is the Hall alone, from an older project." : { ...m, quad }));
+  return withModule(p, trackId, moduleId, (m) => (m.kind !== "reverb" ? "That module is not a reverb." : !m.quad ? (m.quadReverb ? "This Reverb is the Quad Reverb, not the four engines with a puck." : "This reverb is the Hall alone, from an older project.") : { ...m, quad }));
 }
 
 /** The window length of the compressor's detector: loudness over 400 ms or 3 s (BS.1770), RMS

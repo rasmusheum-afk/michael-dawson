@@ -8,19 +8,28 @@ function ok(e: Edit): Project {
   return e.project;
 }
 
+/** An aux holding a Reverb made between formats 17 and 32: the four engines and the puck, from
+ *  before a new Reverb was the Quad Reverb. */
 function withReverb() {
   const a = addAux(createProject(48_000));
   const aux = a.ok ? a.id! : "";
   const r = addModule(ok(a), aux, "reverb");
-  return { p: ok(r), aux, id: r.ok ? r.id! : "" };
+  const p = ok(r);
+  const { quadReverb: _q, ...m } = p.auxes[0]!.modules[0] as ReverbModule;
+  const four: ReverbModule = { ...m, quad: QUAD_DEFAULT };
+  return { p: { ...p, auxes: [{ ...p.auxes[0]!, modules: [four] }] }, aux, id: r.ok ? r.id! : "" };
 }
 
 const rev = (p: Project) => p.auxes[0]!.modules[0] as ReverbModule;
 
 describe("Reverb's four engines", () => {
-  it("a new Reverb holds the four engines with the puck in the centre, and keeps them through a save", () => {
+  it("a Reverb with the four engines keeps them, and the puck, through an edit and a save", () => {
     const { p, aux, id } = withReverb();
     expect(rev(p).quad).toEqual(QUAD_DEFAULT);
+    // A new Reverb is the Quad Reverb: these settings are not its own, and are refused in words.
+    const a = addAux(createProject(48_000));
+    const n = addModule(ok(a), a.ok ? a.id! : "", "reverb");
+    expect(setReverbQuad(ok(n), a.ok ? a.id! : "", n.ok ? n.id! : "", QUAD_DEFAULT)).toMatchObject({ ok: false, reason: "This Reverb is the Quad Reverb, not the four engines with a puck." });
     const q = ok(setReverbQuad(p, aux, id, { ...QUAD_DEFAULT, x: 0.1, y: 0.9, size: 0.4, solo: [false, false, false, true], space: { lib: "cave", stretch: 1.5, tone: -0.3, swell: 0.6 } }));
     const back = parseProject(JSON.parse(JSON.stringify(q)));
     expect(back.ok && rev(back.value)).toEqual(rev(q));

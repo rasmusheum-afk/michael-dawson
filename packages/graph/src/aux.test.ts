@@ -76,9 +76,11 @@ describe("auxes", () => {
     const b = renderAux(engine, p, aux, sources);
     expect(engine.hash(a.l)).toBe(engine.hash(b.l));
     const rev = p.auxes[0]!.modules[0]! as ReverbModule;
-    expect(rev.quad).toBeDefined();
+    expect(rev.quadReverb).toBeDefined();
     expect(a.l.length).toBe(RATE / 2 + reverbTail(engine, rev, RATE));
-    expect(Math.abs(a.l[a.l.length - 1]!)).toBe(0);
+    // A new Reverb is the Quad Reverb: its tail ends below −120 dB, not on exact zero
+    // (reverb-quad.test.ts).
+    expect(Math.abs(a.l[a.l.length - 1]!)).toBeLessThan(1e-6);
     expect(a.l.some((x) => Math.abs(x) > 1e-4)).toBe(true);
   });
 

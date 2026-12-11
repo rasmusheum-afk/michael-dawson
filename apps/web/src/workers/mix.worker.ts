@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -67,7 +67,9 @@ export interface ExportResult {
 }
 
 export type MixReply =
-  | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> }
+  /** `looks`: what each Reverb after the Quad Reverb artifact on the aux draws in its window, by
+   *  module id. */
+  | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer>; readonly looks: readonly (readonly [string, ReverbLook])[] }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly message?: string }
@@ -562,9 +564,11 @@ function runAutoGain(e: Engine, m: Extract<MixRequest, { type: "autogain" }>): v
 function runAux(e: Engine, m: Extract<MixRequest, { type: "render" }>): void {
   try {
     ensureClips(e, m.project);
-    const out = renderAux(e, m.project, m.aux, sources);
-    const reply: MixReply = { type: "rendered", id: m.id, aux: m.aux, key: m.key, l: out.l, r: out.r };
-    self.postMessage(reply, [out.l.buffer, out.r.buffer]);
+    const looks = new Map<string, ReverbLook>();
+    const out = renderAux(e, m.project, m.aux, sources, looks);
+    const reply: MixReply = { type: "rendered", id: m.id, aux: m.aux, key: m.key, l: out.l, r: out.r, looks: [...looks] };
+    const stages = [...looks.values()].flatMap((x) => (x.stage ? [x.stage.dry.buffer, ...x.stage.stems.map((y) => y.buffer)] : []));
+    self.postMessage(reply, [out.l.buffer, out.r.buffer, ...stages]);
   } catch (err) {
     const reply: MixReply = { type: "failed", id: m.id, aux: m.aux, key: m.key, message: err instanceof Error ? err.message : String(err) };
     self.postMessage(reply);

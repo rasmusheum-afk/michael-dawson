@@ -2,7 +2,7 @@
 // 2026-12-10): the artifact's start and presets, every edit one step inside its ranges, the
 // settings through save and open, and a Reverb from before format 33 opening as it was.
 import { describe, expect, it } from "vitest";
-import { addAux, addModule, createProject, parseProjectFile, projectFile, type Edit, type Project, type QuadReverb, type ReverbModule } from "./index.ts";
+import { addAux, addEffect, addModule, addSource, addTrack, createProject, parseProjectFile, placeClip, projectFile, type Edit, type Project, type QuadReverb, type ReverbModule } from "./index.ts";
 import { QUAD_REVERB_BASE, QUAD_REVERB_DEFAULTS, REVERB_EVEN_SHARES, REVERB_PRESETS, checkQuadReverb, quadReverbPreset, reverbPresetOf, setQuadReverb, switchToQuadReverb } from "./reverb.ts";
 
 function ok(e: Edit): Project {
@@ -10,19 +10,18 @@ function ok(e: Edit): Project {
   return e.project;
 }
 
-/** An aux holding a Reverb switched to the Quad Reverb. */
+/** An aux holding a new Reverb, which is the Quad Reverb. */
 function withReverb(): { p: Project; aux: string; id: string } {
   const a = addAux(createProject(48_000));
   const aux = a.ok ? a.id! : "";
   const r = addModule(ok(a), aux, "reverb");
-  const id = r.ok ? r.id! : "";
-  return { p: ok(switchToQuadReverb(ok(r), aux, id)), aux, id };
+  return { p: ok(r), aux, id: r.ok ? r.id! : "" };
 }
 
 const rev = (p: Project) => p.auxes[0]!.modules[0] as ReverbModule;
 
 describe("Reverb after the Quad Reverb", () => {
-  it("starts on the artifact's Warm hall, at the Reverb's own mix, and keeps an older Reverb's settings", () => {
+  it("is the Quad Reverb when new, on the artifact's Warm hall: all reverb on an aux, 30 % on a clip", () => {
     const { p } = withReverb();
     const m = rev(p);
     // The artifact boots on Warm hall over its base state; on an aux the Reverb stays all reverb.
@@ -32,9 +31,18 @@ describe("Reverb after the Quad Reverb", () => {
     expect([QUAD_REVERB_DEFAULTS.plate.seed, QUAD_REVERB_DEFAULTS.space.seed]).toEqual([3, 5]);
     expect(checkQuadReverb(QUAD_REVERB_DEFAULTS)).toBeNull();
     expect(checkQuadReverb(QUAD_REVERB_BASE)).toBeNull();
-    // The older settings stay beside it, unused.
-    expect(m.quad).toBeDefined();
+    // A new Reverb holds no older four-engine settings; the Hall's own stay beside it, unused.
+    expect(m.quad).toBeUndefined();
     expect(m.mix).toBe(1);
+    // On a clip the dry sound is heard beside it, so it starts at the clip's reverb mix.
+    const s = addSource(p, { name: "Keys", fingerprint: "k", length: 48_000 as never, channels: 1 });
+    const t = addTrack(ok(s), "Keys");
+    const c = placeClip(ok(t), t.ok ? t.id! : "", s.ok ? s.id! : "", 0);
+    const clip = ok(c).tracks[0]!.clips[0]!;
+    const e = ok(addEffect(ok(c), clip.id, "reverb"));
+    const cm = e.tracks[0]!.clips[0]!.effects[0] as ReverbModule;
+    expect(cm.mix).toBe(0.3);
+    expect(cm.quadReverb).toEqual({ ...QUAD_REVERB_DEFAULTS, neg: { ...QUAD_REVERB_DEFAULTS.neg, mix: 0.3 } });
   });
 
   it("is one step per edit, inside the artifact's ranges; anything else is refused in words", () => {
@@ -44,6 +52,10 @@ describe("Reverb after the Quad Reverb", () => {
     expect(rev(a).quadReverb!.hall).toEqual({ ...q.hall, decayS: 4 });
     expect(rev(a).quadReverb!.neg).toEqual({ ...q.neg, carve: 0.6 });
     expect(rev(a).quadReverb!.room).toEqual(q.room);
+    // A part the edit leaves alone stays the same object, so its view need not draw again.
+    expect(rev(a).quadReverb!.room).toBe(q.room);
+    expect(rev(a).quadReverb!.space).toBe(q.space);
+    expect(rev(a).quadReverb!.bal).toBe(q.bal);
     const why = (patch: Parameters<typeof setQuadReverb>[3]) => {
       const r = setQuadReverb(p, aux, id, patch);
       return r.ok ? "" : r.reason;
@@ -92,6 +104,13 @@ describe("Reverb after the Quad Reverb", () => {
     expect(reverbPresetOf({ ...q, size: 0.1 })).toBeNull();
     expect(reverbPresetOf(QUAD_REVERB_DEFAULTS)).toBe("Warm hall");
     for (const x of REVERB_PRESETS) expect(checkQuadReverb(quadReverbPreset(QUAD_REVERB_BASE, x.set))).toBeNull();
+    // On an aux the Reverb is all reverb, so a preset keeps the Mix it has, and is still named.
+    const kept = quadReverbPreset(q, REVERB_PRESETS[2]!.set, true);
+    expect(kept.neg.mix).toBe(0.45);
+    expect(kept.plate).toEqual({ ...quadReverbPreset(q, REVERB_PRESETS[2]!.set).plate });
+    expect(reverbPresetOf(kept)).toBeNull();
+    expect(reverbPresetOf(kept, true)).toBe("Steel plate");
+    expect(reverbPresetOf({ ...kept, neg: { ...kept.neg, mix: 1 } }, true)).toBe("Steel plate");
   });
 
   it("keeps its settings through save and open; a Reverb from before format 33 opens as it was", () => {

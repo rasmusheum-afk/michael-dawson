@@ -44,11 +44,10 @@ test("the FX card tries one effect at a time on a clip; Reverb rings past the cl
   expect(s.clips[0]!.effects.map((m) => m.kind)).toEqual(["reverb"]);
   expect(s.fx[clip.id]).toBeGreaterThan(clip.length);
   // A change in the window is one step, and the cache follows it.
-  await reverb.getByText("Detail", { exact: true }).click();
-  const decay = reverb.getByRole("spinbutton", { name: "Hall decay in s" });
-  await decay.fill("1");
-  await decay.press("Enter");
-  await expect.poll(async () => (await state(page)).undo).toBe("Hall decay · Hits");
+  // (Reverb's window is the owner's Quad Reverb: a dial's ↓ is one step 300 ms after the last key.)
+  await reverb.getByTestId("reverb-hall-decay").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await state(page)).undo).toBe("Hall decay · Reverb · Hits");
   await expect(page.getByTestId("context-strip").getByText("FX · 1")).toBeVisible();
   await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 20_000 });
   const tried = (await state(page)).fx[clip.id]!;

@@ -7,11 +7,11 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
@@ -106,6 +106,34 @@ export interface ChorusQuadView {
   readonly parts: readonly { readonly at: number; readonly stats: ChorusQuadClipStats | null }[];
   readonly negotiation: ChorusQuadNegotiation | null;
   readonly matchDb: number | null;
+}
+
+/** Reverb's window after the owner's Quad Reverb artifact: what the last render on its host
+ *  reported (how the engines agree, each one's energy over age, and the stage: the input and each
+ *  engine's reverb over the input and its tail), where that render starts on the timeline, and the
+ *  artifact's status: the engines being made again for the settings shown, and its words. Then the
+ *  Space's picture (its response's peaks, or why there is none), the impulse responses in the
+ *  Library's Impulses folder, and the gain Match loudness gives a clip's or set's audio (null when
+ *  off, or on an aux). */
+export interface ReverbQuadView {
+  readonly on: "aux" | "clip";
+  readonly rate: number;
+  readonly look: ReverbLook | null;
+  readonly at: number;
+  readonly busy: readonly boolean[];
+  readonly status: string;
+  readonly state: "ok" | "busy" | "err";
+  readonly space: { readonly peaks: Float64Array; readonly seconds: number } | { readonly peaks: null; readonly message: string };
+  readonly impulses: readonly { readonly name: string; readonly fingerprint: string }[];
+  readonly matchDb: number | null;
+}
+
+/** What playback lets you hear of an aux's Reverb from its window: the mix without the aux
+ *  (Original), or the aux alone (Reverb only). View state, never an undo step. */
+export interface ReverbAudition {
+  readonly aux: string;
+  readonly module: string;
+  readonly mode: "original" | "reverb";
 }
 
 /** What the Chorus window draws from the settings alone (the engine's `chorusQuadNegotiate`):
@@ -396,6 +424,15 @@ export interface DeskProps {
   chorusView?(hostId: string, moduleId: string): ChorusView | null;
   /** Chorus after the Quad Chorus artifact: its lanes' span, renders and figures. */
   chorusQuadView?(hostId: string, moduleId: string, shown?: ChorusQuad): ChorusQuadView | null;
+  /** Reverb after the Quad Reverb artifact: its last render's look, its status, the Space's
+   *  picture and the impulse responses there are. */
+  reverbQuadView?(hostId: string, moduleId: string, shown?: QuadReverb): ReverbQuadView | null;
+  /** Choose an impulse response from the Library's Impulses folder as the Space: read first, then
+   *  one step. */
+  onChooseImpulse?(hostId: string, moduleId: string, file: { readonly name: string; readonly fingerprint: string }): void;
+  /** An aux's Reverb heard from its window: Original or Reverb only (view state). */
+  reverbAudition?: ReverbAudition;
+  onReverbAudition?(auxId: string, moduleId: string, mode: ReverbAudition["mode"] | null): void;
   spectralView?(hostId: string, moduleId: string): SpectralView | null;
   delayView?(hostId: string, moduleId: string): DelayView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */

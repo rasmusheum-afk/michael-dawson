@@ -6,7 +6,7 @@
 // the aux renders again (hatched until it has).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { auxNode } from "@md/graph";
-import { QUAD_ENGINES, QUAD_PREDELAY_MIN, QUAD_SPACES, setReverb, setReverbQuad, type ReverbModule, type ReverbQuad, type ReverbSpace } from "@md/project";
+import { QUAD_ENGINES, QUAD_PREDELAY_MIN, QUAD_SPACES, setReverb, setReverbQuad, switchToQuadReverb, type ReverbModule, type ReverbQuad, type ReverbSpace } from "@md/project";
 import { NumberField, STATE_TEXT, type WinProps } from "./windows.tsx";
 
 const ROLE = ["early reflections from a room's walls", "a dense late tail", "a metal plate or a spring", "a modelled space, shaped noise rather than a recording"] as const;
@@ -26,6 +26,15 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 type Four<T> = readonly [T, T, T, T];
 const flip = (a: Four<boolean>, k: number): Four<boolean> => a.map((b, i) => (i === k ? !b : b)) as unknown as Four<boolean>;
 
+/** An older Reverb (the Hall alone, or the four engines with a puck) keeps its sound until the
+ *  owner switches it to the Quad Reverb (owner's notes, 2026-12-10). */
+function UseQuadReverb(p: WinProps & { m: ReverbModule }) {
+  const t = p.track;
+  return (
+    <button className="md-wb" data-testid="reverb-use-quad" data-guide="reverb-use-quad" title="Switch this Reverb to the Quad Reverb: its window and its sound, starting from the Warm hall at this Reverb's mix. ⌘Z gives this one back." onClick={() => p.onEdit(`Use the Quad Reverb · ${t.name}`, (q) => switchToQuadReverb(q, t.id, p.m.id))}>Use the Quad Reverb</button>
+  );
+}
+
 export function ReverbBody(p: WinProps & { m: ReverbModule }) {
   return p.m.quad ? <QuadBody {...p} m={p.m} q={p.m.quad} /> : <HallBody {...p} />;
 }
@@ -44,9 +53,11 @@ function HallBody(p: WinProps & { m: ReverbModule }) {
         {field("Density", "density", "%", 0, 1, 100)}
         {field("Pre-delay", "predelayMs", "ms", 0, 500)}
         {field("Mix", "mix", "%", 0, 1, 100)}
+        <span style={{ flex: 1 }} />
+        <UseQuadReverb {...p} />
       </div>
       <p className={`md-state-line md-${st}`} role="status" data-testid="reverb-state">{STATE_TEXT[st]}</p>
-      <p className="md-hint" data-testid="reverb-hall-only">This Reverb comes from an older project and is the Hall alone, so it sounds as it did. A new Reverb has Room, Hall, Plate and Space.</p>
+      <p className="md-hint" data-testid="reverb-hall-only">This Reverb comes from an older project and is the Hall alone, so it sounds as it did. A new Reverb is the Quad Reverb.</p>
     </div>
   );
 }
@@ -115,6 +126,8 @@ function QuadBody(p: WinProps & { m: ReverbModule; q: ReverbQuad }) {
         <NumberField label="Pre-delay" unit="ms" value={pre} min={QUAD_PREDELAY_MIN} max={500} refuse onCommit={(v) => setM("Reverb pre-delay", { predelayMs: v })} />
         <NumberField label="Size" unit="%" name="Size, −100 smaller to 100 larger" value={q.size * 100} min={-100} max={100} refuse onCommit={(v) => setQ("Reverb size", { ...q, size: v / 100 })} />
         <NumberField label="Tone" unit="%" name="Tone, −100 darker to 100 brighter" value={q.tone * 100} min={-100} max={100} refuse onCommit={(v) => setQ("Reverb tone", { ...q, tone: v / 100 })} />
+        <span style={{ flex: 1 }} />
+        <UseQuadReverb {...p} />
       </div>
       <p className="md-hint" data-testid="reverb-predelay-note" data-guide="reverb-macros" style={{ margin: "4px 0" }}>
         {pre < 0 ? `The reverb starts ${Math.abs(pre).toFixed(0)} ms before the note.` : pre > 0 ? `The reverb starts ${pre.toFixed(0)} ms after the note.` : "The reverb starts with the note."}

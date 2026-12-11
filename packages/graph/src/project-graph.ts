@@ -188,6 +188,11 @@ export class ProjectGraph {
     return this.#mark(auxId, key, "solid");
   }
 
+  /** A render of the aux with this key failed: it is out of date again (what it last made plays). */
+  auxFailed(auxId: string, key: string): boolean {
+    return this.#mark(auxId, key, "hatched");
+  }
+
   #mark(auxId: string, key: string, state: RenderState): boolean {
     const id = auxNode(auxId);
     if (!this.#g.has(id) || this.#g.key(id) !== key) return false;

@@ -521,6 +521,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             {...(s.compAudition ? { compAudition: s.compAudition } : {})}
             onCompAudition={s.onCompAudition}
             onTogglePlay={() => void s.togglePlay()}
+            reverbQuadView={s.reverbQuadView}
+            onChooseImpulse={s.onChooseImpulse}
+            {...(s.reverbAudition ? { reverbAudition: s.reverbAudition } : {})}
+            onReverbAudition={s.onReverbAudition}
             eqSpectrum={s.eqSpectrum}
             panView={s.panView}
             sendCompView={s.sendCompView}
@@ -624,6 +628,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             satView={s.satView}
             chorusView={s.chorusView}
             chorusQuadView={s.chorusQuadView}
+            reverbQuadView={s.reverbQuadView}
+            onChooseImpulse={s.onChooseImpulse}
             spectralView={s.spectralView}
             delayView={s.delayView}
             onPanHold={s.panHold}

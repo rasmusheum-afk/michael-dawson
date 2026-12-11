@@ -15,6 +15,8 @@ import {
   type ReverbQuadHandle,
   type ReverbQuadIrHandle,
   type ReverbQuadParams,
+  type ReverbQuadReport,
+  type ReverbQuadStage,
 } from "@md/engine-wasm";
 import { impulseSourceId, QUAD_SPACES, type QuadReverb, type ReverbModule, type ReverbQuad } from "@md/project";
 import type { SourceAudio } from "./mix.ts";
@@ -165,6 +167,43 @@ export function prepareQuadReverb(engine: Engine, q: QuadReverb, rate: number, s
     rawIr(engine, 3, p, values, rate, audio ? { fingerprint: fp, audio } : undefined),
   ] as const;
   return keep(h, key, engine.reverbQuadPrepare(irs, p, rate), KEEP, (x) => engine.reverbQuadFree(x));
+}
+
+/** What the Reverb's window draws from a render (display only, never heard): how its engines
+ *  agree and each one's energy over age (the artifact's Impulse view), and the stage over the
+ *  input and the reverb's tail (its Song view). */
+export interface ReverbLook {
+  readonly report: ReverbQuadReport;
+  /** Null for an empty input. */
+  readonly stage: ReverbQuadStage | null;
+  /** The samples the stage spans from the input's start: the input and the reverb's tail. */
+  readonly span: number;
+}
+
+/** The window's look at the Quad Reverb over this input, from the response the render uses (kept,
+ *  so it is not made twice). A Space made from a file reads it from `sources`. */
+export function reverbLook(engine: Engine, q: QuadReverb, l: EngineBuffer, r: EngineBuffer, rate: number, sources?: ReadonlyMap<string, SourceAudio>): ReverbLook {
+  const h = prepareQuadReverb(engine, q, rate, sources);
+  const report = engine.reverbQuadReport(h);
+  const span = l.length + engine.reverbQuadTail(h, quadReverbParams(q));
+  return { report, stage: l.length > 0 ? engine.reverbQuadStage(h, rate, l, r, span) : null, span };
+}
+
+/** The Quad Reverb rendered as `renderReverb` renders it, with the reverb alone beside it at its
+ *  level in the mix (what the window's "Reverb only" plays). The caller frees all four. */
+export function renderQuadReverbWet(engine: Engine, q: QuadReverb, l: EngineBuffer, r: EngineBuffer, rate: number, sources?: ReadonlyMap<string, SourceAudio>): { readonly out: readonly [EngineBuffer, EngineBuffer]; readonly wet: readonly [EngineBuffer, EngineBuffer] } {
+  const h = prepareQuadReverb(engine, q, rate, sources);
+  const p = quadReverbParams(q);
+  const n = l.length + engine.reverbQuadTail(h, p);
+  const b: EngineBuffer[] = [];
+  try {
+    for (let i = 0; i < 4; i++) b.push(engine.alloc(n));
+    engine.reverbQuadRender(h, p, l, r, b[0]!, b[1]!, [b[2]!, b[3]!]);
+  } catch (e) {
+    for (const x of b) engine.free(x);
+    throw e;
+  }
+  return { out: [b[0]!, b[1]!], wet: [b[2]!, b[3]!] };
 }
 
 const hasQuad = (m: ReverbModule): m is ReverbModule & { quad: ReverbQuad } => m.quad !== undefined;

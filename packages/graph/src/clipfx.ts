@@ -7,7 +7,18 @@
 import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusQuadParams, type ChorusQuadStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | SpectralStats;
+export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | ReverbQuadClipStats | SpectralStats;
+
+/** What the Reverb after the owner's Quad Reverb artifact reports to its window from a clip's
+ *  render: what it draws, and the reverb alone at its level (stereo, tail included): what "Reverb
+ *  only" (D) plays. */
+export interface ReverbQuadClipStats extends ReverbLook {
+  readonly kind: "reverb-quad";
+  /** The clip's samples and the render's, its tail included. */
+  readonly length: number;
+  readonly total: number;
+  readonly wet: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
+}
 
 /** What the Chorus after the owner's Quad Chorus artifact reports to its window: the engine's
  *  report, and what the Chorus adds (stereo, tail included): what "Chorus only" (D) plays. */
@@ -67,7 +78,7 @@ export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
 import { type BloomLoom, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
-import { renderReverb, reverbTail } from "./reverb.ts";
+import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
 /** The earliest start and latest end of a run of pieces, in a fixed order. */
 function bounds(pieces: readonly Piece[]): { from: number; end: number } {
@@ -302,6 +313,24 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
       slot = 0;
     };
     for (const m of fx) {
+      if (m.kind === "reverb" && stats && (m as ReverbModule).quadReverb) {
+        // After the Quad Reverb artifact: its window's look and its reverb alone come with it.
+        flush();
+        const q = (m as ReverbModule).quadReverb!;
+        const look = reverbLook(engine, q, l, r ?? l, p.rate, sources);
+        const { out, wet } = renderQuadReverbWet(engine, q, l, r ?? l, p.rate, sources);
+        try {
+          stats.set(m.id, { kind: "reverb-quad", ...look, length: l.length, total: out[0].length, wet: [engine.read(wet[0]), engine.read(wet[1])] });
+        } finally {
+          engine.free(wet[0]);
+          engine.free(wet[1]);
+        }
+        engine.free(l);
+        if (r) engine.free(r);
+        l = out[0];
+        r = out[1];
+        continue;
+      }
       if (m.kind === "reverb") {
         flush();
         const [ol, or] = renderReverb(engine, m as ReverbModule, l, r ?? l, p.rate, sources);

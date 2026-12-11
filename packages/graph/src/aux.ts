@@ -8,7 +8,7 @@ import { isRendered, lanePoints, projectLength, type Project, type ReverbModule,
 import { LiveChains } from "./chains.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 import { fxEnd } from "./clipfx.ts";
-import { renderReverb } from "./reverb.ts";
+import { renderReverb, reverbLook, type ReverbLook } from "./reverb.ts";
 import { addPanned } from "./panner.ts";
 
 export interface AuxAudio {
@@ -21,7 +21,9 @@ export function feedersOf(project: Project, auxId: string): Track[] {
   return project.tracks.filter((t) => !t.mute && t.sends.some((s) => s.aux === auxId));
 }
 
-export function renderAux(engine: Engine, project: Project, auxId: string, sources: ReadonlyMap<string, SourceAudio>): AuxAudio {
+/** Render an aux over the whole song plus its tail. With `looks`, each Reverb after the Quad
+ *  Reverb artifact adds what its window draws, by module id (display only). */
+export function renderAux(engine: Engine, project: Project, auxId: string, sources: ReadonlyMap<string, SourceAudio>, looks?: Map<string, ReverbLook>): AuxAudio {
   const aux = project.auxes.find((a) => a.id === auxId);
   if (!aux) throw new RangeError("That aux is no longer in the project.");
   const total = fxEnd(project, sources);
@@ -48,7 +50,9 @@ export function renderAux(engine: Engine, project: Project, auxId: string, sourc
     }
     for (const m of aux.modules) {
       if (!isRendered(m) || m.bypass) continue;
-      const [ol, or] = renderReverb(engine, m as ReverbModule, l, r, project.rate, sources);
+      const rv = m as ReverbModule;
+      if (looks && rv.quadReverb) looks.set(m.id, reverbLook(engine, rv.quadReverb, l, r, project.rate, sources));
+      const [ol, or] = renderReverb(engine, rv, l, r, project.rate, sources);
       engine.free(l);
       engine.free(r);
       l = ol;

@@ -29,6 +29,7 @@ import { DitherBody, TapeBody } from "./ToolBodies.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { EqBody } from "./EqBody.tsx";
 import { ReverbBody } from "./ReverbBody.tsx";
+import { ReverbQuadBody } from "./ReverbQuadBody.tsx";
 import { LoomCompBody } from "./LoomCompBody.tsx";
 import { automated } from "./automated.ts";
 import { LinkButton } from "./LinkButton.tsx";
@@ -65,8 +66,8 @@ export function ModuleWindow(p: WinProps) {
   // One window at a time, large and centred (owner's notes, 2026-12-10): the EQ and the Noise
   // editor take most of the screen; the others open large. Every window moves by its header.
   // PAN+ after the owner's PAN+ artifact is a page of its own, as large.
-  // So is Chorus after the owner's Quad Chorus artifact.
-  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus) || (m?.kind === "chorus" && !!m.quad);
+  // So are Chorus after the owner's Quad Chorus artifact and Reverb after the Quad Reverb artifact.
+  const centred = m?.kind === "eq" || m?.kind === "noise" || m?.kind === "pitch" || (p.win.key === "pan" && !!t.panPlus) || (m?.kind === "chorus" && !!m.quad) || (m?.kind === "reverb" && !!m.quadReverb);
   // The Compressor, Smart-rider and Bloom (laid out as the owner's LUFS compressor and gate,
   // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
   // module windows do, so the strip stays in reach.
@@ -195,7 +196,7 @@ export function ModuleWindow(p: WinProps) {
         {p.fx ? (
           <>
             {p.fx.state && <span data-testid="fx-state" aria-live="polite" className={p.fx.ready ? "md-fx-state" : "md-fx-state md-busy"}>{p.fx.state}</span>}
-            {p.fx.autoGain !== null && !(m?.kind === "chorus" && m.quad) && (
+            {p.fx.autoGain !== null && !(m?.kind === "chorus" && m.quad) && !(m?.kind === "reverb" && m.quadReverb) && (
               <label className="md-fx-ag" title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
                 <input type="checkbox" data-testid="fx-autogain" checked={p.fx.autoGain} onChange={(e) => p.fx!.onAutoGain(e.currentTarget.checked)} /> Auto-gain
               </label>
@@ -217,7 +218,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "eq" && <EqBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "comp" && m.design !== "loom" && <CompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "comp" && m.design === "loom" && <LoomCompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
-        {m?.kind === "reverb" && <ReverbBody {...p} m={m} />}
+        {m?.kind === "reverb" && (m.quadReverb ? <ReverbQuadBody {...p} m={{ ...m, quadReverb: m.quadReverb }} /> : <ReverbBody {...p} m={m} />)}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
         {m?.kind === "rider" && <RiderBody {...p} m={m} />}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}

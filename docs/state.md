@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound after the Quad Reverb artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -328,15 +328,38 @@ Read at the start of every session; update at the end. Keep it short.
   where it would start before it, and a render without the memory it needs is refused in words.
   Renders of existing recipes unchanged. Cargo 47 + 5 + 211, unit 702. The rest is in gaps.md
   ("Reverb after the Quad Reverb artifact, the sound"). The window is next.
+- Owner's revision list of 2026-12-10 (part two): Reverb's window after the Quad Reverb artifact
+  (`packages/ui/src/desk/ReverbQuadBody.tsx`, `reverbPaint.ts`): the presets and Detail, the
+  stage (Song: the input with each engine's reverb over it in its colour, worked out in the engine
+  from each engine's response; Impulse: each engine's energy over age), the transport (Original,
+  Reverb only, Match loudness on a clip, the status naming the engines rendering), the four engine
+  cards (M, S, Trim, the Room's S and L, the Plate's D and P, Plate or Spring, the Space's trims,
+  envelope and menu), Balance, Territory with the priority for Carve, Negotiate, the macros, the
+  output and the artifact's keys. New Reverbs are the Quad Reverb (all reverb on an aux, 30 % on
+  a clip); an older one keeps its window with "Use the Quad Reverb". Impulse responses come from
+  the Library's `Impulses/` folder by name and fingerprint; a missing one is refused in words. On
+  an aux, Original plays the mix without the aux and Reverb only the aux alone. Proof: 6 new
+  browser tests (`tests/browser/reverb-artifact.spec.ts`), the older Reverb's test moved onto an
+  older module, the Desk and clip-effect tests on the new window, the graph tests (the picture
+  comes with a render of the same bits; Reverb only is the render less the dry within 10⁻⁶), the
+  boundary test. Fixed on the way: ⌥⇧ and the arrows on the Space's view and Chorus's timeline
+  moved the window. Renders of existing recipes unchanged. Cargo 47 + 5 + 214, unit 704, and all
+  188 browser tests pass: the punch-in test was brought up to date (it assumed the guide at 0 s;
+  imports land on Bar 1, after two bars, since 943b200), and the send-compensation test passes now
+  that a new Reverb on an aux is all reverb (the older Reverb's "+1.3 dB … Limited" reading was not
+  looked into further). Reviewed
+  by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md ("Reverb after
+  the Quad Reverb artifact, the window"). Spectral is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and
+- The rest of the owner's list of 2026-12-10: the Spectral Attenuator, the Noise editor, the
+  Master EQ, the Maximizer, Metrics and the Desk against their artifacts, in processing and
   interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
-- Phase 10 leftovers (gaps.md): the Reverb's impulse engine reading `Impulses/`, reference tracks
+- Phase 10 leftovers (gaps.md): reference tracks
   from `References/` (Master EQ, Metering), a per-channel cache budget with eviction, renders kept
   in OPFS between sessions, focus on drawn controls inside windows.
 - Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
@@ -356,7 +379,7 @@ Read at the start of every session; update at the end. Keep it short.
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
   binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
   artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
-  master); Saturation's window after the Saturator demo.
+  master); Saturation's window after the Saturator demo; Chorus and Reverb after their artifacts.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).
@@ -376,7 +399,7 @@ Read at the start of every session; update at the end. Keep it short.
 - Revision list checks in docs/to-try.md: Library, EQ graph, Saturation scope, compressor
   detectors, the Desk's look, the set Noise editor; approve RMS and peak detector goldens.
 - Approvals: ENGINE_VERSION 2 with goldens for the mix, the chain, the reverb (Hall and four engines), the loudness match, the magic
-  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
+  crossfade, processed clips, the Noise editor, the Maximizer, the Master EQ, Pitch, Smart-rider's Leveler, Bloom, PAN+'s binaural render (a still and a moving source, 44.1 and 48 kHz), PAN+'s mix per format (Stereo, Mono and Binaural with Match, 44.1 and 48 kHz), the EQ's sloped cuts and the Graph EQ artifact's dynamics (44.1 and 48 kHz), the Quad Chorus (each module and the remix, 44.1 and 48 kHz), the Quad Reverb (Warm hall and each engine, 44.1 and 48 kHz), Saturation, Chorus, the Spectral Attenuator, Delay, tape and dither; SHA-256 as
   the source fingerprint (docs/decisions.md). Version 2 also covers four changes that make some
   existing projects sound different (2026-12-10): a stereo take on a channel of mono clips now
   plays both sides, two takes of one recording that meet exactly now join with no fade, binaural

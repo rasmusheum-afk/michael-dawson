@@ -167,6 +167,35 @@ export class Workspace {
     return { folders: folders.sort((a, b) => a.localeCompare(b)), files: out.sort((a, b) => a.name.localeCompare(b.name)) };
   }
 
+  /** The impulse responses in the Library's Impulses folder (Reverb's Space): every audio file
+   *  in it and its folders, named from inside it ("Halls/Big.wav"), with its fingerprint. Read in
+   *  `Impulses/` + the name. */
+  async impulses(): Promise<LibraryFile[]> {
+    const dir = await this.#folder("Impulses", true);
+    const out: LibraryFile[] = [];
+    const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
+      for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+        const path = at ? `${at}/${name}` : name;
+        if (h.kind === "directory") {
+          await walk(h as FileSystemDirectoryHandle, path);
+          continue;
+        }
+        if (!AUDIO.test(name)) continue;
+        const file = await (h as FileSystemFileHandle).getFile();
+        const key = `${file.size}:${file.lastModified}`;
+        const full = `Impulses/${path}`;
+        let known = this.#known.get(full);
+        if (!known || known.key !== key) {
+          known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };
+          this.#known.set(full, known);
+        }
+        out.push({ name: path, fingerprint: known.fingerprint, bytes: file.size, modified: file.lastModified });
+      }
+    };
+    await walk(dir, "");
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** The folder at a library path, made when `create`. "" is AudioLibrary/ itself. */
   async #folder(path: string, create: boolean): Promise<FileSystemDirectoryHandle> {
     let d = await this.library();

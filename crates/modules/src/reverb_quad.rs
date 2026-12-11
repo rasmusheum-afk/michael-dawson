@@ -1335,6 +1335,12 @@ pub struct Prepared {
     pub ir: Ir,
     pub agree: Agreement,
     pub impulse: [[f64; AGE_BINS]; 4],
+    /// Each heard engine's response, negotiated and given its frequency share but not weighed, as
+    /// the stage's band energies (`STAGE_BANDS` a frame, frames half the stage's window apart);
+    /// empty for an engine not heard. Display only (the window's Song view).
+    pub bands: [Vec<f64>; 4],
+    /// Where each of those responses' notes fall: samples of it before the note (a swell's).
+    pub band_lead: [usize; 4],
     pub fs: f64,
     /// The settings it was made from (the first `IR_PARAMS`).
     pub key: Vec<f64>,
@@ -1370,24 +1376,33 @@ pub fn prepare(p: &Params, raw: [&Ir; 4], fs: f64, key: &[f64]) -> Prepared {
     let impulse = impulse_curves(&fin, fs);
     let w = weights(p);
     let pad = jround(FREQ_PAD_S * fs) as usize;
-    let mut parts: Vec<(f64, Ir)> = Vec::new();
+    let mut parts: Vec<(usize, f64, Ir)> = Vec::new();
     for (e, ir) in fin.into_iter().enumerate() {
         if !(w[e] > 1e-5) || ir.l.is_empty() {
             continue;
         }
-        parts.push((w[e], if flat(&freq[e]) { ir } else { freq_filter(&ir, &freq[e], fs, pad) }));
+        parts.push((e, w[e], if flat(&freq[e]) { ir } else { freq_filter(&ir, &freq[e], fs, pad) }));
     }
-    let lead = parts.iter().map(|q| q.1.lead).max().unwrap_or(0);
-    let len = parts.iter().map(|q| lead - q.1.lead + q.1.l.len()).max().unwrap_or(0);
+    let lead = parts.iter().map(|q| q.2.lead).max().unwrap_or(0);
+    let len = parts.iter().map(|q| lead - q.2.lead + q.2.l.len()).max().unwrap_or(0);
     let mut ir = Ir { l: vec![0.0; len], r: vec![0.0; len], lead };
-    for (w, part) in &parts {
+    for (_, w, part) in &parts {
         let off = lead - part.lead;
         for i in 0..part.l.len() {
             ir.l[off + i] += w * part.l[i];
             ir.r[off + i] += w * part.r[i];
         }
     }
-    Prepared { ir, agree, impulse, fs, key: key.to_vec() }
+    let mut bands: [Vec<f64>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut band_lead = [0usize; 4];
+    if !parts.is_empty() {
+        let sb = StageBands::new(fs);
+        for (e, _, part) in &parts {
+            bands[*e] = sb.map(&part.l, &part.r);
+            band_lead[*e] = part.lead;
+        }
+    }
+    Prepared { ir, agree, impulse, bands, band_lead, fs, key: key.to_vec() }
 }
 
 /// The report `md_reverb_quad_report` writes: strengths, lags and polarities (each 4×4, row by
@@ -1407,6 +1422,210 @@ pub fn report(pr: &Prepared) -> Vec<f64> {
         out.extend_from_slice(&pr.impulse[e]);
     }
     out
+}
+
+// ---------- the stage (the window's Song view: display only, never heard) ----------
+
+/// The stage's bands (the artifact's `NB`): 40 Hz to 16 kHz, evenly spaced in pitch.
+pub const STAGE_BANDS: usize = 64;
+/// The stage's columns at most: the window draws them at its own width.
+pub const STAGE_COLS: usize = 1600;
+/// The Space view's peaks (the artifact's `PK`).
+pub const SPACE_PEAKS: usize = 300;
+
+/// The artifact's `bandMap` window and bands: a 4096-sample Hann window at 44.1 and 48 kHz
+/// (scaled at other rates), each band the mean power of its bins.
+struct StageBands {
+    fft: Fft,
+    w: Vec<f64>,
+    edge: [usize; STAGE_BANDS + 1],
+}
+
+impl StageBands {
+    fn new(fs: f64) -> StageBands {
+        let nw = win_len(4096, fs);
+        let mut edge = [0usize; STAGE_BANDS + 1];
+        for (b, x) in edge.iter_mut().enumerate() {
+            *x = (jround(40.0 * libm::pow(400.0, b as f64 / STAGE_BANDS as f64) * nw as f64 / fs) as usize).max(1);
+        }
+        StageBands { fft: Fft::new(nw), w: hann(nw), edge }
+    }
+
+    fn nw(&self) -> usize {
+        self.w.len()
+    }
+
+    /// One frame's band powers: `x(i)` is the frame's i-th sample, already the mono sum.
+    fn frame(&self, x: impl Fn(usize) -> f64, re: &mut [f64], im: &mut [f64], out: &mut [f64]) {
+        let nw = self.nw();
+        for i in 0..nw {
+            re[i] = x(i) * self.w[i];
+            im[i] = 0.0;
+        }
+        self.fft.run(re, im, false);
+        for b in 0..STAGE_BANDS {
+            let a = self.edge[b];
+            let e = (a + 1).max(self.edge[b + 1]);
+            let (mut s, mut c) = (0.0, 0usize);
+            let mut k = a;
+            while k < e && k < nw / 2 {
+                s += re[k] * re[k] + im[k] * im[k];
+                c += 1;
+                k += 1;
+            }
+            out[b] = if c > 0 { s / c as f64 } else { 0.0 };
+        }
+    }
+
+    /// A stereo response's band powers over its mono sum (the artifact's `bandMap`), frame by
+    /// frame half a window apart, each frame centred on its sample (the first on sample 0), so
+    /// that every sample is heard by two frames, the first and last included.
+    fn map(&self, l: &[f64], r: &[f64]) -> Vec<f64> {
+        let nw = self.nw();
+        let hop = nw / 2;
+        let n = l.len().min(r.len());
+        let frames = n.div_ceil(hop) + 1;
+        let mut out = vec![0.0; frames * STAGE_BANDS];
+        let (mut re, mut im) = (vec![0.0; nw], vec![0.0; nw]);
+        for m in 0..frames {
+            let o = (m * hop) as i64 - hop as i64;
+            let x = |i: usize| {
+                let k = o + i as i64;
+                if k >= 0 && (k as usize) < n { 0.5 * (l[k as usize] + r[k as usize]) } else { 0.0 }
+            };
+            self.frame(x, &mut re, &mut im, &mut out[m * STAGE_BANDS..(m + 1) * STAGE_BANDS]);
+        }
+        out
+    }
+}
+
+/// The stage's grid over a span of samples: its columns, and the samples from one to the next
+/// (half the window, or more so that there are no more than `STAGE_COLS`).
+pub fn stage_grid(span: usize, fs: f64) -> (usize, usize) {
+    let step = (win_len(4096, fs) / 2).max(span.div_ceil(STAGE_COLS));
+    (span.div_ceil(step).max(1), step)
+}
+
+/// The stage (the artifact's Song view) over `span` samples from the input's start: the
+/// input's band powers column by column (column `c` centred on sample `c × step`), then each
+/// engine's reverb (Room, Hall, Plate, Space), each `cols × STAGE_BANDS` into `out`. An engine's
+/// reverb is the input's band powers convolved with its response's: an estimate in power, as the
+/// render convolves once, with the blend. Not weighed, so the window can weigh it as the Balance
+/// pad moves. False when `out` is too short.
+pub fn stage(pr: &Prepared, in_l: &[f32], in_r: &[f32], span: usize, out: &mut [f32]) -> bool {
+    let fs = pr.fs;
+    let (cols, step) = stage_grid(span, fs);
+    let nb = STAGE_BANDS;
+    let plane = cols * nb;
+    if out.len() < 5 * plane {
+        return false;
+    }
+    let sb = StageBands::new(fs);
+    let nw = sb.nw();
+    let hop = nw / 2;
+    let n = in_l.len().min(in_r.len());
+    let fin = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
+    let mut dry = vec![0.0; plane];
+    let (mut re, mut im) = (vec![0.0; nw], vec![0.0; nw]);
+    for c in 0..cols {
+        let o = (c * step) as i64 - hop as i64;
+        let x = |i: usize| {
+            let k = o + i as i64;
+            if k >= 0 && (k as usize) < n { 0.5 * (fin(in_l[k as usize]) + fin(in_r[k as usize])) } else { 0.0 }
+        };
+        sb.frame(x, &mut re, &mut im, &mut dry[c * nb..(c + 1) * nb]);
+    }
+    for i in 0..plane {
+        out[i] = dry[i] as f32;
+    }
+    // A frame's power over the window's energy, by the hop it stands for: the response's frames
+    // summed in power give its energy (periodic Hann: Σw² = 3/8 of its length).
+    let k = hop as f64 / (0.375 * nw as f64);
+    let mut acc = [0.0f64; STAGE_BANDS];
+    for e in 0..4 {
+        let o = &mut out[(1 + e) * plane..(2 + e) * plane];
+        let bm = &pr.bands[e];
+        let frames = bm.len() / nb;
+        if frames == 0 {
+            o.fill(0.0);
+            continue;
+        }
+        // The response's frames gathered onto the stage's columns by where they sit after the
+        // note (before it for a swell's lead).
+        let lead = pr.band_lead[e] as f64;
+        let at = |j: usize| jround((j as f64 * hop as f64 - lead) / step as f64) as i64;
+        let (d0, d1) = (at(0), at(frames - 1));
+        let span_d = (d1 - d0 + 1) as usize;
+        let mut pooled = vec![0.0; span_d * nb];
+        for j in 0..frames {
+            let d = (at(j) - d0) as usize;
+            for b in 0..nb {
+                pooled[d * nb + b] += bm[j * nb + b];
+            }
+        }
+        for c in 0..cols {
+            acc.fill(0.0);
+            for di in 0..span_d {
+                let src = c as i64 - (d0 + di as i64);
+                if src < 0 || src >= cols as i64 {
+                    continue;
+                }
+                let x = &dry[src as usize * nb..(src as usize + 1) * nb];
+                let h = &pooled[di * nb..(di + 1) * nb];
+                for b in 0..nb {
+                    acc[b] += x[b] * h[b];
+                }
+            }
+            for b in 0..nb {
+                o[c * nb + b] = (k * acc[b]) as f32;
+            }
+        }
+    }
+    true
+}
+
+/// The Space's captured response as its view draws it (the artifact's `basePeaks`): into `out`,
+/// `SPACE_PEAKS` peaks of the louder side, the loudest 1; returns the response's length in
+/// seconds. A library space (0 to 4) is made at the rate; a file (`FILE`) is its first 12 s.
+/// None when the space is not one of these, or the file is missing or empty.
+pub fn space_peaks(lib: usize, fs: f64, file: Option<(&[f32], &[f32])>, out: &mut [f64]) -> Option<f64> {
+    if out.len() < SPACE_PEAKS {
+        return None;
+    }
+    let (l, r) = if lib < SPACES.len() {
+        lib_ir(lib, fs)
+    } else if lib == FILE {
+        let (l, r) = file?;
+        let n = l.len().min(r.len()).min(jround(MAX_FILE_S * fs) as usize);
+        let wide = |x: &[f32]| -> Vec<f64> { x[..n].iter().map(|&v| if v.is_finite() { v as f64 } else { 0.0 }).collect() };
+        (wide(l), wide(r))
+    } else {
+        return None;
+    };
+    let n = l.len().min(r.len());
+    if n == 0 {
+        return None;
+    }
+    let mut mx = 0.0f64;
+    for i in 0..SPACE_PEAKS {
+        let mut m = 0.0f64;
+        for j in i * n / SPACE_PEAKS..(i + 1) * n / SPACE_PEAKS {
+            let v = l[j].abs().max(r[j].abs());
+            if v > m {
+                m = v;
+            }
+        }
+        out[i] = m;
+        if m > mx {
+            mx = m;
+        }
+    }
+    if mx > 0.0 {
+        for v in out[..SPACE_PEAKS].iter_mut() {
+            *v /= mx;
+        }
+    }
+    Some(n as f64 / fs)
 }
 
 // ---------- the output stage ----------
@@ -2111,5 +2330,126 @@ mod tests {
         assert!(zeros(usize::MAX / 4).is_none());
         assert!(Fft::try_new(usize::MAX / 2 + 1).is_none());
         assert_eq!(zeros(3), Some(vec![0.0; 3]));
+    }
+
+    #[test]
+    fn the_stage_spaces_its_columns_half_a_window_apart_up_to_its_columns() {
+        assert_eq!(stage_grid(48_000, 48_000.0), (24, 2048));
+        assert_eq!(stage_grid(44_100, 44_100.0), (22, 2048));
+        assert_eq!(stage_grid(1, 48_000.0), (1, 2048));
+        assert_eq!(stage_grid(0, 48_000.0), (1, 2048));
+        // A long song: no more than 1600 columns.
+        assert_eq!(stage_grid(10_000_000, 48_000.0), (1600, 6250));
+        // At 96 kHz the window is twice as long, in samples.
+        assert_eq!(stage_grid(96_000, 96_000.0).1, 4096);
+    }
+
+    /// How far the stage's estimate, weighed as the blend weighs the engines, is from the band
+    /// powers of what the render makes, in dB over the columns within 50 dB of the loudest: on
+    /// average and at worst. The input is `quiet` samples of silence, then a burst of noise.
+    fn stage_error(v: &[f64], fs: f64, quiet: usize) -> (f64, f64, usize) {
+        let (p, pr) = prepared(v, fs);
+        let mut r = Rng32::new(11);
+        let burst = 12_000;
+        let l: Vec<f32> = (0..quiet + burst).map(|i| if i < quiet { 0.0 } else { (0.25 * randn(&mut r)) as f32 }).collect();
+        let n = l.len() + tail(&pr, &p.neg);
+        let (wl, wr, _, _) = run(&pr, &p.neg, &l, &l);
+        let (cols, step) = stage_grid(n, fs);
+        assert_eq!(step, win_len(4096, fs) / 2);
+        let mut out = vec![0f32; 5 * cols * STAGE_BANDS];
+        assert!(stage(&pr, &l, &l, n, &mut out));
+        assert!(!stage(&pr, &l, &l, n, &mut out[1..]));
+        let sb = StageBands::new(fs);
+        let wide = |x: &[f32]| -> Vec<f64> { x.iter().map(|&v| v as f64).collect() };
+        let actual = sb.map(&wide(&wl), &wide(&wr));
+        let w = weights(&p);
+        let plane = cols * STAGE_BANDS;
+        let col = |c: usize| -> (f64, f64) {
+            let (mut a, mut e) = (0.0, 0.0);
+            for b in 0..STAGE_BANDS {
+                a += actual[c * STAGE_BANDS + b];
+                for k in 0..4 {
+                    e += w[k] * w[k] * out[(1 + k) * plane + c * STAGE_BANDS + b] as f64;
+                }
+            }
+            (a, e)
+        };
+        // The dry plane is the input's own band powers: silent before it and after it.
+        let at = |c: usize| -> f64 { out[c * STAGE_BANDS..(c + 1) * STAGE_BANDS].iter().map(|&x| x as f64).sum() };
+        assert!(at(quiet / step + 2) > 0.0 && at(cols - 1) == 0.0);
+        if quiet > 2 * step {
+            assert_eq!(at(0), 0.0);
+        }
+        let m = (actual.len() / STAGE_BANDS).min(cols);
+        let top = (0..m).map(|c| col(c).0).fold(0.0, f64::max);
+        let (mut worst, mut sum, mut k) = (0.0f64, 0.0, 0);
+        for c in 0..m {
+            let (a, e) = col(c);
+            if a < top * 1e-5 {
+                continue;
+            }
+            let d = (10.0 * libm::log10(e / a)).abs();
+            worst = worst.max(d);
+            sum += d;
+            k += 1;
+        }
+        (sum / k as f64, worst, k)
+    }
+
+    #[test]
+    fn the_stage_estimates_each_engines_reverb_from_the_input_and_its_response() {
+        let mut v = short();
+        v[104 + 2] = 0.0; // no Clarity
+        v[104 + 8] = 1.0; // all reverb
+        let (_, pr) = prepared(&v, 48_000.0);
+        // Every heard engine's response is kept as band powers, a whole number of frames.
+        for e in 0..4 {
+            assert!(!pr.bands[e].is_empty() && pr.bands[e].len() % STAGE_BANDS == 0, "engine {e}");
+        }
+        // A muted engine is not heard, and has none.
+        let mut m = v.clone();
+        m[42] = 1.0;
+        let (_, pm) = prepared(&m, 48_000.0);
+        assert!(pm.bands[0].is_empty() && !pm.bands[1].is_empty());
+        // All four engines, at 48 and 44.1 kHz: measured 0.39 and 0.40 dB off on average, 2.85
+        // and 3.07 at worst (the onset); the swell 0.34 and 3.30.
+        for fs in [48_000.0, 44_100.0] {
+            let (mean, worst, k) = stage_error(&v, fs, 0);
+            assert!(k > 20 && mean < 1.0 && worst < 4.0, "{fs}: {mean:.2} dB off on average, {worst:.2} at worst, over {k} columns");
+        }
+        // The Space alone, swelled: its reversed start lands before the note.
+        let mut sw = v.clone();
+        sw[49] = 1.0; // solo Space
+        sw[34] = 0.55; // swell
+        let (mean, worst, k) = stage_error(&sw, 48_000.0, 48_000);
+        assert!(k > 20 && mean < 1.0 && worst < 4.0, "swell: {mean:.2} dB off on average, {worst:.2} at worst, over {k} columns");
+    }
+
+    #[test]
+    fn the_space_view_draws_the_captured_responses_peaks() {
+        let fs = 48_000.0;
+        let mut out = vec![0.0; SPACE_PEAKS];
+        // The church: 7 s × 1.15.
+        let s = space_peaks(1, fs, None, &mut out).unwrap();
+        assert!((s - 8.05).abs() < 1e-9, "{s}");
+        assert_eq!(out.iter().cloned().fold(0.0, f64::max), 1.0);
+        assert!(out.iter().all(|&v| (0.0..=1.0).contains(&v)));
+        // The same twice.
+        let mut again = vec![0.0; SPACE_PEAKS];
+        space_peaks(1, fs, None, &mut again).unwrap();
+        assert_eq!(out, again);
+        // A file: its first 12 s, the louder side's peak in each of 300 stretches.
+        let n = 15 * 48_000;
+        let l: Vec<f32> = (0..n).map(|i| i as f32 / n as f32).collect();
+        let r: Vec<f32> = l.iter().map(|v| -2.0 * v).collect();
+        let s = space_peaks(FILE, fs, Some((&l, &r)), &mut out).unwrap();
+        assert_eq!(s, 12.0);
+        assert_eq!(out[299], 1.0);
+        assert!(out.windows(2).all(|x| x[1] > x[0]));
+        // Missing or empty, or no space at all.
+        assert!(space_peaks(FILE, fs, None, &mut out).is_none());
+        assert!(space_peaks(FILE, fs, Some((&[], &[])), &mut out).is_none());
+        assert!(space_peaks(6, fs, None, &mut out).is_none());
+        assert!(space_peaks(1, fs, None, &mut out[..10]).is_none());
     }
 }

@@ -4,10 +4,11 @@
 // response made once and the output stage applied at the render, an impulse response from the
 // Library, and an aux rendering through it.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { compileEngine, Engine, REVERB_Q_FILE, REVERB_Q_PARAMS, reverbQuadValues } from "@md/engine-wasm";
-import { addAux, addModule, addSource, addTrack, createProject, impulseSourceId, placeClip, QUAD_DEFAULT, QUAD_REVERB_DEFAULTS, setSend, switchToQuadReverb, type Edit, type Project, type QuadReverb, type ReverbModule } from "@md/project";
-import { prepareQuadReverb, quadReverbParams, renderReverb, reverbTail } from "./reverb.ts";
+import { compileEngine, Engine, REVERB_Q_FILE, REVERB_Q_PARAMS, REVERB_Q_STAGE_BANDS, reverbQuadValues } from "@md/engine-wasm";
+import { addAux, addEffect, addModule, addSource, addTrack, createProject, impulseSourceId, placeClip, QUAD_DEFAULT, QUAD_REVERB_DEFAULTS, setQuadReverb, setSend, type Edit, type Project, type QuadReverb, type ReverbModule } from "@md/project";
+import { prepareQuadReverb, quadReverbParams, renderReverb, reverbTail, type ReverbLook } from "./reverb.ts";
 import { renderAux } from "./aux.ts";
+import { renderClipFx, type ClipStats, type ReverbQuadClipStats } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
 
 let engine: Engine;
@@ -138,7 +139,6 @@ describe("Reverb after the Quad Reverb, rendered", () => {
     const aux = a.ok ? a.id! : "";
     const r = addModule(p, aux, "reverb");
     p = ok(r);
-    p = ok(switchToQuadReverb(p, aux, r.ok ? r.id! : ""));
     p = ok(setSend(p, t.ok ? t.id! : "", aux, 0));
     const x = new Float32Array(rate / 4);
     x[100] = 0.8;
@@ -150,5 +150,97 @@ describe("Reverb after the Quad Reverb, rendered", () => {
     // All reverb: nothing of the click itself at its own sample beyond what the reverb puts there.
     expect(out.l.some((v) => Math.abs(v) > 1e-4)).toBe(true);
     for (const b of sources.values()) for (const c of b.channels) engine.free(c);
+  });
+
+  it("shows its window each engine's reverb over the song and its tail, changing nothing heard", () => {
+    const rate = 48_000;
+    const ok = (e: Edit): Project => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.project;
+    };
+    let p = createProject(rate);
+    const s = addSource(p, { name: "Click", fingerprint: "f", length: (rate / 4) as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Keys");
+    p = ok(t);
+    p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
+    const a = addAux(p);
+    p = ok(a);
+    const aux = a.ok ? a.id! : "";
+    const r = addModule(p, aux, "reverb");
+    p = ok(r);
+    const id = r.ok ? r.id! : "";
+    // The Room muted: it is not heard, so it draws nothing.
+    p = ok(setQuadReverb(p, aux, id, () => ({ ...QUICK, mute: [true, false, false, false], neg: { ...QUICK.neg, mix: 1 } })));
+    p = ok(setSend(p, t.ok ? t.id! : "", aux, 0));
+    const x = new Float32Array(rate / 4);
+    for (let i = 0; i < x.length; i++) x[i] = 0.3 * engine.sine(i, 440, rate) * (i < rate / 8 ? 1 : 0);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    const looks = new Map<string, ReverbLook>();
+    const out = renderAux(engine, p, aux, sources, looks);
+    const plain = renderAux(engine, p, aux, sources);
+    expect(engine.hash(out.l)).toBe(engine.hash(plain.l));
+    const look = looks.get(id)!;
+    expect(look.span).toBe(out.l.length);
+    const st = look.stage!;
+    expect(st.cols).toBe(Math.max(1, Math.ceil(look.span / st.step)));
+    expect(st.dry.length).toBe(st.cols * REVERB_Q_STAGE_BANDS);
+    expect(st.stems.map((x) => x.length)).toEqual([0, 1, 2, 3].map(() => st.dry.length));
+    const sum = (a: Float32Array) => a.reduce((m, v) => m + v, 0);
+    expect(sum(st.stems[0]!)).toBe(0);
+    for (const e of [1, 2, 3]) expect(sum(st.stems[e]!)).toBeGreaterThan(0);
+    // The input is drawn where it is: nothing in the columns after it, only the reverb.
+    const lastIn = Math.ceil((rate / 8 + st.step) / st.step);
+    for (let c = lastIn + 1; c < st.cols; c++) for (let b = 0; b < REVERB_Q_STAGE_BANDS; b++) expect(st.dry[c * REVERB_Q_STAGE_BANDS + b]).toBe(0);
+    expect(look.report).toEqual(engine.reverbQuadReport(prepareQuadReverb(engine, p.auxes[0]!.modules[0]!.kind === "reverb" ? (p.auxes[0]!.modules[0] as ReverbModule).quadReverb! : QUICK, rate)));
+    for (const b of sources.values()) for (const c of b.channels) engine.free(c);
+  });
+
+  it("on a clip, gives its window the look and what it adds, to hear alone: the render less the dry", () => {
+    const rate = 48_000;
+    const ok = (e: Edit): Project => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.project;
+    };
+    let p = createProject(rate);
+    const s = addSource(p, { name: "Gtr", fingerprint: "g", length: rate as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Gtr");
+    p = ok(t);
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0, 0, rate / 2);
+    p = ok(c);
+    const clip = c.ok ? c.id! : "";
+    const e = addEffect(p, clip, "reverb");
+    p = ok(e);
+    const id = e.ok ? e.id! : "";
+    p = ok(setQuadReverb(p, clip, id, () => ({ ...QUICK, neg: { ...QUICK.neg, mix: 0.3 } })));
+    const x = new Float32Array(rate);
+    for (let i = 0; i < x.length; i++) x[i] = 0.3 * engine.sine(i, 196, rate) + 0.2 * engine.sine(i, 523, rate);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    const tr = p.tracks[0]!;
+    const stats = new Map<string, ClipStats>();
+    const [l] = renderClipFx(engine, p, tr, tr.clips[0]!, sources, stats)!;
+    const st = stats.get(id) as ReverbQuadClipStats;
+    expect(st.kind).toBe("reverb-quad");
+    expect(st.length).toBe(rate / 2);
+    expect(st.total).toBe(l!.length);
+    expect(st.span).toBe(st.total);
+    expect(st.wet[0].length).toBe(st.total);
+    // Without the window asking, the same bits.
+    const [l2] = renderClipFx(engine, p, tr, tr.clips[0]!, sources)!;
+    expect(Array.from(l2!)).toEqual(Array.from(l!));
+    // The mix less the dry at cos(π/2 · Mix) is the reverb alone, sample for sample.
+    const dg = Math.cos((0.3 * Math.PI) / 2);
+    let most = 0;
+    let off = 0;
+    for (let i = 0; i < st.total; i++) {
+      most = Math.max(most, Math.abs(st.wet[0][i]!));
+      // The clip's fades are its own; well inside it the dry is the source.
+      const d = i < rate / 2 ? x[i]! : 0;
+      if ((i > 4_800 && i < rate / 2 - 4_800) || i >= rate / 2) off = Math.max(off, Math.abs(l![i]! - dg * d - st.wet[0][i]!));
+    }
+    expect(most).toBeGreaterThan(0.01);
+    expect(off).toBeLessThan(1e-6);
+    for (const b of sources.values()) for (const ch of b.channels) engine.free(ch);
   });
 });

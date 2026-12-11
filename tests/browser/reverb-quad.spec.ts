@@ -3,9 +3,19 @@ import { sineWav } from "./support/wav.ts";
 
 // Reverb's four engines (chat pp. 55–63; demo reference/demos/quad-reverb.html): the tiles, the
 // puck, Mix, Pre-delay, Size and Tone in view; each engine's dials behind Detail. Every change is
-// one named undo step, and the aux renders again.
+// one named undo step, and the aux renders again. A new Reverb is the owner's Quad Reverb
+// (reverb-artifact.spec.ts); this is a Reverb from a project before it, which keeps its window
+// and its sound until "Use the Quad Reverb" switches it.
 
-type Rev = { decayS: number; predelayMs: number; quad: { x: number; y: number; size: number; mute: boolean[]; solo: boolean[]; space: { lib: string; swell: number } } };
+type Rev = { decayS: number; predelayMs: number; mix: number; quad: { x: number; y: number; size: number; mute: boolean[]; solo: boolean[]; space: { lib: string; swell: number } }; quadReverb?: { neg: { mix: number } } };
+type P = { auxes: { modules: Record<string, unknown>[] }[] };
+/** The four engines with a puck, as a Reverb from a project before the Quad Reverb holds them. */
+const QUAD_DEFAULT = {
+  x: 0.5, y: 0.5, size: 0, tone: 0, mute: [false, false, false, false], solo: [false, false, false, false],
+  room: { size: 0.5, absorb: 45, spread: 50, sx: 0.25, sy: 0.5, lx: 0.72, ly: 0.5 },
+  plate: { spring: false, decayS: 1.7, tone: 0.2, splash: 0.3, colour: 0.4, dx: 0.3, dy: 0.35, px: 0.7, py: 0.65 },
+  space: { lib: "church", stretch: 1, tone: 0, swell: 0 },
+};
 const rev = (page: Page) => page.evaluate(() => (window as unknown as { mdSession: { project: { auxes: { modules: Rev[] }[] } } }).mdSession.project.auxes[0]!.modules[0]!);
 const undoLabel = (page: Page) => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel);
 
@@ -25,6 +35,14 @@ test("blends Room, Hall, Plate and Space with the puck, and renders the result",
   await page.getByRole("button", { name: "New aux" }).click();
   await page.getByRole("button", { name: "Add module to Aux 1" }).click();
   await page.getByRole("menuitem", { name: "Reverb" }).click();
+  // A Reverb from before the Quad Reverb: the same module with the four engines and no artifact settings.
+  await page.evaluate((quad) => {
+    (window as unknown as { mdSession: { edit(label: string, f: (p: P) => unknown): void } }).mdSession.edit("Reverb from before the Quad Reverb", (p) => ({
+      ok: true,
+      project: { ...p, auxes: p.auxes.map((a) => ({ ...a, modules: a.modules.map(({ quadReverb: _q, ...m }) => (m.kind === "reverb" ? { ...m, quad } : m)) })) },
+    }));
+  }, QUAD_DEFAULT);
+  expect((await rev(page)).quadReverb).toBeUndefined();
   await page.getByRole("button", { name: "Send, no sends, Keys" }).click();
   const send = page.getByRole("slider", { name: "Send to Aux 1, Keys" });
   await send.focus();
@@ -122,4 +140,16 @@ test("blends Room, Hall, Plate and Space with the puck, and renders the result",
   await page.getByRole("button", { name: "Play" }).click();
   await expect(page.getByRole("img", { name: /^Aux 1 level: left -/ })).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: "Stop", exact: true }).click();
+
+  // "Use the Quad Reverb" switches it: one step, the artifact's window and sound at this Reverb's
+  // Mix; ⌘Z gives the four engines back.
+  const mix = (await rev(page)).mix;
+  await page.getByTestId("reverb-use-quad").click();
+  expect(await undoLabel(page)).toBe("Use the Quad Reverb · Aux 1");
+  expect((await rev(page)).quadReverb?.neg.mix).toBe(mix);
+  await expect(page.getByTestId("reverb-preset-warm-hall")).toBeVisible();
+  await expect(page.getByTestId("reverb-status")).toHaveText("Ready", { timeout: 60_000 });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await rev(page)).quadReverb).toBeUndefined();
+  await expect(page.getByTestId("reverb-use-quad")).toBeVisible();
 });

@@ -186,6 +186,11 @@ test("Quad Chorus: the level lanes and the Leslie's speed lane, from the pointer
   await page.keyboard.press("Shift+ArrowUp");
   expect(await undo(page)).toBe("Move Doubler level node · Chorus · Organ");
   expect((await quad(page)).lanes[0]![1]!.db).toBe(0.5);
+  // ⌥ finer: the timeline keeps ⌥⇧ and the arrows (the window moves by them only elsewhere).
+  const at0 = (await win.boundingBox())!;
+  await page.keyboard.press("Alt+Shift+ArrowUp");
+  expect((await quad(page)).lanes[0]![1]!.db).toBe(0.6);
+  expect((await win.boundingBox())!.y).toBe(at0.y);
   await page.keyboard.press("Delete");
   expect(await undo(page)).toBe("Remove Doubler level node · Chorus · Organ");
   expect((await quad(page)).lanes[0]!.length).toBe(2);

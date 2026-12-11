@@ -4,10 +4,10 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView } from "@md/ui";
+import { Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, type ReverbLook } from "@md/graph";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -606,6 +606,10 @@ export class Session {
     }
     this.#fxKeys.clear();
     this.#fxFailed.clear();
+    this.#fxFailWhy.clear();
+    this.#auxFailed.clear();
+    this.#reverbLooks.clear();
+    this.#reverbFrom.clear();
     this.auxAudio.clear();
     this.#pendingAux.clear();
     this.#bins.clear();
@@ -1795,21 +1799,24 @@ export class Session {
     this.eqSolo = next;
     this.#changed();
   };
-  #soloFor: [Project, EqSolo, Project] | null = null;
+  #soloFor: [Project, EqSolo | undefined, Project, ReverbAudition | undefined] | null = null;
   /** The project as heard with the EQ's Solo: one object per project and Solo, so what is cached
    *  by project stays. */
   #soloed(p: Project): Project {
     const s = this.eqSolo;
-    if (!s) return p;
-    if (this.#soloFor && this.#soloFor[0] === p && this.#soloFor[1] === s) return this.#soloFor[2];
-    const m = allStrips(p).find((x) => x.id === s.strip)?.modules.find((x) => x.id === s.module);
+    const a = this.reverbAudition;
+    if (!s && !a) return p;
+    if (this.#soloFor && this.#soloFor[0] === p && this.#soloFor[1] === s && this.#soloFor[3] === a) return this.#soloFor[2];
     let q = p;
+    const m = s ? allStrips(p).find((x) => x.id === s.strip)?.modules.find((x) => x.id === s.module) : undefined;
     // A Solo naming a point that is gone (deleted, or undone away) is over, as the window shows it.
-    if (m?.kind === "eq" && s.bands.every((i) => i < m.bands.length)) {
+    if (s && m?.kind === "eq" && s.bands.every((i) => i < m.bands.length)) {
       const r = setEqBands(p, s.strip, s.module, m.bands.map((b, i) => (s.bands.includes(i) ? b : { ...b, on: false })));
       if (r.ok) q = r.project;
     }
-    this.#soloFor = [p, s, q];
+    // A Reverb window's Original plays the mix without its aux; Reverb only, the aux alone.
+    if (a && q.auxes.some((x) => x.id === a.aux)) q = { ...q, auxes: q.auxes.map((x) => (x.id !== a.aux ? x : a.mode === "original" ? { ...x, mute: true, solo: false } : { ...x, mute: false, solo: true })) };
+    this.#soloFor = [p, s, q, a];
     return q;
   }
 
@@ -1872,7 +1879,7 @@ export class Session {
     if (mode === "resonance") this.#resonance(this.heard, this.noiseAudition!);
     else this.#freeResonance();
     const kind = hostOf(this.project, host)?.modules.find((x) => x.id === module)?.kind;
-    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : "Playback plays only what the clip's effects take out, 6 dB louder.");
+    this.say(mode === "processed" ? "Playback plays the clip processed." : mode === "original" ? "Playback plays the clip as it was, with its effects off." : mode === "resonance" ? (kind === "chorus" ? "Playback plays only the chorus, without the dry, at the mix's level." : kind === "reverb" ? "Playback plays only the reverb, without the dry, at the mix's level." : "Playback plays only Bloom's resonance, at its gain.") : "Playback plays only what the clip's effects take out, 6 dB louder.");
     this.#changed();
   };
 
@@ -1895,11 +1902,11 @@ export class Session {
     for (const id of ids) {
       const key = `${id}:${a.module}`;
       const st = this.#noiseStats.get(key);
-      if (!st || !("kind" in st) || (st.kind !== "bloom-loom" && st.kind !== "chorus-quad")) continue;
+      if (!st || !("kind" in st) || (st.kind !== "bloom-loom" && st.kind !== "chorus-quad" && st.kind !== "reverb-quad")) continue;
       let w = this.#wets.get(key);
       if (w?.from !== st) {
         if (w) for (const b of w.bufs) this.engine.free(b);
-        w = { from: st, bufs: st.kind === "chorus-quad" ? st.wet.map((x) => this.engine.load(x)) : [this.engine.load(st.wet)] };
+        w = { from: st, bufs: st.kind === "bloom-loom" ? [this.engine.load(st.wet)] : st.wet.map((x) => this.engine.load(x)) };
         this.#wets.set(key, w);
       }
       const energy = this.audio.get(fxSourceId(id))?.energy;
@@ -2131,6 +2138,215 @@ export class Session {
     const st = this.#noiseStats.get(`${id}:${moduleId}`);
     return st && "kind" in st && st.kind === "chorus" ? st : null;
   };
+  // ---- Reverb after the owner's Quad Reverb artifact ----
+  /** Each aux Reverb's look from its last render, with the settings it was made at. */
+  #reverbLooks = new Map<string, { readonly look: ReverbLook; readonly q: QuadReverb }>();
+  /** The settings a clip's Reverb look was made at, by clip and module. */
+  #reverbFrom = new Map<string, QuadReverb>();
+  /** The impulse responses in the Library's Impulses folder, read again when a window opens. */
+  impulses: readonly LibraryFile[] = [];
+  #impulsesRead: Promise<void> | null = null;
+  /** Impulse responses being read, and those not found there, by fingerprint. */
+  #impulseLoading = new Set<string>();
+  #impulseMissing = new Set<string>();
+  /** The Space's picture, by rate and space (display only). */
+  #spacePeaks = new Map<string, { readonly peaks: Float64Array; readonly seconds: number } | { readonly peaks: null; readonly message: string }>();
+
+  /** Reverb's window after the Quad Reverb artifact: an aux's Reverb hears the sends over the
+   *  whole song; a clip's or set's its audio (a set shows its first clip's render). The engines
+   *  spinning are those whose own settings (or the macros) differ from what the look on show was
+   *  made at; the status follows the artifact's words. */
+  reverbQuadView = (hostId: string, moduleId: string, shown?: QuadReverb): ReverbQuadView | null => {
+    const p = this.project;
+    const aux = p.auxes.find((a) => a.id === hostId);
+    const host = aux ? null : hostOf(p, hostId);
+    const m = (aux?.modules ?? host?.modules)?.find((x) => x.id === moduleId);
+    if (!m || m.kind !== "reverb" || !m.quadReverb) return null;
+    const q = shown ?? m.quadReverb;
+    if (!this.#impulsesRead) this.#impulsesRead = this.#readImpulses();
+    let look: ReverbLook | null = null;
+    let from: QuadReverb | null = null;
+    let at = 0;
+    let state: RenderState;
+    let failed: string | null = null;
+    let matchDb: number | null = null;
+    if (aux) {
+      const got = this.#reverbLooks.get(moduleId);
+      look = got?.look ?? null;
+      from = got?.q ?? null;
+      const node = auxNode(hostId);
+      state = this.graph.has(node) ? this.graph.state(node) : "hatched";
+      const f = this.#auxFailed.get(hostId);
+      if (f && this.graph.has(node) && f.key === this.graph.key(node)) failed = f.message;
+    } else {
+      const set = p.sets.find((x) => x.id === hostId);
+      const clipId = set ? set.ids[0] : hostId;
+      const st = clipId ? this.#noiseStats.get(`${clipId}:${moduleId}`) : undefined;
+      if (st && "kind" in st && st.kind === "reverb-quad") {
+        look = st;
+        from = this.#reverbFrom.get(`${clipId}:${moduleId}`) ?? null;
+      }
+      const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
+      const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+      if (t && c) {
+        const pieces = clipPieces(p, t, c.id);
+        at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
+        matchDb = fxAutoGain(p, c) ? 20 * Math.log10(fxGain(this.engine, p, c, this.audio)) : null;
+      }
+      state = this.fxState(hostId) ?? "solid";
+      const why = clipId ? this.#fxFailWhy.get(clipId) : undefined;
+      if (why && clipId && this.graph.has(clipNode(clipId)) && this.#fxFailed.get(clipId) === this.graph.key(clipNode(clipId))) failed = why;
+    }
+    const own = (x: QuadReverb, e: number) => JSON.stringify([[x.room, x.hall, x.plate, x.space][e], x.size, x.tone]);
+    const busy = [0, 1, 2, 3].map((e) => !failed && (from ? own(q, e) !== own(from, e) : state !== "solid"));
+    const names = ["Room", "Hall", "Plate", "Space"].filter((_, e) => busy[e]);
+    const pending = state !== "solid" || q !== m.quadReverb;
+    const [status, kind]: [string, ReverbQuadView["state"]] = failed
+      ? [`Render problem: ${failed}`, "err"]
+      : names.length
+        ? [`Rendering ${names.join(", ")}…`, "busy"]
+        : pending
+          ? ["Updating…", "busy"]
+          : !look
+            ? ["Rendering first mix…", "busy"]
+            : ["Ready", "ok"];
+    return { on: aux ? "aux" : "clip", rate: p.rate, look, at, busy, status, state: kind, space: this.#spaceOf(q), impulses: this.impulses, matchDb };
+  };
+
+  /** The Space's response as the artifact's quadrant draws it: 300 peaks of its captured
+   *  response (a file's first 12 s), or why there are none yet. */
+  #spaceOf(q: QuadReverb): ReverbQuadView["space"] {
+    const rate = this.project.rate;
+    const sp = q.space;
+    let key: string;
+    let file: readonly [EngineBuffer, EngineBuffer] | undefined;
+    if (sp.lib === "file") {
+      const f = sp.file;
+      if (!f) return { peaks: null, message: "Choose an impulse response from the Library's Impulses folder." };
+      const a = this.audio.get(impulseSourceId(f.fingerprint));
+      if (!a) {
+        if (this.#impulseMissing.has(f.fingerprint)) return { peaks: null, message: `${f.name} is not in the Library's Impulses folder.` };
+        if (!this.#impulseLoading.has(f.fingerprint)) void this.#loadImpulses();
+        return { peaks: null, message: "Loading impulse response…" };
+      }
+      key = `${rate}|file|${f.fingerprint}`;
+      file = [a.channels[0]!, a.channels[1] ?? a.channels[0]!];
+    } else key = `${rate}|${sp.lib}`;
+    let got = this.#spacePeaks.get(key);
+    if (!got) {
+      try {
+        got = this.engine.reverbQuadSpacePeaks(file ? REVERB_Q_FILE : QUAD_SPACES.indexOf(sp.lib as (typeof QUAD_SPACES)[number]), rate, file);
+      } catch (e) {
+        got = { peaks: null, message: e instanceof Error ? e.message : String(e) };
+      }
+      this.#spacePeaks.set(key, got);
+    }
+    return got;
+  }
+
+  /** List the Library's impulse responses for the Space's menu. */
+  async #readImpulses(): Promise<void> {
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      this.impulses = await w.impulses();
+    } catch {
+      this.impulses = [];
+    }
+    this.#changed();
+  }
+
+  /** The impulse responses the project's Reverbs use. */
+  #wantedImpulses(p: Project): Map<string, string> {
+    const want = new Map<string, string>();
+    const add = (ms: readonly Module[]) => {
+      for (const m of ms) if (m.kind === "reverb" && m.quadReverb?.space.lib === "file" && m.quadReverb.space.file) want.set(m.quadReverb.space.file.fingerprint, m.quadReverb.space.file.name);
+    };
+    for (const a of p.auxes) add(a.modules);
+    for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) add(c.effects);
+    for (const x of p.sets) add(x.effects);
+    return want;
+  }
+
+  /** Whether a render of these modules waits for an impulse response being read (it is asked for
+   *  again when the file is in). */
+  #waitsForImpulse(ms: readonly Module[]): boolean {
+    return ms.some((m) => m.kind === "reverb" && m.quadReverb?.space.lib === "file" && !!m.quadReverb.space.file && this.#impulseLoading.has(m.quadReverb.space.file.fingerprint));
+  }
+
+  /** Put an impulse response's first 12 s (all the Space reads) in the page and the mix worker. */
+  #putImpulse(fp: string, channels: readonly Float32Array[]): void {
+    const id = impulseSourceId(fp);
+    if (this.audio.has(id)) return;
+    const n = Math.min(channels[0]!.length, Math.round(12 * this.project.rate));
+    const ch = channels.slice(0, 2).map((c) => c.slice(0, n));
+    this.audio.set(id, { channels: ch.map((c) => this.engine.load(c)) });
+    this.#worker.postMessage({ type: "source", id, channels: ch } satisfies MixRequest);
+  }
+
+  /** Read the impulse responses the project's Reverbs use from the Library's Impulses folder (by
+   *  content: a renamed file is found), each once. What could not render without one is tried
+   *  again when they are in. */
+  async #loadImpulses(): Promise<void> {
+    const todo = [...this.#wantedImpulses(this.project)].filter(([fp]) => !this.audio.has(impulseSourceId(fp)) && !this.#impulseLoading.has(fp) && !this.#impulseMissing.has(fp));
+    if (!todo.length) return;
+    for (const [fp] of todo) this.#impulseLoading.add(fp);
+    this.#changed();
+    let list: LibraryFile[] = [];
+    let w: Workspace | null = null;
+    try {
+      w = this.workspace ?? (this.workspace = await Workspace.private());
+      list = await w.impulses();
+      this.impulses = list;
+    } catch {
+      list = [];
+    }
+    for (const [fp] of todo) {
+      const f = list.find((x) => x.fingerprint === fp);
+      const dec = f && w ? await w.decode(`Impulses/${f.name}`, this.project.rate) : null;
+      this.#impulseLoading.delete(fp);
+      if (!f || !dec || !dec.ok) {
+        this.#impulseMissing.add(fp);
+        continue;
+      }
+      this.#putImpulse(fp, dec.audio.channels);
+    }
+    this.#auxFailed.clear();
+    this.#fxFailed.clear();
+    this.#fxFailWhy.clear();
+    this.#scheduleRenders();
+    this.#changed();
+  }
+
+  /** The Space's menu: an impulse response from the Library's Impulses folder, read first (a file
+   *  that cannot be read changes nothing), then chosen as one step, its trim whole. */
+  onChooseImpulse = (hostId: string, moduleId: string, file: { readonly name: string; readonly fingerprint: string }): void => {
+    void this.#chooseImpulse(hostId, moduleId, file);
+  };
+  async #chooseImpulse(hostId: string, moduleId: string, file: { readonly name: string; readonly fingerprint: string }): Promise<void> {
+    const fp = file.fingerprint;
+    if (!this.audio.has(impulseSourceId(fp))) {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      const dec = await w.decode(`Impulses/${file.name}`, this.project.rate);
+      if (!dec.ok) return this.say(dec.reason.replace("the Audio Library", "the Library's Impulses folder"), true);
+      this.#impulseMissing.delete(fp);
+      this.#putImpulse(fp, dec.audio.channels);
+    }
+    const p = this.project;
+    const name = p.auxes.find((a) => a.id === hostId)?.name ?? hostOf(p, hostId)?.name ?? "";
+    this.edit(`Space ${file.name.split("/").pop()} · Reverb · ${name}`, (x) => setQuadReverb(x, hostId, moduleId, { space: { lib: "file", file: { name: file.name, fingerprint: fp }, trimStart: 0, trimEnd: 1 } }));
+  }
+
+  /** What playback lets you hear of an aux's Reverb from its window (view state). */
+  reverbAudition: ReverbAudition | undefined = undefined;
+  onReverbAudition = (aux: string, module: string, mode: ReverbAudition["mode"] | null): void => {
+    const next = mode ? { aux, module, mode } : undefined;
+    const was = this.reverbAudition;
+    if (next?.mode === was?.mode && next?.aux === was?.aux && next?.module === was?.module) return;
+    this.reverbAudition = next;
+    this.say(!next ? "Playback plays the mix." : next.mode === "original" ? "Playback plays the mix without this aux." : "Playback plays this aux alone: its reverb.");
+    this.#changed();
+  };
+
   /** Delay's window: each side's wait as the host's (first) clip resolves it on the tempo map. */
   delayView = (hostId: string, moduleId: string): DelayView | null => {
     const c = this.#noiseClip(hostId);
@@ -2412,6 +2628,8 @@ export class Session {
     window.clearTimeout(this.#renderTimer);
     this.#renderTimer = window.setTimeout(() => {
       this.#renderPending = null;
+      // The impulse responses the Reverbs use are read first; what needs one waits for it.
+      void this.#loadImpulses();
       // Processed clips first: the worker renders in order, so an aux that hears a clip's cache
       // renders after it.
       for (const id of this.graph.staleClips()) {
@@ -2419,6 +2637,7 @@ export class Session {
         if (!c || !this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
         const key = this.graph.key(clipNode(id));
         if (this.#fxFailed.get(id) === key) continue;
+        if (this.#waitsForImpulse(effectsOf(this.project, c))) continue;
         this.graph.clipRendering(id, key);
         this.#worker.postMessage({ type: "clipfx", id: ++this.#job, clip: id, key, project: this.project } satisfies MixRequest);
       }
@@ -2484,6 +2703,8 @@ export class Session {
       }
       for (const aux of this.graph.staleAuxes()) {
         const key = this.graph.key(auxNode(aux));
+        if (this.#auxFailed.get(aux)?.key === key) continue;
+        if (this.#waitsForImpulse(this.project.auxes.find((a) => a.id === aux)?.modules ?? [])) continue;
         this.graph.rendering(aux, key);
         this.#worker.postMessage({ type: "render", id: ++this.#job, aux, key, project: this.project } satisfies MixRequest);
       }
@@ -2519,10 +2740,23 @@ export class Session {
     if (m.type === "panplus") return this.#onPanPlus(m);
     if (m.type === "master") return this.#onMaster(m);
     if (m.type === "failed") {
+      // Not asked again at this recipe; its window says why.
+      if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {
+        this.#auxFailed.set(m.aux, { key: m.key, message: m.message });
+        this.graph.auxFailed(m.aux, m.key);
+      }
       this.say(`The aux could not be rendered: ${m.message}`, true);
+      this.#changed();
       return;
     }
     if (this.graph.rendered(m.aux, m.key)) {
+      // The Reverb window's look follows the render at once, even while the new audio waits.
+      const aux = this.project.auxes.find((a) => a.id === m.aux);
+      for (const [mid, look] of m.looks) {
+        const rv = aux?.modules.find((x) => x.id === mid);
+        if (rv?.kind === "reverb" && rv.quadReverb) this.#reverbLooks.set(mid, { look, q: rv.quadReverb });
+      }
+      for (const mid of this.#reverbLooks.keys()) if (!this.project.auxes.some((a) => a.modules.some((x) => x.id === mid))) this.#reverbLooks.delete(mid);
       // Swapping buffers mid-playback would click, so a new render waits for the next start
       // (the 40 ms crossfade, p. 67, is logged in docs/spec/gaps.md).
       if (this.playing) this.#pendingAux.set(m.aux, { l: m.l, r: m.r });
@@ -2571,6 +2805,8 @@ export class Session {
     // One menu at a time (owner's notes, 2026-12-10): a window that opens closes the others, the
     // Library and History with them.
     const opened = next.filter((w) => !this.windows.some((o) => o.strip === w.strip && o.key === w.key));
+    // A window that opens lists the Library's impulse responses afresh (Reverb's Space menu).
+    if (opened.length) this.#impulsesRead = null;
     if (opened.length) {
       next = [opened[opened.length - 1]!];
       this.libraryOpen = false;
@@ -3037,6 +3273,14 @@ export class Session {
     clearTimeout(this.#autosaveTimer);
     for (const a of this.audio.values()) for (const b of a.channels) this.engine.free(b);
     this.audio.clear();
+    this.#impulseLoading.clear();
+    this.#impulseMissing.clear();
+    this.#fxFailed.clear();
+    this.#fxFailWhy.clear();
+    this.#auxFailed.clear();
+    this.#reverbLooks.clear();
+    this.#reverbFrom.clear();
+    this.reverbAudition = undefined;
     this.#magicKeys.clear();
     for (const sid of this.#fxKeys.keys()) this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
     this.#fxKeys.clear();
@@ -3927,6 +4171,10 @@ export class Session {
     }
   }
   #fxFailed = new Map<string, string>();
+  /** Why a processed clip's render failed, by clip (its Reverb window says it). */
+  #fxFailWhy = new Map<string, string>();
+  /** Auxes whose render failed at this recipe, and why: not asked again until it changes. */
+  #auxFailed = new Map<string, { readonly key: string; readonly message: string }>();
 
   /** A processed clip's render came back from the worker. */
   #onClipFx(m: Extract<MixReply, { type: "clipfx" }>): void {
@@ -3934,11 +4182,19 @@ export class Session {
     const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === m.clip);
     if (m.message) {
       this.#fxFailed.set(m.clip, m.key);
+      this.#fxFailWhy.set(m.clip, m.message);
       this.graph.clipFailed(m.clip, m.key);
       this.say(`${c?.name ?? "A clip"} plays without its effects: ${m.message}`, true);
       return;
     }
     for (const [mid, st] of m.stats) this.#noiseStats.set(`${m.clip}:${mid}`, st);
+    // The settings a Reverb's look was made at (the render is of this recipe).
+    if (c) {
+      for (const [mid, st] of m.stats) {
+        const rv = "kind" in st && st.kind === "reverb-quad" ? effectsOf(this.project, c).find((x) => x.id === mid) : undefined;
+        if (rv?.kind === "reverb" && rv.quadReverb) this.#reverbFrom.set(`${m.clip}:${mid}`, rv.quadReverb);
+      }
+    }
     const sid = fxSourceId(m.clip);
     const old = this.audio.get(sid);
     if (old) for (const b of old.channels) this.engine.free(b);

@@ -220,23 +220,23 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await expect(page.getByRole("button", { name: "Reverb, Aux 1" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("button", { name: "Send, 1 send, Bass" })).toBeVisible();
 
+  // (Reverb's window is the owner's Quad Reverb: a dial's ↑ is one step 300 ms after the last key.)
   await page.getByRole("button", { name: "Reverb, Aux 1" }).click();
-  await page.getByText("Detail", { exact: true }).click();
-  const decay = page.getByRole("spinbutton", { name: "Hall decay in s" });
-  await decay.fill("3.5");
-  await decay.press("Enter");
-  expect(await undoLabel(page)).toBe("Hall decay · Aux 1");
+  await page.getByTestId("reverb-hall-decay").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => undoLabel(page)).toBe("Hall decay · Reverb · Aux 1");
   // Both channels that feed the aux are now out of date, then render again.
   await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Bass" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Keys" })).toBeVisible();
   await page.screenshot({ path: "test-results/desk-aux-hatched.png" });
-  await expect(page.getByTestId("reverb-state")).toHaveText("Rendered and up to date.", { timeout: 10_000 });
+  await expect(page.getByTestId("reverb-status")).toHaveText("Ready", { timeout: 60_000 });
   await expect(page.getByRole("button", { name: "Send, 1 send, Keys" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("reverb")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Play" }).click();
   await expect(page.getByRole("img", { name: /^Aux 1 level: left -/ })).toBeVisible({ timeout: 5_000 });
   await page.screenshot({ path: "test-results/desk-aux.png" });
-  await page.keyboard.press("Escape");
 });
 
 test("rides the fader: hold A and click arms its lane, a pass while playing becomes a take, and the fader then moves by itself", async ({ page }) => {

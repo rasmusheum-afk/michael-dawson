@@ -974,3 +974,30 @@
   .md-cq-pad { max-height: 260px; }
 }
 @media (prefers-reduced-motion: reduce) { .md-cq-spin, .md-cq-status[data-s="busy"]::before { animation: none; } }
+/* Reverb after the owner's Quad Reverb artifact: the Chorus's frame (md-cq-*), and these. */
+.md-cq-status[data-s="err"] { color: var(--md-text); border-color: var(--md-orange); }
+.md-rq-stage { display: block; width: 100%; height: 176px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: pan-y; }
+.md-rq-stage[data-view="impulse"] { cursor: default; }
+.md-rq-pt { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+.md-rq-pt-fill { background: var(--c); border-color: var(--c); color: var(--md-surface-1); }
+.md-rq-space { cursor: ew-resize; touch-action: none; }
+.md-rq-space:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-rq-lib { gap: 8px; }
+.md-rq-sel { font: 500 13px var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 6px 8px; min-height: 36px; max-width: 100%; }
+.md-rq-sel option, .md-rq-sel optgroup { background: var(--md-surface-1); color: var(--md-text); }
+.md-rq-prio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--md-text-2); }
+.md-rq-prio > span { margin-right: 2px; }
+.md-rq-order { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.md-rq-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--md-line); border-radius: 999px; padding: 2px 4px; background: var(--md-surface-1); font-size: 12px; color: var(--md-text); }
+.md-rq-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.md-rq-rk { font: 500 11px var(--md-mono); color: var(--md-text-2); margin-left: 4px; }
+.md-rq-arw { border: 0; background: transparent; color: var(--md-text-2); font-size: 16px; line-height: 1; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; padding: 0; }
+.md-rq-arw:hover:not(:disabled) { background: var(--md-surface-2); color: var(--md-text); }
+.md-rq-arw:disabled { opacity: 0.3; cursor: default; }
+.md-rq .md-cq-knobs { column-gap: 2px; }
+.md-rq .md-cq-knobs .md-pp-knob { min-width: 64px; }
+.md-rq .md-cq-agtxt { max-width: 110px; }
+.md-cq-agree i.md-rq-inv { background-image: linear-gradient(135deg, transparent 42%, var(--md-bg) 42%, var(--md-bg) 58%, transparent 58%); }
+/* A control that Tab scrolls into view keeps its whole focus ring inside the scrolling body. */
+.md-cq :is(button, input, select, canvas, [tabindex]) { scroll-margin: 8px; }
+@container (max-width: 900px) { .md-rq-stage { height: 150px; } }

@@ -58,8 +58,10 @@ export const REVERB_PRESETS: readonly { readonly name: string; readonly set: Rev
 ];
 
 /** A preset over the artifact's `baseState` (its `applyPreset`). This module's seeds stay, and so
- *  does a chosen impulse response, still offered in the Space's menu. */
-export function quadReverbPreset(q: QuadReverb, set: ReverbPreset): QuadReverb {
+ *  does a chosen impulse response, still offered in the Space's menu. With `keepMix` (a Reverb on
+ *  an aux, which returns only the reverb) the Mix stays too, as the artifact keeps Match
+ *  loudness. */
+export function quadReverbPreset(q: QuadReverb, set: ReverbPreset, keepMix = false): QuadReverb {
   const b = QUAD_REVERB_BASE;
   return {
     ...b,
@@ -68,17 +70,18 @@ export function quadReverbPreset(q: QuadReverb, set: ReverbPreset): QuadReverb {
     plate: { ...b.plate, ...set.plate, seed: q.plate.seed },
     space: { ...b.space, ...set.space, seed: q.space.seed, ...(q.space.file !== undefined ? { file: q.space.file } : {}) },
     bal: { ...b.bal, ...set.bal },
-    neg: { ...b.neg, ...set.neg },
+    neg: { ...b.neg, ...set.neg, ...(keepMix ? { mix: q.neg.mix } : {}) },
   };
 }
 
 /** A new Reverb's settings: the artifact's start, Warm hall. */
 export const QUAD_REVERB_DEFAULTS: QuadReverb = quadReverbPreset(QUAD_REVERB_BASE, REVERB_PRESETS[0]!.set);
 
-/** Which preset these settings are, or null when they are custom. */
-export function reverbPresetOf(q: QuadReverb): string | null {
+/** Which preset these settings are, or null when they are custom. With `keepMix` (on an aux),
+ *  whatever the Mix. */
+export function reverbPresetOf(q: QuadReverb, keepMix = false): string | null {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  return REVERB_PRESETS.find((p) => same(quadReverbPreset(q, p.set), q))?.name ?? null;
+  return REVERB_PRESETS.find((p) => same(quadReverbPreset(q, p.set, keepMix), q))?.name ?? null;
 }
 
 /** The least the Space's trim handles keep apart (the artifact's 0.04 of the response). */
@@ -159,7 +162,8 @@ export interface QuadReverbPatch {
   readonly neg?: Partial<QuadReverb["neg"]>;
 }
 
-/** The settings after a patch. */
+/** The settings after a patch. A part the patch leaves alone stays the same object, so a view
+ *  that draws only that part need not draw again. */
 export function patchQuadReverb(q: QuadReverb, patch: QuadReverbPatch): QuadReverb {
   return {
     ...q,
@@ -171,12 +175,12 @@ export function patchQuadReverb(q: QuadReverb, patch: QuadReverbPatch): QuadReve
     ...(patch.freq ? { freq: patch.freq } : {}),
     ...(patch.size !== undefined ? { size: patch.size } : {}),
     ...(patch.tone !== undefined ? { tone: patch.tone } : {}),
-    room: { ...q.room, ...patch.room },
-    hall: { ...q.hall, ...patch.hall },
-    plate: { ...q.plate, ...patch.plate },
-    space: { ...q.space, ...patch.space },
-    bal: { ...q.bal, ...patch.bal },
-    neg: { ...q.neg, ...patch.neg },
+    room: patch.room ? { ...q.room, ...patch.room } : q.room,
+    hall: patch.hall ? { ...q.hall, ...patch.hall } : q.hall,
+    plate: patch.plate ? { ...q.plate, ...patch.plate } : q.plate,
+    space: patch.space ? { ...q.space, ...patch.space } : q.space,
+    bal: patch.bal ? { ...q.bal, ...patch.bal } : q.bal,
+    neg: patch.neg ? { ...q.neg, ...patch.neg } : q.neg,
   };
 }
 

@@ -105,13 +105,14 @@ export function useMovable(start: () => { x: number; y: number }) {
     },
   };
   /** ⌥⇧ and an arrow move the window 24 px; returns true when it handled the key. In a text or
-   *  number field the keys are the field's (they select by word there). */
+   *  number field the keys are the field's (they select by word there), and so they are on a
+   *  graph whose ⇧ and arrows move a handle with ⌥ finer (marked `data-keys="alt-shift-arrows"`). */
   const moveKey = (e: KeyboardEvent<HTMLElement>): boolean => {
     if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return false;
     const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key];
     if (!step) return false;
     const t = e.target instanceof Element ? e.target : null;
-    if (t?.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, [contenteditable=true]")) return false;
+    if (t?.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, [contenteditable=true], [data-keys~=alt-shift-arrows]")) return false;
     e.preventDefault();
     e.stopPropagation();
     const w = e.currentTarget.getBoundingClientRect().width;

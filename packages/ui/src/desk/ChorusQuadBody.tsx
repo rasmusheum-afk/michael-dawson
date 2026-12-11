@@ -105,7 +105,7 @@ const NEG_SPECS: readonly Spec[] = [
 ];
 
 /** A canvas's size in CSS pixels, followed as it changes. */
-function useSize(ref: RefObject<HTMLElement | null>): { w: number; h: number } {
+export function useSize(ref: RefObject<HTMLElement | null>): { w: number; h: number } {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -119,7 +119,7 @@ function useSize(ref: RefObject<HTMLElement | null>): { w: number; h: number } {
 }
 
 /** Paint a canvas when what it shows changes. */
-function usePaint(ref: RefObject<HTMLCanvasElement | null>, paint: (p: Paint) => void, deps: readonly unknown[]): void {
+export function usePaint(ref: RefObject<HTMLCanvasElement | null>, paint: (p: Paint) => void, deps: readonly unknown[]): void {
   useEffect(() => {
     const c = ref.current;
     const ps = c && paintSetup(c);
@@ -825,6 +825,8 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
             className="md-cq-tl"
             tabIndex={0}
             role="application"
+            // ⌥⇧ and the arrows move a node or a change finely here, not the window.
+            data-keys="alt-shift-arrows"
             aria-roledescription="chorus lanes"
             data-testid="chorus-timeline"
             aria-label={`Timeline: the source, one level lane per module and the Leslie speed lane. ${kl < 4 ? `${CQ_NAMES[kl]} level lane, ${q.lanes[kl]!.length} nodes${kn >= 0 && q.lanes[kl]![kn] ? `, node ${kn + 1} at ${sgn(q.lanes[kl]![kn]!.db, 1)} dB` : ""}` : `Speed lane, part ${sel + 1} of ${q.les.segs.length} at ${SPEED_NAMES[q.les.segs[sel]!.v]}`}. Keys: ↑ ↓ pick a lane; ← → pick a node or part; ⇧ with the arrows moves or changes it, ⌥ finer; Return adds one at the playhead; Delete takes it off. Click to move the playhead.`}

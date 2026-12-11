@@ -1488,6 +1488,85 @@ pub unsafe extern "C" fn md_reverb_quad_render(h: *const modules::reverb_quad::P
     }
 }
 
+/// The Reverb window's stage over `span` samples at `rate`: how many columns
+/// (`modules::reverb_quad::stage_grid`), 0 for a rate the engine does not take.
+#[no_mangle]
+pub extern "C" fn md_reverb_quad_stage_cols(span: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::reverb_quad::stage_grid(span, rate).0
+}
+
+/// The samples from one of the stage's columns to the next, 0 for a rate the engine does not take.
+#[no_mangle]
+pub extern "C" fn md_reverb_quad_stage_step(span: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::reverb_quad::stage_grid(span, rate).1
+}
+
+/// The Reverb window's stage (`modules::reverb_quad::stage`, display only): the input's band
+/// powers and each engine's reverb, column by column over `span` samples, `5 × cols ×
+/// STAGE_BANDS` f32 into `out` (cols from `md_reverb_quad_stage_cols` at `h`'s rate). Returns
+/// `MD_OK`; 1 for a null handle; 2 when the lengths do not fit or `out` overlaps an input
+/// (nothing written).
+///
+/// # Safety
+/// `h` from `md_reverb_quad_prepare`, not freed; the inputs to `n_in` f32 and `out` to `n_out`
+/// f32, from `md_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_stage(h: *const modules::reverb_quad::Prepared, in_l: *const f32, in_r: *const f32, n_in: usize, span: usize, out: *mut f32, n_out: usize) -> i32 {
+    if h.is_null() {
+        return 1;
+    }
+    if in_l.is_null() || in_r.is_null() || out.is_null() || n_in == 0 || span == 0 {
+        return 2;
+    }
+    let pr: &modules::reverb_quad::Prepared = &*h;
+    let (cols, _) = modules::reverb_quad::stage_grid(span, pr.fs);
+    if n_out != 5 * cols * modules::reverb_quad::STAGE_BANDS {
+        return 2;
+    }
+    if overlaps((out as *const f32, n_out), (in_l, n_in)) || overlaps((out as *const f32, n_out), (in_r, n_in)) {
+        return 2;
+    }
+    let il = std::slice::from_raw_parts(in_l, n_in);
+    let ir = std::slice::from_raw_parts(in_r, n_in);
+    let o = std::slice::from_raw_parts_mut(out, n_out);
+    if modules::reverb_quad::stage(pr, il, ir, span, o) {
+        MD_OK
+    } else {
+        2
+    }
+}
+
+/// The Space view's picture of its captured response (`modules::reverb_quad::space_peaks`):
+/// `SPACE_PEAKS` f64 into `out`; returns its length in seconds, or −1 when the space, the rate or
+/// the file does not read. A library space is 0 to 4; a file (5) takes its two sides, `file_n`
+/// samples each at the rate.
+///
+/// # Safety
+/// `out` to `SPACE_PEAKS` f64; `file_l` and `file_r` null or to `file_n` f32 each.
+#[no_mangle]
+pub unsafe extern "C" fn md_reverb_quad_space_peaks(lib: u32, rate: f64, file_l: *const f32, file_r: *const f32, file_n: usize, out: *mut f64) -> f64 {
+    if out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || file_l.is_null() != file_r.is_null() {
+        return -1.0;
+    }
+    // The picture is written while the file is read: they must not share memory.
+    let o_span = (out as *const f32, 2 * modules::reverb_quad::SPACE_PEAKS);
+    if !file_l.is_null() && file_n > 0 && (overlaps(o_span, (file_l, file_n)) || overlaps(o_span, (file_r, file_n))) {
+        return -1.0;
+    }
+    let file = if file_l.is_null() || file_n == 0 { None } else { Some((std::slice::from_raw_parts(file_l, file_n), std::slice::from_raw_parts(file_r, file_n))) };
+    let o = std::slice::from_raw_parts_mut(out, modules::reverb_quad::SPACE_PEAKS);
+    match modules::reverb_quad::space_peaks(lib as usize, rate, file, o) {
+        Some(s) => s,
+        None => -1.0,
+    }
+}
+
 /// # Safety
 /// `h` from `md_reverb_quad_prepare`, freed once.
 #[no_mangle]
@@ -3287,6 +3366,35 @@ mod tests {
             assert!(ol.iter().all(|&s| s == 7.0));
             assert_eq!(r(&v, &mut ol, &mut or, total), MD_OK);
             assert!(ol.iter().all(|s| s.is_finite()) && ol.iter().any(|&s| s != 7.0));
+            // The window's stage: its grid, then the input's band powers and each engine's.
+            let cols = md_reverb_quad_stage_cols(total, rate);
+            assert_eq!((cols, md_reverb_quad_stage_step(total, rate)), (total.div_ceil(2048), 2048));
+            assert_eq!(md_reverb_quad_stage_cols(total, 4_000.0), 0);
+            let size = 5 * cols * modules::reverb_quad::STAGE_BANDS;
+            let mut st = vec![7f32; size];
+            let s = |st: &mut [f32], len: usize| md_reverb_quad_stage(h, il.as_ptr(), ir.as_ptr(), n, total, st.as_mut_ptr(), len);
+            assert_eq!(md_reverb_quad_stage(core::ptr::null(), il.as_ptr(), ir.as_ptr(), n, total, st.as_mut_ptr(), size), 1);
+            assert_eq!(s(&mut st, size - 1), 2);
+            assert!(st.iter().all(|&x| x == 7.0));
+            assert_eq!(md_reverb_quad_stage(h, st.as_ptr(), ir.as_ptr(), n, total, st.as_mut_ptr(), size), 2);
+            assert_eq!(s(&mut st, size), MD_OK);
+            assert!(st.iter().all(|x| x.is_finite() && *x >= 0.0) && st[size / 5..].iter().any(|&x| x > 0.0));
+            // The Space view's picture: a library space, a file, and what does not read.
+            let mut pk = vec![0.0f64; modules::reverb_quad::SPACE_PEAKS];
+            assert!((md_reverb_quad_space_peaks(3, rate, null, null, 0, pk.as_mut_ptr()) - 1.955).abs() < 1e-9);
+            assert_eq!(pk.iter().cloned().fold(0.0, f64::max), 1.0);
+            assert_eq!(md_reverb_quad_space_peaks(5, rate, x.as_ptr(), x.as_ptr(), 300, pk.as_mut_ptr()), 300.0 / rate);
+            assert_eq!(md_reverb_quad_space_peaks(5, rate, null, null, 0, pk.as_mut_ptr()), -1.0);
+            assert_eq!(md_reverb_quad_space_peaks(5, rate, x.as_ptr(), null, 300, pk.as_mut_ptr()), -1.0);
+            assert_eq!(md_reverb_quad_space_peaks(3, 4_000.0, null, null, 0, pk.as_mut_ptr()), -1.0);
+            assert_eq!(md_reverb_quad_space_peaks(7, rate, null, null, 0, pk.as_mut_ptr()), -1.0);
+            // A picture written over the file it reads is refused, and nothing is written.
+            let mut shared = vec![0.25f64; modules::reverb_quad::SPACE_PEAKS + 150];
+            let at = shared.as_mut_ptr();
+            let side = (at as *const f32).add(2);
+            assert_eq!(md_reverb_quad_space_peaks(5, rate, side, x.as_ptr(), 300, at), -1.0);
+            assert_eq!(md_reverb_quad_space_peaks(5, rate, x.as_ptr(), side, 300, at), -1.0);
+            assert!(shared.iter().all(|&v| v == 0.25));
             for x in [h, other] {
                 md_reverb_quad_free(x);
             }

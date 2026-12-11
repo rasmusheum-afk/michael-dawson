@@ -150,6 +150,10 @@ interface Exports {
   md_reverb_quad_tail(h: number, params: number, n: number): number;
   md_reverb_quad_render(h: number, params: number, n: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number, wetL: number, wetR: number): number;
   md_reverb_quad_free(h: number): void;
+  md_reverb_quad_stage_cols(span: number, rate: number): number;
+  md_reverb_quad_stage_step(span: number, rate: number): number;
+  md_reverb_quad_stage(h: number, inL: number, inR: number, nIn: number, span: number, out: number, nOut: number): number;
+  md_reverb_quad_space_peaks(lib: number, rate: number, fileL: number, fileR: number, fileN: number, out: number): number;
   md_loud_match(inL: number, inR: number, outL: number, outR: number, n: number, rate: number, whole: number): number;
   md_loudness_series(l: number, r: number, n: number, rate: number, st: number, cap: number, int: number): number;
   md_loudness_block(rate: number): number;
@@ -2021,6 +2025,44 @@ export class Engine {
     this.#x.md_reverb_quad_free(h);
   }
 
+  /** The Reverb window's stage over `span` samples from the input's start (display only): the
+   *  input's band powers, column by column, and each engine's reverb estimated from its
+   *  response (`modules::reverb_quad::stage`), each `cols × REVERB_Q_STAGE_BANDS`, not weighed. */
+  reverbQuadStage(h: ReverbQuadHandle, rate: number, inL: EngineBuffer, inR: EngineBuffer, span: number): ReverbQuadStage {
+    if (inR.length !== inL.length || inL.length === 0) throw new RangeError("The stage reads two input channels as long as each other.");
+    const x = this.#x;
+    const cols = x.md_reverb_quad_stage_cols(span, rate);
+    const step = x.md_reverb_quad_stage_step(span, rate);
+    if (cols === 0 || step === 0) throw new RangeError("The stage is drawn at a project's rate.");
+    const plane = cols * REVERB_Q_STAGE_BANDS;
+    const out = this.alloc(5 * plane);
+    try {
+      const st = x.md_reverb_quad_stage(h, inL.ptr, inR.ptr, inL.length, span, out.ptr, out.length);
+      if (st === 1) throw new RangeError("That reverb is not prepared.");
+      if (st !== 0) throw new RangeError("The stage could not be drawn.");
+      const all = this.read(out);
+      return { cols, step, dry: all.slice(0, plane), stems: [1, 2, 3, 4].map((e) => all.slice(e * plane, (e + 1) * plane)) };
+    } finally {
+      this.free(out);
+    }
+  }
+
+  /** The Space view's picture of its captured response: `REVERB_Q_SPACE_PEAKS` peaks (the
+   *  loudest 1) and its length in seconds. A library space is 0 to 4, made at the rate; a file
+   *  (`REVERB_Q_FILE`) gives its two sides at the rate. */
+  reverbQuadSpacePeaks(lib: number, rate: number, file?: readonly [EngineBuffer, EngineBuffer]): { readonly peaks: Float64Array<ArrayBuffer>; readonly seconds: number } {
+    const x = this.#x;
+    const op = x.md_alloc_f64(REVERB_Q_SPACE_PEAKS);
+    try {
+      const n = file ? Math.min(file[0].length, file[1].length) : 0;
+      const s = x.md_reverb_quad_space_peaks(lib, rate, file ? file[0].ptr : 0, file ? file[1].ptr : 0, n, op);
+      if (s < 0) throw new RangeError(lib === REVERB_Q_FILE ? "The Space's impulse response is not there." : "That space is not in the library.");
+      return { peaks: new Float64Array(x.memory.buffer, op, REVERB_Q_SPACE_PEAKS).slice(), seconds: s };
+    } finally {
+      x.md_free_f64(op, REVERB_Q_SPACE_PEAKS);
+    }
+  }
+
   /** Make `out` as loud as `input` (BS.1770): every short-term (3 s) window, or the whole clip
    *  as one gain. The right channels are both given or both null. */
   loudMatch(inL: EngineBuffer, inR: EngineBuffer | null, outL: EngineBuffer, outR: EngineBuffer | null, rate: number, over: "short-term" | "whole"): void {
@@ -2079,6 +2121,19 @@ export const REVERB_Q_MACROS_AT: readonly [number, number] = [102, 104];
 export const REVERB_Q_FILE = 5;
 export const REVERB_Q_AGE_BINS = 110;
 export const REVERB_Q_REPORT = 48 + 4 * REVERB_Q_AGE_BINS;
+/** The stage's bands (40 Hz to 16 kHz) and the Space view's peaks (`modules::reverb_quad`). */
+export const REVERB_Q_STAGE_BANDS = 64;
+export const REVERB_Q_SPACE_PEAKS = 300;
+
+/** The Reverb window's stage (display only): `cols` columns, `step` samples apart, column `c`
+ *  centred on sample `c × step` of the input; the input's band powers and each engine's reverb
+ *  (Room, Hall, Plate, Space, not weighed), each `cols × REVERB_Q_STAGE_BANDS`, band 0 lowest. */
+export interface ReverbQuadStage {
+  readonly cols: number;
+  readonly step: number;
+  readonly dry: Float32Array<ArrayBuffer>;
+  readonly stems: readonly Float32Array<ArrayBuffer>[];
+}
 
 /** The Reverb after the owner's Quad Reverb artifact, in the artifact's ranges (see
  *  `modules::reverb_quad::from_params`). Shares are per node, in the engines' order Room, Hall,

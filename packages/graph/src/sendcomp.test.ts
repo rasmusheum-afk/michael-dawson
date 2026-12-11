@@ -2,7 +2,7 @@
 // their caps, and a shared aux marks every feeder out of date"; draft pp. 69–71).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addAux, addModule, addSource, addTrack, createProject, lockSendComp, placeClip, setReverb, setReverbQuad, QUAD_DEFAULT, setSend, setSendComp, type Edit, type Project } from "@md/project";
+import { addAux, addModule, addSource, addTrack, createProject, lockSendComp, placeClip, setReverb, QUAD_DEFAULT, setSend, setSendComp, type Edit, type Project, type ReverbQuad } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { renderAux } from "./aux.ts";
 import { sendCompKey, solveSendComp } from "./sendcomp.ts";
@@ -18,6 +18,26 @@ const ok = (e: Edit): Project => {
   return e.project;
 };
 const idOf = (e: Edit) => (e.ok ? e.id! : "");
+
+/** The aux's Reverb as made before a new Reverb was the Quad Reverb (formats 17 to 32): the four
+ *  engines and the puck. */
+function fourEngines(p: Project, auxId: string, quad: ReverbQuad): Project {
+  return {
+    ...p,
+    auxes: p.auxes.map((a) =>
+      a.id !== auxId
+        ? a
+        : {
+            ...a,
+            modules: a.modules.map((m) => {
+              if (m.kind !== "reverb") return m;
+              const { quadReverb: _q, ...rest } = m;
+              return { ...rest, quad };
+            }),
+          },
+    ),
+  };
+}
 
 /** A broad test signal through the engine's own sine, three seconds. */
 function broad(rate: number): Float32Array {
@@ -50,7 +70,7 @@ function setup(rate: number) {
     p = ok(r);
     p = ok(setReverb(p, idOf(a), idOf(r), { decayS: decay, mix: 1 }));
     // The puck in the Hall's corner, so Decay sets the tail as these tests were written for.
-    p = ok(setReverbQuad(p, idOf(a), idOf(r), { ...QUAD_DEFAULT, x: 1, y: 0 }));
+    p = fourEngines(p, idOf(a), { ...QUAD_DEFAULT, x: 1, y: 0 });
   }
   // Keys sends to both auxes, Pad only to the second (a shared aux).
   p = ok(setSend(p, ids[0]!, auxes[0]!, -12));
