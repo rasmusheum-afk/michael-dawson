@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 31;
+export const PROJECT_FORMAT = 32;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -524,6 +524,115 @@ export interface ChorusModule {
   /** Rate in Hz, or `syncBeats` beats per cycle of the tempo map (0 = free). */
   readonly sweep: { readonly rateHz: number; readonly syncBeats: number; readonly depthMs: number; readonly delayMs: number; readonly voices: number; readonly stereo: number; readonly character: number; readonly feedback: number };
   readonly leslie: { readonly speed: "stop" | "slow" | "fast"; readonly balance: number; readonly drive: number; readonly crossoverHz: number };
+  /** Chorus after the owner's Quad Chorus artifact (owner's notes, 2026-12-10; format 32): when
+   *  set, these settings are the module and the ones above are not used. A Chorus from before
+   *  keeps them and sounds as it did. Its Match loudness is the Effects card's auto-gain. */
+  readonly quad?: ChorusQuad;
+}
+
+type Four<T> = readonly [T, T, T, T];
+
+/** One change of the Leslie's speed lane: from `u` (0 to 1 along the clip, or along a set's
+ *  clips) on, Stop (0), Slow (1) or Fast (2). The first is at 0. */
+export interface ChorusSeg {
+  readonly u: number;
+  readonly v: 0 | 1 | 2;
+}
+
+/** One node of a Chorus level lane: `u` 0 to 1 along the clip (or a set's clips), −24 to +6 dB. */
+export interface ChorusNode {
+  readonly u: number;
+  readonly db: number;
+}
+
+/** The Quad Chorus artifact's state, as a module holds it (its `baseState`, ranges as its dials). */
+export interface ChorusQuad {
+  /** Doubler, Choir, Chorus, Leslie. */
+  readonly pow: Four<boolean>;
+  readonly mute: Four<boolean>;
+  readonly solo: Four<boolean>;
+  /** Each module after the Doubler can be fed from the one before it (series). */
+  readonly feed: Four<boolean>;
+  /** dB, −24 to +6. */
+  readonly trim: Four<number>;
+  /** The Blend puck, 0 to 1 across and down. */
+  readonly bal: { readonly x: number; readonly y: number };
+  /** The frequency territory: six nodes from 20 Hz to 20 kHz, each with the four modules'
+   *  shares (they sum to 1). */
+  readonly freq: readonly Four<number>[];
+  /** Each module's level lane. */
+  readonly lanes: Four<readonly ChorusNode[]>;
+  readonly neg: {
+    readonly centre: boolean;
+    readonly separate: boolean;
+    /** 0 to 1. */
+    readonly monoSafe: number;
+    /** Low cut, 20 to 1000 Hz (22 and below is off); high cut, 2 to 20 kHz (19.5 kHz and above
+     *  is off); width 0 to 2; mix 0 to 1. */
+    readonly hp: number;
+    readonly lp: number;
+    readonly width: number;
+    readonly mix: number;
+  };
+  readonly dbl: {
+    readonly mode: "tape" | "natural";
+    /** ms, −40 to 90. */
+    readonly delay: number;
+    /** Cents 0 to 40 at 0.1 to 2 Hz; flutter cents 0 to 12. */
+    readonly wow: number;
+    readonly rate: number;
+    readonly flutter: number;
+    readonly age: number;
+    /** Natural: ±ms 0 to 60 over a slew of 50 to 600 ms. */
+    readonly scatter: number;
+    readonly slew: number;
+    readonly pan: number;
+    readonly seed: number;
+  };
+  readonly cho: {
+    /** 2 to 24. */
+    readonly voices: number;
+    readonly detune: number;
+    /** Timing, ms 0 to 60. */
+    readonly scatter: number;
+    readonly vib: number;
+    /** 3 to 8 Hz. */
+    readonly vibRate: number;
+    /** ± semitones, 0 to 6. */
+    readonly formant: number;
+    readonly width: number;
+    /** dB, 0 to 6. */
+    readonly air: number;
+    /** The last four casts of singers (seeds) and the one heard. */
+    readonly takes: readonly number[];
+    readonly take: number;
+  };
+  readonly chr: {
+    /** Hz, 0.05 to 8; with `sync`, snapped to the nearest note at the tempo where the host
+     *  starts (4 bars to 1/8). */
+    readonly rate: number;
+    readonly sync: boolean;
+    /** ms, 0.2 to 8; delay 3 to 30. */
+    readonly depth: number;
+    readonly delay: number;
+    /** 1 to 4. */
+    readonly voices: number;
+    readonly stereo: number;
+    readonly colour: number;
+    /** −0.6 to 0.6. */
+    readonly feedback: number;
+  };
+  readonly les: {
+    readonly segs: readonly ChorusSeg[];
+    /** 0.3 to 3. */
+    readonly inertia: number;
+    readonly balance: number;
+    readonly drive: number;
+    /** Hz, 400 to 1200. */
+    readonly xover: number;
+    /** The left and right microphones: x −1.3 to 1.3, y 0.35 to 1.2 (cabinet units). */
+    readonly mics: readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }];
+  };
 }
 
 /** Spectral Attenuator (pp. 47–48), also called the Spectral Tamer: finds resonances above about

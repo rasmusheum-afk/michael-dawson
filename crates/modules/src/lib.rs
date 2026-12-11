@@ -21,6 +21,7 @@ pub mod reverb;
 pub mod rider;
 pub mod saturation;
 pub mod chorus;
+pub mod chorus_quad;
 pub mod delay;
 pub mod spectral;
 pub mod sendcomp;

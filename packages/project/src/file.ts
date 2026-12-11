@@ -8,8 +8,9 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkMasterEq, checkMaximizer } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
+import { checkChorusQuad } from "./chorus.ts";
 import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
@@ -229,6 +230,8 @@ function module(v: unknown): Module {
       choir: { voices: num(c.voices, "Voices"), detune: num(c.detune, "Detune"), scatterMs: num(c.scatterMs, "Scatter"), vib: num(c.vib, "Vibrato"), vibRate: num(c.vibRate, "Vibrato rate"), width: num(c.width, "Width"), seed: num(c.seed, "The Choir's seed") },
       sweep: { rateHz: num(s.rateHz, "Rate"), syncBeats: num(s.syncBeats, "The tempo note"), depthMs: num(s.depthMs, "Depth"), delayMs: num(s.delayMs, "The Chorus's delay"), voices: num(s.voices, "The Chorus's voices"), stereo: num(s.stereo, "Stereo phase"), character: num(s.character, "Character"), feedback: num(s.feedback, "Feedback") },
       leslie: { speed: oneOf(l.speed, ["stop", "slow", "fast"] as const, "The Leslie's speed"), balance: num(l.balance, "Horn and drum balance"), drive: num(l.drive, "Drive"), crossoverHz: num(l.crossoverHz, "Crossover") },
+      // A Chorus from before format 32 has no Quad Chorus settings: it sounds as it did.
+      ...(o.quad !== undefined ? { quad: chorusQuad(o.quad) } : {}),
     };
     const why = checkChorus(m);
     if (why) throw new Bad(why);
@@ -806,6 +809,70 @@ function bloomLoom(v: unknown): BloomLoom {
   };
 }
 
+/** Chorus after the owner's Quad Chorus artifact, as a file holds it; checked as the window checks it. */
+function chorusQuad(v: unknown): ChorusQuad {
+  const o = obj(v, "The Quad Chorus settings");
+  const four = <T>(x: unknown, what: string, each: (y: unknown, what: string) => T): readonly [T, T, T, T] => {
+    const a = arr(x, what);
+    if (a.length !== 4) throw new Bad(`${what} has one for each of the four modules.`);
+    return [each(a[0], what), each(a[1], what), each(a[2], what), each(a[3], what)];
+  };
+  const bal = obj(o.bal, "The Blend puck");
+  const neg = obj(o.neg, "The Negotiate settings");
+  const d = obj(o.dbl, "The Doubler"), c = obj(o.cho, "The Choir"), s = obj(o.chr, "The Chorus module"), l = obj(o.les, "The Leslie");
+  const lanes = arr(o.lanes, "The level lanes");
+  if (lanes.length !== 4) throw new Bad("Each module has one level lane.");
+  const lane = (x: unknown) => arr(x, "A level lane").map((y) => {
+    const n = obj(y, "A level lane's node");
+    return { u: num(n.u, "A lane node's place"), db: num(n.db, "A lane node's level") };
+  });
+  const mic = (x: unknown) => {
+    const m = obj(x, "A microphone");
+    return { x: num(m.x, "A microphone's place"), y: num(m.y, "A microphone's distance") };
+  };
+  const mics = arr(l.mics, "The Leslie's microphones");
+  if (mics.length !== 2) throw new Bad("The Leslie has two microphones.");
+  const speed = (x: unknown): 0 | 1 | 2 => {
+    const n = num(x, "A speed");
+    if (n !== 0 && n !== 1 && n !== 2) throw new Bad("A speed is Stop, Slow or Fast.");
+    return n;
+  };
+  const q: ChorusQuad = {
+    pow: four(o.pow, "The modules' power", bool),
+    mute: four(o.mute, "The modules' mutes", bool),
+    solo: four(o.solo, "The modules' solos", bool),
+    feed: four(o.feed, "The modules' feeds", bool),
+    trim: four(o.trim, "The modules' trims", num),
+    bal: { x: num(bal.x, "The Blend puck"), y: num(bal.y, "The Blend puck") },
+    freq: arr(o.freq, "The frequency territory").map((n) => four(n, "A territory node", num)),
+    lanes: [lane(lanes[0]), lane(lanes[1]), lane(lanes[2]), lane(lanes[3])],
+    neg: { centre: bool(neg.centre, "Centre"), separate: bool(neg.separate, "Separate"), monoSafe: num(neg.monoSafe, "Mono-safe"), hp: num(neg.hp, "Low cut"), lp: num(neg.lp, "High cut"), width: num(neg.width, "Width"), mix: num(neg.mix, "Chorus's mix") },
+    dbl: {
+      mode: oneOf(d.mode, ["tape", "natural"] as const, "The Doubler's mode"), delay: num(d.delay, "The Doubler's delay"), wow: num(d.wow, "Wow"), rate: num(d.rate, "Wow rate"), flutter: num(d.flutter, "Flutter"),
+      age: num(d.age, "Age"), scatter: num(d.scatter, "The Doubler's scatter"), slew: num(d.slew, "Slew"), pan: num(d.pan, "The Doubler's pan"), seed: num(d.seed, "The Doubler's wobble"),
+    },
+    cho: {
+      voices: num(c.voices, "The Choir's voices"), detune: num(c.detune, "Detune"), scatter: num(c.scatter, "The Choir's timing"), vib: num(c.vib, "Vibrato"), vibRate: num(c.vibRate, "Vibrato rate"),
+      formant: num(c.formant, "Formant"), width: num(c.width, "The Choir's width"), air: num(c.air, "Air"), takes: arr(c.takes, "The Choir's takes").map((x) => num(x, "A take")), take: num(c.take, "The take heard"),
+    },
+    chr: {
+      rate: num(s.rate, "The Chorus's rate"), sync: bool(s.sync, "Sync"), depth: num(s.depth, "Depth"), delay: num(s.delay, "The Chorus's delay"), voices: num(s.voices, "The Chorus's voices"),
+      stereo: num(s.stereo, "Stereo"), colour: num(s.colour, "Colour"), feedback: num(s.feedback, "Feedback"),
+    },
+    les: {
+      segs: arr(l.segs, "The Leslie's speed lane").map((x) => {
+        const g = obj(x, "A speed change");
+        return { u: num(g.u, "A speed change's place"), v: speed(g.v) };
+      }),
+      inertia: num(l.inertia, "Inertia"), balance: num(l.balance, "Horn and drum balance"), drive: num(l.drive, "Drive"), xover: num(l.xover, "Crossover"),
+      mics: [mic(mics[0]), mic(mics[1])],
+    },
+  };
+  const why = checkChorusQuad(q);
+  if (why) throw new Bad(why);
+  return q;
+}
+
 /** Format 29 adds Bloom after the owner's Loom B artifact (owner's notes, 2026-12-10). A Bloom
  *  already in a project keeps its settings and rings as it did. */
 function from28(o: Obj): Obj {
@@ -832,7 +899,14 @@ function from30(o: Obj): Obj {
   return { ...o, format: 31 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30 };
+/** Format 32 adds Chorus after the owner's Quad Chorus artifact (owner's notes, 2026-12-10): a
+ *  new Chorus gets its four modules, territory and output stage. A Chorus already in a project
+ *  keeps its settings and sounds as it did. */
+function from31(o: Obj): Obj {
+  return { ...o, format: 32 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

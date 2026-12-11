@@ -805,6 +805,257 @@ pub unsafe extern "C" fn md_chorus_render(l: *const f32, r: *const f32, n: usize
     1
 }
 
+// ---- Chorus after the owner's Quad Chorus artifact (rendered path). ----
+
+/// Values in a Chorus params array (see `chorus_quad_params`).
+const CHORUS_Q_PARAMS: usize = 90;
+
+/// The Chorus after the Quad Chorus artifact, read from `params` (90 values: power ×4, mute ×4,
+/// solo ×4, feed ×4 as 0/1; trim dB ×4; blend x, y; the territory's 6 nodes × 4 shares; Centre,
+/// Separate (0/1), Mono-safe, low cut Hz, high cut Hz, width, mix; Doubler natural (0/1), delay
+/// ms, wow ¢, wow rate Hz, flutter ¢, age, scatter ms, slew ms, pan, seed; Choir voices, detune
+/// ¢, timing ms, vibrato ¢, vibrato rate Hz, formant st, width, air dB, seed; Chorus rate Hz,
+/// beats per cycle (0 free), depth ms, delay ms, voices, stereo, colour, feedback; Leslie
+/// inertia, balance, drive, crossover Hz, left mic x, y, right mic x, y; the buffer's first
+/// sample within the host's span and the span's length, samples) and `shape` (the speed lane's
+/// count then (u, speed 0–2) pairs; then each level lane's count and (u, dB) pairs). None when
+/// any value is out of range.
+unsafe fn chorus_quad_params(params: *const f64, shape: *const f64, n_shape: usize) -> Option<modules::chorus_quad::Params> {
+    use modules::chorus_quad::{Choir, Doubler, Leslie, Neg, Node, Params, Seg, Sweep, MAX_LANE_NODES, MAX_SEGS, MAX_VOICES, NODES};
+    if params.is_null() || shape.is_null() || n_shape == 0 {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(params, CHORUS_Q_PARAMS);
+    let sh = std::slice::from_raw_parts(shape, n_shape);
+    let whole = |x: f64, lo: f64, hi: f64| x.fract() == 0.0 && (lo..=hi).contains(&x);
+    let within = |x: f64, lo: f64, hi: f64| (lo..=hi).contains(&x);
+    let flag = |x: f64| x == 0.0 || x == 1.0;
+    if !(0..16).all(|i| flag(v[i])) || !(16..20).all(|i| within(v[i], -24.0, 6.0)) || !within(v[20], 0.0, 1.0) || !within(v[21], 0.0, 1.0) {
+        return None;
+    }
+    let mut freq = [[0.0; 4]; NODES];
+    for (j, node) in freq.iter_mut().enumerate() {
+        let mut sum = 0.0;
+        for (k, x) in node.iter_mut().enumerate() {
+            *x = v[22 + j * 4 + k];
+            if !within(*x, 0.0, 1.0) {
+                return None;
+            }
+            sum += *x;
+        }
+        if (sum - 1.0).abs() > 1e-6 {
+            return None;
+        }
+    }
+    let ok = flag(v[46]) && flag(v[47]) && within(v[48], 0.0, 1.0) && within(v[49], 20.0, 1000.0) && within(v[50], 2000.0, 20_000.0) && within(v[51], 0.0, 2.0) && within(v[52], 0.0, 1.0)
+        && flag(v[53]) && within(v[54], -40.0, 90.0) && within(v[55], 0.0, 40.0) && within(v[56], 0.1, 2.0) && within(v[57], 0.0, 12.0) && within(v[58], 0.0, 1.0) && within(v[59], 0.0, 60.0) && within(v[60], 50.0, 600.0) && within(v[61], -1.0, 1.0) && whole(v[62], 0.0, 4.0e9)
+        && whole(v[63], 2.0, MAX_VOICES as f64) && within(v[64], 0.0, 40.0) && within(v[65], 0.0, 60.0) && within(v[66], 0.0, 40.0) && within(v[67], 3.0, 8.0) && within(v[68], 0.0, 6.0) && within(v[69], 0.0, 1.0) && within(v[70], 0.0, 6.0) && whole(v[71], 0.0, 4.0e9)
+        && within(v[72], 0.05, 8.0) && within(v[73], 0.0, 64.0) && within(v[74], 0.2, 8.0) && within(v[75], 3.0, 30.0) && whole(v[76], 1.0, 4.0) && within(v[77], 0.0, 1.0) && within(v[78], 0.0, 1.0) && within(v[79], -0.6, 0.6)
+        && within(v[80], 0.3, 3.0) && within(v[81], -1.0, 1.0) && within(v[82], 0.0, 1.0) && within(v[83], 400.0, 1200.0) && within(v[84], -1.3, 1.3) && within(v[85], 0.35, 1.2) && within(v[86], -1.3, 1.3) && within(v[87], 0.35, 1.2)
+        && whole(v[88], 0.0, 4.0e15) && whole(v[89], 1.0, 4.0e15);
+    if !ok {
+        return None;
+    }
+    // The speed lane, then the four level lanes.
+    let mut at = 0usize;
+    let mut take = |k: usize| -> Option<&[f64]> {
+        let s = sh.get(at..at + k)?;
+        at += k;
+        Some(s)
+    };
+    let ns = take(1)?[0];
+    if !whole(ns, 1.0, MAX_SEGS as f64) {
+        return None;
+    }
+    let raw = take(2 * ns as usize)?;
+    let mut segs = Vec::with_capacity(ns as usize);
+    for k in 0..ns as usize {
+        let (u, sp) = (raw[2 * k], raw[2 * k + 1]);
+        if !whole(sp, 0.0, 2.0) || !(0.0..1.0).contains(&u) || (k == 0 && u != 0.0) || (k > 0 && u <= segs.last().map_or(0.0, |s: &Seg| s.u)) {
+            return None;
+        }
+        segs.push(Seg { u, v: sp as u32 });
+    }
+    let mut lanes: [Vec<Node>; 4] = Default::default();
+    for lane in lanes.iter_mut() {
+        let nn = take(1)?[0];
+        if !whole(nn, 2.0, MAX_LANE_NODES as f64) {
+            return None;
+        }
+        let raw = take(2 * nn as usize)?;
+        for k in 0..nn as usize {
+            let (u, db) = (raw[2 * k], raw[2 * k + 1]);
+            let last = nn as usize - 1;
+            if !within(db, -24.0, 6.0) || !within(u, 0.0, 1.0) || (k == 0 && u != 0.0) || (k == last && u != 1.0) || (k > 0 && u < lane[k - 1].u) {
+                return None;
+            }
+            lane.push(Node { u, db });
+        }
+    }
+    if at != sh.len() {
+        return None;
+    }
+    let b = |i: usize| v[i] == 1.0;
+    Some(Params {
+        pow: [b(0), b(1), b(2), b(3)],
+        mute: [b(4), b(5), b(6), b(7)],
+        solo: [b(8), b(9), b(10), b(11)],
+        feed: [false, b(13), b(14), b(15)],
+        trim: [v[16], v[17], v[18], v[19]],
+        bal: (v[20], v[21]),
+        freq,
+        neg: Neg { centre: b(46), separate: b(47), mono_safe: v[48], hp: v[49], lp: v[50], width: v[51], mix: v[52] },
+        dbl: Doubler { natural: b(53), delay: v[54], wow: v[55], rate: v[56], flutter: v[57], age: v[58], scatter: v[59], slew: v[60], pan: v[61], seed: v[62] as u64 },
+        cho: Choir { voices: v[63] as u32, detune: v[64], scatter: v[65], vib: v[66], vib_rate: v[67], formant: v[68], width: v[69], air: v[70], seed: v[71] as u64 },
+        chr: Sweep { rate: v[72], sync_beats: v[73], depth: v[74], delay: v[75], voices: v[76] as u32, stereo: v[77], colour: v[78], feedback: v[79] },
+        les: Leslie { inertia: v[80], balance: v[81], drive: v[82], crossover: v[83], mics: [(v[84], v[85]), (v[86], v[87])] },
+        segs,
+        lanes,
+        span_from: v[88] as u64,
+        span_len: v[89] as u64,
+    })
+}
+
+/// Samples the Chorus after the Quad Chorus artifact adds after its input at these settings
+/// (see `chorus_quad_params`); 0 when they do not read.
+///
+/// # Safety
+/// `params` must point to 90 f64 and `shape` to `n_shape` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_chorus_quad_tail(rate: f64, params: *const f64, shape: *const f64, n_shape: usize) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    chorus_quad_params(params, shape, n_shape).map_or(0, |p| modules::chorus_quad::tail(&p, rate))
+}
+
+/// Entries of a Chorus trace over `n` samples at `per_second` (200, 50 or 100).
+#[no_mangle]
+pub extern "C" fn md_chorus_quad_trace_len(n: usize, rate: f64, per_second: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) || !(per_second > 0.0 && per_second <= 1000.0) {
+        return 0;
+    }
+    modules::chorus_quad::trace_len(n, rate, per_second)
+}
+
+/// Separate's offsets and the delay-overlap matrix the window draws: writes 4 offsets (ms) then
+/// 16 overlaps (0 to 1, row by row) to `out`. Returns 1, or 0 when the settings do not read.
+///
+/// # Safety
+/// `params` must point to 90 f64, `shape` to `n_shape` f64 and `out` to 20 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_chorus_quad_negotiate(params: *const f64, shape: *const f64, n_shape: usize, out: *mut f64) -> i32 {
+    let Some(p) = chorus_quad_params(params, shape, n_shape) else { return 0 };
+    if out.is_null() {
+        return 0;
+    }
+    let o = std::slice::from_raw_parts_mut(out, 20);
+    o[..4].copy_from_slice(&modules::chorus_quad::sep_offsets(&p));
+    let m = modules::chorus_quad::collision(&p);
+    for a in 0..4 {
+        o[4 + a * 4..8 + a * 4].copy_from_slice(&m[a]);
+    }
+    1
+}
+
+/// Floats of a Chorus render's report (`md_chorus_quad_render`).
+pub const CHORUS_Q_REPORT: usize = 17 + 5 * modules::chorus_quad::MAX_VOICES as usize;
+
+/// The Chorus after the Quad Chorus artifact over one or two channels (`n` samples) starting at
+/// timeline sample `t0`. `total` must be `n + md_chorus_quad_tail(…)`; the outputs are stereo,
+/// `total` long, and `wet_l`, `wet_r` (both or neither) receive what the Chorus adds. `beats`:
+/// the tempo map's beat at every 64 samples from `t0` (may be empty when not synced).
+/// `report`: mean delay ms ×4, Separate ms ×4, wet level dB, the mono fold-down after and before
+/// Mono-safe (lows, mids, highs, overall dB, each), then per Choir voice (up to 24) pan, level,
+/// formant bin, rank and base delay ms. `traces`: the clip's waveform and the four stems' (1200
+/// columns each), the Doubler's delay and pitch (each `md_chorus_quad_trace_len(n, rate, 200)`),
+/// the Choir voices' cents (voices × the length at 50), the Leslie's horn and drum angles and
+/// speeds (each the length at 100). Returns 1, 0 when an input does not read, −2 past five
+/// minutes at 48 kHz.
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; `params` to 90 f64; `shape` to `n_shape` f64;
+/// `beats` to `n_beats` f64; `out_l`, `out_r` (and `wet_l`, `wet_r` unless null) to `total` f32;
+/// `report` to `CHORUS_Q_REPORT` f64; `traces` to `n_traces` f32.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_chorus_quad_render(l: *const f32, r: *const f32, n: usize, rate: f64, t0: f64, params: *const f64, shape: *const f64, n_shape: usize, beats: *const f64, n_beats: usize, out_l: *mut f32, out_r: *mut f32, wet_l: *mut f32, wet_r: *mut f32, total: usize, report: *mut f64, traces: *mut f32, n_traces: usize) -> i32 {
+    use modules::chorus_quad::{render, tail, trace_len, BEAT_HOP, CHO_TRACE_HZ, COLS, DBL_TRACE_HZ, LES_TRACE_HZ, MAX_SAMPLES, MAX_VOICES};
+    if l.is_null() || out_l.is_null() || out_r.is_null() || report.is_null() || traces.is_null() || wet_l.is_null() != wet_r.is_null() || (n_beats > 0 && beats.is_null()) || !(8_000.0..=384_000.0).contains(&rate) || !(t0 >= 0.0 && t0.fract() == 0.0 && t0 < 9.0e15) {
+        return 0;
+    }
+    let Some(p) = chorus_quad_params(params, shape, n_shape) else { return 0 };
+    if n > MAX_SAMPLES {
+        return -2;
+    }
+    if total != n + tail(&p, rate) {
+        return 0;
+    }
+    let voices = p.cho.voices.clamp(2, MAX_VOICES) as usize;
+    let (l2, l5, l1) = (trace_len(n, rate, DBL_TRACE_HZ), trace_len(n, rate, CHO_TRACE_HZ), trace_len(n, rate, LES_TRACE_HZ));
+    if n_traces != 5 * COLS + 2 * l2 + voices * l5 + 4 * l1 {
+        return 0;
+    }
+    // Nothing is written over what is read, or over another output.
+    let mut outs = vec![(out_l as *const f32, total), (out_r as *const f32, total), (traces as *const f32, n_traces), (report as *const f32, 2 * CHORUS_Q_REPORT)];
+    if !wet_l.is_null() {
+        outs.push((wet_l as *const f32, total));
+        outs.push((wet_r as *const f32, total));
+    }
+    let ins = [(l, n), (if r.is_null() { l } else { r }, n)];
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| overlaps(o, x)) || outs[i + 1..].iter().any(|&x| overlaps(o, x)) {
+            return 0;
+        }
+    }
+    let bt: &[f64] = if n_beats > 0 { std::slice::from_raw_parts(beats, n_beats) } else { &[] };
+    if bt.iter().any(|b| !b.is_finite()) || (p.chr.sync_beats > 0.0 && p.pow[2] && bt.len() < total / BEAT_HOP + 1) {
+        return 0;
+    }
+    let li = std::slice::from_raw_parts(l, n);
+    let ri = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
+    let (ol, or, wet, rep) = render(li, ri, rate, t0 as u64, &p, bt, !wet_l.is_null());
+    std::slice::from_raw_parts_mut(out_l, total).copy_from_slice(&ol);
+    std::slice::from_raw_parts_mut(out_r, total).copy_from_slice(&or);
+    if let Some((wl, wr)) = wet {
+        std::slice::from_raw_parts_mut(wet_l, total).copy_from_slice(&wl);
+        std::slice::from_raw_parts_mut(wet_r, total).copy_from_slice(&wr);
+    }
+    let o = std::slice::from_raw_parts_mut(report, CHORUS_Q_REPORT);
+    o.fill(0.0);
+    o[..4].copy_from_slice(&rep.mean_ms);
+    o[4..8].copy_from_slice(&rep.sep);
+    o[8] = rep.wet_db;
+    o[9..13].copy_from_slice(&rep.mono);
+    o[13..17].copy_from_slice(&rep.mono_pre);
+    for (k, v) in rep.traces.voices.iter().enumerate().take(MAX_VOICES as usize) {
+        o[17 + 5 * k..22 + 5 * k].copy_from_slice(v);
+    }
+    let t = std::slice::from_raw_parts_mut(traces, n_traces);
+    t.fill(0.0);
+    let mut at = 0;
+    let mut put = |src: &[f32], len: usize| {
+        let k = src.len().min(len);
+        t[at..at + k].copy_from_slice(&src[..k]);
+        at += len;
+    };
+    put(&rep.peaks_in, COLS);
+    for e in 0..4 {
+        put(&rep.peaks[e], COLS);
+    }
+    let tr = &rep.traces;
+    put(&tr.dly, l2);
+    put(&tr.pit, l2);
+    for k in 0..voices {
+        put(tr.cents.get(k).map_or(&[][..], |c| &c[..]), l5);
+    }
+    put(&tr.ang_h, l1);
+    put(&tr.ang_d, l1);
+    put(&tr.rps_h, l1);
+    put(&tr.rps_d, l1);
+    1
+}
+
 // ---- Saturation (live path, draft pp. 50–52). ----
 
 /// Saturation's 9 settings (amount 0–100, color −100–100, balance −1–1, mix 0–1, output dB
@@ -2627,6 +2878,97 @@ mod tests {
             assert_eq!(md_loudness_series(p, core::ptr::null(), n, f64::NAN, st.as_mut_ptr(), 2, &mut int), 0);
         }
         assert_eq!(x, keep);
+    }
+
+    /// The Quad Chorus artifact's defaults as the boundary takes them, over a 4 800-sample host,
+    /// and its speed lane and four flat level lanes.
+    fn quad_values() -> (Vec<f64>, Vec<f64>) {
+        let mut v = vec![0.0; CHORUS_Q_PARAMS];
+        v[..4].copy_from_slice(&[1.0; 4]);
+        v[20] = 0.5;
+        v[21] = 0.5;
+        v[22..46].copy_from_slice(&[0.25; 24]);
+        v[46..53].copy_from_slice(&[0.0, 0.0, 0.0, 100.0, 20_000.0, 1.0, 0.45]);
+        v[53..63].copy_from_slice(&[0.0, 28.0, 10.0, 0.6, 2.0, 0.25, 25.0, 200.0, 0.6, 1.0]);
+        v[63..72].copy_from_slice(&[8.0, 12.0, 22.0, 10.0, 5.6, 1.5, 0.8, 1.0, 1.0]);
+        v[72..80].copy_from_slice(&[0.7, 0.0, 2.5, 13.0, 2.0, 1.0, 0.25, 0.0]);
+        v[80..88].copy_from_slice(&[1.0, 0.0, 0.2, 800.0, -0.6, 0.7, 0.6, 0.7]);
+        v[89] = 4_800.0;
+        let mut shape = vec![3.0, 0.0, 1.0, 0.375, 2.0, 0.75, 1.0];
+        for _ in 0..4 {
+            shape.extend_from_slice(&[2.0, 0.0, 0.0, 1.0, 0.0]);
+        }
+        (v, shape)
+    }
+
+    /// One render at the boundary into buffers filled with 7: what it returns, and whether every
+    /// buffer still holds only 7 (nothing written).
+    unsafe fn quad(x: &[f32], n: usize, rate: f64, v: &[f64], shape: &[f64], total_off: isize, traces_off: isize) -> (i32, bool) {
+        let tail = md_chorus_quad_tail(rate, v.as_ptr(), shape.as_ptr(), shape.len());
+        let total = ((n + tail) as isize + total_off) as usize;
+        let tl = |hz| md_chorus_quad_trace_len(n, rate, hz);
+        let nt = ((5 * 1200 + 2 * tl(200.0) + v[63].clamp(2.0, 24.0) as usize * tl(50.0) + 4 * tl(100.0)) as isize + traces_off) as usize;
+        let (mut ol, mut or, mut wl, mut wr) = (vec![7f32; total], vec![7f32; total], vec![7f32; total], vec![7f32; total]);
+        let mut rep = vec![7f64; CHORUS_Q_REPORT];
+        let mut tr = vec![7f32; nt];
+        let got = md_chorus_quad_render(x.as_ptr(), core::ptr::null(), n, rate, 0.0, v.as_ptr(), shape.as_ptr(), shape.len(), core::ptr::null(), 0, ol.as_mut_ptr(), or.as_mut_ptr(), wl.as_mut_ptr(), wr.as_mut_ptr(), total, rep.as_mut_ptr(), tr.as_mut_ptr(), nt);
+        let untouched = [&ol, &or, &wl, &wr, &tr].iter().all(|b| b.iter().all(|s| *s == 7.0)) && rep.iter().all(|s| *s == 7.0);
+        (got, untouched)
+    }
+
+    #[test]
+    fn the_quad_chorus_refuses_what_does_not_read_and_writes_nothing() {
+        let n = 4_800;
+        let x: Vec<f32> = (0..n).map(|i| (libm::sin(i as f64 * 0.05) * 0.3) as f32).collect();
+        let (v, shape) = quad_values();
+        unsafe {
+            // A sound call renders and reports the Doubler's delay.
+            let (got, untouched) = quad(&x, n, 48_000.0, &v, &shape, 0, 0);
+            assert_eq!((got, untouched), (1, false));
+            let mut out = [0f64; 20];
+            assert_eq!(md_chorus_quad_negotiate(v.as_ptr(), shape.as_ptr(), shape.len(), out.as_mut_ptr()), 1);
+            // Settings that do not read: a flag, a territory node, a range, a whole number, the span.
+            for (i, bad) in [(0, 0.5), (22, 0.3), (49, 10.0), (63, 25.0), (63, 7.5), (62, 1.5), (72, f64::NAN), (89, 0.0), (88, -1.0)] {
+                let mut w = v.clone();
+                w[i] = bad;
+                assert_eq!(md_chorus_quad_tail(48_000.0, w.as_ptr(), shape.as_ptr(), shape.len()), 0, "value {i}");
+                assert_eq!(quad(&x, n, 48_000.0, &w, &shape, 0, 0), (0, true), "value {i}");
+                assert_eq!(md_chorus_quad_negotiate(w.as_ptr(), shape.as_ptr(), shape.len(), out.as_mut_ptr()), 0);
+            }
+            // Lanes that do not read: a first change off the start, a speed that is none, changes
+            // out of order, a lane of one node, a lane that ends early, values left over or
+            // missing, counts past any size.
+            let mut lanes = Vec::new();
+            for (i, bad) in [(1, 0.1), (2, 3.0), (3, 0.0), (7, 1.0), (10, 0.9), (0, 1e300), (7, 1e300)] {
+                let mut s = shape.clone();
+                s[i] = bad;
+                lanes.push(s);
+            }
+            lanes.push([shape.clone(), vec![0.0]].concat());
+            lanes.push(shape[..shape.len() - 1].to_vec());
+            for s in lanes.iter() {
+                assert_eq!(md_chorus_quad_tail(48_000.0, v.as_ptr(), s.as_ptr(), s.len()), 0, "{s:?}");
+                assert_eq!(quad(&x, n, 48_000.0, &v, s, 0, 0).1, true, "{s:?}");
+            }
+            // Buffers of the wrong size, a rate no project has.
+            assert_eq!(quad(&x, n, 48_000.0, &v, &shape, 1, 0), (0, true));
+            assert_eq!(quad(&x, n, 48_000.0, &v, &shape, 0, -1), (0, true));
+            assert_eq!(md_chorus_quad_tail(f64::NAN, v.as_ptr(), shape.as_ptr(), shape.len()), 0);
+            // Past five minutes at 48 kHz: refused before anything is read.
+            let tail = md_chorus_quad_tail(48_000.0, v.as_ptr(), shape.as_ptr(), shape.len());
+            let big = modules::chorus_quad::MAX_SAMPLES + 1;
+            let mut o = [0f32; 1];
+            let mut rep = [0f64; CHORUS_Q_REPORT];
+            assert_eq!(md_chorus_quad_render(x.as_ptr(), core::ptr::null(), big, 48_000.0, 0.0, v.as_ptr(), shape.as_ptr(), shape.len(), core::ptr::null(), 0, o.as_mut_ptr(), o.as_mut_ptr(), core::ptr::null_mut(), core::ptr::null_mut(), big + tail, rep.as_mut_ptr(), o.as_mut_ptr(), 1), -2);
+            // An output over the input.
+            let total = n + tail;
+            let mut buf = vec![0f32; total];
+            buf[..n].copy_from_slice(&x);
+            let mut or = vec![0f32; total];
+            let mut tr = vec![0f32; 5 * 1200 + 2 * 20 + 8 * 5 + 4 * 10];
+            let p = buf.as_mut_ptr();
+            assert_eq!(md_chorus_quad_render(p, core::ptr::null(), n, 48_000.0, 0.0, v.as_ptr(), shape.as_ptr(), shape.len(), core::ptr::null(), 0, p, or.as_mut_ptr(), core::ptr::null_mut(), core::ptr::null_mut(), total, rep.as_mut_ptr(), tr.as_mut_ptr(), tr.len()), 0);
+        }
     }
 
     #[test]

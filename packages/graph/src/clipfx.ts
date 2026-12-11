@@ -4,10 +4,19 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusQuadParams, type ChorusQuadStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
-export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | SpectralStats;
+export type ClipStats = NoiseStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | SpectralStats;
+
+/** What the Chorus after the owner's Quad Chorus artifact reports to its window: the engine's
+ *  report, and what the Chorus adds (stereo, tail included): what "Chorus only" (D) plays. */
+export interface ChorusQuadClipStats extends ChorusQuadStats {
+  /** The clip's samples and the render's, its tail included. */
+  readonly length: number;
+  readonly total: number;
+  readonly wet: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
+}
 
 /** What Bloom after the owner's Loom B artifact reports to its window: the engine's count, the
  *  artifact's waveform lane (the clip's first channel and the resonance at its gain, lowest and
@@ -56,7 +65,7 @@ export function bloomLoomParams(l: BloomLoom): BloomLoomParams {
 /** Columns of the Spectral Attenuator's cut picture kept for its window (time across). */
 export const SPECTRAL_COLS = 160;
 export { SPECTRAL_ROWS };
-import { type BloomLoom, type ClipSet, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type BloomLoom, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, SPECTRAL_SENSITIVITY, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderReverb, reverbTail } from "./reverb.ts";
 
@@ -132,6 +141,27 @@ export function setAudio(engine: Engine, p: Project, set: ClipSet, sources: Read
   return out;
 }
 
+/** The span the Chorus's lanes and speed changes run along, 0 to 1: the clip from its first
+ *  piece (`from`, `n` samples), or a set's clips from the first start to the last end. */
+export function chorusSpan(p: Project, moduleId: string, from: number, n: number): { from: number; length: number } {
+  const set = setOfModule(p, moduleId);
+  const sp = set ? setPieces(p, set) : null;
+  return sp ? { from: sp.from, length: Math.max(1, sp.to - sp.from) } : { from, length: Math.max(1, n) };
+}
+
+/** The Chorus after the Quad Chorus artifact as the engine takes it, for a buffer starting at
+ *  timeline sample `at` inside `span`: the Choir's take as its seed and, when its Chorus module is
+ *  on and synced, the rate as the nearest tempo note at the tempo where the span starts. */
+export function chorusQuadParams(q: ChorusQuad, p: Project, span: { from: number; length: number }, at: number): ChorusQuadParams {
+  const syncBeats = q.chr.sync && q.pow[2] ? chorusNote(q.chr.rate, tempoAt(p, span.from)).beats : 0;
+  return { ...q, cho: { ...q.cho, seed: q.cho.takes[q.cho.take] ?? q.cho.takes[0]! }, chr: { ...q.chr, syncBeats }, spanFrom: Math.max(0, at - span.from), spanLen: span.length };
+}
+
+/** Whether a Chorus reads the tempo map: its sweep is synced (and, after the artifact, on). */
+function chorusSynced(m: ChorusModule): boolean {
+  return m.quad ? m.quad.chr.sync && m.quad.pow[2] : m.sweep.syncBeats > 0;
+}
+
 /** Samples the clip's effects add after its audio (the reverbs' tails, one after another). */
 export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: Project, at: number): number {
   let n = 0;
@@ -139,7 +169,7 @@ export function fxTail(engine: Engine, fx: readonly Module[], rate: number, p: P
     if (m.kind === "delay") n += engine.delayTail(rate, delayParams(m, p, at, rate));
     else if (m.kind === "reverb") n += reverbTail(engine, m, rate);
     else if (m.kind === "bloom") n += m.loom ? engine.bloomLoomTail(bloomLoomParams(m.loom), rate) : engine.bloomTail(m.decayS, rate);
-    else if (m.kind === "chorus") n += engine.chorusTail(rate, m);
+    else if (m.kind === "chorus") n += m.quad ? engine.chorusQuadTail(rate, chorusQuadParams(m.quad, p, { from: at, length: 1 }, at)) : engine.chorusTail(rate, m);
   }
   return n;
 }
@@ -153,8 +183,10 @@ export function chorusBeats(p: Project, from: number, length: number): number[] 
 }
 
 /** How far past a clip a Chorus can read the tempo map: its longest tail, 120 ms plus 0.9
- *  feedback ringing on a 53.6 ms delay (about 3.5 s). */
+ *  feedback ringing on a 53.6 ms delay (about 3.5 s), and before it Bloom's ring (up to 8 s), the
+ *  only clip effect ahead of Chorus with a tail. */
 const CHORUS_KEY_REACH_S = 4;
+const BLOOM_RING_S = 8;
 
 /** The tempo map's beats that a render over [from, to) reads, with one either side; null on the
  *  straight grid. */
@@ -192,7 +224,11 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
-    ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && m.sweep.syncBeats > 0) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round(CHORUS_KEY_REACH_S * p.rate)) } : {}) } : {}),
+    // On the straight grid its tempo and origin are what the beats come from.
+    ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && chorusSynced(m)) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round((CHORUS_KEY_REACH_S + (fx.some((m) => m.kind === "bloom") ? BLOOM_RING_S : 0)) * p.rate)) ?? [gridBpm(p), p.grid.origin ?? 0] } : {}) } : {}),
+    // After the Quad Chorus artifact its lanes run along the clip or the set (where this clip sits
+    // in it matters), and a synced sweep takes its note from the tempo where that span starts.
+    ...(fx.some((m) => m.kind === "chorus" && m.quad) ? { cq: fx.flatMap((m) => { if (m.kind !== "chorus" || !m.quad) return []; const sp = chorusSpan(p, m.id, at, bounds(pieces).end - at); const cp = chorusQuadParams(m.quad, p, sp, at); return [[cp.spanFrom, cp.spanLen, cp.chr.syncBeats]]; }) } : {}),
     // Delay's tempo notes are resolved at the clip's start: the samples each side waits.
     ...(fx.some((m) => m.kind === "delay") ? { dl: fx.flatMap((m) => (m.kind === "delay" ? [[delaySamples(m.left, p, at, p.rate), delaySamples(m.right, p, at, p.rate)]] : [])) } : {}),
     // Bloom from before Loom B reads the chords through its ring too: root, tones and extensions.
@@ -401,6 +437,32 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
           throw e;
         }
         stats?.set(m.id, st);
+        engine.free(l);
+        if (r) engine.free(r);
+        l = ol;
+        r = or;
+        continue;
+      }
+      if (m.kind === "chorus" && m.quad) {
+        // After the owner's Quad Chorus artifact: its modules on the clip's mono sum, its lanes
+        // along the clip (a set's along the set), its LFOs and rotors on timeline time.
+        flush();
+        const len = l.length;
+        const cp = chorusQuadParams(m.quad, p, chorusSpan(p, m.id, from, n), from);
+        const total = len + engine.chorusQuadTail(p.rate, cp);
+        const ol = engine.alloc(total);
+        const or = engine.alloc(total);
+        const wet = stats ? ([engine.alloc(total), engine.alloc(total)] as const) : undefined;
+        try {
+          const st = engine.chorusQuadRender(r ? [l, r] : [l], p.rate, from, cp, chorusSynced(m) ? chorusBeats(p, from, total) : [], [ol, or], wet);
+          if (stats && wet) stats.set(m.id, { ...st, length: len, total, wet: [engine.read(wet[0]), engine.read(wet[1])] });
+        } catch (e) {
+          engine.free(ol);
+          engine.free(or);
+          throw e;
+        } finally {
+          if (wet) for (const b of wet) engine.free(b);
+        }
         engine.free(l);
         if (r) engine.free(r);
         l = ol;

@@ -73,6 +73,10 @@ interface Exports {
   md_sat_view(params: number, rate: number, points: number, out: number): number;
   md_chorus_tail(rate: number, feedback: number, delayMs: number, depthMs: number): number;
   md_chorus_render(l: number, r: number, n: number, rate: number, t0: number, params: number, beats: number, nBeats: number, outL: number, outR: number, report: number): number;
+  md_chorus_quad_tail(rate: number, params: number, shape: number, nShape: number): number;
+  md_chorus_quad_trace_len(n: number, rate: number, perSecond: number): number;
+  md_chorus_quad_negotiate(params: number, shape: number, nShape: number, out: number): number;
+  md_chorus_quad_render(l: number, r: number, n: number, rate: number, t0: number, params: number, shape: number, nShape: number, beats: number, nBeats: number, outL: number, outR: number, wetL: number, wetR: number, total: number, report: number, traces: number, nTraces: number): number;
   md_db_to_gain(db: number): number;
   md_alloc_bytes(len: number): number;
   md_free_bytes(ptr: number, len: number): void;
@@ -666,6 +670,136 @@ export class Engine {
       x.md_free_f64(pp, 33);
       x.md_free_f64(bp, nb);
       x.md_free_f64(rp, 5);
+    }
+  }
+
+  /** The Chorus after the Quad Chorus artifact, packed for the boundary. Call `done` after. */
+  #chorusQuadArgs(p: ChorusQuadParams): { pp: number; sp: number; sn: number; done: () => void } {
+    const x = this.#x;
+    const four = <T>(a: readonly T[], what: string): readonly T[] => {
+      if (a.length !== 4) throw new RangeError(`${what} has one for each of the four modules.`);
+      return a;
+    };
+    if (p.freq.length !== CHORUS_Q_NODES || p.lanes.length !== 4 || p.les.mics.length !== 2) throw new RangeError("Chorus's territory has six nodes, four lanes and two microphones.");
+    const bit = (b: boolean) => (b ? 1 : 0);
+    const d = p.dbl, c = p.cho, s = p.chr, l = p.les, n = p.neg;
+    const values = [
+      ...four(p.pow, "Power").map(bit), ...four(p.mute, "Mute").map(bit), ...four(p.solo, "Solo").map(bit), ...four(p.feed, "Feed").map(bit),
+      ...four(p.trim, "Trim"), p.bal.x, p.bal.y,
+      ...p.freq.flatMap((f) => four(f, "A territory node")),
+      bit(n.centre), bit(n.separate), n.monoSafe, n.hp, n.lp, n.width, n.mix,
+      bit(d.mode === "natural"), d.delay, d.wow, d.rate, d.flutter, d.age, d.scatter, d.slew, d.pan, d.seed,
+      c.voices, c.detune, c.scatter, c.vib, c.vibRate, c.formant, c.width, c.air, c.seed,
+      s.rate, s.syncBeats, s.depth, s.delay, s.voices, s.stereo, s.colour, s.feedback,
+      l.inertia, l.balance, l.drive, l.xover, l.mics[0]!.x, l.mics[0]!.y, l.mics[1]!.x, l.mics[1]!.y,
+      p.spanFrom, p.spanLen,
+    ];
+    if (values.length !== CHORUS_Q_PARAMS) throw new RangeError("Chorus's settings did not pack.");
+    const shape = [l.segs.length, ...l.segs.flatMap((g) => [g.u, g.v]), ...p.lanes.flatMap((ln) => [ln.length, ...ln.flatMap((nd) => [nd.u, nd.db])])];
+    const pp = x.md_alloc_f64(CHORUS_Q_PARAMS);
+    const sn = shape.length;
+    const sp = x.md_alloc_f64(sn);
+    new Float64Array(x.memory.buffer, pp, CHORUS_Q_PARAMS).set(values);
+    new Float64Array(x.memory.buffer, sp, sn).set(shape);
+    return { pp, sp, sn, done: () => {
+      x.md_free_f64(pp, CHORUS_Q_PARAMS);
+      x.md_free_f64(sp, sn);
+    } };
+  }
+
+  /** Samples the Chorus after the Quad Chorus artifact adds after its input: the longest reach of
+   *  its modules, the territory's spread and the low cut's ring. */
+  chorusQuadTail(rate: number, p: ChorusQuadParams): number {
+    const a = this.#chorusQuadArgs(p);
+    try {
+      const n = this.#x.md_chorus_quad_tail(rate, a.pp, a.sp, a.sn);
+      if (n === 0) throw new RangeError("Chorus's settings are out of range.");
+      return n;
+    } finally {
+      a.done();
+    }
+  }
+
+  /** Entries of a Chorus trace over `n` samples at `perSecond` (200 for the Doubler, 50 for the
+   *  Choir, 100 for the Leslie). */
+  chorusQuadTraceLen(n: number, rate: number, perSecond: number): number {
+    return this.#x.md_chorus_quad_trace_len(n, rate, perSecond);
+  }
+
+  /** Separate's offsets (ms) and how much each pair of modules' delays overlap (0 to 1), as the
+   *  window draws them. */
+  chorusQuadNegotiate(p: ChorusQuadParams): { readonly sepMs: readonly number[]; readonly overlap: readonly (readonly number[])[] } {
+    const x = this.#x;
+    const a = this.#chorusQuadArgs(p);
+    const op = x.md_alloc_f64(20);
+    try {
+      if (x.md_chorus_quad_negotiate(a.pp, a.sp, a.sn, op) !== 1) throw new RangeError("Chorus's settings are out of range.");
+      const v = Array.from(new Float64Array(x.memory.buffer, op, 20));
+      return { sepMs: v.slice(0, 4), overlap: [v.slice(4, 8), v.slice(8, 12), v.slice(12, 16), v.slice(16, 20)] };
+    } finally {
+      a.done();
+      x.md_free_f64(op, 20);
+    }
+  }
+
+  /** The Chorus after the owner's Quad Chorus artifact over one or two channels starting at
+   *  timeline sample `t0`: its four modules on the clip's mono sum, negotiated and mixed with the
+   *  dry. `out` is stereo and `chorusQuadTail` longer than the input; `wet` (when given, as long)
+   *  receives what the Chorus adds. `beats`: the tempo map's beat at every `CHORUS_BEAT_HOP`
+   *  samples from `t0`, needed when the Chorus module is synced. */
+  chorusQuadRender(input: readonly EngineBuffer[], rate: number, t0: number, p: ChorusQuadParams, beats: readonly number[], out: readonly [EngineBuffer, EngineBuffer], wet?: readonly [EngineBuffer, EngineBuffer]): ChorusQuadStats {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const n = l.length;
+    if (r && r.length !== n) throw new RangeError("Chorus's two input channels are as long as each other.");
+    const total = out[0].length;
+    if (out[1].length !== total || (wet && (wet[0].length !== total || wet[1].length !== total))) throw new RangeError("Chorus's outputs are all as long as the clip and its tail.");
+    const voices = Math.min(CHORUS_Q_MAX_VOICES, Math.max(2, p.cho.voices));
+    const l2 = x.md_chorus_quad_trace_len(n, rate, 200);
+    const l5 = x.md_chorus_quad_trace_len(n, rate, 50);
+    const l1 = x.md_chorus_quad_trace_len(n, rate, 100);
+    const nt = 5 * CHORUS_Q_COLS + 2 * l2 + voices * l5 + 4 * l1;
+    const a = this.#chorusQuadArgs(p);
+    const nb = Math.max(1, beats.length);
+    const bp = x.md_alloc_f64(nb);
+    const rp = x.md_alloc_f64(CHORUS_Q_REPORT);
+    const tp = x.md_alloc(nt);
+    try {
+      new Float64Array(x.memory.buffer, bp, nb).set(beats.length ? beats : [0]);
+      const ok = x.md_chorus_quad_render(l.ptr, r ? r.ptr : 0, n, rate, t0, a.pp, a.sp, a.sn, bp, beats.length, out[0].ptr, out[1].ptr, wet ? wet[0].ptr : 0, wet ? wet[1].ptr : 0, total, rp, tp, nt);
+      if (ok === -2) throw new RangeError("Chorus takes clips up to five minutes at 48 kHz.");
+      if (ok !== 1) throw new RangeError("Chorus's settings are out of range.");
+      const v = new Float64Array(x.memory.buffer, rp, CHORUS_Q_REPORT);
+      const t = new Float32Array(x.memory.buffer, tp, nt);
+      let at = 0;
+      const take = (k: number) => {
+        const out = t.slice(at, at + k);
+        at += k;
+        return out;
+      };
+      const band = (o: number) => ({ low: v[o]!, mid: v[o + 1]!, high: v[o + 2]!, total: v[o + 3]! });
+      const peaksIn = take(CHORUS_Q_COLS);
+      const peaks = [take(CHORUS_Q_COLS), take(CHORUS_Q_COLS), take(CHORUS_Q_COLS), take(CHORUS_Q_COLS)] as const;
+      const dly = take(l2);
+      const pit = take(l2);
+      const cents = Array.from({ length: voices }, () => take(l5));
+      return {
+        kind: "chorus-quad",
+        meanMs: [v[0]!, v[1]!, v[2]!, v[3]!],
+        sepMs: [v[4]!, v[5]!, v[6]!, v[7]!],
+        wetDb: v[8]!,
+        mono: band(9),
+        monoPre: band(13),
+        voices: Array.from({ length: voices }, (_, k) => ({ pan: v[17 + 5 * k]!, level: v[18 + 5 * k]!, bin: v[19 + 5 * k]!, rank: v[20 + 5 * k]!, baseMs: v[21 + 5 * k]! })),
+        peaksIn, peaks, dly, pit, cents,
+        angH: take(l1), angD: take(l1), rpsH: take(l1), rpsD: take(l1),
+      };
+    } finally {
+      a.done();
+      x.md_free_f64(bp, nb);
+      x.md_free_f64(rp, CHORUS_Q_REPORT);
+      x.md_free(tp, nt);
     }
   }
 
@@ -1942,6 +2076,76 @@ export interface ChorusStats {
   readonly kind: "chorus";
   readonly meanMs: readonly [number, number, number, number];
   readonly wetDb: number;
+}
+
+/** Values the engine reads for the Chorus after the Quad Chorus artifact. */
+const CHORUS_Q_PARAMS = 90;
+/** Floats of its report: 17, then 5 for each Choir voice. */
+const CHORUS_Q_REPORT = 17 + 5 * 24;
+/** The Choir's most voices. */
+export const CHORUS_Q_MAX_VOICES = 24;
+/** Nodes of the frequency territory (20 Hz to 20 kHz). */
+export const CHORUS_Q_NODES = 6;
+/** Columns of the waveforms a Chorus render reports. */
+export const CHORUS_Q_COLS = 1200;
+
+/** The Chorus after the owner's Quad Chorus artifact in the engine's units: the project's
+ *  settings with the Choir's take as its seed, the Chorus's tempo note resolved (`syncBeats`
+ *  beats per cycle, 0 free) and the host's span: lanes and speed changes sit at 0 to 1 along it,
+ *  and the buffer's first sample is `spanFrom` samples into it. */
+export interface ChorusQuadParams {
+  readonly pow: readonly boolean[];
+  readonly mute: readonly boolean[];
+  readonly solo: readonly boolean[];
+  readonly feed: readonly boolean[];
+  readonly trim: readonly number[];
+  readonly bal: { readonly x: number; readonly y: number };
+  readonly freq: readonly (readonly number[])[];
+  readonly lanes: readonly (readonly { readonly u: number; readonly db: number }[])[];
+  readonly neg: { readonly centre: boolean; readonly separate: boolean; readonly monoSafe: number; readonly hp: number; readonly lp: number; readonly width: number; readonly mix: number };
+  readonly dbl: { readonly mode: "tape" | "natural"; readonly delay: number; readonly wow: number; readonly rate: number; readonly flutter: number; readonly age: number; readonly scatter: number; readonly slew: number; readonly pan: number; readonly seed: number };
+  readonly cho: { readonly voices: number; readonly detune: number; readonly scatter: number; readonly vib: number; readonly vibRate: number; readonly formant: number; readonly width: number; readonly air: number; readonly seed: number };
+  readonly chr: { readonly rate: number; readonly syncBeats: number; readonly depth: number; readonly delay: number; readonly voices: number; readonly stereo: number; readonly colour: number; readonly feedback: number };
+  readonly les: { readonly segs: readonly { readonly u: number; readonly v: number }[]; readonly inertia: number; readonly balance: number; readonly drive: number; readonly xover: number; readonly mics: readonly { readonly x: number; readonly y: number }[] };
+  readonly spanFrom: number;
+  readonly spanLen: number;
+}
+
+/** The mono fold-down's loss, dB: lows (under 300 Hz), mids, highs (over 3 kHz) and overall. */
+export interface ChorusMono {
+  readonly low: number;
+  readonly mid: number;
+  readonly high: number;
+  readonly total: number;
+}
+
+/** What a render of the Chorus after the Quad Chorus artifact reports, for its window. */
+export interface ChorusQuadStats {
+  readonly kind: "chorus-quad";
+  /** Each module's mean delay, ms (0 when off). */
+  readonly meanMs: readonly [number, number, number, number];
+  /** Separate's offsets, ms. */
+  readonly sepMs: readonly [number, number, number, number];
+  /** What the Chorus adds against the dry, dB. */
+  readonly wetDb: number;
+  /** The mono fold-down after Mono-safe, and before it. */
+  readonly mono: ChorusMono;
+  readonly monoPre: ChorusMono;
+  /** The Choir's singers: pan, level, formant shift (−2 to 2), rank and base delay. */
+  readonly voices: readonly { readonly pan: number; readonly level: number; readonly bin: number; readonly rank: number; readonly baseMs: number }[];
+  /** Peaks of the clip and of each module's output, `CHORUS_Q_COLS` columns over the clip. */
+  readonly peaksIn: Float32Array;
+  readonly peaks: readonly [Float32Array, Float32Array, Float32Array, Float32Array];
+  /** The Doubler's delay (ms) and pitch (cents), 200 a second. */
+  readonly dly: Float32Array;
+  readonly pit: Float32Array;
+  /** Each Choir voice's cents, 50 a second. */
+  readonly cents: readonly Float32Array[];
+  /** The Leslie's horn and drum angles (radians) and speeds (turns a second), 100 a second. */
+  readonly angH: Float32Array;
+  readonly angD: Float32Array;
+  readonly rpsH: Float32Array;
+  readonly rpsD: Float32Array;
 }
 
 const SAT_QUALITY = ["eco", "standard", "high", "max"] as const;

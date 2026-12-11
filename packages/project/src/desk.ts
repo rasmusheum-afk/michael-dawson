@@ -7,6 +7,7 @@ import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHost
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
+import { chorusQuadFor } from "./chorus.ts";
 
 /** The fader runs from off (−∞, shown at −80) to +6 dB (the Desk demo's taper). */
 export const FADER_MIN_DB = -80;
@@ -307,7 +308,8 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "dither") return { id, kind, bypass: false, bits: 16, seed: seed % 1_000_000 + 1 } satisfies DitherModule;
   if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
-  if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 } } satisfies ChorusModule;
+  // A new Chorus is the owner's Quad Chorus (format 32); the settings before it stay for older ones.
+  if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 }, quad: chorusQuadFor(seed) } satisfies ChorusModule;
   // A new Compressor is the LUFS compressor and gate (owner's artifact, 2026-12-10).
   return { id, kind, bypass: false, design: "loom", ...COMP_LOOM_DEFAULTS } satisfies CompLoomModule;
 }

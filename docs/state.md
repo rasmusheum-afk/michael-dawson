@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound after the Quad Chorus artifact).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -289,6 +289,18 @@ Read at the start of every session; update at the end. Keep it short.
   622, and 173 of the 174 browser tests pass (the known send-compensation test fails, as before).
   Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md
   ("Saturation after the Saturator demo, the window"). Chorus is next.
+- Owner's revision list of 2026-12-10 (part two): Chorus's sound after the Quad Chorus artifact
+  (`crates/modules/src/chorus_quad.rs`): the Doubler (tape and natural), the Choir (up to 24
+  voices, formants, takes), the Chorus (BBD colour, feedback, sync to the tempo map), the Leslie
+  (horn and drum, speed changes, two microphones), fed in series or in parallel, the territory,
+  the Blend, the lanes, Centre and Separate, Mono-safe, the cuts, Width and Mix. A new Chorus is
+  the Quad Chorus (format 32, `quad`); an older project's Chorus keeps its sound. Proof: the
+  artifact's own code, extracted unchanged, renders 34 cases beside ours at 44.1 and 48 kHz and
+  they agree within 1e-5 (`apps/web/src/session/chorus-parity.test.ts`); 15 engine tests, the
+  boundary refusals, and the clip and set tests (a lane on a set, the tempo in the key only when
+  synced). Fixed on the way: an old synced Chorus's key on the straight grid, and Bloom's reach
+  in the key. Cargo 47 + 4 + 193, unit 667 pass. Reviewed by dsp-reviewer; its fixes are in, the
+  rest is in gaps.md ("Chorus after the Quad Chorus artifact, the sound"). The window is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and

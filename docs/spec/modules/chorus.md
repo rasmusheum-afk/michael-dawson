@@ -1,6 +1,6 @@
 # Chorus
 
-**Status:** Built, Phase 9 (four engines, the Blend puck and one Mix; rendered on clip and set). Proofs: `crates/modules/src/chorus.rs` tests, `packages/graph/src/chorus.test.ts`, `tests/browser/chorus.spec.ts`. Open items in `docs/spec/gaps.md`, Chorus.
+**Status:** Built, Phase 9; the sound after the owner's Quad Chorus artifact (owner's notes, 2026-12-10; project format 32): its four modules, territory and remix, proved against the artifact's own code (`apps/web/src/session/chorus-parity.test.ts`). The window after the artifact is next. A Chorus from before format 32 keeps its engines. Proofs: `crates/modules/src/chorus_quad.rs` and `crates/modules/src/chorus.rs` tests, `packages/graph/src/chorus.test.ts`, `packages/project/src/chorus.test.ts`, `tests/browser/chorus.spec.ts`. Open items in `docs/spec/gaps.md`, Chorus.
 **Sources:** draft pp. 61–63; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/quad-chorus.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 
