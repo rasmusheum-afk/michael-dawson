@@ -5,9 +5,9 @@ import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, ma
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { Engine, compileEngine, type MasterEqReport, type MaximizerReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -20,7 +20,7 @@ import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorde
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
-import { listenTo } from "./listen.ts";
+import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
 
 /** How many of PAN+'s whole-song measures the page keeps, by project. */
 const FORMATS_KEPT = 8;
@@ -1942,6 +1942,39 @@ export class Session {
     return { comp: v.comp, thd: v.thd, even: v.even, harmonics: v.harmonics, curve: v.curve, latency: this.engine.satLatency(m.quality), rate };
   };
 
+  /** Saturation's loudness line (the Saturator demo's): its input over the song and what it makes
+   *  at the window's settings, measured in and out in the mix worker, one request per Saturation
+   *  at a time (what is asked meanwhile goes next). The last one stays while the next is made.
+   *  Display only; "empty" for a clip's or set's Saturation or a channel with no audio. */
+  #satLouds = new Map<string, { readonly key: string; readonly loud: SatLoudData | null; readonly message: string | null }>();
+  #satLoudAsked = new Map<string, string>();
+  satLoud = (stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): SatLoud => {
+    const p = this.project;
+    const t = p.tracks.find((x) => x.id === stripId);
+    const s = t ? satSlot(t, moduleId) : null;
+    if (!t || !s || checkSat(m) || (t.clips.length === 0 && t.takes.length === 0)) return { state: "empty", loud: null, message: null };
+    // What it hears depends on the measured auto-gains of the modules before it, as heard.
+    const gains = gainsBefore(t, s.at, this.#autoGains);
+    const inKey = satInputKey(p, t, moduleId, this.engine.version, gains);
+    if (inKey === null) return { state: "empty", loud: null, message: null };
+    // Only the settings the measure depends on: bypassing the module on the Desk changes nothing
+    // it measures (it always measures the Saturation on).
+    const settings = satLoudSettings(m);
+    const key = `${inKey}|${JSON.stringify(settings)}`;
+    const have = this.#satLouds.get(moduleId);
+    if (have?.key !== key && !this.#satLoudAsked.has(moduleId) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+      this.#satLoudAsked.set(moduleId, key);
+      this.#worker.postMessage({ type: "satloud", id: ++this.#job, strip: stripId, module: moduleId, key, settings, gains, project: p } satisfies MixRequest);
+    }
+    return { state: have?.key === key ? "ready" : "measuring", loud: have?.loud ?? null, message: have?.message ?? null };
+  };
+
+  #onSatLoud(m: Extract<MixReply, { type: "satloud" }>): void {
+    if (this.#satLoudAsked.get(m.module) === m.key) this.#satLoudAsked.delete(m.module);
+    this.#satLouds.set(m.module, { key: m.key, loud: m.loud, message: m.message ?? null });
+    this.#changed();
+  }
+
   /** Saturation's oscilloscope: the channel at the playhead into and out of the module, through
    *  the engine (the Saturator demo's Wave view). Null for a clip's or set's Saturation, or with
    *  no audio at the playhead. */
@@ -2406,6 +2439,7 @@ export class Session {
     if (m.type === "rideview") return this.#onRideView(m);
     if (m.type === "eqview") return this.#onEqView(m);
     if (m.type === "eqreadout") return this.#onEqReadout(m);
+    if (m.type === "satloud") return this.#onSatLoud(m);
     if (m.type === "binaural") return this.#onBin(m);
     if (m.type === "sendcomp") return this.#onSendComp(m);
     if (m.type === "autogain") return this.#onAutoGain(m);
@@ -3191,12 +3225,9 @@ export class Session {
         const proc = renderMix(this.engine, heard, this.audio, from + at, n, { chains, peaks, ...opts });
         const orig = renderMix(this.engine, original(heard, ca), this.audio, from + at, n, { chains: this.#compChains, ...opts });
         this.#meterQueue.push({ at: from + at, peaks });
-        const out = new Float32Array(n * 2);
-        for (let i = 0; i < n; i++) {
-          out[i * 2] = orig.l[i]! - proc.l[i]!;
-          out[i * 2 + 1] = orig.r[i]! - proc.r[i]!;
-        }
-        return out;
+        // What the module takes out, or for Saturation what it adds (the Saturator demo's Delta:
+        // the processed sound minus the original).
+        return deltaOf(proc, orig, n, deltaAdds(findStrip(heard, ca.strip)?.strip.modules.find((x) => x.id === ca.module)?.kind));
       }
       if (this.#compChains) {
         this.#compChains.dispose();

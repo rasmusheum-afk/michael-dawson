@@ -140,6 +140,8 @@ interface Exports {
   md_quad_render(h: number, inL: number, inR: number, nIn: number, outL: number, outR: number, nOut: number): number;
   md_quad_free(h: number): void;
   md_loud_match(inL: number, inR: number, outL: number, outR: number, n: number, rate: number, whole: number): number;
+  md_loudness_series(l: number, r: number, n: number, rate: number, st: number, cap: number, int: number): number;
+  md_loudness_block(rate: number): number;
 }
 
 /** What the magic crossfade heard on either side of a join (pp. 28–29). */
@@ -1803,6 +1805,33 @@ export class Engine {
   loudMatch(inL: EngineBuffer, inR: EngineBuffer | null, outL: EngineBuffer, outR: EngineBuffer | null, rate: number, over: "short-term" | "whole"): void {
     const n = Math.min(inL.length, outL.length, inR?.length ?? Infinity, outR?.length ?? Infinity);
     if (this.#x.md_loud_match(inL.ptr, inR?.ptr ?? 0, outL.ptr, outR?.ptr ?? 0, n, rate, over === "whole" ? 1 : 0) !== 0) throw new RangeError("Loudness matching needs both sides stereo or both mono, at a project's rate.");
+  }
+
+  /** The Saturator demo's loudness line: short-term loudness (3 s windows) per 100 ms block in
+   *  LUFS (−200 for silence) and the gated integrated loudness (−200 when none), BS.1770 with
+   *  the channels' powers summed (`r` null for one channel). */
+  loudnessSeries(l: EngineBuffer, r: EngineBuffer | null, rate: number): { readonly st: Float32Array<ArrayBuffer>; readonly int: number; readonly block: number } {
+    const x = this.#x;
+    const n = r ? Math.min(l.length, r.length) : l.length;
+    // The block comes from the engine, the one place it is worked out (rule 1).
+    const block = x.md_loudness_block(rate);
+    if (block === 0) throw new RangeError("The loudness is measured at a project's rate, 8 to 384 kHz.");
+    const cap = Math.max(1, Math.floor(n / block));
+    const st = this.alloc(cap);
+    try {
+      const ip = x.md_alloc_f64(1);
+      try {
+        const got = x.md_loudness_series(l.ptr, r ? r.ptr : 0, n, rate, st.ptr, cap, ip);
+        // Shorter than one block is no blocks; anything else that comes back empty was refused.
+        if (got === 0 && n >= block) throw new RangeError("The loudness could not be measured: the buffers overlap or do not fit.");
+        const int = new Float64Array(x.memory.buffer, ip, 1)[0]!;
+        return { st: this.read(st).slice(0, Math.min(got, cap)), int: got > 0 ? int : -200, block };
+      } finally {
+        x.md_free_f64(ip, 1);
+      }
+    } finally {
+      this.free(st);
+    }
   }
 
   sine(i: number, freq: number, rate: number): number {

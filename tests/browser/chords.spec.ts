@@ -113,10 +113,13 @@ test("Pitch on Chords follows the chord lane", async ({ page }) => {
   await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-pitch").click();
   const win = page.getByRole("dialog", { name: "Pitch, clip Voice" });
-  await expect(win.getByTestId("pitch-note-0")).toHaveAttribute("data-target", "5700", { timeout: 15_000 });
-  await win.getByTestId("pitch-source-chords").click();
-  // A3 + 30¢ goes to G3, the nearest tone of C.
-  await expect(win.getByTestId("pitch-note-0")).toHaveAttribute("data-target", "5500", { timeout: 15_000 });
-  await expect(win.getByTestId("pitch-note-0")).toHaveAttribute("data-source", "chord");
-  await expect(win.getByTestId("pitch-note-0")).toContainText("C");
+  // Pitch after the pitch graph artifact reads the lane: A3 + 30¢ is off C, so its stretch of the
+  // trace turns red (with no chords it is never red).
+  const graph = win.getByTestId("pitch-graph");
+  await expect.poll(async () => Number(await graph.getAttribute("data-red")), { timeout: 15_000 }).toBeGreaterThan(10);
+  // Its Target source Chords is one step.
+  await win.getByTestId("pitch-source").selectOption("chords");
+  type E = { mdSession: { project: { tracks: { clips: { effects: { kind: string; source?: string }[] }[] }[] } } };
+  await expect.poll(() => page.evaluate(() => (window as unknown as E).mdSession.project.tracks[0]!.clips[0]!.effects.find((e) => e.kind === "pitch")?.source)).toBe("chords");
+  await expect.poll(async () => (await state(page)).undo).toBe("Pitch target source · Voice");
 });

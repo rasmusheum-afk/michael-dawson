@@ -148,8 +148,9 @@ export function ModuleWindow(p: WinProps) {
     // Keys pressed inside a window belong to it: Delete and the arrows never reach the Deck or the
     // Desk behind it (a bare Delete would remove the selected clip). Shortcuts
     // with ⌘ or Ctrl, such as ⌘Z, still go through.
-    // Space plays as everywhere, except on a button or field, where it presses or types.
-    const field = (e.target as HTMLElement).closest("button, input, select, textarea") !== null;
+    // Space plays as everywhere, except on a button or field, where it presses or types, and on
+    // Detail's summary, where it opens or closes Detail.
+    const field = (e.target as HTMLElement).closest("button, input, select, textarea, summary") !== null;
     // So do the zoom keys (+, − and 0), which would otherwise zoom the Deck behind the window.
     // Digits belong to the window too (views, solos): they never change the Deck's set tier.
     const typing = (e.target as HTMLElement).closest("input:not([type=range]), textarea, select") !== null;
@@ -360,7 +361,14 @@ export function NumberField({ label, unit, value, min, max, onCommit, name, refu
           }
           else if (!Number.isFinite(v)) e.currentTarget.value = String(Number(value.toFixed(2)));
         }}
-        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          // Return keeps the value; the focus goes back to the window it is in (not the page),
+          // so the window's own keys go on working.
+          const home = e.currentTarget.closest<HTMLElement>('[role="dialog"]');
+          e.currentTarget.blur();
+          home?.focus({ preventScroll: true });
+        }}
       />{unit && ` ${unit}`}
     </label>
   );

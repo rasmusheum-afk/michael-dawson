@@ -38,9 +38,14 @@ pub struct Loudness {
     pub block: usize,
 }
 
+/// The 100 ms block at `rate`, in whole samples (engine rule 1): the one place it is worked out.
+pub fn block_len(rate: f64) -> usize {
+    (libm::round(rate / 10.0) as usize).max(1)
+}
+
 /// Measure channels of equal length.
 pub fn measure(chs: &[&[f32]], rate: f64) -> Loudness {
-    let bl = (libm::round(rate / 10.0) as usize).max(1);
+    let bl = block_len(rate);
     let n = chs.iter().map(|c| c.len()).min().unwrap_or(0);
     let nb = n / bl;
     let mut e = vec![0.0f64; nb];

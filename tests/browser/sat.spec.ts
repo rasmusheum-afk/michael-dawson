@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { monoWav } from "./support/wav.ts";
 
-// Phase 9, Saturation (docs/spec/modules/saturation.md; pp. 50–52): added on a channel from the
-// + slot, its window's controls are one named step each, the three views draw, the Even/Odd meter
-// follows Balance, and Quality shows the latency it adds.
+// Phase 9, Saturation (docs/spec/modules/saturation.md; pp. 50–52), laid out as the owner's
+// Saturator demo: added on a channel from the + slot, its window's controls are one named step
+// each, the three views draw, the Even/Odd meter follows Balance, Quality shows the latency it
+// adds, Bypass and Hold for Delta change only what is heard, and the loudness line reads the
+// channel in and out.
 
 type M = { kind: string; amount: number; balance: number; quality: string; hardness: number };
-type W = { mdSession: { project: { tracks: { modules: M[] }[] }; history: { undoLabel: string | null } } };
+type W = { mdSession: { project: { tracks: { modules: M[] }[] }; history: { undoLabel: string | null }; compAudition?: { mode: string }; view: object; setView(v: unknown): void } };
 
 function tone(): Buffer {
   const rate = 48_000;
@@ -17,6 +19,7 @@ function tone(): Buffer {
 
 const sat = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.modules.find((m) => m.kind === "sat")!);
 const label = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
+const heard = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as W).mdSession.compAudition?.mode ?? null);
 
 test("Saturation: Amount, Balance with its detent, the three views, the meter and Quality's latency", async ({ page }) => {
   await page.goto("/");
@@ -28,6 +31,8 @@ test("Saturation: Amount, Balance with its detent, the three views, the meter an
   await page.getByRole("button", { name: /^Saturation, / }).first().click();
   const win = page.getByRole("dialog", { name: /^Saturation, channel/ });
   await expect(win).toBeVisible();
+  // The exact values are typed under Detail.
+  await win.locator("summary", { hasText: "Detail" }).click();
   await expect(win.getByTestId("sat-amount-caption")).toHaveText(/^35% = about \+9 dB drive, [\d.]+% distortion$/);
   await expect(win.getByTestId("sat-status")).toHaveText(/Latency 32 samples \(0\.67 ms\), compensated/);
   await expect(win.getByTestId("sat-wave")).toBeVisible();
@@ -66,15 +71,18 @@ test("Saturation: Amount, Balance with its detent, the three views, the meter an
   expect(Number(await win.getByTestId("sat-h2").getAttribute("data-db"))).toBeGreaterThan(-60);
   await expect(win.getByRole("radio", { name: /Harmonics/ })).toHaveAttribute("aria-checked", "true");
 
-  // Detail: Quality Eco has no latency; Max is 8× with the same 32 samples.
-  await win.getByText("Detail").click();
-  await win.getByTestId("sat-quality-eco").click();
+  // Quality: Eco has no latency; Standard is 2× with 32 samples. Each choice is one step.
+  const quality = win.getByTestId("sat-quality");
+  await quality.selectOption("eco");
   expect((await sat(page)).quality).toBe("eco");
+  expect(await label(page)).toBe("Saturation quality · Bass");
   await expect(win.getByTestId("sat-status")).toHaveText(/Latency 0 samples/);
-  await win.getByTestId("sat-quality-eco").press("ArrowRight");
+  await quality.selectOption("standard");
   expect((await sat(page)).quality).toBe("standard");
+  await expect(win.getByTestId("sat-status")).toHaveText(/Latency 32 samples/);
   await page.keyboard.press("ControlOrMeta+z");
   expect((await sat(page)).quality).toBe("eco");
+  await expect(quality).toHaveValue("eco");
 
   // Playing through it works: the meter moves and no refusal appears.
   await page.keyboard.press("Escape");
@@ -115,7 +123,7 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
   await expect(win.getByTestId("sat-harmonics")).toBeVisible();
   expect(await tier()).toBe(before);
   // Opening Detail keeps the window inside the page.
-  await win.getByText("Detail").click();
+  await win.locator("summary", { hasText: "Detail" }).click();
   await expect.poll(async () => (await win.boundingBox())!.y + (await win.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   // On a clip the render is matched to the clip's loudness (chat pp. 24–25): 3 s windows by
   // default, or the whole clip; off with auto-gain.
@@ -126,5 +134,173 @@ test("Saturation on a clip: added from the Effects card, its cache is the clip's
   await expect(page.getByTestId("fx-state")).toHaveText("preview ready", { timeout: 15_000 });
   await win.getByTestId("sat-autogain").click();
   await expect(match).toBeDisabled();
-  await expect(win.getByTestId("sat-match-why")).toHaveText("Turn auto-gain on to match loudness.");
+  await expect(win.getByTestId("sat-match-why")).toHaveText("Turn Match loudness on to match over the clip.");
+  // On a clip the loudness line says what the render is matched to.
+  await expect(win.getByTestId("sat-loudness")).toHaveText("On a clip or a set the render is matched to the clip's own loudness.");
+});
+
+test("Saturation: Bypass and Hold for Delta change only what is heard; the loudness line reads in and out", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: tone() }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  // The playhead a second into the clip.
+  await page.evaluate(() => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, playhead: 230_400 + 48_000 });
+  });
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Add module to / }).first().click();
+  await page.getByRole("menuitem", { name: "Saturation" }).click();
+  await page.getByRole("button", { name: /^Saturation, / }).first().click();
+  const win = page.getByRole("dialog", { name: /^Saturation, channel/ });
+  await expect(win).toBeVisible();
+  const step = await label(page);
+
+  // The loudness line (the demo's): short-term at the playhead and integrated, in and out. The
+  // tone is the reference tone, so Match loudness keeps out within 0.2 LU of in.
+  const line = win.getByTestId("sat-loudness");
+  await expect(line).toHaveText(/^Short-term \(3 s\) in −\d+\.\d, out −\d+\.\d LUFS · integrated in −\d+\.\d, out −\d+\.\d LUFS$/, { timeout: 20_000 });
+  const lufs = ((await line.textContent()) ?? "").match(/−\d+\.\d/g)!.map((x) => -Number(x.slice(1)));
+  expect(lufs).toHaveLength(4);
+  expect(Math.abs(lufs[3]! - lufs[2]!)).toBeLessThanOrEqual(0.2);
+  await expect(win.getByTestId("sat-status")).toHaveText(/peak −\d+\.\d dBFS/);
+  // Without Match loudness the drive makes it louder, and the line says so.
+  await win.getByTestId("sat-autogain").click();
+  expect(await label(page)).toBe("Saturation auto-gain off · Bass");
+  await expect.poll(async () => {
+    const v = ((await line.textContent()) ?? "").match(/−\d+\.\d/g)?.map((x) => -Number(x.slice(1))) ?? [];
+    return v.length === 4 ? v[3]! - v[2]! : -99;
+  }, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(win.getByTestId("sat-autogain")).toBeChecked();
+
+  // Bypass latches the original: the display shows it (out is in), the status says it.
+  const wave = win.getByTestId("sat-wave");
+  const lines = async () => [await wave.locator("polyline").nth(0).getAttribute("points"), await wave.locator("polyline").nth(1).getAttribute("points")];
+  await win.getByTestId("sat-bypass").click();
+  await expect(win.getByTestId("sat-bypass")).toHaveAttribute("aria-pressed", "true");
+  expect(await heard(page)).toBe("original");
+  await expect(win.getByTestId("sat-status")).toContainText("hearing the original");
+  await expect.poll(async () => { const [a, b] = await lines(); return a === b; }).toBe(true);
+  await win.getByTestId("sat-bypass").click();
+  expect(await heard(page)).toBeNull();
+  await expect.poll(async () => { const [a, b] = await lines(); return a === b; }).toBe(false);
+  // B holds it, X switches it.
+  await page.keyboard.down("b");
+  await expect.poll(() => heard(page)).toBe("original");
+  await page.keyboard.up("b");
+  await expect.poll(() => heard(page)).toBeNull();
+  await page.keyboard.press("x");
+  await expect.poll(() => heard(page)).toBe("original");
+  await page.keyboard.press("x");
+  await expect.poll(() => heard(page)).toBeNull();
+  // Hold for Delta plays only what is added while it is held, by pointer or by D.
+  const delta = win.getByTestId("sat-delta");
+  await delta.hover();
+  await page.mouse.down();
+  await expect.poll(() => heard(page)).toBe("removed");
+  await expect(delta).toHaveAttribute("aria-pressed", "true");
+  await expect(win.getByTestId("sat-status")).toContainText("hearing only what is added");
+  await page.mouse.up();
+  await expect.poll(() => heard(page)).toBeNull();
+  await page.keyboard.down("d");
+  await expect.poll(() => heard(page)).toBe("removed");
+  await page.keyboard.up("d");
+  await expect.poll(() => heard(page)).toBeNull();
+  // None of it is a step, and closing the window ends what it plays.
+  expect(await label(page)).toBe(step);
+  await win.getByTestId("sat-bypass").click();
+  expect(await heard(page)).toBe("original");
+  await page.keyboard.press("Escape");
+  await expect(win).toBeHidden();
+  await expect.poll(() => heard(page)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test("Saturation's window: its keys from any control, Space and Return in Detail, the dial's wheel, a steady width, silence", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: tone() }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Add module to / }).first().click();
+  await page.getByRole("menuitem", { name: "Saturation" }).click();
+  await page.getByRole("button", { name: /^Saturation, / }).first().click();
+  const win = page.getByRole("dialog", { name: /^Saturation, channel/ });
+  await expect(win).toBeVisible();
+  const playing = () => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing);
+
+  // Silence at the playhead (before the clip), nothing playing: the preview, and no short-term
+  // reading, while the integrated loudness is the channel's.
+  await page.evaluate(() => {
+    const s = (window as unknown as W).mdSession;
+    s.setView({ ...s.view, playhead: 0 });
+  });
+  await expect(win.getByTestId("sat-wave")).toHaveAttribute("data-live", "false");
+  await expect(win.getByTestId("sat-wave")).toContainText("the channel is silent at the playhead");
+  await expect(win.getByTestId("sat-loudness")).toHaveText(/^Short-term \(3 s\) in –, out – LUFS · integrated in −\d+\.\d, out −\d+\.\d LUFS$/, { timeout: 20_000 });
+
+  // The keys work from the Quality select as from anywhere in the window.
+  await win.getByTestId("sat-quality").focus();
+  await page.keyboard.press("2");
+  await expect(win.getByTestId("sat-curve")).toBeVisible();
+  await expect(win.getByTestId("sat-quality")).toHaveValue("standard");
+  await page.keyboard.down("b");
+  await expect.poll(() => heard(page)).toBe("original");
+  await page.keyboard.up("b");
+  await expect.poll(() => heard(page)).toBeNull();
+
+  // Harmonics: the dB labels sit left of the bars and clear of the caption.
+  await page.keyboard.press("3");
+  const h = win.getByTestId("sat-harmonics");
+  await expect(h).toBeVisible();
+  const boxes = await h.evaluate((g) => [...g.querySelectorAll("text")].map((t) => {
+    const r = t.getBBox();
+    return { s: t.textContent ?? "", b: { x: r.x, y: r.y, width: r.width, height: r.height } };
+  }));
+  const caption = boxes.filter((x) => x.s.startsWith("Harmonics of") || x.s.startsWith("Solid amber"));
+  const labels = boxes.filter((x) => / dB$/.test(x.s));
+  expect(labels.map((x) => x.s)).toEqual(["0 dB", "−20 dB", "−40 dB", "−60 dB"]);
+  const bar2 = await win.getByTestId("sat-h2").locator("rect").evaluate((r) => (r as SVGRectElement).getBBox().x);
+  for (const l of labels) {
+    expect(l.b.x + l.b.width).toBeLessThan(bar2);
+    for (const c of caption) expect(l.b.y >= c.b.y + c.b.height || l.b.y + l.b.height <= c.b.y).toBe(true);
+  }
+
+  // Space on Detail opens it and plays nothing; the window keeps its width.
+  const width = (await win.boundingBox())!.width;
+  const summary = win.locator("summary", { hasText: "Detail" });
+  await summary.focus();
+  await page.keyboard.press("Space");
+  await expect(win.locator("details")).toHaveAttribute("open", "");
+  expect(await playing()).toBe(false);
+  expect((await win.boundingBox())!.width).toBe(width);
+  // Return in a typed field keeps the value and the focus in the window: 1 still switches views.
+  const hard = win.getByRole("spinbutton", { name: "Hardness in %" });
+  await hard.fill("40");
+  await hard.press("Enter");
+  expect((await sat(page)).hardness).toBe(0.4);
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
+  await page.keyboard.press("1");
+  await expect(win.getByTestId("sat-wave")).toBeVisible();
+
+  // The wheel over a dial turns it, as one step, and never scrolls the window.
+  const body = win.locator(".md-wbody");
+  const top0 = await body.evaluate((el) => el.scrollTop);
+  await win.getByRole("slider", { name: "Amount dial" }).hover();
+  await page.mouse.wheel(0, 100);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await sat(page)).amount).toBe(33);
+  expect(await label(page)).toBe("Saturation amount · Bass");
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(top0);
+  // A dial taken by the pointer keeps no focus ring.
+  const dial = win.getByRole("slider", { name: "Mix dial" });
+  const b = (await dial.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 20, { steps: 3 });
+  await page.mouse.up();
+  expect(await dial.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
 });

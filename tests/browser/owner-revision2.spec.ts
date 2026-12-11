@@ -319,6 +319,8 @@ test("windows: I and Y from inside, Esc from anywhere, focus back to the tile, o
   await page.getByRole("menuitem", { name: "Saturation", exact: true }).click();
   await page.getByRole("button", { name: "Saturation, Bass" }).click();
   const sat = page.getByRole("dialog", { name: /^Saturation, channel/ });
+  // The typed Amount sits under Detail, as the Saturator demo has only the dial in view.
+  await sat.locator("summary", { hasText: "Detail" }).click();
   const amount = sat.getByRole("spinbutton", { name: "Amount in %" });
   const sx = (await sat.boundingBox())!.x;
   await amount.focus();

@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MaximizerReport, MetricsReport, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -34,6 +34,7 @@ export type MixRequest =
   /** The EQ window's stereo readouts over the 500 ms from `at` (the project as heard, Solo
    *  included). */
   | { readonly type: "eqreadout"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly at: number; readonly gains: [string, AutoGainValue][]; readonly project: Project }
+  | { readonly type: "satloud"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly settings: SatSettings; readonly gains: [string, AutoGainValue][]; readonly project: Project }
   /** Bounce a channel for headphones in the Binaural format (PAN+; build prompt §7). */
   | { readonly type: "binaural"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** Solve a channel's send compensation (pp. 69–71). */
@@ -75,6 +76,7 @@ export type MixReply =
   /** `spectrum` only when it was asked for; `levels` by each band's detector key. */
   | { readonly type: "eqview"; readonly strip: string; readonly module: string; readonly key: string; readonly spectrum?: EqSpectrumData | null; readonly levels: readonly (readonly [string, EqLevelsData | null])[]; readonly message?: string }
   | { readonly type: "eqreadout"; readonly strip: string; readonly module: string; readonly key: string; readonly readout: EqReadoutData | null; readonly message?: string }
+  | { readonly type: "satloud"; readonly strip: string; readonly module: string; readonly key: string; readonly loud: SatLoudData | null; readonly message?: string }
   /** `recipe` is the binaural recipe the bounce was made from (what the page compares with the
    *  project it plays), `iacc` its ear correlation (the artifact's), measured here once per bounce. */
   | { readonly type: "binaural"; readonly strip: string; readonly key: string; readonly recipe: string | null; readonly iacc: number | null; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly message?: string }
@@ -352,7 +354,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     exporting--;
     if (exporting === 0) {
       for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
-      if (queue.length && !busy) {
+      if ((queue.length || satRun || satWaiting.length) && !busy) {
         busy = true;
         setTimeout(drain, 0);
       }
@@ -404,6 +406,19 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     void exportMix(m);
     return;
   }
+  // Saturation's loudness line is for the display only: it waits behind everything playback
+  // needs and runs a slice at a time (see `stepSatLoud`); a newer one for the same module takes
+  // its place.
+  if (m.type === "satloud") {
+    const at = satWaiting.findIndex((j) => j.module === m.module);
+    if (at >= 0) satWaiting.splice(at, 1);
+    satWaiting.push(m);
+    if (!busy) {
+      busy = true;
+      setTimeout(drain, 0);
+    }
+    return;
+  }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
   const tagOf = (j: Job) => (j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
@@ -437,6 +452,7 @@ function clearCaches(e: Engine): void {
   compInput = null;
   rideInput = null;
   eqInput = null;
+  satInput = null;
   autoGainsAt = null;
   formatsAt = null;
   // Queued jobs stay: each carries its own project and key, and the page checks the key of
@@ -454,6 +470,11 @@ function drain(): void {
     return;
   }
   const m = queue.shift();
+  if (!m && engine && (satRun || satWaiting.length)) {
+    stepSatLoud(engine);
+    setTimeout(drain, 0);
+    return;
+  }
   if (!m || !engine) {
     busy = false;
     return;
@@ -643,6 +664,57 @@ function runEqReadout(e: Engine, m: Extract<MixRequest, { type: "eqreadout" }>):
     self.postMessage({ type: "eqreadout", strip: m.strip, module: m.module, key: m.key, readout } satisfies MixReply);
   } catch (err) {
     self.postMessage({ type: "eqreadout", strip: m.strip, module: m.module, key: m.key, readout: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
+/** The last Saturation input rendered (one at a time: it is a whole channel), with its key and
+ *  its own loudness. */
+let satInput: { readonly key: string; readonly input: CompInput; loudIn: SatLoudIn | null } | null = null;
+/** Loudness lines asked for and not started, one per module, oldest first. */
+const satWaiting: Extract<MixRequest, { type: "satloud" }>[] = [];
+/** The one under way. */
+let satRun: { readonly m: Extract<MixRequest, { type: "satloud" }>; readonly run: SatLoudRun } | null = null;
+/** Seconds of the song a slice runs: a fraction of a second of work at Max, so a render that
+ *  playback waits for never waits long behind it. */
+const SAT_SLICE_S = 2;
+
+/** Saturation's loudness line (the Saturator demo's): its input over the song and what it makes
+ *  of it at the window's settings, measured in and out. One step: start the next one waiting,
+ *  or run a slice of the one under way, or finish it and send it to the page. */
+function stepSatLoud(e: Engine): void {
+  if (!satRun) {
+    const m = satWaiting.shift();
+    if (!m) return;
+    try {
+      ensureClips(e, m.project);
+      const t = m.project.tracks.find((x) => x.id === m.strip);
+      // The page's measured auto-gains for the modules before it, as its playback uses them.
+      const key = t ? satInputKey(m.project, t, m.module, e.version, m.gains) : null;
+      if (!t || key === null) throw new Error("That Saturation is no longer on a channel.");
+      if (satInput?.key !== key) {
+        satInput = null;
+        const input = renderSatInput(e, m.project, t, m.module, sources, m.gains);
+        if (!input) throw new Error("The channel has no audio to measure yet.");
+        satInput = { key, input, loudIn: null };
+      }
+      const run = satLoudStart(e, satInput.input, m.project.rate, m.settings, satInput.loudIn ?? undefined);
+      satInput.loudIn = run.loudIn;
+      satRun = { m, run };
+    } catch (err) {
+      self.postMessage({ type: "satloud", strip: m.strip, module: m.module, key: m.key, loud: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+    }
+    return;
+  }
+  const { m, run } = satRun;
+  try {
+    if (!satLoudStep(e, run, Math.round(SAT_SLICE_S * run.rate))) return;
+    satRun = null;
+    const loud: SatLoudData = satLoudFinish(e, run);
+    self.postMessage({ type: "satloud", strip: m.strip, module: m.module, key: m.key, loud } satisfies MixReply, [loud.stIn.buffer, loud.stOut.buffer]);
+  } catch (err) {
+    if (satRun) satLoudFree(e, run);
+    satRun = null;
+    self.postMessage({ type: "satloud", strip: m.strip, module: m.module, key: m.key, loud: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 

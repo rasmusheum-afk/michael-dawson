@@ -98,6 +98,9 @@ test("saves, autosaves, restores after a crash, and never overwrites a version",
 
 test("an old-format project opens through its migration", async ({ page }) => {
   const old = readFileSync(new URL("../../packages/project/fixtures/format-1.json", import.meta.url), "utf8");
+  // The format a project is brought forward to is today's, the one a new project has.
+  const now = (await session(page)).format;
+  expect(now).toBeGreaterThanOrEqual(25);
   await page.evaluate(async (text) => {
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("md-workspace", { create: true });
     const dir = await (await root.getDirectoryHandle("Projects", { create: true })).getDirectoryHandle("Old song", { create: true });
@@ -107,9 +110,9 @@ test("an old-format project opens through its migration", async ({ page }) => {
   }, old);
   await page.getByTestId("project").click();
   await page.getByRole("dialog", { name: "Projects" }).getByRole("button", { name: "Old song — v1", exact: true }).click();
-  await expect(page.getByTestId("status")).toHaveText("Opened Old song — v1.json. Brought forward from format 1 to 25; the file on disk is unchanged until you save. 1 audio file is missing from the Audio Library; those clips stay silent.");
+  await expect(page.getByTestId("status")).toHaveText(`Opened Old song — v1.json. Brought forward from format 1 to ${now}; the file on disk is unchanged until you save. 1 audio file is missing from the Audio Library; those clips stay silent.`);
   const st = await session(page);
-  expect(st.format).toBe(25);
+  expect(st.format).toBe(now);
   expect(st.tracks[0]!.utility).toEqual({ db: 0, bypass: false });
   expect(await readProjectFile(page, "Old song", "Old song — v1.json")).toBe(old);
 });

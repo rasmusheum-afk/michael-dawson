@@ -950,6 +950,52 @@ pub unsafe extern "C" fn md_loud_match(in_l: *const f32, in_r: *const f32, out_l
     MD_OK
 }
 
+/// The loudness line's block, 100 ms at `rate` in whole samples, or 0 for a rate no project has.
+#[no_mangle]
+pub extern "C" fn md_loudness_block(rate: f64) -> usize {
+    if (8_000.0..=384_000.0).contains(&rate) { modules::loudmatch::block_len(rate) } else { 0 }
+}
+
+/// The Saturator demo's loudness line (its `loud`): short-term loudness (3 s windows) per 100 ms
+/// block and the gated integrated loudness of one or two channels (`r` null for one), BS.1770
+/// with the channels' powers summed. Writes up to `cap` blocks to `st` in LUFS (−200 for
+/// silence) and the integrated loudness to `int` (−200 when there is none), and returns how many
+/// blocks there are; 0 when the pointers do not fit or overlap. Analysis for the window, never
+/// the render path.
+///
+/// # Safety
+/// `l` and `r` must point to `n` f32 samples, `st` to `cap` f32 samples and `int` to one f64,
+/// all from `md_alloc` and `md_alloc_f64`.
+#[no_mangle]
+pub unsafe extern "C" fn md_loudness_series(l: *const f32, r: *const f32, n: usize, rate: f64, st: *mut f32, cap: usize, int: *mut f64) -> usize {
+    if l.is_null() || st.is_null() || int.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    // What is written must not overlap what is read, or the measure reads its own output. Byte
+    // counts that would not fit in the address space are refused, never wrapped.
+    let (Some(sb), Some(nb)) = (cap.checked_mul(4), n.checked_mul(4)) else {
+        return 0;
+    };
+    let span = |p: usize, bytes: usize| (p, p.saturating_add(bytes));
+    let over = |a: (usize, usize), b: (usize, usize)| a.0 < b.1 && b.0 < a.1;
+    let w = [span(st as usize, sb), span(int as usize, 8)];
+    let mut rd = vec![span(l as usize, nb)];
+    if !r.is_null() {
+        rd.push(span(r as usize, nb));
+    }
+    if over(w[0], w[1]) || w.iter().any(|a| rd.iter().any(|b| over(*a, *b))) {
+        return 0;
+    }
+    let a = std::slice::from_raw_parts(l, n);
+    let m = if r.is_null() { modules::loudmatch::measure(&[a], rate) } else { modules::loudmatch::measure(&[a, std::slice::from_raw_parts(r, n)], rate) };
+    let out = std::slice::from_raw_parts_mut(st, cap);
+    for (o, v) in out.iter_mut().zip(m.st.iter()) {
+        *o = if v.is_finite() { *v as f32 } else { -200.0 };
+    }
+    *int = if m.int.is_finite() { m.int } else { -200.0 };
+    m.st.len()
+}
+
 // ---- Reverb, the four engines (rendered path, chat pp. 55–63). ----
 
 /// Make the blended response from `modules::quad::PARAMS` numbers (order in
@@ -2554,6 +2600,33 @@ mod tests {
             assert_eq!(pitch(&mut x, 48_000.0, [1.0, 0.0, 0.0, 2.0, 0.0], &[]), -1);
             assert_eq!(pitch(&mut x, 48_000.0, [1.0, 0.0, 3.0, 0.0, 0.0], &[]), -1);
         }
+    }
+
+    #[test]
+    fn the_loudness_line_refuses_what_does_not_fit_and_writes_nothing() {
+        let n = 9_600;
+        let mut x: Vec<f32> = (0..n).map(|i| (libm::sin(i as f64 * 0.13) * 0.1) as f32).collect();
+        let keep = x.clone();
+        let mut st = vec![1.0f32; 2];
+        let mut int = 1.0f64;
+        unsafe {
+            // A sound call: two blocks of 4 800 at 48 kHz, both written.
+            assert_eq!(md_loudness_series(x.as_ptr(), core::ptr::null(), n, 48_000.0, st.as_mut_ptr(), 2, &mut int), 2);
+            assert!(st.iter().all(|v| v.is_finite() && *v < 0.0) && int < 0.0);
+            assert_eq!(md_loudness_block(48_000.0), 4_800);
+            assert_eq!(md_loudness_block(44_100.0), 4_410);
+            assert_eq!(md_loudness_block(f64::NAN), 0);
+            // The series written over the samples it reads, with a cap whose byte count wraps.
+            let p = x.as_mut_ptr();
+            assert_eq!(md_loudness_series(p, core::ptr::null(), n, 48_000.0, p, usize::MAX / 2, &mut int), 0);
+            assert_eq!(md_loudness_series(p, core::ptr::null(), n, 48_000.0, p, 2, &mut int), 0);
+            assert_eq!(md_loudness_series(p, core::ptr::null(), usize::MAX / 2, 48_000.0, st.as_mut_ptr(), 2, &mut int), 0);
+            // The integrated loudness written into the samples, or a rate no project has.
+            let inside = (p as *mut u8).add(64) as *mut f64;
+            assert_eq!(md_loudness_series(p, core::ptr::null(), n, 48_000.0, st.as_mut_ptr(), 2, inside), 0);
+            assert_eq!(md_loudness_series(p, core::ptr::null(), n, f64::NAN, st.as_mut_ptr(), 2, &mut int), 0);
+        }
+        assert_eq!(x, keep);
     }
 
     #[test]

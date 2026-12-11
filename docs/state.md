@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -275,6 +275,20 @@ Read at the start of every session; update at the end. Keep it short.
   10 ms (proved sample by sample) and come back from silence. Renders unchanged. Cargo 47 + 2 +
   178, unit 612 and 35 browser tests pass. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
   rest is in gaps.md ("The EQ after the Graph EQ artifact, the window"). The other FX are next.
+- Owner's revision list of 2026-12-10 (part two): Saturation's window after the Saturator demo:
+  Bypass and Hold for Delta beside the views (B held, X latched, D held; Delta on a channel is
+  what Saturation adds, the demo's sign), the Even/Odd bars beside a display as wide as the
+  window, the demo's dials around Balance, Match loudness and Quality, the starting points, the
+  loudness line (short-term at the playhead and integrated, in and out, BS.1770 as the demo's
+  `loud`) and the peak warning; typed values under Detail. The line is measured in the mix worker
+  a 2 s slice at a time, behind anything playback waits for. Fixed on the way, in every window:
+  Space on Detail played instead of opening it, Return in a typed field dropped the focus to the
+  page, a dial's wheel scrolled the window. Renders unchanged (the engine review compared every
+  render with the last build). Two stale browser tests brought up to date (Pitch reading the
+  chord lane after the Pitch rebuild; the migration's format number). Cargo 47 + 3 + 178, unit
+  622, and 173 of the 174 browser tests pass (the known send-compensation test fails, as before).
+  Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the rest is in gaps.md
+  ("Saturation after the Saturator demo, the window"). Chorus is next.
 
 ## Next
 - The rest of the owner's list of 2026-12-10: every other FX against its artifact, in processing and
@@ -287,7 +301,8 @@ Read at the start of every session; update at the end. Keep it short.
   from `References/` (Master EQ, Metering), a per-channel cache budget with eviction, renders kept
   in OPFS between sessions, focus on drawn controls inside windows.
 - Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
-  sends); Delta and A/B in Saturation and the Spectral Attenuator; the Chorus timeline lanes.
+  sends); Delta and A/B in the Spectral Attenuator; the Chorus timeline lanes. Saturation's
+  channel matched to its own loudness, as the demo does (waits for ENGINE_VERSION 2).
 - Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
   melody source, glides, pen, slice and glue; dragging chord blocks.
 - Phase 7 leftovers (gaps.md): Original | Processed compare and "What changed", reference tracks,
@@ -302,7 +317,7 @@ Read at the start of every session; update at the end. Keep it short.
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the
   binaural render in playback) after their artifacts; the EQ's window after the Graph EQ
   artifact, and two calls in gaps.md (Listen plays the whole output; Solo with modules on the
-  master).
+  master); Saturation's window after the Saturator demo.
 - Phase 10 checks in docs/to-try.md: Settings and Clear cache on a real session, presets in the
   workspace folder, more than two inputs on real interfaces, the keyboard alone and a screen
   reader (VoiceOver or NVDA).

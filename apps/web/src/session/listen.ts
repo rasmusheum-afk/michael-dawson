@@ -42,3 +42,21 @@ export function listenTo(out: Float32Array, n: number, was: ListenMode, now: Lis
     out[i * 2 + 1] = d + (b - d) * k;
   }
 }
+
+/** Whether a module's Delta plays what it adds rather than what it takes out: Saturation's does
+ *  (the Saturator demo's Delta, the processed sound minus the original); every other module's
+ *  plays the original minus the processed sound. */
+export function deltaAdds(kind: string | undefined): boolean {
+  return kind === "sat";
+}
+
+/** What Delta plays, interleaved stereo, `n` frames: the original minus the processed sound, or
+ *  the processed sound minus the original when the module adds (`deltaAdds`). */
+export function deltaOf(proc: { readonly l: ArrayLike<number>; readonly r: ArrayLike<number> }, orig: { readonly l: ArrayLike<number>; readonly r: ArrayLike<number> }, n: number, adds: boolean): Float32Array {
+  const out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    out[i * 2] = adds ? proc.l[i]! - orig.l[i]! : orig.l[i]! - proc.l[i]!;
+    out[i * 2 + 1] = adds ? proc.r[i]! - orig.r[i]! : orig.r[i]! - proc.r[i]!;
+  }
+  return out;
+}

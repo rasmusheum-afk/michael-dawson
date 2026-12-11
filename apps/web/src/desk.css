@@ -512,7 +512,43 @@
 .md-knob { user-select: none; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 64px; }
 .md-knob b { font-size: 12.5px; }
 .md-knob small { font: 11px var(--md-mono); }
-.md-knob svg:focus-visible { outline: 2px solid var(--md-gold); border-radius: 50%; }
+/* A dial clicked keeps no ring; reached from the keyboard it has a blue one, apart from the amber
+   value arc (the demo's focus colour). */
+.md-knob svg:focus { outline: none; }
+.md-knob svg:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 3px; border-radius: 50%; }
+/* Saturation's window, laid out as the Saturator demo: views and listening, the display with its
+   Even/Odd meter, the dials around Balance, Match loudness and Quality, the starting points, the
+   loudness line and the status. Even is amber and solid; odd is blue, striped and outlined. */
+/* The window keeps the width it opened with: what it holds wraps inside it (Detail opening never
+   widens it), and in a narrow window the dials close up so they stay on one row. */
+.md-sat { display: flex; flex-direction: column; gap: 8px; min-width: 0; container-type: inline-size; }
+.md-sat-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.md-sat-mid { justify-content: center; font-size: 12.5px; }
+.md-sat-mid label { display: inline-flex; align-items: center; gap: 6px; }
+.md-sat select { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-line); border-radius: 6px; padding: 3px 6px; }
+.md-sat select:focus-visible, .md-sat input:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-sat-disp { display: flex; gap: 10px; align-items: stretch; }
+.md-sat-cvw { flex: 1 1 0; min-width: 0; height: 232px; position: relative; }
+.md-sat-cv { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--md-well); border: 1px solid var(--md-line); border-radius: 8px; display: block; box-sizing: border-box; }
+.md-sat-meter { width: 96px; flex: none; font-size: 12px; color: var(--md-text-2); display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.md-sat-meter span { font: 11px var(--md-mono); color: var(--md-text-3); }
+.md-sat-bar { height: 8px; background: var(--md-line); border-radius: 4px; overflow: hidden; margin: 3px 0; }
+.md-sat-bar i { display: block; height: 100%; }
+.md-sat-ev { background: var(--md-amber); }
+.md-sat-od { background: repeating-linear-gradient(45deg, var(--md-blue) 0 4px, transparent 4px 7px); outline: 1px solid var(--md-blue); outline-offset: -1px; }
+.md-sat-ctl { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; justify-content: center; margin: 10px 0 4px; }
+.md-sat-ctl .md-knob { min-width: 84px; }
+.md-sat-sl { width: 220px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 10px; }
+.md-sat-sl b { font-size: 12.5px; }
+.md-sat-sl input { width: 100%; accent-color: var(--md-amber); }
+.md-sat-ls { font-size: 13px; text-align: center; min-height: 20px; color: var(--md-text); font-variant-numeric: tabular-nums; }
+.md-sat-st { font-size: 12px; text-align: center; min-height: 18px; }
+/* In a narrow window the dials close up so they stay on one row (after the rules they change). */
+@container (max-width: 640px) {
+  .md-sat-ctl { gap: 10px; }
+  .md-sat-ctl .md-knob { min-width: 70px; }
+  .md-sat-sl { width: 190px; }
+}
 
 /* ---- Flat 2.0 with glass (owner's notes, 2026-12-09) ----
    Flat surfaces with a whisper of depth: one light edge on top, one soft shadow below, no

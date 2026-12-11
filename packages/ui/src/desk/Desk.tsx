@@ -114,6 +114,15 @@ export interface SatView {
   readonly rate: number;
 }
 
+/** Saturation's loudness line (the Saturator demo's), made in the background for a channel's
+ *  Saturation: short-term loudness in and out per block from project sample `from` (LUFS, −200
+ *  for silence), the integrated loudness in and out, and the output's peak in dBFS. */
+export interface SatLoud {
+  readonly state: "ready" | "measuring" | "empty";
+  readonly loud: { readonly from: number; readonly block: number; readonly stIn: ArrayLike<number>; readonly stOut: ArrayLike<number>; readonly intIn: number; readonly intOut: number; readonly peakDb: number } | null;
+  readonly message: string | null;
+}
+
 /** What the Noise editor measured on its last render (the engine's report). */
 export interface NoiseStats {
   readonly reductionDb: number;
@@ -362,6 +371,8 @@ export interface DeskProps {
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
   /** Saturation's oscilloscope: the strip at the playhead into and out of the module. */
   satScope?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null;
+  /** Saturation's loudness line in and out, and its peak, for the settings shown. */
+  satLoud?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): SatLoud;
   riderView?(stripId: string): RiderView | null;
   riderLanes?(stripId: string): RiderLanesView;
   /** The LUFS compressor's lanes and figures for the settings shown. */

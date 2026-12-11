@@ -196,9 +196,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       if (e.code === "Space" && !cmd && !e.altKey) {
         // Space on a focused button inside a card, a window or the context strip presses it, as
-        // buttons do.
+        // buttons do; on a Detail summary it opens or closes Detail.
         const el = e.target instanceof HTMLElement ? e.target : null;
-        if (el && el.closest('[role="dialog"], .md-ctx') && (el.tagName === "BUTTON" || el.getAttribute("role") === "radio")) return;
+        if (el && el.closest('[role="dialog"], .md-ctx') && (el.tagName === "BUTTON" || el.tagName === "SUMMARY" || el.getAttribute("role") === "radio")) return;
         e.preventDefault();
         if (!e.repeat) void s.togglePlay();
         return;
@@ -490,6 +490,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             project={p}
             satView={s.satView}
             satScope={s.satScope}
+            satLoud={s.satLoud}
             masterState={s.masterState}
             masterReport={s.masterReport}
             masterEqReport={s.masterEqReport}
