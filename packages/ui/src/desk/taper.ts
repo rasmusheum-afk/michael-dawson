@@ -2,29 +2,42 @@
 // are for drawing only: the sound is made by the engine.
 import type { BandKind, EqBand } from "@md/project";
 
-/** Fader position (0 bottom, 1 top) against dB: 0 dB sits four-fifths up (p. 13). */
-const PTS: readonly (readonly [number, number])[] = [[0, -80], [0.06, -60], [0.13, -48], [0.2, -36], [0.32, -24], [0.5, -12], [0.64, -6], [0.8, 0], [1, 6]];
+type Taper = readonly (readonly [number, number])[];
 
-export function dbAt(pos: number): number {
-  for (let i = 1; i < PTS.length; i++) {
-    const [a, b] = PTS[i - 1]!;
-    const [c, d] = PTS[i]!;
+/** Fader position (0 bottom, 1 top) against dB: 0 dB sits four-fifths up (p. 13). */
+const PTS: Taper = [[0, -80], [0.06, -60], [0.13, -48], [0.2, -36], [0.32, -24], [0.5, -12], [0.64, -6], [0.8, 0], [1, 6]];
+/** The master's fader goes to +12 dB (docs/spec/gaps.md): the same taper up to 0 dB, then +6 dB
+ *  nine-tenths up and +12 dB at the top, so all of its range can be reached and seen. */
+const MASTER_PTS: Taper = [...PTS.slice(0, -1), [0.9, 6], [1, 12]];
+
+function dbOn(pts: Taper, pos: number): number {
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = pts[i - 1]!;
+    const [c, d] = pts[i]!;
     if (pos <= c) return b + ((d - b) * (pos - a)) / (c - a);
   }
-  return 6;
+  return pts[pts.length - 1]![1];
 }
 
-export function posOf(db: number): number {
+function posOn(pts: Taper, db: number): number {
   if (db <= -80) return 0;
-  for (let i = 1; i < PTS.length; i++) {
-    const [a, b] = PTS[i - 1]!;
-    const [c, d] = PTS[i]!;
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = pts[i - 1]!;
+    const [c, d] = pts[i]!;
     if (db <= d) return a + ((c - a) * (db - b)) / (d - b);
   }
   return 1;
 }
 
+export const dbAt = (pos: number): number => dbOn(PTS, pos);
+export const posOf = (db: number): number => posOn(PTS, db);
+/** The master fader's taper (to +12 dB). */
+export const masterDbAt = (pos: number): number => dbOn(MASTER_PTS, pos);
+export const masterPosOf = (db: number): number => posOn(MASTER_PTS, db);
+
 export const SCALE: readonly (readonly [number, string])[] = [[6, "+6"], [0, "0"], [-6, "−6"], [-12, "−12"], [-24, "−24"], [-48, "−48"]];
+/** The master's scale, to +12 dB. */
+export const MASTER_SCALE: readonly (readonly [number, string])[] = [[12, "+12"], ...SCALE];
 
 export function fmtDb(db: number): string {
   if (db <= -79.95) return "−∞";
@@ -32,9 +45,10 @@ export function fmtDb(db: number): string {
   return s + Math.abs(db).toFixed(1);
 }
 
-/** A peak (linear) as a meter position on the fader's scale. */
-export function meterPos(peak: number): number {
-  return peak <= 0 ? 0 : posOf(Math.min(6, 20 * Math.log10(peak)));
+/** A peak (linear) as a meter position on a fader's scale (the channels' unless `pos` is given),
+ *  held at the scale's top. */
+export function meterPos(peak: number, pos: (db: number) => number = posOf): number {
+  return peak <= 0 ? 0 : Math.min(1, pos(20 * Math.log10(peak)));
 }
 
 /** The magnitude in dB of one band at `f`, from the same cookbook formulas the engine uses. */

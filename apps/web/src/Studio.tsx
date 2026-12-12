@@ -8,11 +8,14 @@ import OFL_SERIF from "./fonts/OFL-Instrument-Serif.txt?raw";
 import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { anyClip, formatOf, laneName, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, cardAtTop, Deck, Desk, ExportPanel, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
+import { Automation, cardAtTop, Deck, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
+
+/** What the Desk says when a key needs a strip and none is selected. */
+const PICK_STRIP = "Select a strip first: click it, or press ← or →.";
 
 const HEIGHTS = [66, 132, 220];
 
@@ -63,10 +66,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     let last = "";
     // What the pointer was last over (where it is), or what last took the focus.
     let at: { readonly el: Element; readonly x: number | null; readonly y: number } | null = null;
-    // On the timeline the Guide asks the smart tool's zone function at the pointer (p. 37).
+    // On the timeline the Guide asks the smart tool's zone function at the pointer (p. 37). Other
+    // canvases (the meters, the lanes) have entries of their own.
     const resolve = (target: Element | null, x: number | null, y: number | null) =>
       helpFor(target, (canvas) => {
-        if (x === null || y === null) return null;
+        if (x === null || y === null || canvas.getAttribute("data-guide") !== "timeline") return null;
         const r = canvas.getBoundingClientRect();
         const z = zoneAt(s.project, s.view, x - r.left, y - r.top);
         // A magic crossfade has its own card wherever the pointer is on it.
@@ -133,6 +137,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A fader change still waiting (a click that jumped, a run of wheel turns) becomes its step
+      // before any key acts, so ⌘Z, 0 or ↑ find the fader where it shows. A modifier alone waits.
+      if (!["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(e.key)) settleFaders();
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         // A tick box or a slider takes no typing, so ⌘Z and the other ⌘ commands still reach the
@@ -293,15 +300,63 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (!e.repeat) s.fxKey();
         return;
       }
-      if ((s.room === "desk" || s.room === "deck") && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey && !e.shiftKey) {
-        // M mutes and S solos the selected strip (Desk) or channel (Deck: its name, or the channel of the selected clip).
+      // On the Desk, a window or a menu keeps its letters and digits: M, S, 0, U and N act on the
+      // strips only from outside them.
+      const deskLayer = s.room === "desk" ? target?.closest('[role="dialog"], [role="menu"]') ?? null : null;
+      if ((s.room === "desk" || s.room === "deck") && (e.code === "KeyM" || e.code === "KeyS") && !e.altKey && !e.shiftKey && !deskLayer) {
+        // M mutes and S solos the selected strip (Desk: a channel, group bus or aux) or channel
+        // (Deck: its name, or the channel of the selected clip).
         const deckId = v.selectedTrack ?? s.project.tracks.find((t) => t.clips.some((c) => c.id === v.selectedClips[0]))?.id ?? null;
         const id = s.room === "desk" ? s.deskSelected : deckId;
-        const t = [...s.project.tracks, ...s.project.auxes].find((x) => x.id === id);
-        if (!t) s.say(s.room === "desk" ? "Select a strip first: click it." : "Select a channel first: click its name or one of its clips.", true);
+        const t = (s.room === "desk" ? allStrips(s.project) : s.project.tracks).find((x) => x.id === id);
+        if (s.room === "desk" && id === MASTER_ID) s.say(MASTER_MS_WHY, true);
+        else if (!t) s.say(s.room === "desk" ? PICK_STRIP : "Select a channel first: click its name or one of its clips.", true);
         else s.setTrack(t.id, e.code === "KeyM" ? { mute: !t.mute } : { solo: !t.solo });
         e.preventDefault();
         return;
+      }
+      if (s.room === "desk" && !cmd && !e.shiftKey) {
+        // The Desk's keys (the Desk artifact): ← → select strips, ↑ ↓ move the selected strip's
+        // fader (⌥ by 0.1 dB), 0 sets it to 0 dB, U opens its Utility and N adds a channel. In a
+        // window or a menu the arrows stay theirs.
+        const inLayer = deskLayer;
+        if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && !e.altKey && !inLayer) {
+          e.preventDefault();
+          const id = s.stepStrip(e.code === "ArrowRight" ? 1 : -1);
+          const el = id ? document.querySelector<HTMLElement>(`[data-strip="${CSS.escape(id)}"]`) : null;
+          el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          // The selected strip's fader takes the focus, so ↑ ↓ work on it and it is announced.
+          el?.querySelector<HTMLElement>('[role="slider"][data-guide="fader"]')?.focus({ preventScroll: true });
+          return;
+        }
+        if ((e.code === "ArrowUp" || e.code === "ArrowDown") && !inLayer && s.deskSelected) {
+          e.preventDefault();
+          s.deskFaderKey((e.code === "ArrowUp" ? 1 : -1) * (e.altKey ? 0.1 : 1));
+          return;
+        }
+        if ((e.code === "Digit0" || e.code === "Numpad0") && !e.altKey && !inLayer) {
+          e.preventDefault();
+          if (s.deskSelected) s.deskFaderKey(null);
+          else s.say(PICK_STRIP, true);
+          return;
+        }
+        if (e.code === "KeyU" && !e.altKey && !inLayer) {
+          e.preventDefault();
+          if (e.repeat) return;
+          const id = s.deskSelected;
+          if (!id) s.say(PICK_STRIP, true);
+          else if (id === MASTER_ID) s.say("The master has no Utility in this version: its fader sets its level.", true);
+          else s.setWindows(s.windows.some((w) => w.strip === id && w.key === "utility") ? [] : [{ strip: id, key: "utility" }]);
+          return;
+        }
+        if (e.code === "KeyN" && !e.altKey && !inLayer) {
+          e.preventDefault();
+          if (e.repeat) return;
+          // The new channel is selected and scrolled into view (the Desk artifact's addStrip).
+          const id = s.addStrip("channel");
+          if (id) requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+          return;
+        }
       }
       if (s.room !== "deck" && (e.code === "Delete" || e.code === "Backspace")) return;
       // Hold G to see where Snap puts the selection; release applies it. ⇧G earlier, ⌥G later (p. 25).
@@ -568,6 +623,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             metricsView={s.metricsView}
             onMetricsRef={s.onMetricsRef}
             onMetricsHear={s.onMetricsHear}
+            onRefuse={(why) => s.say(why, true)}
+            onAddStrip={(kind) => s.addStrip(kind)}
           />
         ) : (
         <Deck

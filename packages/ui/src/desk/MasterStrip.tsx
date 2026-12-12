@@ -6,11 +6,11 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
   addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass, useLoudnessMaximizer,
-  FADER_MIN_DB, type Edit, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
+  FADER_MIN_DB, MODULE_NAMES, type Edit, type Module, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
-import { Slider } from "./Slider.tsx";
-import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
+import { DESK_FADER, Slider } from "./Slider.tsx";
+import { fmtDb, MASTER_SCALE, masterDbAt, masterPosOf } from "./taper.ts";
 import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
 import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
@@ -20,8 +20,30 @@ import type { MaxReadout } from "./max.ts";
 import { MetricsWindow } from "./MetricsWindow.tsx";
 import type { MetricsHear, MetricsRefAction, MetricsView } from "./metrics.ts";
 import { besideStrip, frameFor, useMovable } from "./movable.ts";
+import { LOGO, Logo, PLUS, SETUP_LOGO, SETUP_NAMES, liveryOf, type LogoKey, type Setup } from "./logos.tsx";
+import { menuKeyDown, useDismiss, useMenuFocus, useMenuPlace } from "./menuPlace.ts";
+
+/** What you listen through (the monitoring block, p. 13). Only Flat is built: how Mix Cubes,
+ *  NS10s and the three rooms sound is not specified (build prompt §11; docs/spec/gaps.md). */
+const SETUP: Setup = "flat";
+const setupWhy = (k: Setup) => `${SETUP_NAMES[k]} is not built yet: how it should sound is not specified, so only Flat plays (the mix as it is).`;
+const FORMAT_WORDS: Record<OutFormat, string> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
+/** The master's M and S rest (the Desk artifact and p. 13 draw them): why. */
+export const MASTER_MS_WHY = "The master has no mute or solo in this version: what they would do to the final sum and to Export is not specified.";
 
 export type { MasterEqReadout };
+
+/** The artifact's master menu lists Main and Extra above Master. Here the master holds only its
+ *  own four, so those are dim and say where they go instead. */
+const CHANNEL_LISTS: readonly (readonly [string, readonly Module["kind"][]])[] = [["Main", ["eq", "comp", "rider"]], ["Extra", ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "reverb"]]];
+function masterWhere(k: Module["kind"]): { note: string; why: string } {
+  if (k === "eq") return { note: "channels", why: "On the master, use the Master EQ (in Master, below). The EQ goes on channels and group buses." };
+  if (k === "comp") return { note: "channels", why: "On the master, use the Master Compressor (in Master, below). The Compressor goes on channels and group buses." };
+  if (k === "rider") return { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." };
+  if (k === "sat") return { note: "channels", why: "Saturation goes on channels, clips and sets in this version, not on the master." };
+  if (k === "reverb") return { note: "aux", why: "Reverb goes on an aux: add one with the green + and send to it." };
+  return { note: "clips", why: `${MODULE_NAMES[k]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
+}
 
 export type MasterState = "none" | "hatched" | "progress" | "solid";
 
@@ -67,17 +89,23 @@ export interface MasterProps {
   readonly metricsView?: MetricsView | null;
   onMetricsRef?(a: MetricsRefAction): void;
   onMetricsHear?(h: MetricsHear): void;
+  /** The master is the selected strip (the arrows, ↑ ↓ and 0 work on it). */
+  readonly selected?: boolean;
+  onSelect?(): void;
+  /** Say why something cannot be done, as a refusal (a listening setup that is not built). */
+  onRefuse?(why: string): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
 const MASTER_FADER_MAX_DB = 12;
 const BOUNCE_WORDS: Record<MasterState, string> = { none: "", hatched: "out of date", progress: "rendering", solid: "bounce ready" };
-/** Each master tile's livery, logo and Guide entry (graphite-and-amber plate, p. 12). */
-const TILE: Record<MasterModule["kind"], { h: number; s: number; logo: string; guide: string }> = {
-  meq: { h: 32, s: 74, logo: "MEQ", guide: "tile:meq" },
-  comp: { h: 24, s: 78, logo: "MC", guide: "tile:mcomp" },
-  maximizer: { h: 40, s: 70, logo: "MAX", guide: "tile:maximizer" },
-  metrics: { h: 48, s: 60, logo: "METER", guide: "tile:metrics" },
+/** Each master tile's logo and Guide entry, on the graphite-and-amber plate (p. 12; the Desk
+ *  artifact's MEQ, MAXI and METR; the Master Compressor wears the Compressor's logo there). */
+const TILE: Record<MasterModule["kind"], { logo: LogoKey; guide: string }> = {
+  meq: { logo: "meq", guide: "tile:meq" },
+  comp: { logo: "mcomp", guide: "tile:mcomp" },
+  maximizer: { logo: "maximizer", guide: "tile:maximizer" },
+  metrics: { logo: "metrics", guide: "tile:metrics" },
 };
 
 /** The format switch draws its three choices (owner's notes, 2026-12-10): one speaker for Mono,
@@ -94,6 +122,11 @@ export function MasterStrip(p: MasterProps) {
   const mods = masterModulesFor(p.project);
   const fmt = formatOf(p.project);
   const [menu, setMenu] = useState(false);
+  const slot = useRef<HTMLButtonElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const menuStyle = useMenuPlace(menu, slot, menuBox);
+  useDismiss(menu, () => setMenu(false), [slot, menuBox]);
+  useMenuFocus(menu, menuBox);
   const [preview, setPreview] = useState<number | null>(null);
   const db = preview ?? gainToDb(m.gain);
   const max = mods.find((x): x is MaximizerModule => x.kind === "maximizer") ?? null;
@@ -107,9 +140,9 @@ export function MasterStrip(p: MasterProps) {
     if (p.isOpen(id)) p.toggle(id);
   };
   return (
-    <section className="md-strip md-master" role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master">
+    <section className={`md-strip md-master${p.selected ? " md-sel" : ""}`} role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master" onPointerDown={() => { if (!p.selected) p.onSelect?.(); }} onFocus={() => { if (!p.selected) p.onSelect?.(); }}>
       <div className="md-head"><span>M</span></div>
-      <div className="md-chain md-plate">
+      <div className="md-chain">
         {mods.map((mod) => {
           // The Master EQ and the Maximizer have windows of their own; the Master Compressor
           // shares the Compressor's.
@@ -125,8 +158,8 @@ export function MasterStrip(p: MasterProps) {
           return (
             <button
               key={mod.id}
-              className={`md-mod md-lv md-p-max${mod.bypass ? " md-off" : ""}${shown ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
-              style={{ ["--h" as string]: TILE[mod.kind].h, ["--s" as string]: TILE[mod.kind].s }}
+              className={`md-mod ${liveryOf(TILE[mod.kind].logo).className}${mod.bypass ? " md-off" : ""}${shown ? " md-open" : ""}${busy ? ` md-${p.masterState}` : ""}`}
+              style={liveryOf(TILE[mod.kind].logo).style}
               data-guide={TILE[mod.kind].guide}
               data-key={mod.id}
               aria-label={`${name}${mod.bypass ? ", bypassed" : ""}${busy ? `, ${p.masterState === "progress" ? "rendering" : "out of date"}` : ""}, Master`}
@@ -146,32 +179,91 @@ export function MasterStrip(p: MasterProps) {
                 }
               }}
             >
-              <span className="md-max-logo" aria-hidden="true">{TILE[mod.kind].logo}</span>
+              <Logo>{LOGO[TILE[mod.kind].logo]}</Logo>
             </button>
           );
         })}
         <div className="md-slot-wrap">
-          <button className="md-slot" data-guide="add-master-module" aria-label="Add module to the master" aria-expanded={menu} aria-haspopup="menu" title="Add module" onClick={() => setMenu(!menu)}>+</button>
+          <button ref={slot} className="md-slot" data-guide="add-master-module" aria-label="Add module to the master" aria-expanded={menu} aria-haspopup="menu" title="Add module" onClick={() => setMenu(!menu)}><Logo>{PLUS}</Logo></button>
           {menu && (
-            <div className="md-menu md-glass" role="menu" aria-label="Add master module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMenu(false); } }}>
-              <div className="md-menu-head">Master</div>
-              {MASTER_ORDER.map((k, i) => (
-                <button key={k} role="menuitem" autoFocus={i === 0} disabled={m.modules.some((x) => x.kind === k)} onClick={() => {
-                  setMenu(false);
-                  p.onEdit(`Add ${MASTER_NAMES[k]} · Master`, (q) => addMasterModule(q, k));
-                }}>{MASTER_NAMES[k]}</button>
+            <div ref={menuBox} className="md-menu md-glass md-addmenu" style={menuStyle} role="menu" tabIndex={-1} aria-label="Add master module" data-guide="add-menu" onKeyDown={menuKeyDown(() => setMenu(false), slot)}>
+              {CHANNEL_LISTS.map(([head, kinds]) => (
+                <div key={head} role="group" aria-label={head}>
+                  <div className="md-menu-head" aria-hidden="true">{head}</div>
+                  {kinds.map((k) => {
+                    const where = masterWhere(k);
+                    const lv = liveryOf(k);
+                    return (
+                      <button key={k} role="menuitem" data-kind={k} disabled aria-label={`${MODULE_NAMES[k]}, goes on ${where.note === "aux" ? "an aux" : where.note}`} title={where.why}>
+                        <span className={`md-mtile ${lv.className}`} style={lv.style}><Logo>{LOGO[k]}</Logo></span>
+                        <span>{MODULE_NAMES[k]}</span>
+                        <span className="md-tick" aria-hidden="true">{where.note}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
+              <div role="group" aria-label="Master">
+                <div className="md-menu-head" aria-hidden="true">Master</div>
+                {MASTER_ORDER.map((k) => {
+                  const on = m.modules.some((x) => x.kind === k);
+                  const lv = liveryOf(TILE[k].logo);
+                  return (
+                    <button key={k} role="menuitem" data-kind={k} disabled={on} aria-label={`${MASTER_NAMES[k]}${on ? ", already on the master" : ""}`} title={on ? `${MASTER_NAMES[k]} is already on the master.` : `Add ${MASTER_NAMES[k]} to the master`} onClick={() => {
+                      setMenu(false);
+                      slot.current?.focus();
+                      p.onEdit(`Add ${MASTER_NAMES[k]} · Master`, (q) => addMasterModule(q, k));
+                    }}>
+                      <span className={`md-mtile ${lv.className}`} style={lv.style}><Logo>{LOGO[TILE[k].logo]}</Logo></span>
+                      <span>{MASTER_NAMES[k]}</span>
+                      {on && <span className="md-tick" aria-hidden="true">on</span>}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
         <div className="md-grow" />
         {p.masterState !== "none" && <div className="md-master-state" role="status" data-testid="master-state">{STATE_WORDS[p.masterState]}</div>}
+        <div className="md-mon" data-guide="monitor">
+          <div className="md-lcd" data-guide="monitor-display" data-testid="monitor-display" role="status" aria-label={`Monitoring: ${FORMAT_WORDS[fmt]}, ${SETUP_NAMES[SETUP]}`}>
+            <span>{FORMAT_WORDS[fmt]}</span>
+            <span>{SETUP_NAMES[SETUP]}</span>
+          </div>
+          <FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} />
+          <div className="md-setups" role="radiogroup" aria-label="Listening setup: what you listen through, never part of the mix" data-guide="monitor-setups" onKeyDown={(e) => {
+            // The radio pattern's arrows would choose the next setup; only Flat is built, so they say why.
+            const list = Object.keys(SETUP_LOGO) as Setup[];
+            const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+            if (!by) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) p.onRefuse?.(setupWhy(list[(list.indexOf(SETUP) + by + list.length) % list.length]!));
+          }}>
+            {(Object.keys(SETUP_LOGO) as Setup[]).map((k) => (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={k === SETUP}
+                aria-disabled={k === SETUP ? undefined : true}
+                tabIndex={k === SETUP ? 0 : -1}
+                className={k === SETUP ? "md-on" : undefined}
+                data-testid={`setup-${k}`}
+                aria-label={k === SETUP ? `${SETUP_NAMES[k]}: the mix as it is` : `${SETUP_NAMES[k]}, not built yet`}
+                title={k === SETUP ? `${SETUP_NAMES[k]}: no speaker or room colouring, the mix as it is` : setupWhy(k)}
+                onClick={() => { if (k !== SETUP) p.onRefuse?.(setupWhy(k)); }}
+              >
+                <Logo>{SETUP_LOGO[k]}</Logo>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
-      <FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} />
       <div className="md-fbox">
-        <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
+        <div className="md-read" aria-hidden="true" data-guide="fader-read" title="Double-click: 0 dB" onDoubleClick={() => { if (db !== 0) p.onEdit("Fader · Master", (q) => setMasterGainDb(q, 0)); }}>{fmtDb(db)}</div>
         <div className="md-fx">
-          <div className="md-scale" aria-hidden="true">{SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${posOf(d) * 100}%` }}>{l}</span>)}</div>
+          <div className="md-scale" aria-hidden="true">{MASTER_SCALE.map(([d, l]) => <span key={d} style={{ bottom: `${masterPosOf(d) * 100}%` }}>{l}</span>)}</div>
           <Slider
             className="md-track"
             guide="fader"
@@ -179,12 +271,13 @@ export function MasterStrip(p: MasterProps) {
             value={db}
             min={FADER_MIN_DB}
             max={MASTER_FADER_MAX_DB}
-            toPos={posOf}
-            fromPos={dbAt}
-            step={0.5}
+            toPos={masterPosOf}
+            fromPos={masterDbAt}
+            step={1}
             fine={0.1}
             neutral={0}
             vertical
+            fader={DESK_FADER}
             text={(v) => `${fmtDb(v)} dB`}
             onPreview={(v) => {
               setPreview(v);
@@ -198,10 +291,14 @@ export function MasterStrip(p: MasterProps) {
           >
             <div className="md-cap" />
           </Slider>
-          <Meter peaks={p.meters.get(MASTER_ID) ?? [0, 0]} label="Master" />
+          <Meter peaks={p.meters.get(MASTER_ID) ?? [0, 0]} label="Master" playing={p.playing ?? false} pos={masterPosOf} />
         </div>
       </div>
-      <div className="md-name" aria-hidden="true">Master</div>
+      <div className="md-ms">
+        <button className="md-m md-ms-rest" data-guide="master-ms" aria-disabled="true" aria-label="Mute the master, not built" title={MASTER_MS_WHY} onClick={() => p.onRefuse?.(MASTER_MS_WHY)}>M</button>
+        <button className="md-s md-ms-rest" data-guide="master-ms" aria-disabled="true" aria-label="Solo the master, not built" title={MASTER_MS_WHY} onClick={() => p.onRefuse?.(MASTER_MS_WHY)}>S</button>
+      </div>
+      <div className="md-name md-name-master" aria-hidden="true">Master</div>
       {max && p.isOpen(max.id) && (max.loudness ? (
         <MaxWindow
           project={p.project}

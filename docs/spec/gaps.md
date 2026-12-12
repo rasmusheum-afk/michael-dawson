@@ -1177,3 +1177,104 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - `crates/modules/src/metrics_song.rs`, 9 tests: the vocal rows alone equal the full reading's with that feed.
   - `packages/graph/src/master.test.ts`: the master's key and render are the same with or without Metrics; the feed is the vocal as solo plays it.
   - `packages/project/src/file.test.ts`: format 37 keeps the feed, and a format 36 file loads unchanged.
+
+### The Desk after the Desk artifact (owner's notes, 2026-12-10)
+- **What the owner asked.** "All FX should closely match their corresponding artifacts both in processing and interface". The Desk is matched to `reference/demos/the-desk.html` wherever no later owner decision overrides it.
+- **Built.**
+  - **Only the channels scroll.** The channels block scrolls sideways on its own (build prompt §11; the artifact's `#chans`), so the master, the group buses and the auxes stay in view. The console row is at least as tall as the room and every strip stretches to the tallest, so the faders share one baseline. The master's track sits 3 px higher, as its 30 px knob does in the artifact.
+  - **Tiles.** The artifact's logos and liveries (hue, saturation and pattern) for Utility, the EQ, the Compressor, Smart-rider, the Noise editor, Pitch, the Spectral Attenuator, Saturation, Bloom, Chorus, Reverb, Send and Pan+, with its scan and wave patterns. The master's tiles are graphite and amber, which the build prompt keeps on the plum: the Master EQ, the Master Compressor (wearing the Compressor's logo, as in the artifact), the Maximizer and Master Metrics. Delay, Tape start/stop, Polarity, Reverse and Dither keep the app's logos, since the artifact has none.
+  - **The add menu.** It opens fixed beside its +: to the right, or to the left without room, 14 px above it, kept inside the window, 244 px wide.
+    - Main (EQ, Compressor, Smart-rider), then Extra (the Noise editor, Pitch, the Spectral Attenuator, Saturation, Bloom, Chorus, Reverb). Each item is a mini tile and its name.
+    - Keys: ↑ ↓ move, Home and End go to the ends, Return adds, Esc closes and gives the + its focus back. A press outside closes it.
+    - The master's menu lists its own four, one of each; one already on the master is dim and marked on.
+    - The → M output menu opens the same way.
+  - **The master.** It is 172 px wide, with a 60 × 30 px crimson knob and 28 px meters set 4 px apart. The monitoring block sits in its chain under the open wire, as in the artifact:
+    - the green display, with the format and the setup in words;
+    - the three format buttons, which are the project's one format switch, with their bounce dots;
+    - the 2 × 3 listening setups.
+  - **Meters.** Green to 52 % of the travel (about −11 dB), amber to 76 %, then red from 80 % (0 dB). They are drawn in 4 px segments with a 2 px peak line.
+  - **Faders.**
+    - A press on the track off the knob jumps there.
+    - A drag near 0 dB sticks there (0.4 dB).
+    - ⌥-click, or a double-click on the track or the readout, goes to 0 dB.
+    - The wheel nudges 0.5 dB a notch (⌥ 0.1 dB) anywhere on the fader block.
+    - ↑ ↓ step 1 dB (⌥ 0.1 dB), Page Up and Page Down 6 dB, Home 0 dB.
+    - Each gesture is one step. A click that jumps waits for a second click, so a double-click is one step to 0 dB. A run of wheel turns is one step once the wheel rests.
+  - **Keys.**
+    - ← → select the strip before or after, in the artifact's order (channels, the master, group buses, auxes). The strip scrolls into view and its fader takes the focus.
+    - ↑ ↓ move the selected fader 1 dB (⌥ 0.1 dB) and 0 sets it to 0 dB, one step a press.
+    - U opens or closes the selected strip's Utility; inside that window U closes it.
+    - N adds a channel.
+    - M and S now reach a group bus too. The master can be selected.
+  - **The wire flows** while playing. It stays still for reduced motion.
+  - **After the browser reviews** (14 defects found in the first, all fixed; the second found the peak hold and two small things, fixed too):
+    - **Menus.** The add menus are 244 px and the output menu 180 px from edge to edge.
+      - While one is open, its keys stay in it: M, S, N, U, 0 and Space never act on the Desk behind it. ⌘ commands and the keys that work everywhere (A, B, D, X, Y, I, H, F1, @) still do.
+      - Return or Space presses the focused item. Tab or Esc closes the menu and gives its button the focus back.
+      - The output menu's items are a choice of one (radio items). Picking one gives the → button its focus back.
+      - The master's menu lists Main and Extra dim above Master, with where each goes, as the artifact lists them. With all four of its own on, the menu itself takes the focus, so Esc still closes it.
+    - **The master's fader** reaches all of its +12 dB on a scale of its own: the channels' taper up to 0 dB, then +6 dB nine-tenths up and +12 dB at the top. Its scale reads +12 and its meters use the same scale.
+    - **Waiting fader changes settle first.** A click that jumped, or a run of wheel turns, becomes its step before anything else acts: any key (⌘Z included), a press anywhere else, or the wheel anywhere outside that fader's block (another fader, an EQ point's width). A trackpad's slow, small deltas keep one run going.
+    - **The peak line** holds the highest recent peak for 1.2 s from when the level drops below it, then falls half the travel a second (the artifact's numbers). The meter follows the level each frame while there is one, so a long steady note keeps the line held, and it is drawn again only when what it shows changes. The line keeps falling when the level stops changing, and goes when playback stops, as the artifact clears it at Stop.
+    - **New strips.** N and the three + buttons select the new strip and scroll it into view (the artifact's addStrip). Moving the focus into a strip selects it.
+    - **Keys in layers.** On the Desk, M, S, 0, U and N act only from outside a window or a menu.
+    - **The Guide.** H over a meter, or any canvas other than the Deck's timeline, shows that control's own card.
+    - **Drawing.** The scale has the artifact's tick marks. The master is 172 px from edge to edge. An open menu sits above the toast, so a step's words never hide an item.
+    - **Scroll bars.** Where scroll bars take room in the page (classic ones), the master and the right side leave the room the channels' bar takes, so the faders keep one baseline.
+- **Departures.**
+  - Owner decisions are kept:
+    - the crimson master, the blue-teal group buses and the green auxes;
+    - 104 px channel strips and the Flat 2.0 surfaces;
+    - free module order, so an item already on a strip stays enabled and adds another (the artifact dims it);
+    - the group + between the group buses and the auxes, and the → M output chip;
+    - the format buttons' own icons, and one window at a time.
+  - ⌥ fine-tunes (the interface rules), where the artifact's fine key is ⇧. So ⌥ drags finer, an ⌥ notch or key step is 0.1 dB, and fine-tuning lets go of the magnet, as ⇧ does in the artifact. ⌘ turns the magnet off, as everywhere. ⇧ keeps its app meaning on the keys (four steps).
+  - The artifact's ⌥-click to 0 dB is kept, but only as a click: an ⌥-drag is the fine drag.
+  - The fader's height follows the artifact, clamp(150 px, 100vh − 640 px, 300 px). That is up to 80 px shorter than before, so the master's monitoring block fits above the shared baseline.
+  - Items a strip cannot take are listed dim, with where they go: on clips and sets from their Effects chip, on an aux, or on channels. The lists keep the artifact's shape; the artifact lists only what each strip can take.
+  - The wheel moves one step a notch, as in the artifact. A trackpad's small deltas add up to a notch every 50 px.
+  - The master's fader goes to +12 dB, the build's master range; the artifact's master stops at +6 dB like every strip. So the top tenth of its travel holds +6 to +12 dB.
+  - The channel strips are 104 px wide inside their padding, 122 px from edge to edge (the owner's 104 px); the artifact's are 98 px from edge to edge.
+  - The Noise editor and the Spectral Attenuator keep the build's names; the artifact calls them Spectrogram Editor and Spectral Tamer.
+  - The master shows its render state (out of date, rendering, ready) in its chain above the monitoring block. The artifact renders nothing, so it has no such line.
+  - In a menu, Tab closes it and gives its button the focus back. The artifact leaves Tab to the page.
+  - Left out:
+    - the artifact's toast Undo button (⌘Z and History do this);
+    - its docked Guide (H opens the app's);
+    - its tooltips (the controls have titles);
+    - its demo Signal button (the meters read playback);
+    - its theme switch (dark only).
+- **Not built.**
+  - **The master's Utility tile.** Page 13 says "Every strip runs Utility (U) on top", and the artifact draws one on the master. U on the master says it is not built.
+  - **The master's M and S.** They are drawn resting. What muting or soloing the final sum would do to playback and to Export is not specified. Pressing them, or M and S with the master selected, says so and changes nothing.
+  - **The listening setups other than Flat.** Flat plays the mix as it is. The draft does not say how Mix Cubes, NS10s, Bedroom, Kitchen and Stairwell sound, and the artifact only changes its display. So they rest and say so when pressed or reached with the arrows.
+    - The artifact describes each in words, but gives no filter or room to build from: Mix Cubes, small single-driver cubes with a thin low end and a strong midrange; NS10s, the unforgiving studio monitor; Bedroom, small and boxy, bass building in the corners and a ringing midrange; Kitchen, hard tiles and glass, bright, with fast flutter echoes and little low end; Stairwell, long, narrow and hard, with strong low resonances and a long, uneven tail.
+- **Choices where the sources are silent.**
+  - A click that jumps waits 300 ms before it becomes a step, so a double-click is one step. A slower double-click makes two.
+  - A run of wheel turns becomes one step after 400 ms of rest. A key, a press elsewhere or the wheel on another fader first makes the waiting change its own step.
+  - ← → give the selected strip's fader the focus, so the selection is announced and ↑ ↓ work on it.
+  - On the Desk, 0 with no strip selected says "Select a strip first: click it, or press ← or →." It used to reset the Deck's zoom there.
+  - When the master has no audio to render yet, its message is plain, not a refusal: nothing was asked of it.
+  - ↑ ↓ on an armed fader while playing say that the hand rides it, and change nothing.
+- **Seen, not changed.**
+  - At 1440 × 900 a Desk as full as the artifact's needs about 70 px of scrolling up and down. The app's top bar, the → M row and the master's render-state line take height the artifact does not have.
+  - With many group buses and auxes at 1280 px wide, the channels block gets narrow, as the right side never scrolls. With seven group buses and an aux it is wider than the window: the whole Desk then scrolls sideways and the master can go off the left edge. The artifact's right side does not scroll either.
+  - Space on a focused + or → button plays, as Space does on every Desk button outside a window; Return opens the menu. A tile opens its window on Space, as before.
+- **Proof.**
+  - `tests/browser/desk-artifact.spec.ts`, 13 tests, with real pointer and key events:
+    - Only the channels scroll; the master and the right side stay in view, and the tracks line up.
+    - The add menu: Main and Extra, the dim items and their words, ↑ ↓, a press outside, the aux's and the master's lists.
+    - The monitoring block: the display, the format as one step, the setups' and the master M's refusals with no step.
+    - The keys: ← → in order, ↑ ↓ ⌥↓ and 0 as one step each, the master's refusals, M on a group bus, U both ways, N.
+    - The fader: a click that jumps, a double-click as one step, three wheel notches as one step, ⌥ on the wheel, the magnet with and without ⌘, ⌥-click, Page Down and a double-click on the readout.
+    - An open menu keeps M, S, N, U and 0 (nothing changes); Space presses its item and does not play; Tab closes it back to its +; it is 244 px wide.
+    - The output menu: two radio items, ↓ and Return, the → button focused again, one step.
+    - The master's menu: Main and Extra dim with their words; with all four on, the menu is focused, N changes nothing and Esc gives the + its focus back.
+    - The master's fader: seven ↑ to +7 dB with the knob between +6 and the top, Page Up to +12 dB, a drag to the top to +12 dB.
+    - Waiting changes settle first: a click then 0 is two steps ending at 0 dB; a click then ⌘Z ends where it started; a wheel run then a click on another fader, and ⌘Z takes back only the click; a wheel run then a wheel over a strip's name makes the run its step at once; twelve slow 10 px trackpad deltas make one step.
+    - N, M, S, U and 0 inside the Maximizer's window change nothing; N selects the new channel; focus in a strip selects it; 0 with nothing selected says how to select.
+    - The meters: after a 3 s steady tone the line is still up half a second after the level drops and gone about 3 s later; after Stop the canvas is its resting picture again; H on a meter shows the meter's card.
+  - `tests/browser/desk-scrollbars.spec.ts`: with 17 px classic scroll bars drawn, the channel's, the master's and the aux's tracks line up; without the room the master's would sit 17 px lower.
+  - `packages/ui/src/desk/taper.test.ts`: the master's taper equals the channels' to 0 dB, puts +6 dB nine-tenths up and +12 dB at the top, and round-trips; a meter holds at its scale's top.
+  - `tests/browser/desk.spec.ts`: keys step 1 dB and ⌥ 0.1 dB; the aux's list.
+  - `tests/browser/guide.spec.ts`: every control on the Desk has its entry.

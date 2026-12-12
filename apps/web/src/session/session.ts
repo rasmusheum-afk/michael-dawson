@@ -6,7 +6,7 @@ import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
+import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -251,7 +251,7 @@ export class Session {
     const a = this.view.area;
     const sec = (n: number) => (n / p.rate).toFixed(2);
     const selection = this.room === "desk"
-      ? (strips.find((t) => t.id === this.deskSelected)?.name ? `strip ${strips.find((t) => t.id === this.deskSelected)!.name}` : "")
+      ? (this.deskSelected === MASTER_ID ? "strip Master" : strips.find((t) => t.id === this.deskSelected)?.name ? `strip ${strips.find((t) => t.id === this.deskSelected)!.name}` : "")
       : a ? `area ${sec(a.from)}–${sec(a.to)} s on channels ${a.first + 1}–${a.last + 1}` : clipNames.length ? `clips ${clipNames.join(", ")}` : "";
     const modules = this.windows.map((w) => {
       const t = strips.find((x) => x.id === w.strip);
@@ -1169,7 +1169,9 @@ export class Session {
     if (!m.l || !m.r) {
       this.#masterFailed.set(f, m.key);
       this.#masterFailWhy.set(f, m.message ?? "no reason given");
-      if (active) this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
+      // One full stop; with no audio to render yet it is no refusal (nothing was asked of it).
+      const why = (m.message ?? "no reason given").replace(/\.$/, "");
+      if (active) this.say(`The master could not be rendered, so it plays without its modules: ${why}.`, !why.endsWith("has nothing to render"));
     } else {
       this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1 } });
       const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
@@ -3321,6 +3323,55 @@ export class Session {
     this.#changed();
   }
 
+  /** Add a channel, group bus or aux on the Desk (its + or N), one step, and select the new strip
+   *  (the Desk artifact's addStrip). Returns its id, or null when it was refused. */
+  addStrip(kind: "channel" | "group" | "aux"): string | null {
+    const before = new Set(allStrips(this.project).map((t) => t.id));
+    this.edit(kind === "channel" ? "Add channel" : kind === "group" ? "Add group bus" : "Add aux", (p) => (kind === "channel" ? addChannel(p) : kind === "group" ? addGroup(p) : addAux(p)));
+    const id = allStrips(this.project).find((t) => !before.has(t.id))?.id ?? null;
+    if (id) this.selectStrip(id);
+    return id;
+  }
+
+  /** The Desk's strips in the order ← and → walk them (the Desk artifact): the channels, the
+   *  master, the group buses, the auxes. */
+  deskOrder(): readonly string[] {
+    const p = this.project;
+    return [...p.tracks.map((t) => t.id), MASTER_ID, ...groupsOf(p).map((t) => t.id), ...p.auxes.map((t) => t.id)];
+  }
+
+  /** ← or → on the Desk: select the strip before or after the selected one, or the first strip
+   *  when none is selected. Returns the strip now selected. */
+  stepStrip(dir: 1 | -1): string | null {
+    const order = this.deskOrder();
+    const i = this.deskSelected === null ? -1 : order.indexOf(this.deskSelected);
+    const next = order[i < 0 ? 0 : Math.min(order.length - 1, Math.max(0, i + dir))] ?? null;
+    if (next !== this.deskSelected) this.selectStrip(next);
+    return next;
+  }
+
+  /** ↑, ↓ and 0 on the Desk (the Desk artifact): move the selected strip's fader by `by` dB, or set
+   *  it to 0 dB when `by` is null. Each press is one step; at the end of its travel nothing moves. */
+  deskFaderKey(by: number | null): void {
+    const id = this.deskSelected;
+    // On the faders' 0.1 dB grid, without the binary float's tail.
+    const grid = (v: number) => Number((Math.round(v * 10) / 10).toFixed(10));
+    if (id === MASTER_ID) {
+      const now = grid(gainToDb(masterOf(this.project).gain));
+      // The master fader goes to +12 dB (setMasterGainDb says why when it stops lower).
+      const next = by === null ? 0 : Math.min(12, Math.max(FADER_MIN_DB, grid(now + by)));
+      if (next !== now) this.edit("Fader · Master", (p) => setMasterGainDb(p, next));
+      return;
+    }
+    const t = allStrips(this.project).find((x) => x.id === id);
+    if (!t) return this.say("Select a strip first: click it, or press ← or →.", true);
+    if (this.armed.has(t.id) && this.playing) return this.say(`The fader of ${t.name} is armed: while it plays, your hand rides it. Stop playback to set it with the keys.`, true);
+    // An automated fader steps from where its lane has it now, as its own keys do.
+    const now = grid(laneDbAt(activePoints(t), this.view.playhead) ?? gainToDb(t.gain));
+    const next = by === null ? 0 : Math.min(FADER_MAX_DB, Math.max(FADER_MIN_DB, grid(now + by)));
+    if (next !== now) this.edit(`Fader · ${t.name}`, (p) => setFaderDb(p, t.id, next));
+  }
+
   setWindows(next: readonly DeskWindow[]): void {
     // One menu at a time (owner's notes, 2026-12-10): a window that opens closes the others, the
     // Library and History with them.
@@ -3465,7 +3516,7 @@ export class Session {
     const wins = this.windows.filter((w) => (w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key)) || fxLive(w) || (strips.has(w.strip) && (w.key === "utility" || w.key === "pan" || w.key === "send" || all.some((t) => t.id === w.strip && t.modules.some((m) => m.id === w.key)))));
     if (wins.length !== this.windows.length) this.windows = wins;
     if (this.fxHost && !hostOf(this.project, this.fxHost)) this.fxHost = null;
-    if (this.deskSelected && !strips.has(this.deskSelected)) this.deskSelected = null;
+    if (this.deskSelected && this.deskSelected !== MASTER_ID && !strips.has(this.deskSelected)) this.deskSelected = null;
   }
 
   undo(): void {
@@ -5449,6 +5500,7 @@ export class Session {
     const from = all.find((x) => x.id === c.strip);
     const to = all.find((x) => x.id === this.deskSelected);
     if (!from) return this.say("The strip it was copied from is no longer in the project.", true);
+    if (this.deskSelected === MASTER_ID) return this.say(`The master has its own modules and no ${c.name} tile: select a channel, group bus or aux to paste onto.`, true);
     if (!to) return this.say("Select the strip to paste onto first: click it.", true);
     this.edit(`Copy · ${c.name} · ${from.name} → ${to.name}`, (p) => copyTile(p, from.id, c.key, to.id));
   }

@@ -76,9 +76,12 @@ test("a fader drag is one step; keys step it; M and S toggle the selected strip"
   await fader.focus();
   await page.keyboard.press("Home");
   expect((await tracks(page))[0]!.gain).toBe(1);
+  // ↓ steps 1 dB (the Desk artifact), ⌥↓ 0.1 dB.
   await page.keyboard.press("ArrowDown");
-  expect(20 * Math.log10((await tracks(page))[0]!.gain)).toBeCloseTo(-0.5, 6);
-  await expect(fader).toHaveAttribute("aria-valuetext", "−0.5 dB");
+  expect(20 * Math.log10((await tracks(page))[0]!.gain)).toBeCloseTo(-1, 6);
+  await expect(fader).toHaveAttribute("aria-valuetext", "−1.0 dB");
+  await page.keyboard.press("Alt+ArrowDown");
+  expect(20 * Math.log10((await tracks(page))[0]!.gain)).toBeCloseTo(-1.1, 6);
 
   await page.getByRole("listitem", { name: "Channel 1, Channel 1" }).click({ position: { x: 10, y: 10 } });
   await page.keyboard.press("m");
@@ -202,7 +205,8 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await page.getByRole("button", { name: "New aux" }).click();
   await expect(page.getByRole("listitem", { name: "Aux A1, Aux 1" })).toBeVisible();
   await page.getByRole("button", { name: "Add module to Aux 1" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Reverb"]);
+  // An aux takes Reverb; the rest of the list is dim and says where each goes.
+  await expect(page.locator('[role="menuitem"]:not([disabled])')).toHaveText(["Reverb"]);
   await page.getByRole("menuitem", { name: "Reverb" }).click();
 
   for (const ch of ["Bass", "Keys"]) {

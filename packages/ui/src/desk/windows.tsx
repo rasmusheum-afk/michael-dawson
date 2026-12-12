@@ -149,6 +149,13 @@ export function ModuleWindow(p: WinProps) {
       close();
       return;
     }
+    // U opens and closes the strip's Utility (the Desk artifact), so inside its window it closes it.
+    if (p.win.key === "utility" && e.code === "KeyU" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.target as HTMLElement).closest("input:not([type=range]), textarea") === null) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return;
+    }
     // Keys pressed inside a window belong to it: Delete and the arrows never reach the Deck or the
     // Desk behind it (a bare Delete would remove the selected clip). Shortcuts
     // with ⌘ or Ctrl, such as ⌘Z, still go through.

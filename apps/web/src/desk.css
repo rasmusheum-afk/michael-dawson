@@ -1,5 +1,5 @@
 /* The Desk (docs/spec/rooms/desk.md; ported from the Desk demo onto the plum tokens). */
-:root { --md-well: #1d0c1c; --md-wire: #5a4659; --md-knob: #f4f0f2; --md-knob-edge: #8b7d8a; --md-th: clamp(150px, calc(100vh - 560px), 300px); }
+:root { --md-well: #1d0c1c; --md-wire: #5a4659; --md-knob: #f4f0f2; --md-knob-edge: #8b7d8a; --md-th: clamp(150px, calc(100vh - 640px), 300px); }
 .md-desk { position: absolute; inset: 0; overflow: auto; display: flex; gap: 16px; align-items: stretch; padding-bottom: 8px; }
 .md-desk-chans { display: flex; gap: 6px; align-items: stretch; min-height: 100%; }
 .md-strip { width: 98px; flex: none; display: flex; flex-direction: column; background: var(--md-surface-1); border: 1px solid var(--md-line); border-top: 3px solid var(--hue); border-radius: 10px; padding: 4px 8px 8px; position: relative; }
@@ -13,8 +13,9 @@
 .md-chain { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; min-height: 180px; }
 .md-chain::before { content: ""; position: absolute; left: 50%; top: 0; bottom: -8px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--md-wire); pointer-events: none; }
 .md-chain > * { position: relative; z-index: 1; }
-/* The add-module menu sits above the neighbouring strips' tiles (R, Phase 3 notes). */
-.md-chain > *:has(.md-menu) { z-index: 35; }
+/* The add-module menu sits above the neighbouring strips' tiles (R, Phase 3 notes), and above the
+   toast (40), so a step's words never hide an item; the notes, the tour and the Guide stay above. */
+.md-chain > *:has(.md-menu) { z-index: 45; }
 .md-grow { flex: 1 1 10px; min-height: 10px; z-index: 0; }
 .md-lv { --a: hsl(var(--h) calc(var(--s) * 1%) 72%); --a-lo: hsl(var(--h) calc(var(--s) * 1%) 72% / 0.2); --plate: hsl(var(--h) calc(var(--s) * 0.5%) 20%); --edge: hsl(var(--h) calc(var(--s) * 0.4%) 31%); }
 .md-p-grid { background-image: linear-gradient(var(--a-lo) 1px, transparent 1px), linear-gradient(90deg, var(--a-lo) 1px, transparent 1px); background-size: 8px 8px; }
@@ -420,7 +421,6 @@
 /* The master strip (build prompt, The Desk): graphite plate, amber knob, larger meters. */
 .md-desk-master { display: flex; flex: none; padding: 0 6px; border-left: 1px solid var(--md-line); border-right: 1px solid var(--md-line); }
 .md-master { width: 118px; border-top-color: var(--md-amber); background: linear-gradient(var(--md-surface-2), var(--md-surface-1)); }
-.md-master .md-plate { background: color-mix(in srgb, var(--md-amber) 6%, transparent); border-radius: 8px; }
 .md-master .md-name { text-align: center; font-weight: 700; color: var(--md-text-1); }
 .md-max-logo { font: 800 9px var(--md-mono); letter-spacing: 0.05em; color: var(--md-text-1); }
 .md-master-state { font: 500 10px/1.3 var(--md-mono); color: var(--md-amber); text-align: center; padding: 2px; }
@@ -589,7 +589,6 @@
 .md-aux .md-cap { --c-hi: #8BE2A6; --c: var(--md-green); --c-lo: #24A462; border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-hi) 80%, #fff), 0 3px 8px rgba(0, 0, 0, 0.5); }
 .md-group .md-cap { --c-hi: #74D9E4; --c: var(--md-group); --c-lo: #168C99; border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-hi) 80%, #fff), 0 3px 8px rgba(0, 0, 0, 0.5); }
 .md-master { width: 118px; border-top-color: var(--md-crimson); background: var(--md-master-bg); }
-.md-master .md-plate { background: color-mix(in srgb, var(--md-crimson) 7%, transparent); }
 .md-master-state { color: color-mix(in srgb, var(--md-crimson) 55%, #fff); }
 .md-strip.md-aux { border-top-color: var(--md-green); background: var(--md-aux-bg); }
 .md-strip.md-group { border-top-color: var(--md-group); background: var(--md-group-bg); }
@@ -1372,3 +1371,63 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mt .md-mt-sp canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
 @container (max-width: 820px) { .md-mt-top2 { grid-template-columns: minmax(0, 1fr); } .md-mt-scopelab { margin-left: 0; } }
 @container (max-width: 520px) { .md-mt-lt .md-c100 { display: none; } .md-mt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .md-mt-card { padding: 12px; } .md-mt-cd { height: 230px; } .md-mt-lt td, .md-mt-lt th { padding-left: 3px; padding-right: 3px; } .md-mt-trk { width: 48px; } }
+
+/* ---- The Desk after the Desk artifact (docs/spec/rooms/desk.md) ----
+   Only the channels scroll sideways, so the master and the right side stay in view (build prompt
+   §11; the artifact's #chans). The block is as tall as its strips, so the Desk scrolls up and down
+   as one and the channels never clip. */
+.md-desk { display: block; }
+.md-console { display: flex; gap: 18px; align-items: stretch; min-height: 100%; }
+.md-desk-chans { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+/* The master and the right side leave the room the channels' scroll bar takes (--md-hbar, set by
+   the Desk where scroll bars are drawn in the page), so every fader keeps one baseline. */
+.md-desk-master, .md-desk-side { flex: none; padding-bottom: calc(2px + var(--md-hbar, 0px)); }
+/* The scale's tick marks (the artifact's .scale span::after). */
+.md-scale span::after { content: ""; position: absolute; right: -5px; top: 50%; width: 3px; height: 1px; background: var(--md-text-2); opacity: 0.7; }
+/* The wire flows while playing (the artifact's signal); still for reduced motion. */
+.md-chain::after { content: ""; position: absolute; left: 50%; top: 0; bottom: -8px; width: 2px; margin-left: -1px; border-radius: 1px; pointer-events: none; background: linear-gradient(to bottom, transparent 0 9px, var(--md-blue) 9px 14px) 0 0 / 2px 14px repeat-y; opacity: 0; }
+.md-desk.md-playing .md-chain::after { opacity: 0.9; animation: md-flow 0.7s linear infinite; }
+@keyframes md-flow { to { background-position: 0 14px; } }
+@media (prefers-reduced-motion: reduce) { .md-desk.md-playing .md-chain::after { animation: none; } }
+/* The master's tiles on graphite and amber (the artifact's .lv.gr), and its patterns. */
+.md-lv.md-graphite { --a: hsl(38 92% 62%); --a-lo: hsl(38 92% 62% / 0.17); --plate: hsl(220 12% 20%); --edge: hsl(220 12% 10%); }
+.md-p-scan { background-image: repeating-linear-gradient(0deg, var(--a-lo) 0 1px, transparent 1px 4px); }
+.md-p-wave { background-image: radial-gradient(circle at 50% 100%, transparent 0 5px, var(--a-lo) 5px 6px, transparent 6px), radial-gradient(circle at 50% 0, transparent 0 5px, var(--a-lo) 5px 6px, transparent 6px); background-size: 12px 12px; }
+.md-mod svg { width: 24px; height: 24px; }
+/* The add-module menu: fixed beside its + (placed by menuPlace.ts), Main and Extra, each item a
+   mini tile and its name; what cannot go on this strip is dim and says where it goes. */
+.md-menu.md-addmenu { z-index: 100; max-height: calc(100vh - 16px); overflow: auto; padding: 4px 6px 8px; gap: 0; border-radius: 12px; }
+.md-addmenu .md-menu-head { margin: 10px 8px 4px; padding: 0; font: 600 10.5px var(--md-mono); letter-spacing: 0.14em; color: var(--md-text-2); }
+.md-addmenu button { width: 100%; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: 8px; font: 500 13px var(--md-sans); }
+.md-addmenu button:disabled { opacity: 0.42; cursor: default; }
+.md-addmenu button:disabled:hover { background: transparent; }
+.md-mtile { width: 34px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 5px; border: 1px solid var(--edge); background-color: var(--plate); color: var(--a); }
+.md-mtile svg { width: 18px; height: 18px; }
+.md-tick { margin-left: auto; color: var(--md-text-2); font: 500 11px var(--md-mono); }
+.md-menu.md-out-menu { z-index: 100; }
+/* Menus are as wide as placed (244 px, the output menu 180 px), padding and border included. */
+.md-menu.md-addmenu, .md-menu.md-out-menu { box-sizing: border-box; }
+.md-menu:focus { outline: none; }
+.md-menu:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+/* The master: 172 px from edge to edge, a 60 × 30 px cap and 28 px meters (the artifact's .mst). */
+.md-master { width: 172px; box-sizing: border-box; }
+.md-master .md-fx { --cap: 30px; }
+.md-master .md-cap { width: 60px; margin-left: -30px; }
+.md-master .md-meter { width: 28px; }
+/* The monitoring block (p. 13): the green display, the format buttons and the listening setups. */
+.md-mon { margin-top: 2px; padding: 8px; border-radius: 8px; background: var(--md-surface-2); border: 1px solid var(--md-line); display: flex; flex-direction: column; gap: 7px; }
+.md-lcd { --lcd-ink: #86E0AE; background: #100510; color: var(--lcd-ink); font: 500 10.5px var(--md-mono); letter-spacing: 0.07em; text-transform: uppercase; padding: 6px 7px; border-radius: 5px; display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); }
+.md-lcd span:last-child { color: color-mix(in srgb, var(--lcd-ink) 62%, #100510); }
+.md-mon .md-formats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0; background: none; border-radius: 0; }
+.md-mon .md-fmt, .md-setups button { position: relative; height: 34px; border: 1px solid var(--md-line); border-radius: 6px; background: var(--md-surface-1); color: var(--md-text-2); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.md-mon .md-fmt svg, .md-setups button svg { width: 22px; height: 22px; }
+.md-mon .md-fmt:hover, .md-setups button:hover { color: var(--md-text); border-color: var(--md-text-2); }
+.md-mon .md-fmt.md-on, .md-setups button.md-on { background: var(--md-crimson); border-color: var(--md-crimson); color: var(--md-text); }
+.md-mon .md-dot { position: absolute; top: 1px; right: 4px; font-size: 9px; }
+.md-mon .md-fmt:focus-visible, .md-setups button:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-setups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.md-setups button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.md-setups button[aria-disabled="true"]:hover { color: var(--md-text-2); border-color: var(--md-line); }
+.md-read { cursor: default; user-select: none; -webkit-user-select: none; }
+/* The master's M and S rest: drawn as in the artifact, they say why when pressed. */
+.md-ms .md-ms-rest { opacity: 0.5; cursor: not-allowed; }

@@ -187,7 +187,8 @@ test("meq window: Add and the chips by keyboard; the arrows nudge, one step a mo
   // Delete on the graph removes band 1 only, and the Deck keeps its clip.
   await graph.focus();
   await page.keyboard.press("Delete");
-  await expect(page.getByTestId("status")).toContainText("Master EQ · remove band");
+  // The step's name, not the status line: a render that lands at once may say its own words there.
+  await expect.poll(async () => (await state(page)).undo).toBe("Master EQ · remove band");
   const t = await state(page);
   expect(t.bands.map((b) => b.kind)).toEqual(["lowshelf"]);
   expect(t.clips).toBe(s.clips);

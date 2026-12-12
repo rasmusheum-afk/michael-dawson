@@ -109,7 +109,8 @@ test("Every control in every room and panel is named for screen readers and reac
     if (label === "Add module to Bass") continue;
     await page.getByRole("button", { name: label }).click();
     await check(`Desk menu (${label})`);
-    const items = await page.getByRole("menuitem").allTextContents();
+    // What this strip can take: the dim items say where they go instead (the Desk artifact's lists).
+    const items = await page.locator('[role="menuitem"]:not([disabled])').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent ?? ""));
     await page.keyboard.press("Escape");
     for (const item of items) {
       await page.getByRole("button", { name: label }).click();

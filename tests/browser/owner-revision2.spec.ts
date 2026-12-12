@@ -44,7 +44,7 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   await page.keyboard.press("@");
   await expect.poll(async () => page.evaluate(() => (window as unknown as S).mdSession.room)).toBe("desk");
   // The blue-teal + sits between the master and the auxes.
-  const order = await page.evaluate(() => [...document.querySelectorAll(".md-desk > [role=list]")].map((e) => e.getAttribute("aria-label")));
+  const order = await page.evaluate(() => [...document.querySelectorAll(".md-console > [role=list]")].map((e) => e.getAttribute("aria-label")));
   expect(order).toEqual(["Channels", "Master", "Group buses", "Auxes"]);
   await page.getByRole("button", { name: "New group bus" }).click();
   await page.getByRole("button", { name: "New aux" }).click();
@@ -70,12 +70,12 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   }
   // Send Kick to the group from its output button, then back.
   await strip("Channel 1, Kick").getByTestId("strip-out").click();
-  await page.getByRole("menuitem", { name: /G1 · Group 1/ }).click();
+  await page.getByRole("menuitemradio", { name: /G1 · Group 1/ }).click();
   await expect.poll(async () => (await ses(page)).outs).toEqual([expect.any(String), null]);
   await expect(strip("Channel 1, Kick").getByTestId("strip-out")).toHaveText("→ G1");
   // The group takes the live modules only.
   await strip("Group bus G1, Group 1").getByRole("button", { name: /Add module to Group 1/ }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["EQ", "Compressor"]);
+  await expect(page.locator('[role="menuitem"]:not([disabled])')).toHaveText(["EQ", "Compressor"]);
   await page.keyboard.press("Escape");
   // ⌘Z undoes the routing as one step.
   await page.keyboard.press("ControlOrMeta+z");

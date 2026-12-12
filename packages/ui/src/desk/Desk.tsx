@@ -6,7 +6,7 @@
 //
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
-import { useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
@@ -14,7 +14,9 @@ import {
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
-import { Slider } from "./Slider.tsx";
+import { DESK_FADER, Slider } from "./Slider.tsx";
+import { CROSS, LOGO, Logo, PLUS, liveryOf } from "./logos.tsx";
+import { menuKeyDown, useDismiss, useMenuFocus, useMenuPlace } from "./menuPlace.ts";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
 import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout } from "./MasterStrip.tsx";
@@ -569,66 +571,59 @@ export interface DeskProps {
   onSeek?(at: number): void;
   /** ⌘C on a tile: keep its settings to paste onto the selected strip with ⌘V. */
   onCopyTile?(strip: string, key: TileKey, name: string): void;
+  /** Say why something cannot be done, as a refusal (a listening setup that is not built). */
+  onRefuse?(why: string): void;
+  /** Add a channel, group bus or aux (its + or N), one step, and select it (the Desk artifact's
+   *  addStrip). Returns the new strip, or null when it was refused. */
+  onAddStrip?(kind: "channel" | "group" | "aux"): string | null;
 }
 
-const ICON = {
-  U: <path d="M6 7v6a6 6 0 0 0 12 0V7M3 4h18" />,
-  eq: <><path d="M2.5 13.5c3.2 0 4-7 7.5-7s3.5 11 7 11c2 0 2.8-3.5 4.5-3.5" /><circle cx="10" cy="6.5" r="1.4" fill="currentColor" /><circle cx="17" cy="17.5" r="1.4" fill="currentColor" /></>,
-  comp: <><path d="M3.5 3.5v17h17" opacity=".4" /><path d="M3.5 20.5L20.5 3.5" strokeDasharray="2 2.6" opacity=".5" /><path d="M3.5 20.5L10 14c3-3 6-3.8 10.5-4.2" /></>,
-  pan: <><path d="M12 4v16" opacity=".4" /><path d="M5 12h14M8 8l-4 4 4 4M16 8l4 4-4 4" /></>,
-  reverb: <><circle cx="12" cy="12" r="2" /><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9" /><path d="M4.6 4.6a10.4 10.4 0 0 0 0 14.8M19.4 4.6a10.4 10.4 0 0 1 0 14.8" opacity=".55" /></>,
-  send: <><path d="M3 12h6" /><path d="M9 12l5-6h6" /><path d="M9 12l5 6h6" /><path d="M17.8 3.8L20.5 6l-2.7 2.2M17.8 15.8L20.5 18l-2.7 2.2" /></>,
-  plus: <path d="M12 5v14M5 12h14" />,
-  x: <path d="M6 6l12 12M18 6L6 18" />,
-  noise: <><path d="M3 12h2l1.5-5 2 10 2-12 2 14 2-9 1.5 4H21" /></>,
-  pitch: <><path d="M3 15h4l2-6h6l2 6h4" /><path d="M12 4v4" /></>,
-  bloom: <><circle cx="12" cy="12" r="2.4" /><path d="M12 4.5c2 2 2 3.8 0 5.1M12 19.5c-2-2-2-3.8 0-5.1M4.5 12c2-2 3.8-2 5.1 0M19.5 12c-2 2-3.8 2-5.1 0" /></>,
-  chorus: <><path d="M2 6c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" /><path d="M3 12c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".75" /><path d="M4 18c1.4-3 2.6-3 4 0s2.6 3 4 0 2.6-3 4 0 2.6 3 4 0" opacity=".5" /></>,
-  tape: <><circle cx="7" cy="12" r="4" /><circle cx="17" cy="12" r="4" /><path d="M7 16h10" /></>,
-  polarity: <><circle cx="12" cy="12" r="7" /><path d="M6 18L18 6" /></>,
-  reverse: <><path d="M20 12H5" /><path d="M10 7l-5 5 5 5" /></>,
-  dither: <><path d="M3 18h3v-3h3v-3h3v-3h3v-3h3" /></>,
-  delay: <><path d="M4 18V6" /><path d="M10 18v-8" opacity=".75" /><path d="M15 18v-5" opacity=".55" /><path d="M19 18v-3" opacity=".4" /><path d="M3 18h18" opacity=".35" /></>,
-  spectral: <><path d="M3 6h18" opacity=".35" /><path d="M3 6h5c1.2 0 1.5 5 3 5s1.6-3 2.6-3 1.4 9 2.8 9 1.6-11 4.6-11" /></>,
-  sat: <><path d="M3 12h18" opacity=".3" /><path d="M3 19h3c4.5 0 4.5-14 9-14h6" /></>,
-  rider: <><path d="M3 8h18M3 16h18" strokeDasharray="1.5 2.6" opacity=".55" /><path d="M3 19c2.6 0 3-10 6-10s3.4 8 6.5 8 2.6-5 5.5-5" /></>,
-};
-
-/** Each tile's livery: hue and saturation for its plate and accent, and its pattern (the demo). */
 /** A pan in words: centre, or how far left or right out of 100. */
 export const panWords = (x: number) => (Math.abs(x) < 0.005 ? "centre" : `${Math.round(Math.abs(x) * 100)} ${x < 0 ? "left" : "right"}`);
 
-const LIVERY: Record<"U" | Module["kind"] | "pan" | "send", { h: number; s: number; p: string; name: string }> = {
-  U: { h: 215, s: 12, p: "ticks", name: "Utility" },
-  reverb: { h: 172, s: 64, p: "rings", name: MODULE_NAMES.reverb },
-  send: { h: 36, s: 12, p: "bars", name: "Send" },
-  eq: { h: 214, s: 68, p: "grid", name: MODULE_NAMES.eq },
-  comp: { h: 24, s: 78, p: "stripes", name: MODULE_NAMES.comp },
-  pan: { h: 200, s: 14, p: "steps", name: "Pan+" },
-  noise: { h: 188, s: 40, p: "grid", name: MODULE_NAMES.noise },
-  rider: { h: 148, s: 56, p: "dots", name: MODULE_NAMES.rider },
-  pitch: { h: 328, s: 80, p: "steps", name: MODULE_NAMES.pitch },
-  bloom: { h: 328, s: 80, p: "rings", name: MODULE_NAMES.bloom },
-  sat: { h: 356, s: 68, p: "lattice", name: MODULE_NAMES.sat },
-  chorus: { h: 236, s: 56, p: "wave", name: MODULE_NAMES.chorus },
-  spectral: { h: 46, s: 70, p: "bars", name: MODULE_NAMES.spectral },
-  delay: { h: 262, s: 50, p: "dots", name: MODULE_NAMES.delay },
-  tape: { h: 30, s: 40, p: "stripes", name: MODULE_NAMES.tape },
-  polarity: { h: 0, s: 0, p: "ticks", name: MODULE_NAMES.polarity },
-  reverse: { h: 200, s: 30, p: "ticks", name: MODULE_NAMES.reverse },
-  dither: { h: 200, s: 20, p: "dots", name: MODULE_NAMES.dither },
-};
+/** Each tile's name (the logos and liveries are the Desk artifact's, logos.tsx). */
+const TILE_NAME: Record<"U" | Module["kind"] | "pan" | "send", string> = { U: "Utility", send: "Send", pan: "Pan+", ...MODULE_NAMES };
 
-function Svg({ children }: { children: React.ReactNode }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+/** The add-module lists after the artifact's (Main, Extra): what each strip can hold here, and
+ *  where the rest go, in words. The master has its own list (MasterStrip). */
+const MAIN: readonly Module["kind"][] = ["eq", "comp", "rider"];
+const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "reverb"];
+function whereElse(kind: Module["kind"], aux: boolean, group: boolean): { note: string; why: string } {
+  if (group) return kind === "sat" ? { note: "channels", why: "Saturation is not on group buses yet: its oversampling makes it late, and a group does not make that up yet. Put it on the channels." } : kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : kind === "reverb" ? { note: "aux", why: "Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
+  if (aux) return kind === "eq" || kind === "comp" || kind === "rider" || kind === "sat" ? { note: "channels", why: `In this version an aux holds Reverb only: put ${MODULE_NAMES[kind]} on a channel.` } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
+  return kind === "reverb" ? { note: "aux", why: "In this version Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
 }
 
 export function Desk(props: DeskProps) {
   const { project, windows } = props;
   const [menu, setMenu] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ strip: string; db: number } | null>(null);
+  // The channels' sideways scroll bar takes height from their strips where scroll bars are drawn
+  // in the page (classic ones); the master and the right side leave the same room at the bottom,
+  // so every fader keeps one baseline.
+  const consoleBox = useRef<HTMLDivElement>(null);
+  const chans = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const c = chans.current;
+    const box = consoleBox.current;
+    if (!c || !box) return;
+    const measure = () => box.style.setProperty("--md-hbar", `${Math.max(0, c.offsetHeight - c.clientHeight)}px`);
+    const ro = new ResizeObserver(measure);
+    ro.observe(c);
+    measure();
+    return () => ro.disconnect();
+  }, []);
 
   const isOpen = (strip: string, key: string) => windows.some((w) => w.strip === strip && w.key === key);
+  // A new strip is selected and scrolled into view (the Desk artifact's addStrip).
+  const add = (kind: "channel" | "group" | "aux") => {
+    if (!props.onAddStrip) {
+      props.onEdit(kind === "channel" ? "Add channel" : kind === "group" ? "Add group bus" : "Add aux", (p) => (kind === "channel" ? addChannel(p) : kind === "group" ? addGroup(p) : addAux(p)));
+      return;
+    }
+    const id = props.onAddStrip(kind);
+    if (id) requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  };
   // One menu at a time (owner's notes, 2026-12-10): opening a window closes the one before it.
   const toggle = (strip: string, key: string) => {
     if (isOpen(strip, key)) return props.onWindows(windows.filter((w) => !(w.strip === strip && w.key === key)));
@@ -653,16 +648,19 @@ export function Desk(props: DeskProps) {
   );
 
   return (
-    <div className="md-desk" aria-label="The Desk" onPointerDown={(e) => { if (e.target === e.currentTarget) setMenu(null); }}>
-      <div className="md-desk-chans" role="list" aria-label="Channels">
+    <div className={`md-desk${props.playing ? " md-playing" : ""}`} aria-label="The Desk" onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("md-console")) setMenu(null); }}>
+      {/* One console row, at least as tall as the room, so every strip stretches to the tallest
+          and the faders share one baseline (the Desk artifact's .console). */}
+      <div className="md-console" ref={consoleBox}>
+      <div className="md-desk-chans" role="list" aria-label="Channels" ref={chans}>
         {project.tracks.map((t, i) => strip(t, String(i + 1), false))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => props.onEdit("Add channel", (p) => addChannel(p))}><Svg>{ICON.plus}</Svg></button>
+          <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => add("channel")}><Logo>{PLUS}</Logo></button>
         </div>
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} selected={props.selected === MASTER_ID} onSelect={() => props.onSelect(MASTER_ID)} {...(props.onRefuse ? { onRefuse: props.onRefuse } : {})} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
             playing={props.playing} playhead={props.playhead} {...(props.onTogglePlay ? { onTogglePlay: props.onTogglePlay } : {})} {...(props.onSeek ? { onSeek: props.onSeek } : {})}
             meqView={props.meqView ?? null} {...(props.onMeqRef ? { onMeqRef: props.onMeqRef } : {})} {...(props.onMeqAudition ? { onMeqAudition: props.onMeqAudition } : {})} {...(props.onMaxAudition ? { onMaxAudition: props.onMaxAudition } : {})}
             metricsView={props.metricsView ?? null} {...(props.onMetricsRef ? { onMetricsRef: props.onMetricsRef } : {})} {...(props.onMetricsHear ? { onMetricsHear: props.onMetricsHear } : {})} />
@@ -671,14 +669,15 @@ export function Desk(props: DeskProps) {
       <div className="md-desk-side md-desk-groups" role="list" aria-label="Group buses">
         {groupsOf(project).map((g, i) => strip(g, `G${i + 1}`, false, true))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add md-add-group" data-guide="add-group" aria-label="New group bus" title="New group bus" onClick={() => props.onEdit("Add group bus", (p) => addGroup(p))}><Svg>{ICON.plus}</Svg></button>
+          <button className="md-add md-add-group" data-guide="add-group" aria-label="New group bus" title="New group bus" onClick={() => add("group")}><Logo>{PLUS}</Logo></button>
         </div>
       </div>
       <div className="md-desk-side" role="list" aria-label="Auxes">
         {project.auxes.map((a, i) => strip(a, `A${i + 1}`, true))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add md-add-aux" data-guide="add-aux" aria-label="New aux" title="New aux" onClick={() => props.onEdit("Add aux", (p) => addAux(p))}><Svg>{ICON.plus}</Svg></button>
+          <button className="md-add md-add-aux" data-guide="add-aux" aria-label="New aux" title="New aux" onClick={() => add("aux")}><Logo>{PLUS}</Logo></button>
         </div>
+      </div>
       </div>
       {windows.map((w) => {
         const ti = project.tracks.findIndex((x) => x.id === w.strip);
@@ -719,12 +718,24 @@ function Strip(p: StripProps) {
   const t = p.track;
   const [renaming, setRenaming] = useState(false);
   const chain = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLButtonElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const menuStyle = useMenuPlace(p.menuOpen, slot, menuBox);
+  const canHold = modulesFor(p.aux, p.group);
   const groups = groupsOf(p.project);
   const soloed = p.aux ? p.project.auxes.some((x) => x.solo) : p.group ? groups.some((x) => x.solo) : p.project.tracks.some((x) => x.solo) || p.project.auxes.some((x) => x.solo) || groups.some((x) => x.solo);
   const viaGroup = !p.aux && !p.group && t.out !== undefined ? groups.find((g) => g.id === t.out) : undefined;
   const silent = t.mute || (viaGroup?.mute ?? false) || (soloed && !t.solo && !(viaGroup?.solo ?? false));
   const kindName = p.aux ? "Aux" : p.group ? "Group bus" : "Channel";
   const [outMenu, setOutMenu] = useState(false);
+  const outBtn = useRef<HTMLButtonElement>(null);
+  const outBox = useRef<HTMLDivElement>(null);
+  const outStyle = useMenuPlace(outMenu, outBtn, outBox, 180);
+  // A press anywhere outside an open menu closes it (the Desk artifact).
+  useDismiss(p.menuOpen, () => p.setMenu(false), [slot, menuBox]);
+  useDismiss(outMenu, () => setOutMenu(false), [outBtn, outBox]);
+  useMenuFocus(p.menuOpen, menuBox);
+  useMenuFocus(outMenu, outBox);
   const lane = activePoints(t);
   const laneDb = laneDbAt(lane, p.playhead);
   // The pan moves by itself along its lane during playback (pp. 78–79).
@@ -734,6 +745,12 @@ function Strip(p: StripProps) {
   const riding = armed && p.playing;
   // An automated fader moves by itself; while a hand overrides it, a ghost marks the lane.
   const db = p.faderPreview ?? laneDb ?? gainToDb(t.gain);
+
+  // A fader change is one step; while the lane is armed and playing, the hand rides it instead.
+  const commitDb = (v: number) => {
+    if (riding) return;
+    p.onEdit(`Fader · ${t.name}`, (q) => setFaderDb(q, t.id, v));
+  };
 
   const bypassLabel = (name: string, off: boolean) => `${off ? "Bypass" : "Unbypass"} · ${name} · ${t.name}`;
 
@@ -820,15 +837,16 @@ function Strip(p: StripProps) {
 
   const STATE_WORDS: Record<RenderState, string> = { hatched: "out of date", progress: "rendering", outlined: "draft", solid: "" };
   const tile = (key: string, kind: "U" | Module["kind"] | "pan" | "send", m: Module | null, off: boolean, sub?: string, state?: RenderState) => {
-    const l = LIVERY[kind];
+    const lv = liveryOf(kind);
+    const l = { name: TILE_NAME[kind] };
     const words = state ? STATE_WORDS[state] : "";
     const name = `${l.name}${sub ? `, ${sub}` : ""}${off ? ", bypassed" : ""}${words ? `, ${words}` : ""}`;
     const dy = dragY && m && dragY.id === m.id ? dragY.dy : 0;
     return (
       <button
         key={key}
-        className={`md-mod md-lv md-p-${l.p}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
-        style={{ ["--h" as string]: l.h, ["--s" as string]: l.s, transform: dy ? `translateY(${dy}px)` : undefined }}
+        className={`md-mod ${lv.className}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
+        style={{ ...lv.style, transform: dy ? `translateY(${dy}px)` : undefined }}
         data-module={m ? m.id : undefined}
         data-key={key}
         data-guide={`tile:${kind}`}
@@ -847,7 +865,7 @@ function Strip(p: StripProps) {
         onPointerUp={tileUp(key, m)}
         onKeyDown={tileKey(key, m)}
       >
-        <Svg>{ICON[kind]}</Svg>
+        <Logo>{LOGO[kind]}</Logo>
       </button>
     );
   };
@@ -865,27 +883,51 @@ function Strip(p: StripProps) {
       data-strip={t.id}
       style={{ ["--hue" as string]: `var(--md-hue-${t.hue})` }}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
+      // Moving the focus into a strip selects it too, so ↑ ↓, 0, M, S and U work on what has it.
+      onFocus={() => p.selected !== t.id && p.onSelect(t.id)}
     >
       <div className="md-head">
         <span>{p.label}</span>
         <button className="md-x" data-guide="remove-strip" aria-label={`Remove strip ${t.name}`} title="Remove strip" onClick={() => {
           p.onEdit(`Remove strip · ${t.name}`, (q) => removeChannel(q, t.id));
           p.onWindows(p.windows.filter((w) => w.strip !== t.id));
-        }}><Svg>{ICON.x}</Svg></button>
+        }}><Logo>{CROSS}</Logo></button>
       </div>
       <div className="md-chain" ref={chain}>
         {tile("utility", "U", null, t.utility.bypass, t.utility.db !== 0 ? `${fmtDb(t.utility.db)} dB` : undefined)}
         {t.modules.map((m) => tile(m.id, m.kind, m, m.bypass, undefined, m.kind === "reverb" ? p.renderState(auxNode(t.id)) : undefined))}
         <div className="md-slot-wrap">
-          <button className="md-slot" data-guide="add-module" aria-label={`Add module to ${t.name}`} aria-expanded={p.menuOpen} aria-haspopup="menu" title="Add module" onClick={() => p.setMenu(!p.menuOpen)}><Svg>{ICON.plus}</Svg></button>
+          <button ref={slot} className="md-slot" data-guide="add-module" aria-label={`Add module to ${t.name}`} aria-expanded={p.menuOpen} aria-haspopup="menu" title="Add module" onClick={() => p.setMenu(!p.menuOpen)}><Logo>{PLUS}</Logo></button>
           {p.menuOpen && (
-            <div className="md-menu md-glass" role="menu" aria-label="Add module" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); p.setMenu(false); } }}>
-              <div className="md-menu-head">Main</div>
-              {modulesFor(p.aux, p.group).map((k, i) => (
-                <button key={k} role="menuitem" autoFocus={i === 0} onClick={() => {
-                  p.setMenu(false);
-                  p.onEdit(`Add ${MODULE_NAMES[k]} · ${t.name}`, (q) => addModule(q, t.id, k));
-                }}>{MODULE_NAMES[k]}</button>
+            <div ref={menuBox} className="md-menu md-glass md-addmenu" style={menuStyle} role="menu" tabIndex={-1} aria-label={`Add module to ${t.name}`} data-guide="add-menu" onKeyDown={menuKeyDown(() => p.setMenu(false), slot)}>
+              {([["Main", MAIN], ["Extra", EXTRA]] as const).map(([head, kinds]) => (
+                <div key={head} role="group" aria-label={head}>
+                  <div className="md-menu-head" aria-hidden="true">{head}</div>
+                  {kinds.map((k) => {
+                    const where = canHold.includes(k) ? null : whereElse(k, p.aux, p.group);
+                    const on = t.modules.some((m) => m.kind === k);
+                    const lv = liveryOf(k);
+                    return (
+                      <button
+                        key={k}
+                        role="menuitem"
+                        disabled={where !== null}
+                        data-kind={k}
+                        aria-label={`${MODULE_NAMES[k]}${on ? ", already on this strip" : ""}${where ? `, goes on ${where.note === "aux" ? "an aux" : where.note}` : ""}`}
+                        title={where ? where.why : on ? `${MODULE_NAMES[k]} is already on ${t.name}: this adds another.` : `Add ${MODULE_NAMES[k]} to ${t.name}`}
+                        onClick={() => {
+                          p.setMenu(false);
+                          slot.current?.focus();
+                          p.onEdit(`Add ${MODULE_NAMES[k]} · ${t.name}`, (q) => addModule(q, t.id, k));
+                        }}
+                      >
+                        <span className={`md-mtile ${lv.className}`} style={lv.style}><Logo>{LOGO[k]}</Logo></span>
+                        <span>{MODULE_NAMES[k]}</span>
+                        {(on || where) && <span className="md-tick" aria-hidden="true">{where ? where.note : "on"}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
             </div>
           )}
@@ -896,21 +938,21 @@ function Strip(p: StripProps) {
       </div>
       {!p.aux && !p.group && groups.length > 0 && (
         <div className="md-out-wrap">
-          <button className="md-out" data-guide="output" data-testid="strip-out" aria-haspopup="menu" aria-expanded={outMenu} aria-label={`${t.name} goes to ${viaGroup ? viaGroup.name : "the master"}. Change`} title="Where this channel goes: the master or a group bus" onClick={() => setOutMenu(!outMenu)}>
+          <button ref={outBtn} className="md-out" data-guide="output" data-testid="strip-out" aria-haspopup="menu" aria-expanded={outMenu} aria-label={`${t.name} goes to ${viaGroup ? viaGroup.name : "the master"}. Change`} title="Where this channel goes: the master or a group bus" onClick={() => setOutMenu(!outMenu)}>
             → {viaGroup ? `G${groups.indexOf(viaGroup) + 1}` : "M"}
           </button>
           {outMenu && (
-            <div className="md-menu md-glass md-out-menu" role="menu" aria-label={`Output of ${t.name}`} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOutMenu(false); } }}>
-              <button role="menuitem" autoFocus aria-checked={!viaGroup} onClick={() => { setOutMenu(false); if (viaGroup) p.onEdit(`Output · ${t.name} → Master`, (q) => setOutput(q, t.id, null)); }}>{!viaGroup ? "● " : ""}Master</button>
+            <div ref={outBox} className="md-menu md-glass md-out-menu" style={outStyle} role="menu" tabIndex={-1} aria-label={`Output of ${t.name}`} onKeyDown={menuKeyDown(() => setOutMenu(false), outBtn)}>
+              <button role="menuitemradio" aria-checked={!viaGroup} onClick={() => { setOutMenu(false); outBtn.current?.focus(); if (viaGroup) p.onEdit(`Output · ${t.name} → Master`, (q) => setOutput(q, t.id, null)); }}>{!viaGroup ? "● " : ""}Master</button>
               {groups.map((g, i) => (
-                <button key={g.id} role="menuitem" aria-checked={viaGroup?.id === g.id} onClick={() => { setOutMenu(false); if (viaGroup?.id !== g.id) p.onEdit(`Output · ${t.name} → ${g.name}`, (q) => setOutput(q, t.id, g.id)); }}>{viaGroup?.id === g.id ? "● " : ""}G{i + 1} · {g.name}</button>
+                <button key={g.id} role="menuitemradio" aria-checked={viaGroup?.id === g.id} onClick={() => { setOutMenu(false); outBtn.current?.focus(); if (viaGroup?.id !== g.id) p.onEdit(`Output · ${t.name} → ${g.name}`, (q) => setOutput(q, t.id, g.id)); }}>{viaGroup?.id === g.id ? "● " : ""}G{i + 1} · {g.name}</button>
               ))}
             </div>
           )}
         </div>
       )}
       <div className="md-fbox">
-        <div className="md-read" aria-hidden="true">{fmtDb(db)}</div>
+        <div className="md-read" aria-hidden="true" data-guide="fader-read" title="Double-click: 0 dB" onDoubleClick={() => { if (db !== 0) commitDb(0); }}>{fmtDb(db)}</div>
         <div
           className={`md-fx${lane.length ? " md-automated" : ""}${armed ? " md-armed" : ""}`}
           onPointerDownCapture={(e) => {
@@ -930,10 +972,11 @@ function Strip(p: StripProps) {
             max={FADER_MAX_DB}
             toPos={posOf}
             fromPos={dbAt}
-            step={0.5}
+            step={1}
             fine={0.1}
             neutral={0}
             vertical
+            fader={DESK_FADER}
             text={(v) => `${fmtDb(v)} dB`}
             onPreview={(v) => {
               p.setFaderPreview(v);
@@ -944,16 +987,13 @@ function Strip(p: StripProps) {
                 if (r.ok) p.onPreview(r.project);
               }
             }}
-            onCommit={(v) => {
-              // A ride is kept when playback stops; letting go glides back to the lane.
-              if (riding) return;
-              p.onEdit(`Fader · ${t.name}`, (q) => setFaderDb(q, t.id, v));
-            }}
+            // A ride is kept when playback stops; letting go glides back to the lane.
+            onCommit={commitDb}
           >
             {p.faderPreview !== null && laneDb !== null && <div className="md-ghost-cap" style={{ ["--g" as string]: String(posOf(laneDb)) }} aria-hidden="true" />}
             <div className="md-cap" />
           </Slider>
-          <Meter peaks={p.meters.get(t.id) ?? [0, 0]} label={t.name} />
+          <Meter peaks={p.meters.get(t.id) ?? [0, 0]} label={t.name} playing={p.playing} />
         </div>
       </div>
       <div className="md-ms">

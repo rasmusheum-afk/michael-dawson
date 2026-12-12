@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window and Master Metrics.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics and the Desk after its artifact.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -441,9 +441,28 @@ Read at the start of every session; update at the end. Keep it short.
   table and reading are gone. 4 `metrics` browser tests, the master spec updated, `refblend`
   6, `metrics_song` 9. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
   rest is in gaps.md ("Master Metrics after the Metrics artifact, the window"). The Desk is next.
+- Owner's revision list of 2026-12-10 (part two): the Desk after the Desk artifact
+  (`packages/ui/src/desk/Desk.tsx`, `MasterStrip.tsx`, `logos.tsx`, `menuPlace.ts`, `Slider.tsx`,
+  `Meter.tsx`). Only the channels scroll and every fader shares one baseline; the artifact's
+  logos and liveries (the master's graphite and amber); its add menu (Main and Extra, dim items
+  say where they go, fixed beside the +); the master at 172 px with the monitoring block in its
+  chain (display, formats, setups: Flat only); its meters; the fader's jump, magnet, double-click,
+  ⌥-click and wheel, each one step; the Desk's keys (← → ↑ ↓ 0 U N, M and S on a group bus).
+  Then the browser review's 14 defects, fixed: open menus keep their keys (M, N, U, Space) and
+  take the focus even with every item dim, Tab or Esc close them, the output menu is radio
+  items; menus are 244 px edge to edge; the master's fader reaches +12 dB on its own scale; a
+  waiting click or wheel run becomes its step before any key, press or other wheel; the peak line
+  falls on its own and goes at Stop; N and the + buttons select the new strip; Desk keys stay out
+  of windows; H on a meter shows its card; one baseline with classic scroll bars. A second
+  browser review found the peak hold after a steady note and a wheel elsewhere not settling a
+  fader: both fixed, and menus now sit above the toast. 13 `desk-artifact` tests and
+  `desk-scrollbars`; the desk, a11y and owner-revision2 specs updated (and a Master EQ test
+  made to read the step's name instead of a status line a render can overwrite); the taper's
+  unit tests. Not built: the master's Utility, M and S, and the setups
+  other than Flat (gaps.md, "The Desk after the Desk artifact"). The lanes are next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the Desk against its artifact, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
