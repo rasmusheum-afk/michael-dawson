@@ -90,6 +90,8 @@ interface Exports {
   md_max_dims(n: number, rate: number, looped: number, out: number): number;
   md_max_render(l: number, r: number, n: number, rate: number, mono: number, looped: number, params: number, frames: number, segs: number, curves: number, out: number): number;
   md_master_metrics(l: number, r: number, n: number, rate: number, out: number): number;
+  md_metrics_dims(n: number, rate: number, out: number): number;
+  md_metrics_song(l: number, r: number, vl: number, vr: number, n: number, rate: number, seg: number, bands: number, bandE: number, spec: number, out: number): number;
   md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
   md_meq_frames(n: number, rate: number, looped: number, maxFrames: number): number;
   md_meq_render(l: number, r: number, n: number, rate: number, mono: number, ms: number, amount: number, matched: number, outDb: number, nodes: number, count: number, looped: number, anaM: number, anaS: number, frames: number, out: number): number;
@@ -420,6 +422,37 @@ export interface MetricsReport {
   readonly monoLoss: number;
   readonly lMinusR: number;
   readonly sMinusM: number;
+}
+
+/** Master Metrics after the owner's artifact: its reading of a song (its METDSP `analyse`), from
+ *  which the window works out every number for any scope. Rows per segment of 100 ms, in this
+ *  order: the K-weighted power of left, right, mid and side; the plain power of left and right
+ *  and their product; the K-weighted power of the vocal and of the rest; their power between 1
+ *  and 4 kHz; the sample peak; the true peak; the overs that start in it. */
+export interface MetricsSong {
+  readonly rate: number;
+  /** Samples per segment, and segments. */
+  readonly seg: number;
+  readonly nseg: number;
+  /** The spectrum window and hop in samples, its frames and bins, frames per block and blocks. */
+  readonly sn: number;
+  readonly hop: number;
+  readonly nfr: number;
+  readonly nb: number;
+  readonly group: number;
+  readonly nblk: number;
+  /** 14 rows of `nseg` (see above). */
+  readonly rows: Float64Array;
+  /** 8 bands × 5 rows of `nseg`: peak, mean power, LL, RR, LR. */
+  readonly bands: Float64Array;
+  /** `nfr` × 31 third-octave energies. */
+  readonly bandE: Float32Array;
+  /** `nblk` × `nb` powers per bin, each block's mean. */
+  readonly spec: Float32Array;
+  readonly clips: number;
+  readonly dc: readonly [number, number];
+  /** The vocal rows are the estimate (no vocal feed). */
+  readonly estimate: boolean;
 }
 
 /** What a Maximizer render reports (p. 76, Readouts). */
@@ -1333,6 +1366,75 @@ export class Engine {
       return { integrated: o[0]!, range: o[1]!, shortMax: o[2]!, tpL: o[3]!, tpR: o[4]!, samplePeak: o[5]!, rms: o[6]!, dcL: o[7]!, dcR: o[8]!, monoLoss: o[9]!, lMinusR: o[10]!, sMinusM: o[11]! };
     } finally {
       x.md_free_f64(out, 12);
+    }
+  }
+
+  /** Master Metrics after the owner's artifact over a song (pp. 76–78): `l` and `r` (the same
+   *  array for a mono bounce) and the vocal feed, or null for the draft's estimate (the mid
+   *  channel in the vocal range). Read-only. */
+  metricsSong(l: Float32Array, r: Float32Array, feed: { readonly l: Float32Array; readonly r: Float32Array } | null, rate: number): MetricsSong {
+    const x = this.#x;
+    const n = l.length;
+    if (r.length !== n || (feed && (feed.l.length !== n || feed.r.length !== n))) throw new RangeError("The song and its vocal feed must be the same length.");
+    if (n === 0) throw new RangeError("There is no audio to read.");
+    // Refused before anything is copied in.
+    if (n > 1800 * rate) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
+    const dims = x.md_alloc_f64(8);
+    let d: number[];
+    try {
+      if (x.md_metrics_dims(n, rate, dims) !== 1) throw new RangeError("Master Metrics cannot read at this sample rate.");
+      d = Array.from(new Float64Array(x.memory.buffer, dims, 8));
+    } finally {
+      x.md_free_f64(dims, 8);
+    }
+    const [seg, nseg, sn, hop, nfr, nb, group, nblk] = d as [number, number, number, number, number, number, number, number];
+    const [nRows, nBands, nE, nSpec] = [14 * nseg, 40 * nseg, nfr * 31, nblk * nb];
+    // Everything had is given back, however far it got.
+    const held: EngineBuffer[] = [];
+    const f64s: [number, number][] = [];
+    const f32s: [number, number][] = [];
+    const load = (a: Float32Array) => {
+      const b = this.load(a);
+      held.push(b);
+      return b;
+    };
+    const f64 = (len: number) => {
+      const ptr = x.md_alloc_f64(len);
+      f64s.push([ptr, len]);
+      return ptr;
+    };
+    const f32 = (len: number) => {
+      const ptr = x.md_alloc(len);
+      f32s.push([ptr, len]);
+      return ptr;
+    };
+    try {
+      const bl = load(l);
+      const br = r === l ? bl : load(r);
+      const fl = feed ? load(feed.l) : null;
+      const fr = feed ? (feed.r === feed.l ? fl : load(feed.r)) : null;
+      const pRows = f64(nRows);
+      const pBands = f64(nBands);
+      const pE = f32(nE);
+      const pSpec = f32(nSpec);
+      const out = f64(4);
+      const ok = x.md_metrics_song(bl.ptr, br.ptr, fl?.ptr ?? 0, fr?.ptr ?? 0, n, rate, pRows, pBands, pE, pSpec, out);
+      if (ok === 2) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
+      if (ok === -3) throw new RangeError("Reading this song needs more memory than there is.");
+      if (ok !== 1) throw new RangeError("Master Metrics cannot read this audio.");
+      const o = new Float64Array(x.memory.buffer, out, 4);
+      return {
+        rate, seg, nseg, sn, hop, nfr, nb, group, nblk,
+        rows: new Float64Array(x.memory.buffer, pRows, nRows).slice(),
+        bands: new Float64Array(x.memory.buffer, pBands, nBands).slice(),
+        bandE: new Float32Array(x.memory.buffer, pE, nE).slice(),
+        spec: new Float32Array(x.memory.buffer, pSpec, nSpec).slice(),
+        clips: o[0]!, dc: [o[1]!, o[2]!], estimate: o[3] === 1,
+      };
+    } finally {
+      for (const b of held) this.free(b);
+      for (const [ptr, len] of f64s) x.md_free_f64(ptr, len);
+      for (const [ptr, len] of f32s) x.md_free(ptr, len);
     }
   }
 

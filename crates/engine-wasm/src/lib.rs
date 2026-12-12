@@ -2879,6 +2879,73 @@ pub unsafe extern "C" fn md_master_metrics(l: *const f32, r: *const f32, n: usiz
     1
 }
 
+/// How Master Metrics after the owner's artifact cuts a song of `n` samples at `rate` (pp. 76–78):
+/// `out` receives 8: samples per segment, segments, the spectrum window, its hop, frames, bins
+/// per frame, frames per block and blocks. Returns 1; 0 when the rate is out of range or there
+/// are no samples; 2 when the song is longer than Metrics reads.
+///
+/// # Safety
+/// `out` must point to 8 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_metrics_dims(n: usize, rate: f64, out: *mut f64) -> u32 {
+    if out.is_null() || n == 0 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if n as f64 > modules::metrics_song::MAX_SECONDS * rate {
+        return 2;
+    }
+    let d = modules::metrics_song::dims(n, rate);
+    std::slice::from_raw_parts_mut(out, 8).copy_from_slice(&[d.seg as f64, d.nseg as f64, d.sn as f64, d.hop as f64, d.nfr as f64, d.nb as f64, d.group as f64, d.nblk as f64]);
+    1
+}
+
+/// Master Metrics after the owner's artifact over a song, read-only (pp. 76–78): `l` and `r`
+/// (`n` samples each; the same memory for a mono bounce) and the vocal feed `vl` and `vr` (both
+/// null for the draft's estimate). Writes its rows per segment (14 × segments f64) to `seg`, each
+/// band's rows (8 × 5 × segments f64) to `bands`, each frame's third-octave energies (frames × 31
+/// f32) to `band_e`, each block's power per bin (blocks × bins f32) to `spec`, and 4 f64 to `out`:
+/// clipped samples, DC left, DC right and 1 when the vocal is the estimate. The sizes are
+/// `md_metrics_dims`'. Returns 1; 0 when the arguments are not usable or an output shares memory
+/// with anything; 2 when the song is longer than Metrics reads; −3 when the memory cannot be had
+/// (nothing is written).
+///
+/// # Safety
+/// `l`, `r` (and `vl`, `vr` unless null) must point to `n` f32 samples and the outputs to the
+/// sizes above.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_metrics_song(l: *const f32, r: *const f32, vl: *const f32, vr: *const f32, n: usize, rate: f64, seg: *mut f64, bands: *mut f64, band_e: *mut f32, spec: *mut f32, out: *mut f64) -> i32 {
+    use modules::metrics_song::{analyse, dims, BAND_ROWS, MAX_SECONDS, NBAND, SEG_ROWS, T3};
+    if l.is_null() || r.is_null() || vl.is_null() != vr.is_null() || seg.is_null() || bands.is_null() || band_e.is_null() || spec.is_null() || out.is_null() || n == 0 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return 2;
+    }
+    let d = dims(n, rate);
+    let (n_seg, n_band, n_e, n_spec) = (SEG_ROWS * d.nseg, NBAND * BAND_ROWS * d.nseg, d.nfr * T3, d.nblk * d.nb);
+    // Byte ranges: the inputs may share memory with each other, an output with nothing.
+    let range = |p: usize, bytes: usize| (p as u64, p as u64 + bytes as u64);
+    let ins = [range(l as usize, n * 4), range(r as usize, n * 4), range(vl as usize, if vl.is_null() { 0 } else { n * 4 }), range(vr as usize, if vr.is_null() { 0 } else { n * 4 })];
+    let outs = [range(seg as usize, n_seg * 8), range(bands as usize, n_band * 8), range(band_e as usize, n_e * 4), range(spec as usize, n_spec * 4), range(out as usize, 32)];
+    let meet = |a: (u64, u64), b: (u64, u64)| a.1 > a.0 && b.1 > b.0 && a.0 < b.1 && b.0 < a.1;
+    for (i, o) in outs.iter().enumerate() {
+        if ins.iter().any(|x| meet(*o, *x)) || outs[i + 1..].iter().any(|x| meet(*o, *x)) {
+            return 0;
+        }
+    }
+    let ls = std::slice::from_raw_parts(l, n);
+    let rs = std::slice::from_raw_parts(r, n);
+    let feed = if vl.is_null() { None } else { Some((std::slice::from_raw_parts(vl, n), std::slice::from_raw_parts(vr, n))) };
+    let Some(s) = analyse(ls, rs, feed, rate) else { return -3 };
+    std::slice::from_raw_parts_mut(seg, n_seg).copy_from_slice(&s.seg_rows);
+    std::slice::from_raw_parts_mut(bands, n_band).copy_from_slice(&s.band_rows);
+    std::slice::from_raw_parts_mut(band_e, n_e).copy_from_slice(&s.band_e);
+    std::slice::from_raw_parts_mut(spec, n_spec).copy_from_slice(&s.spec);
+    std::slice::from_raw_parts_mut(out, 4).copy_from_slice(&[s.clips, s.dc[0], s.dc[1], if s.estimate { 1.0 } else { 0.0 }]);
+    1
+}
+
 /// Samples between the values of Pitch's graph at this rate (10 ms, the pitch graph artifact's
 /// frame); 0 for a rate out of range.
 #[no_mangle]

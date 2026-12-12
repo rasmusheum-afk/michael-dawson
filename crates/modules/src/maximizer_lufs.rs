@@ -45,8 +45,8 @@ const KW1_48: [f64; 5] = [1.53512485958697, -2.69169618940638, 1.19839281085285,
 const KW2_48: [f64; 5] = [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621];
 /// Taps of the true-peak interpolator on each side of a sample (the artifact's TPH), and its
 /// in-between phases (TPO − 1).
-const TPH: usize = 24;
-const TPT: usize = 2 * TPH;
+pub(crate) const TPH: usize = 24;
+pub(crate) const TPT: usize = 2 * TPH;
 const PHASES: usize = 7;
 /// Samples the true-peak pass reads at a time.
 const BLK: usize = 4096;
@@ -400,12 +400,12 @@ fn lim_red(pk: f64, c: f64, k: f64) -> f64 {
 
 /// The K filter as the artifact runs it: the shelf, then the high-pass.
 #[derive(Clone, Copy)]
-struct Kw {
+pub(crate) struct Kw {
     a: [f64; 5],
     b: [f64; 5],
 }
 
-fn kw_of(rate: f64) -> Kw {
+pub(crate) fn kw_of(rate: f64) -> Kw {
     if rate == 48_000.0 {
         Kw { a: KW1_48, b: KW2_48 }
     } else {
@@ -415,7 +415,7 @@ fn kw_of(rate: f64) -> Kw {
 }
 
 #[derive(Clone, Copy, Default)]
-struct KwState {
+pub(crate) struct KwState {
     x1: f64,
     x2: f64,
     y1: f64,
@@ -430,7 +430,7 @@ impl KwState {
     /// One sample through both sections, in the artifact's order of operations; its output is
     /// stored as 32 bits.
     #[inline]
-    fn step(&mut self, k: &Kw, v: f64) -> f32 {
+    pub(crate) fn step(&mut self, k: &Kw, v: f64) -> f32 {
         let s = k.a[0] * v + k.a[1] * self.x1 + k.a[2] * self.x2 - k.a[3] * self.y1 - k.a[4] * self.y2;
         self.x2 = self.x1;
         self.x1 = v;
@@ -602,12 +602,12 @@ fn lra(seg: &[f64], wrap: bool, z: &mut [f64], a: &mut [f64]) -> f64 {
 
 /// The true-peak table, by tap then phase, and a bound on any phase's output for a given
 /// largest tap (the largest sum of a phase's tap magnitudes, with room for rounding).
-struct Tp {
+pub(crate) struct Tp {
     w: [[f64; PHASES]; TPT],
     bound: f64,
 }
 
-fn tp_tables() -> Tp {
+pub(crate) fn tp_tables() -> Tp {
     let mut w = [[0.0; PHASES]; TPT];
     let mut bound: f64 = 0.0;
     for p in 0..PHASES {
@@ -628,7 +628,7 @@ fn tp_tables() -> Tp {
 /// are not worked out when none of them can pass it (the magnitude is returned then, which is at
 /// most the true value).
 #[inline]
-fn tp_at(tp: &Tp, t: &[f32], skip: f64, floor: f64, big: f32) -> f64 {
+pub(crate) fn tp_at(tp: &Tp, t: &[f32], skip: f64, floor: f64, big: f32) -> f64 {
     let m0 = libm::fabs(t[TPH - 1] as f64);
     let h = libm::fabs(t[TPH - 3] as f64)
         .max(libm::fabs(t[TPH - 2] as f64))
@@ -662,7 +662,7 @@ const RUN: usize = 16;
 
 /// Every sample of one channel of a loop, with its 48 taps around the loop and a bound on their
 /// magnitudes (the largest of the 16-sample runs they touch): `visit(i, taps, big)`.
-fn scan(nt: usize, x: &impl Fn(usize) -> f32, ext: &mut [f32], runs: &mut [f32], visit: &mut impl FnMut(usize, &[f32], f32)) {
+pub(crate) fn scan(nt: usize, x: &impl Fn(usize) -> f32, ext: &mut [f32], runs: &mut [f32], visit: &mut impl FnMut(usize, &[f32], f32)) {
     let mut b0 = 0;
     while b0 < nt {
         let len = BLK.min(nt - b0);
@@ -700,13 +700,13 @@ fn scan(nt: usize, x: &impl Fn(usize) -> f32, ext: &mut [f32], runs: &mut [f32],
 }
 
 /// Room for one block of taps and its runs.
-struct TpWork {
-    ext: Vec<f32>,
-    runs: Vec<f32>,
+pub(crate) struct TpWork {
+    pub(crate) ext: Vec<f32>,
+    pub(crate) runs: Vec<f32>,
 }
 
 impl TpWork {
-    fn new() -> Option<TpWork> {
+    pub(crate) fn new() -> Option<TpWork> {
         Some(TpWork { ext: filled(BLK + TPT, 0f32)?, runs: filled((BLK + TPT).div_ceil(RUN) + 1, 0f32)? })
     }
 }

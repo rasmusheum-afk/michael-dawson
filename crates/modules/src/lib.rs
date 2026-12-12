@@ -16,6 +16,7 @@ pub mod jsmath;
 pub mod maximizer;
 pub mod maximizer_lufs;
 pub mod metrics;
+pub mod metrics_song;
 pub mod noise;
 pub mod pitch;
 pub mod pitch_graph;
