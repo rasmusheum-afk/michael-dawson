@@ -26,6 +26,12 @@ export interface KnobProps {
   readonly mini?: boolean;
   /** Words added to its name for screen readers, such as ", automated". */
   readonly note?: string;
+  /** Its name for screen readers when the label alone is shared with another dial (the
+   *  Maximizer's Lift and Squeeze each have an Amount and a Threshold). */
+  readonly name?: string;
+  /** A double-click: back to the default as a step of its own, which the window names (the
+   *  Maximizer's "reset Ceiling", as on its graph). Without it a double-click commits the default. */
+  onReset?(): void;
   /** Automation's ring and A-click (a pan or a fader with a lane). */
   readonly className?: string;
   onPointerDownCapture?(e: RPointerEvent<HTMLElement>): void;
@@ -106,7 +112,7 @@ export function PanKnob(p: KnobProps) {
     el.addEventListener("wheel", on, { passive: false });
     return () => el.removeEventListener("wheel", on);
   }, []);
-  const words = `${p.label}${p.tag ? ` (${TAGS[p.tag]})` : ""}${p.note ?? ""}`;
+  const words = `${p.name ?? p.label}${p.tag ? ` (${TAGS[p.tag]})` : ""}${p.note ?? ""}`;
   return (
     <div
       ref={root}
@@ -147,7 +153,14 @@ export function PanKnob(p: KnobProps) {
         drag.current = null;
         if (d) commit(v, d.alone, d.from);
       }}
-      onDoubleClick={() => commit(p.def, false, p.value)}
+      onDoubleClick={() => {
+        if (!p.onReset) {
+          commit(p.def, false, p.value);
+          return;
+        }
+        flush();
+        p.onReset();
+      }}
       onBlur={flush}
       onKeyDown={(e) => {
         const s = Math.max(e.altKey ? 0.005 : 0.02, minStep);

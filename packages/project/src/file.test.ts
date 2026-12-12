@@ -19,6 +19,19 @@ function sample(): Project {
   return f.project;
 }
 
+/** The project with its Maximizers as version one's (a new Maximizer is the Maximizer artifact's):
+ *  their artifact settings taken off, as a file from before format 36 holds them. */
+function v1Max(p: Project): Project {
+  if (!p.master) return p;
+  const modules = p.master.modules.map((m) => {
+    if (m.kind !== "maximizer" || !("loudness" in m)) return m;
+    const { loudness: _l, ...rest } = m;
+    void _l;
+    return rest;
+  });
+  return { ...p, master: { ...p.master, modules } };
+}
+
 describe("project files", () => {
   it("round-trips a project exactly", () => {
     const p = sample();
@@ -146,7 +159,7 @@ describe("format 11, the master strip", () => {
     let p = createProject(48_000);
     const a = addMasterModule(p, "maximizer");
     if (!a.ok) throw new Error(a.reason);
-    p = a.project;
+    p = v1Max(a.project);
     const s = setMaximizer(p, a.id!, { pushDb: 6, timing: "slow" });
     if (!s.ok) throw new Error(s.reason);
     const g = setMasterGainDb(s.project, -3);
@@ -197,7 +210,7 @@ describe("format 13, Link per master module", () => {
     };
     let p = createProject(48_000);
     const a = ok(addMasterModule(p, "maximizer"));
-    p = ok(setMasterLink(a.project, a.id!, false)).project;
+    p = ok(setMasterLink(v1Max(a.project), a.id!, false)).project;
     p = ok(setMaximizer(p, a.id!, { pushDb: 6 })).project;
     const pushOf = (q: typeof p, f: "mono" | "stereo" | "binaural") => (masterModulesFor(q, f)[0] as { pushDb: number }).pushDb;
     expect([pushOf(p, "mono"), pushOf(p, "stereo"), pushOf(p, "binaural")]).toEqual([0, 6, 0]);
@@ -615,11 +628,13 @@ describe("format 36: the Maximizer after the Maximizer artifact (owner's notes, 
     const a = addMasterModule(createProject(48_000), "maximizer");
     if (!a.ok) throw new Error(a.reason);
     const id = a.id!;
-    expect(a.project.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id });
+    // A new Maximizer is the artifact's, from its starting settings.
+    expect(a.project.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT });
+    const older = v1Max(a.project);
     // The artifact's newSet.
     expect(MAX_LOUDNESS_DEFAULT).toEqual({ feel: "natural", lift: { on: true, amt: 0.5, thr: -26, floor: -42 }, squeeze: { on: true, amt: 0.5, thr: -20 }, limit: { on: true, mode: "target", push: 6, target: -14, ceil: -1, soft: 0.4 } });
-    const u = ok(useLoudnessMaximizer(a.project, id));
-    expect(u.version).toBe(a.project.version + 1);
+    const u = ok(useLoudnessMaximizer(older, id));
+    expect(u.version).toBe(older.version + 1);
     expect(u.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT });
     const again = useLoudnessMaximizer(u, id);
     expect(again.ok ? "" : again.reason).toBe("This Maximizer is already the artifact's Maximizer.");
@@ -667,7 +682,7 @@ describe("format 36: the Maximizer after the Maximizer artifact (owner's notes, 
     expect(bad('"thr":-26', '"thr":-26.5')).toContain("The thresholds and the floor are whole numbers of LUFS.");
     expect(bad('"ceil":-1', '"ceil":-1.05')).toContain("The ceiling goes in tenths of a dB.");
     // A file from format 35 opens as it was: its Maximizer keeps version one.
-    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, a.project)));
+    const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, older)));
     old.project.format = 35;
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
@@ -675,5 +690,20 @@ describe("format 36: the Maximizer after the Maximizer artifact (owner's notes, 
     expect(r.value.project.master!.modules[0]).toEqual({ ...MAXIMIZER_DEFAULTS, id });
     const v = setMaximizerLoudness(r.value.project, id, { feel: "slow" }, "lift");
     expect(v.ok ? "" : v.reason).toBe("This Maximizer is from before the Maximizer artifact: switch it to the artifact's Maximizer first.");
+  });
+
+  it("takes the artifact's presets: All stages off keeps the rest; Clean, Glue and Loud read their thresholds from where the mix sits, then fixSet as for Lift", async () => {
+    const { maxPreset, MAX_PRESETS, MAX_LOUDNESS_DEFAULT } = await import("./master.ts");
+    expect(MAX_PRESETS.map(([k, n]) => `${k} ${n}`)).toEqual(["off All stages off", "clean Clean", "glue Glue", "loud Loud"]);
+    // A mix whose level (Natural) runs evenly from −40 LUFS at its quietest to −10 at its loudest.
+    const q = (p: number) => -40 + 30 * p;
+    expect(maxPreset("off", MAX_LOUDNESS_DEFAULT, q)).toEqual({ ...MAX_LOUDNESS_DEFAULT, lift: { ...MAX_LOUDNESS_DEFAULT.lift, on: false }, squeeze: { ...MAX_LOUDNESS_DEFAULT.squeeze, on: false }, limit: { ...MAX_LOUDNESS_DEFAULT.limit, on: false } });
+    // The floor 3 dB under the quietest 3 % (−39), then 12 dB under Lift's threshold.
+    expect(maxPreset("clean", MAX_LOUDNESS_DEFAULT, q)).toEqual({ feel: "natural", lift: { on: true, amt: 0.3, thr: -31, floor: -43 }, squeeze: { on: true, amt: 0.25, thr: -16 }, limit: { on: true, mode: "target", push: 6, target: -16, ceil: -1, soft: 0.6 } });
+    expect(maxPreset("glue", MAX_LOUDNESS_DEFAULT, q)).toEqual({ feel: "natural", lift: { on: true, amt: 0.5, thr: -28, floor: -42 }, squeeze: { on: true, amt: 0.5, thr: -19 }, limit: { on: true, mode: "target", push: 8, target: -14, ceil: -1, soft: 0.5 } });
+    // Loud's Lift threshold (the median, −25) stops 6 dB under Squeeze's (−21).
+    expect(maxPreset("loud", MAX_LOUDNESS_DEFAULT, q)).toEqual({ feel: "tight", lift: { on: true, amt: 0.7, thr: -27, floor: -42 }, squeeze: { on: true, amt: 0.7, thr: -21 }, limit: { on: true, mode: "target", push: 12, target: -10, ceil: -1, soft: 0.3 } });
+    // A very quiet mix: its thresholds and floor come back inside the artifact's ranges.
+    expect(maxPreset("glue", MAX_LOUDNESS_DEFAULT, (p) => -90 + 10 * p).lift).toEqual({ on: true, amt: 0.5, thr: -60, floor: -72 });
   });
 });

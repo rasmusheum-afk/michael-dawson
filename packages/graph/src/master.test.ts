@@ -2,7 +2,7 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, formatOf, placeClip, masterModulesFor, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, setMaximizerLoudness, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, type Edit, type MasterEqModule, type Project } from "@md/project";
+import { addMasterModule, addSource, addTrack, createProject, formatOf, placeClip, masterModulesFor, removeMasterModule, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, setMaximizerLoudness, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, type Edit, type MasterEqModule, type Project } from "@md/project";
 import type { MasterEqReport, MaximizerReport, MaxReport, MeqReport } from "@md/engine-wasm";
 import { applyMasterChain, masterKey } from "./master.ts";
 import { renderRange } from "./export.ts";
@@ -28,7 +28,7 @@ function setup(rate: number, push: number) {
   p = ok(t);
   p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
   const m = addMasterModule(p, "maximizer");
-  p = ok(m);
+  p = maxV1(ok(m));
   p = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: push, liftDb: 3, squeezeDb: 2 }));
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(a)] }]]);
   return { p, sources, n };
@@ -45,6 +45,18 @@ function createWith(rate: number, bands: Parameters<typeof setMasterEqBands>[2])
   const m = addMasterModule(p, "meq");
   p = ok(m);
   return ok(setMasterEqBands(p, m.ok ? m.id! : "", bands));
+}
+
+/** The project with its Maximizer as version one's (a new Maximizer is the Maximizer artifact's):
+ *  its artifact settings taken off, as a file from before format 36 holds it. */
+function maxV1(p: Project): Project {
+  const modules = p.master!.modules.map((m) => {
+    if (m.kind !== "maximizer" || !("loudness" in m)) return m;
+    const { loudness: _l, ...rest } = m;
+    void _l;
+    return rest;
+  });
+  return { ...p, master: { ...p.master!, modules } };
 }
 
 /** The project as one from before the Master EQ artifact: its Master EQ without the artifact's
@@ -349,13 +361,13 @@ describe("the Maximizer after the owner's Maximizer artifact", () => {
   };
   /** A two-second stereo song around −20 LUFS, a loud bar then a quiet one, with a version-one
    *  Maximizer switched to the artifact's, then `patch`. */
-  const artifact = (rate: number, patch: Parameters<typeof setMaximizerLoudness>[2]) => {
+  const artifact = (rate: number, patch: Parameters<typeof setMaximizerLoudness>[2], gain = 1) => {
     let p = createProject(rate);
     const n = rate * 2;
     const l = new Float32Array(n);
     const r = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const g = i < n / 2 ? 0.25 : 0.05;
+      const g = gain * (i < n / 2 ? 0.25 : 0.05);
       const hit = i % Math.round(rate / 4) < 300 ? 2.5 : 1;
       l[i] = g * hit * (engine.sine(i, 220, rate) + 0.4 * engine.sine(i, 3_100, rate));
       r[i] = g * hit * (engine.sine(i, 220, rate) - 0.3 * engine.sine(i, 1_700, rate));
@@ -366,7 +378,7 @@ describe("the Maximizer after the owner's Maximizer artifact", () => {
     p = ok(t);
     p = ok(placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0));
     const m = addMasterModule(p, "maximizer");
-    p = ok(m);
+    p = maxV1(ok(m));
     const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(l), engine.load(r)] }]]);
     const id = m.ok ? m.id! : "";
     const q = ok(useLoudnessMaximizer(p, id));
@@ -419,6 +431,35 @@ describe("the Maximizer after the owner's Maximizer artifact", () => {
     expect(art((await master(p, sources, n)).report).loudness).toBe(true);
   });
 
+  it("the window's Match: maxK brings the maximized mix to the input's loudness within ±18 dB, for playback only", async () => {
+    const rate = 48_000;
+    const { p, sources, n, id, before } = artifact(rate, { limit: { target: -8 } });
+    const a = await master(p, sources, n);
+    const rep = art(a.report);
+    expect(a.maxK).toBe(engine.dbToGain(Math.min(18, Math.max(-18, rep.inLufs - rep.outLufs))));
+    expect(a.maxK!).toBeLessThan(1);
+    // Version one's Maximizer and a chain without a Maximizer: nothing to match.
+    expect((await master(before, sources, n)).maxK).toBe(1);
+    expect((await master(ok(removeMasterModule(p, id)), sources, n)).maxK).toBe(1);
+    // Pushed far over the input (a mix 40 dB down, pushed 24 dB): the match stops at −18 dB.
+    const far = artifact(rate, { limit: { mode: "push", push: 24 } }, 0.01);
+    const b = await master(far.p, far.sources, far.n);
+    const fr = art(b.report);
+    expect(fr.inLufs - fr.outLufs).toBeLessThan(-18);
+    expect(b.maxK).toBe(engine.dbToGain(-18));
+    // Playback without an audition, as Export hands the render on, is the render bit for bit; the
+    // window's Maximized is the render scaled by maxK, and Original the mix before the master.
+    const plain = renderMix(engine, p, sources, 0, n, { master: a });
+    expect(engine.hash(plain.l)).toBe(engine.hash(a.l));
+    expect(engine.hash(plain.r)).toBe(engine.hash(a.r));
+    const heard = renderMix(engine, p, sources, 0, n, { master: a, audition: { wet: a.maxK!, dry: 0 } });
+    const k32 = Math.fround(a.maxK!);
+    for (let i = 0; i < n; i += 997) expect(heard.l[i]).toBe(Math.fround(k32 * a.l[i]!));
+    const orig = renderMix(engine, p, sources, 0, n, { master: a, audition: { wet: 0, dry: 1 } });
+    const pre = renderMix(engine, p, sources, 0, n, { premaster: true });
+    expect(engine.hash(orig.l)).toBe(engine.hash(pre.l));
+  });
+
   it("refuses a mix holding a sample that is not a number, in words, and changes nothing", () => {
     const n = 48_000;
     const l = new Float32Array(n).fill(0.25);
@@ -464,7 +505,7 @@ describe("the three bounces (game plan, P7)", () => {
     // A Master EQ from before the artifact (its biquads keep this long test quick).
     p = older(ok(setMasterEqBands(p, e.ok ? e.id! : "", [{ kind: "peaking", freq: 3_000, q: 1, gainDb: 2, on: true, acts: "both", dynamic: { dir: "louder", thresholdDb: -30, rangeDb: -2 } }])));
     const m = addMasterModule(p, "maximizer");
-    p = ok(m);
+    p = maxV1(ok(m));
     p = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: 8 }));
     const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(a)] }]]);
     const keys = new Set<string>();
@@ -487,7 +528,7 @@ describe("the three bounces (game plan, P7)", () => {
   it("with Link off, an edit to one format's copy leaves the other bounces' keys alone", () => {
     let p = createProject(48_000);
     const m = addMasterModule(p, "maximizer");
-    p = ok(setMasterLink(ok(m), m.ok ? m.id! : "", false));
+    p = ok(setMasterLink(maxV1(ok(m)), m.ok ? m.id! : "", false));
     const mono = masterKey(ok(setFormat(p, "mono")), 1);
     const q = ok(setMaximizer(p, m.ok ? m.id! : "", { pushDb: 4 }));
     expect(masterKey(ok(setFormat(q, "mono")), 1)).toBe(mono);

@@ -5,7 +5,7 @@
 // path): the strip says whether the render is out of date, rendering or ready.
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import {
-  addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass,
+  addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass, useLoudnessMaximizer,
   FADER_MIN_DB, type Edit, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
@@ -15,6 +15,8 @@ import { NumberField } from "./windows.tsx";
 import { LinkButton } from "./LinkButton.tsx";
 import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
 import { MeqWindow, type MeqHear, type MeqRefAction, type MeqView } from "./MeqWindow.tsx";
+import { MaxWindow, type MaxHear } from "./MaxWindow.tsx";
+import type { MaxReadout } from "./max.ts";
 import { MetricsWindow, type MetricsReadout } from "./MetricsWindow.tsx";
 import { besideStrip, frameFor, useMovable } from "./movable.ts";
 
@@ -36,7 +38,9 @@ export interface MasterProps {
   readonly project: Project;
   readonly meters: ReadonlyMap<string, readonly [number, number]>;
   readonly masterState: MasterState;
-  readonly masterReport: MaximizerReadout | null;
+  /** The Maximizer's report: version one's readouts, or the Maximizer artifact's (with the
+   *  input's analysis for its window). */
+  readonly masterReport: MaximizerReadout | MaxReadout | null;
   readonly masterEqReport?: MasterEqReadout | null;
   readonly masterMetrics?: MetricsReadout | null;
   /** Each bounce's render state, for the format switch's dots. */
@@ -56,6 +60,9 @@ export interface MasterProps {
   onMeqRef?(a: MeqRefAction): void;
   /** What the Master EQ's window lets you hear: the original, or only what it changes. */
   onMeqAudition?(mode: MeqHear | null): void;
+  /** What the Maximizer's window lets you hear: the original, the maximized mix matched to the
+   *  input's loudness, or only what the master changes. */
+  onMaxAudition?(h: MaxHear | null): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -191,7 +198,27 @@ export function MasterStrip(p: MasterProps) {
         </div>
       </div>
       <div className="md-name" aria-hidden="true">Master</div>
-      {max && p.isOpen(max.id) && <MaximizerWindow {...p} mod={max} onClose={() => close(max.id, "tile:maximizer")} />}
+      {max && p.isOpen(max.id) && (max.loudness ? (
+        <MaxWindow
+          project={p.project}
+          mod={max}
+          report={p.masterReport && "loudness" in p.masterReport ? p.masterReport : null}
+          masterState={p.masterState}
+          playing={p.playing ?? false}
+          playhead={p.playhead ?? 0}
+          {...(p.onTogglePlay ? { onTogglePlay: p.onTogglePlay } : {})}
+          {...(p.onSeek ? { onSeek: p.onSeek } : {})}
+          span={p.meqView?.span ?? null}
+          failed={p.meqView?.failed ?? null}
+          {...(p.onMaxAudition ? { onAudition: p.onMaxAudition } : {})}
+          onEdit={p.onEdit}
+          onPreview={p.onPreview}
+          onClose={() => close(max.id, "tile:maximizer")}
+          formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />}
+        />
+      ) : (
+        <MaximizerWindow {...p} mod={max} onClose={() => close(max.id, "tile:maximizer")} />
+      ))}
       {met && p.isOpen(met.id) && <MetricsWindow mod={met} report={p.masterMetrics ?? null} rendering={busy} onEdit={p.onEdit} onClose={() => close(met.id, "tile:metrics")} />}
       {meq && p.isOpen(meq.id) && (meq.linear ? (
         <MeqWindow
@@ -273,7 +300,9 @@ export function FormatSwitch(p: { project: Project; bounceStates?: Readonly<Reco
   );
 }
 
-/** The Maximizer's window (pp. 75–76): the curve, the three stage panels and the readouts. */
+/** Version one's Maximizer window (pp. 75–76): the curve, the three stage panels and the
+ *  readouts, for a Maximizer from before the Maximizer artifact, with the button that brings it
+ *  over. */
 function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): void }) {
   const mod = p.mod;
   const box = useRef<HTMLDivElement>(null);
@@ -317,6 +346,10 @@ function MaximizerWindow(p: MasterProps & { mod: MaximizerModule; onClose(): voi
         <button className="md-wb" aria-label="Close Maximizer" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
+        <p className="md-max-old" data-guide="max-use-artifact">
+          This Maximizer was made before the Maximizer artifact, so the project sounds as it did.{" "}
+          <button type="button" className="md-wb" data-testid="max-use-artifact" onClick={() => p.onEdit("Maximizer · use the artifact's Maximizer", (q) => useLoudnessMaximizer(q, mod.id))}>Use the artifact's Maximizer</button>
+        </p>
         <MaxCurve mod={mod} />
         <div className="md-max-stages">
           <fieldset><legend>Lift {sw("liftOn", "Lift")}</legend>{num("liftDb", "dB")}{num("liftAtDb", "dB")}{num("floorDb", "dB")}</fieldset>

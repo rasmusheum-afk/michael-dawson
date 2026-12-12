@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-11 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound after the Maximizer artifact).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact). Session of 2026-12-12: the Maximizer's window.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -415,14 +415,23 @@ Read at the start of every session; update at the end. Keep it short.
   (`max-parity.test.ts`, its code copied unchanged, 8 cases); a song renders exactly as its loop
   with silence around it, and its readouts are the song's own. Format 36: an optional `loudness`
   with the artifact's ranges and fixSet; older Maximizers keep version one (ENGINE_VERSION stays 1)
-  and `useLoudnessMaximizer` switches one over in one step. A new Maximizer stays version one until
-  the window is rebuilt. About 6 s to render a three-minute song. Cargo 47 + 7 + 253, unit 792,
+  and `useLoudnessMaximizer` switches one over in one step. About 6 s to render a three-minute song. Cargo 47 + 7 + 253, unit 792,
   and the master and project browser tests pass. Reviewed by dsp-reviewer; its fixes are in, the
-  rest is in gaps.md ("The Maximizer after the Maximizer artifact, the sound"). The window is next.
+  rest is in gaps.md ("The Maximizer after the Maximizer artifact, the sound").
+- Owner's revision list of 2026-12-10 (part two): the Maximizer after the Maximizer artifact, step
+  two, the window (`packages/ui/src/desk/MaxWindow.tsx`, `max.ts`, `maxPaint.ts`). A new Maximizer
+  is the artifact's. The artifact's page in a big window no wider than its column: transport and
+  format, Link, Presets (a menu the arrows can't apply by passing) and Feel, the Loudness and Peaks
+  graphs with their handles and readouts, the three stage panels, the strip, the tiles and Match.
+  Original, Maximized (matched to the input's loudness by `maxK`, ±18 dB) and What changed are
+  playback only. The page's own code runs beside the window's with no difference
+  (`max-window-parity.test.ts`, 9); 10 `maximizer-edges` browser tests, the master and bounce specs
+  updated; `maxK` tested in `master.test.ts`. Unit 803, cargo 47 + 7 + 253. Reviewed by dsp-reviewer
+  and browser-verifier; their fixes are in, the rest is in gaps.md ("The Maximizer's window after
+  the Maximizer artifact"). Metrics is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the
-  Maximizer's window (step two, which also makes the artifact's Maximizer the default), Metrics and
+- The rest of the owner's list of 2026-12-10: Metrics and
   the Desk against their artifacts, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).

@@ -565,6 +565,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             meqView={s.meqView}
             onMeqRef={s.onMeqRef}
             onMeqAudition={s.onMeqAudition}
+            onMaxAudition={s.onMaxAudition}
           />
         ) : (
         <Deck

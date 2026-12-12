@@ -89,7 +89,7 @@ export type MixReply =
   | { readonly type: "autogain"; readonly key: string; readonly values: [string, AutoGainValue][] | null; readonly message?: string }
   | { readonly type: "formats"; readonly key: string; readonly values: FormatValues | null; readonly message?: string }
   | { readonly type: "panplus"; readonly key: string; readonly gains: FormatValues | null; readonly mono: FormatValues | null; readonly overview: PanOverviewValues | null; readonly message?: string }
-  | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | MaxReport | null; readonly eq?: MasterEqReport | MeqReport | null; readonly metrics?: MetricsReport | null; readonly start?: number; readonly meqK?: number; readonly message?: string }
+  | { readonly type: "master"; readonly key: string; readonly format: OutFormat; readonly l: Float32Array<ArrayBuffer> | null; readonly r: Float32Array<ArrayBuffer> | null; readonly report: MaximizerReport | MaxReport | null; readonly eq?: MasterEqReport | MeqReport | null; readonly metrics?: MetricsReport | null; readonly start?: number; readonly meqK?: number; readonly maxK?: number; readonly message?: string }
   | { readonly type: "meqref"; readonly ref: string; readonly format: OutFormat; readonly analysis: MeqAnalysis | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
@@ -296,7 +296,7 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
     if (!got) throw new Error("The master has nothing to render.");
     const l = got.l.slice();
     const r = got.r.slice();
-    self.postMessage({ type: "master", key: m.key, format: m.format, l, r, report: got.report, eq: got.eq, metrics: got.metrics, start: got.start ?? 0, meqK: got.meqK ?? 1 } satisfies MixReply, [l.buffer, r.buffer]);
+    self.postMessage({ type: "master", key: m.key, format: m.format, l, r, report: got.report, eq: got.eq, metrics: got.metrics, start: got.start ?? 0, meqK: got.meqK ?? 1, maxK: got.maxK ?? 1 } satisfies MixReply, [l.buffer, r.buffer]);
   } catch (err) {
     self.postMessage({ type: "master", key: m.key, format: m.format, l: null, r: null, report: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   } finally {

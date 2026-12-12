@@ -600,7 +600,7 @@
 .md-strip.md-group { border-top-color: var(--md-group); background: var(--md-group-bg); }
 .md-strip.md-aux.md-sel { border-top-color: var(--md-green); }
 .md-strip.md-group.md-sel { border-top-color: var(--md-group); }
-.md-fmt.md-on { background: var(--md-crimson); color: #fff; }
+.md-fmt.md-on { background: var(--md-crimson); color: var(--md-text); }
 .md-fmt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .md-add-group { border-color: var(--md-group); color: var(--md-group); }
 .md-add-group:hover { background: var(--md-group); color: var(--md-bg); }
@@ -1168,6 +1168,7 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mq-bar .md-pp-primary { min-width: 84px; min-height: 36px; font-size: 13px; }
 .md-mq-bar > .md-pp-seg button, .md-mq-bar > .md-pp-btn:not(.md-pp-primary) { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 14px; font-size: 13px; }
 .md-mq-bar .md-formats { margin: 0; }
+.md-mq-bar .md-formats-head .md-fmt { min-height: 32px; padding: 3px 10px; }
 .md-mq-heard { flex: 1 1 150px; min-width: 0; font-size: 12px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-mq-bar .md-mq-time { margin-left: 0; }
 .md-mq-status { width: 250px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; box-sizing: border-box; }
@@ -1237,3 +1238,62 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mq-status[data-s="err"] { border-color: var(--md-red); }
 @container (max-width: 760px) { .md-mq-gwrap { height: 320px; } .md-mq-status { margin-left: 0; } }
 @container (max-width: 520px) { .md-mq-gwrap { height: 270px; } .md-mq-knobs .md-pp-knob { width: 64px; } }
+/* The Maximizer after the owner's Maximizer artifact (md-mx-*): its card under a blue rule (the
+   artifact's --c1), the loudness graph square (at most 440 px) beside the peaks graph (272 px
+   tall), the three stage panels under their colour rules (Lift our teal, Squeeze our orange, Limit
+   our pink: its --c2, --c0 and --c3), the 168 px strip. The transport, toolbar, notes, readouts
+   and tiles are the Master EQ window's (md-mq-*), as the two artifacts share their page's styles. */
+.md-mxwin > .md-wbody { overflow-y: auto; }
+.md-mxwin > header .md-wb:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-mx-card { gap: 12px; border-top: 3px solid var(--md-blue); }
+.md-mx-graphs { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
+.md-mx-gcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.md-mx-g1 { flex: 0 1 440px; width: 100%; max-width: 440px; }
+.md-mx-g2 { flex: 1 1 320px; }
+.md-mx-gtitle { font-size: 12px; color: var(--md-text-2); }
+.md-mx-gtitle b { color: var(--md-text); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; margin-right: 6px; }
+.md-mx-gwrap { position: relative; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-mx-gwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.md-mx .md-mx-gwrap canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
+.md-mx-sq { aspect-ratio: 1 / 1; }
+.md-mx-pk { height: 272px; }
+.md-mx-ro { min-height: 36px; }
+.md-mx-stages { display: flex; flex-wrap: wrap; gap: 10px; }
+.md-mx-stage { flex: 1 1 250px; min-width: 0; border: 1px solid var(--md-line); border-top: 3px solid var(--sc); border-radius: 8px; background: var(--md-surface-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.md-mx-sh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.md-mx-stage h3 { margin: 0; font: 600 14px var(--md-sans); }
+.md-mx-sd { font-size: 12px; color: var(--md-text-2); flex: 1 1 100%; }
+.md-mx-stage.md-off :is(.md-mx-knobs, .md-mx-more, .md-mx-lmode) { opacity: 0.5; }
+.md-mx-pw { margin-left: auto; font: 500 11px var(--md-mono); min-width: 44px; }
+.md-mx-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.md-mx-knobs .md-pp-knob { --kc: var(--sc); width: 70px; }
+.md-mx-more summary { cursor: pointer; font-size: 12px; color: var(--md-text-2); padding: 2px 0; }
+.md-mx-more[open] summary { margin-bottom: 4px; }
+.md-mx-lmode { display: flex; align-items: center; gap: 8px; }
+.md-mx-pushnote { margin: 0; font-size: 12px; color: var(--md-text-2); min-height: 18px; }
+.md-mx-strip { flex: none; border-radius: 8px; background: var(--md-surface-2); height: 168px; }
+.md-mx-strip canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.md-mx-tiles .md-mq-tile { min-width: 128px; flex: 1 1 128px; box-sizing: border-box; }
+/* The artifact's sizes: its card's 14 px padding, its small buttons 28 px (.btn.sm, the stage
+   switches in 12 px mono), its 48 px dials and its 210 px status pill. */
+.md-mx-card { padding: 14px; }
+.md-mx .md-pp-btn.md-pp-sm { min-height: 28px; padding: 3px 10px; }
+.md-mx .md-mx-pw { font: 500 12px var(--md-mono); }
+.md-mx-knobs .md-pp-knob svg { width: 48px; height: 48px; }
+.md-mx .md-mq-status { width: 210px; }
+/* The time and the status pill go to the second row together, the time at the left and the pill
+   at the right, as on the artifact's 1 040 px page, so the heard line keeps the first row's room. */
+.md-mx-tst { flex: 1 1 334px; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.md-mx-tst .md-mq-status { margin-left: auto; }
+@container (max-width: 760px) { .md-mx-tst .md-mq-status { margin-left: 0; } }
+/* Presets: the artifact's select, as a button and a menu. */
+.md-mx-presets { position: relative; display: inline-flex; }
+.md-mx-psel { display: inline-flex; align-items: center; gap: 8px; font: 500 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 4px 8px 4px 10px; min-height: 28px; cursor: pointer; }
+.md-mx-psel:hover { background: var(--md-surface-2); }
+.md-mx-psel svg { color: var(--md-text-2); }
+.md-mx-pmenu { left: 0; top: calc(100% + 4px); min-width: 170px; }
+/* The peaks graph keeps its 272 px when narrow: the artifact's narrow rule is overridden by its own
+   later .gwrap.pk. */
+@container (max-width: 520px) { .md-mx-card { padding: 12px; } .md-mx-knobs .md-pp-knob { width: 64px; } }
+/* Version one's Maximizer window: the line that brings it over to the artifact's. */
+.md-max-old { margin: 0 0 10px; font-size: 12px; color: var(--md-text-2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

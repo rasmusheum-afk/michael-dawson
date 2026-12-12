@@ -28,25 +28,31 @@ test("the Maximizer on the master renders in the background, reads out under its
   await master.getByRole("button", { name: /^Maximizer/ }).click();
   const win = page.getByRole("dialog", { name: "Maximizer, Master" });
   await expect(win).toBeVisible();
-  // Push 12 dB into the −1 dBTP ceiling.
-  const push = win.getByRole("spinbutton", { name: "Push" });
-  await push.fill("12");
-  await push.press("Enter");
-  await expect(page.getByTestId("status")).toContainText("Maximizer · Push");
+  // Set by Push, then Push all the way: the true peak still stays under the −1 dBTP ceiling.
+  await win.getByTestId("max-mode-push").click();
+  await expect(page.getByTestId("status")).toContainText("Maximizer · set by Push");
+  await win.getByTestId("max-k-push").focus();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("status")).toContainText("Maximizer · Push", { timeout: 5000 });
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
-  const text = await page.getByTestId("max-readout").innerText();
-  const out = Number(/→ (−?[\d.]+) dBTP/.exec(text)![1]!.replace("−", "-"));
+  const tp = win.getByTestId("max-tiles").locator(".md-mq-tile", { hasText: "True peak, dBTP" }).locator(".md-mq-tv");
+  await expect(tp).not.toHaveText("…");
+  const out = Number((await tp.innerText()).replace("−", "-"));
   expect(out).toBeLessThanOrEqual(-1);
   // A value out of range is refused in words and changes nothing.
-  const ceiling = win.getByRole("spinbutton", { name: "The ceiling" });
-  await ceiling.fill("3");
-  await ceiling.press("Enter");
-  await expect(page.getByTestId("status")).toHaveText("The ceiling must be from -12 to 0.");
+  await win.getByTestId("max-k-ceil").focus();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("status")).toContainText("Maximizer · Ceiling", { timeout: 5000 });
+  await win.getByTestId("max-peaks").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("status")).toHaveText("The ceiling goes from −6 to −0.1 dBTP.");
   await page.screenshot({ path: "test-results/master-maximizer.png" });
-  // One ⌘Z takes back Push.
+  // One ⌘Z takes back the ceiling, the next Push.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+KeyZ");
-  await expect(page.getByTestId("status")).toContainText("Undid");
+  await expect(page.getByTestId("status")).toContainText("Undid Maximizer · Ceiling");
+  await page.keyboard.press("Control+KeyZ");
+  await expect(page.getByTestId("status")).toContainText("Undid Maximizer · Push");
 });
 
 test("the Master Compressor opens the Compressor's window on the master, and its edits render the master again", async ({ page }) => {
@@ -161,17 +167,13 @@ test("Master Metrics reads the whole song after the Maximizer, changes nothing, 
   await expect(table).toContainText("Mono-fold loss");
   await expect(table).toContainText("DC offset");
   const tp = await table.getByRole("row", { name: /True peak/ }).innerText();
-  // Add a Maximizer pushing 12 dB: Metrics stays last and reads under its −1 dBTP ceiling.
+  // Add a Maximizer (−14 LUFS into −1 dBTP): Metrics stays last and reads under its ceiling.
+  await page.keyboard.press("Escape");
+  await expect(win).toHaveCount(0);
   await master.getByRole("button", { name: "Add module to the master" }).click();
   await page.getByRole("menuitem", { name: "Maximizer" }).click();
   const kinds = await page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string }[] } } } }).mdSession.project.master?.modules.map((m) => m.kind));
   expect(kinds).toEqual(["maximizer", "metrics"]);
-  await master.getByRole("button", { name: /^Maximizer/ }).click();
-  const max = page.getByRole("dialog", { name: "Maximizer, Master" });
-  const push = max.getByRole("spinbutton", { name: "Push" });
-  await push.fill("12");
-  await push.press("Enter");
-  await page.keyboard.press("Escape");
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
   await master.getByRole("button", { name: /^Master Metrics/ }).click();
   await expect(win).toBeVisible();
@@ -202,14 +204,13 @@ test("the master renders all three bounces, the active one first; the format swi
   await expect(master.getByRole("radio", { name: /^Mono/ })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready");
   await master.getByRole("radio", { name: /^Stereo/ }).click();
-  // Link off, then Push: only stereo goes out of date; mono and binaural stay ready.
+  // Link off, then Feel: only stereo goes out of date; mono and binaural stay ready.
   await master.getByRole("button", { name: /^Maximizer/ }).click();
   const win = page.getByRole("dialog", { name: "Maximizer, Master" });
-  await win.getByRole("button", { name: /Turn Link off/ }).click();
-  await expect(win.getByRole("button", { name: /Turn Link on/ })).toContainText("Unlinked · Stereo");
-  const push = win.getByRole("spinbutton", { name: "Push" });
-  await push.fill("6");
-  await push.press("Enter");
+  await win.getByTestId("max-link").click();
+  await expect(win.getByTestId("max-link")).toHaveText("Link off");
+  await win.getByTestId("max-feel-slow").click();
+  await expect(page.getByTestId("status")).toContainText("Maximizer · Feel Slow");
   await expect(page.getByTestId("bounce-stereo")).not.toHaveAttribute("data-state", "solid");
   await expect(page.getByTestId("bounce-mono")).toHaveAttribute("data-state", "solid");
   await expect(page.getByTestId("bounce-binaural")).toHaveAttribute("data-state", "solid");

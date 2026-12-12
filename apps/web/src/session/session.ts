@@ -7,7 +7,7 @@ import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -1156,7 +1156,7 @@ export class Session {
       this.#masterFailWhy.set(f, m.message ?? "no reason given");
       if (active) this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
     } else {
-      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1 } });
+      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1 } });
       const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
       // While playing, the new render crossfades in at once (see `play`).
       if (active) this.say(this.playing ? "Master render ready: playback crossfades to it." : "Master render ready.");
@@ -1207,6 +1207,20 @@ export class Session {
     const next = mode ?? undefined;
     if (next === this.meqAudition) return;
     this.meqAudition = next;
+    this.#changed();
+  };
+
+  // ---- The Maximizer's window after the owner's Maximizer artifact (view state) ----
+
+  /** What the window lets you hear besides the maximized mix at its full level: the mix before
+   *  the master, the maximized mix matched to the loudness going into it (the artifact's Match
+   *  loudness when comparing), or only what the master changes. Never an undo step; closing the
+   *  window ends it. */
+  maxAudition: MaxHear | undefined = undefined;
+  onMaxAudition = (h: MaxHear | null): void => {
+    const was = this.maxAudition;
+    if (h?.mode === was?.mode && h?.match === was?.match) return;
+    this.maxAudition = h ?? undefined;
     this.#changed();
   };
 
@@ -3118,8 +3132,10 @@ export class Session {
     if (el && !next.some((w) => w.strip === el.strip && w.key === el.module)) this.eqListen = undefined;
     const es = this.eqSolo;
     if (es && !next.some((w) => w.strip === es.strip && w.key === es.module)) this.eqSolo = undefined;
-    // Closing the Master EQ's window ends its Original and What changed.
+    // Closing the Master EQ's window ends its Original and What changed; closing the Maximizer's
+    // its Original, What changed and Match loudness when comparing.
     if (this.meqAudition && !next.some((w) => w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key && m.kind === "meq"))) this.meqAudition = undefined;
+    if (this.maxAudition && !next.some((w) => w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key && m.kind === "maximizer"))) this.maxAudition = undefined;
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -3850,9 +3866,16 @@ export class Session {
     let auWas: { readonly wet: number; readonly dry: number; readonly since: number } | null = null;
     // What each format last played with: a format fading out of a switch keeps it.
     const playedAu = new Map<OutFormat, { readonly wet: number; readonly dry: number }>();
+    // The Maximizer window's the same way: its Original, its maximized mix brought to the loudness
+    // going into it (the artifact's matchDb, from the render heard) and What changed, that matched
+    // render less the original (the artifact's delta).
     const auditionAt = (heard: Project, master: MasterAudio | undefined, at: number) => {
       const mode = mix ? undefined : this.meqAudition;
-      const t = mode === "original" ? { wet: 0, dry: 1 } : mode === "changed" ? (master ? { wet: 1 / this.#meqGain(master), dry: -1 } : { wet: 0, dry: 0 }) : { wet: 1, dry: 0 };
+      const mx = mix ? undefined : this.maxAudition;
+      const g = mx?.match && master ? (master.maxK ?? 1) : 1;
+      const t = mx
+        ? mx.mode === "original" ? { wet: 0, dry: 1 } : mx.mode === "changed" ? (master ? { wet: g, dry: -1 } : { wet: 0, dry: 0 }) : { wet: g, dry: 0 }
+        : mode === "original" ? { wet: 0, dry: 1 } : mode === "changed" ? (master ? { wet: 1 / this.#meqGain(master), dry: -1 } : { wet: 0, dry: 0 }) : { wet: 1, dry: 0 };
       if (auNow === null) auNow = t;
       else if (t.wet !== auNow.wet || t.dry !== auNow.dry) {
         auWas = { wet: auNow.wet, dry: auNow.dry, since: at };

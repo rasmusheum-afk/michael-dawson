@@ -192,7 +192,9 @@ export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [], linear: MEQ_LINEAR_DEFAULT };
-  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : (freshModule(id, "comp", seed) as MasterModule);
+  // A new Maximizer is the Maximizer artifact's, from its starting settings (its newSet); version
+  // one's numbers stay beside them, unused, as in a Maximizer switched over.
+  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : (freshModule(id, "comp", seed) as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);
 }
@@ -307,7 +309,8 @@ export function checkLoudness(s: MaxLoudness): string | null {
   return null;
 }
 
-const sameLoudness = (a: MaxLoudness, b: MaxLoudness) =>
+/** Whether two sets of the artifact's settings are the same, field by field. */
+export const sameMaxLoudness = (a: MaxLoudness, b: MaxLoudness) =>
   a.feel === b.feel &&
   (["on", "amt", "thr", "floor"] as const).every((k) => a.lift[k] === b.lift[k]) &&
   (["on", "amt", "thr"] as const).every((k) => a.squeeze[k] === b.squeeze[k]) &&
@@ -330,13 +333,33 @@ export function setMaximizerLoudness(p: Project, id: string, patch: MaxLoudnessP
   const why = checkLoudnessRanges(merged);
   if (why) return refuse(why);
   const next = fixLoudness(merged, who);
-  if (sameLoudness(next, was)) {
+  if (sameMaxLoudness(next, was)) {
     if (patch.squeeze?.thr !== undefined && Math.round(patch.squeeze.thr) !== next.squeeze.thr) return refuse("Squeeze's threshold stays at least 6 dB over Lift's.");
     if (patch.lift?.thr !== undefined && Math.round(patch.lift.thr) !== next.lift.thr) return refuse("Lift's threshold stays at least 6 dB under Squeeze's.");
     if (patch.lift?.floor !== undefined && Math.round(patch.lift.floor) !== next.lift.floor) return refuse("The floor stays at least 12 dB under Lift's threshold.");
     return refuse("The Maximizer already has that setting.");
   }
   return done(putMasterModule(p, { ...cur, loudness: next }));
+}
+
+/** The artifact's presets, by name, in its menu's order. */
+export type MaxPresetName = "off" | "clean" | "glue" | "loud";
+export const MAX_PRESETS: readonly (readonly [MaxPresetName, string])[] = [["off", "All stages off"], ["clean", "Clean"], ["glue", "Glue"], ["loud", "Loud"]];
+
+/** A preset applied to the settings (the artifact's PRESETS and applyPresetTo): All stages off
+ *  switches the three stages off and keeps the rest; Clean, Glue and Loud set every stage, their
+ *  thresholds from where this mix sits, `q(p)` being its level (Natural) at the quantile p, the
+ *  floor 3 dB under its quietest 3 %. Then the artifact's fixSet, as for an edit to Lift. */
+export function maxPreset(k: MaxPresetName, cur: MaxLoudness, q: (p: number) => number): MaxLoudness {
+  if (k === "off") return fixLoudness({ ...cur, lift: { ...cur.lift, on: false }, squeeze: { ...cur.squeeze, on: false }, limit: { ...cur.limit, on: false } }, "lift");
+  const floor = Math.round(q(0.03)) - 3;
+  const s: MaxLoudness =
+    k === "clean"
+      ? { feel: "natural", lift: { on: true, amt: 0.3, thr: Math.round(q(0.3)), floor }, squeeze: { on: true, amt: 0.25, thr: Math.round(q(0.8)) }, limit: { on: true, mode: "target", push: 6, target: -16, ceil: -1, soft: 0.6 } }
+      : k === "glue"
+        ? { feel: "natural", lift: { on: true, amt: 0.5, thr: Math.round(q(0.4)), floor }, squeeze: { on: true, amt: 0.5, thr: Math.round(q(0.7)) }, limit: { on: true, mode: "target", push: 8, target: -14, ceil: -1, soft: 0.5 } }
+        : { feel: "tight", lift: { on: true, amt: 0.7, thr: Math.round(q(0.5)), floor }, squeeze: { on: true, amt: 0.7, thr: Math.round(q(0.62)) }, limit: { on: true, mode: "target", push: 12, target: -10, ceil: -1, soft: 0.3 } };
+  return fixLoudness(s, "lift");
 }
 
 /** Bring a Maximizer from before the artifact over to it, with the artifact's starting settings.

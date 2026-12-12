@@ -27,6 +27,10 @@ export interface MasterAudio {
    *  Maximizer is in the chain (What changed is then the whole master's) or there is no Master EQ
    *  after the artifact. */
   readonly meqK?: number;
+  /** The playback gain the Maximizer window's Match loudness when comparing asks for (the
+   *  artifact's matchDb): the loudness going into the Maximizer less what comes out, within
+   *  ±18 dB, as a gain; 1 with no Maximizer after the artifact in the chain. */
+  readonly maxK?: number;
 }
 
 /** What the master render is made from: the whole project except what cannot change its sound
@@ -139,7 +143,8 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
   }
   const shaped = activeMaster(p).some((m) => m.kind === "comp" || m.kind === "maximizer");
   const meqK = eq && "linear" in eq && !shaped ? engine.dbToGain(eq.matchDb + eq.outDb) : 1;
-  return { l: outL, r: outR, report, eq, metrics, meqK };
+  const maxK = report && "loudness" in report ? engine.dbToGain(Math.min(18, Math.max(-18, report.inLufs - report.outLufs))) : 1;
+  return { l: outL, r: outR, report, eq, metrics, meqK, maxK };
 }
 
 /** How much of a reference track the Master EQ reads (the artifact's: its first 5 minutes, as at

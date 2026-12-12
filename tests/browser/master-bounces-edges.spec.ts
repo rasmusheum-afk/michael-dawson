@@ -4,7 +4,7 @@ import { sineWav } from "./support/wav.ts";
 // Phase 7 edges: the master's three bounces, the format switch and Link (draft p. 12, pp. 72–76),
 // driven with real pointer and key events only. The store is read, never called.
 
-type Mod = { id: string; kind: string; pushDb?: number; releaseMs?: number; bands?: { gainDb: number }[]; formats?: Record<string, Mod> };
+type Mod = { id: string; kind: string; pushDb?: number; releaseMs?: number; loudness?: { feel: string }; bands?: { gainDb: number }[]; formats?: Record<string, Mod> };
 type S = { project: { outFormat?: string; master?: { modules: Mod[] } }; history: { entries: { label: string }[] } };
 const read = <T,>(page: Page, f: (s: S) => T) => page.evaluate(`(${f.toString()})(window.mdSession)`) as Promise<T>;
 const labels = (page: Page) => read(page, (s) => s.history.entries.map((e) => e.label));
@@ -150,37 +150,36 @@ test("Link off in the Maximizer, Master EQ and Master Compressor edits only the 
   let win = page.getByRole("dialog", { name: "Maximizer, Master" });
   let n = (await labels(page)).length;
   await win.getByRole("button", { name: /Turn Link off for Maximizer/ }).click();
-  await expect(win.getByRole("button", { name: /Turn Link on for Maximizer/ })).toContainText("Unlinked · Stereo");
+  const link = win.getByTestId("max-link");
+  await expect(link).toHaveText("Link off");
+  await expect(link).toHaveAttribute("aria-label", "Link off: stereo has its own settings. Turn Link on for Maximizer");
   expect((await labels(page)).slice(n)).toEqual(["Maximizer · Link off"]);
-  const push = win.getByRole("spinbutton", { name: "Push" });
-  await push.fill("6");
-  await push.press("Enter");
+  await win.getByTestId("max-feel-slow").click();
+  await expect.poll(async () => (await modOf(page, "maximizer")).formats?.stereo?.loudness?.feel).toBe("slow");
   let m = await modOf(page, "maximizer");
-  expect(m.formats!.stereo!.pushDb).toBe(6);
-  expect(m.formats!.mono!.pushDb).not.toBe(6);
-  expect(m.formats!.binaural!.pushDb).toBe(m.formats!.mono!.pushDb);
+  expect(m.formats!.mono!.loudness!.feel).toBe("natural");
+  expect(m.formats!.binaural!.loudness!.feel).toBe("natural");
   // Only the stereo bounce goes out of date.
   await expect(page.getByTestId("bounce-stereo")).not.toHaveAttribute("data-state", "solid");
   await expect(page.getByTestId("bounce-mono")).toHaveAttribute("data-state", "solid");
   await expect(page.getByTestId("bounce-binaural")).toHaveAttribute("data-state", "solid");
-  const basePush = m.formats!.mono!.pushDb!;
-  // Switch to Mono with the window open: the field shows mono's own value.
-  await page.getByTestId("bounce-mono").click();
-  await expect(win.getByRole("button", { name: /Turn Link on for Maximizer/ })).toContainText("Unlinked · Mono");
-  await expect(win.getByRole("spinbutton", { name: "Push" })).toHaveValue(String(basePush));
+  // Switch to Mono from the window (1, the window covers the strip): it shows mono's own Feel.
+  await page.keyboard.press("Digit1");
+  await expect(link).toHaveAttribute("aria-label", "Link off: mono has its own settings. Turn Link on for Maximizer");
+  await expect(win.getByTestId("max-feel-natural")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: "test-results/link-maximizer-mono.png" });
-  // Link on while on Mono: all three take mono's settings; one step; ⌘Z brings back stereo's 6.
+  // Link on while on Mono: all three take mono's settings; one step; ⌘Z brings back stereo's Slow.
   n = (await labels(page)).length;
   await win.getByRole("button", { name: /Turn Link on for Maximizer/ }).click();
-  await expect(win.getByRole("button", { name: /Turn Link off for Maximizer/ })).toHaveText("Link");
+  await expect(link).toHaveText("Link on");
   m = await modOf(page, "maximizer");
   expect(m.formats).toBeUndefined();
-  expect(m.pushDb).toBe(basePush);
+  expect(m.loudness!.feel).toBe("natural");
   expect((await labels(page)).slice(n)).toEqual(["Maximizer · Link on"]);
   await page.keyboard.press("Control+KeyZ");
   await expect(page.getByTestId("status")).toContainText("Undid Maximizer · Link on");
   m = await modOf(page, "maximizer");
-  expect(m.formats?.stereo?.pushDb).toBe(6);
+  expect(m.formats?.stereo?.loudness?.feel).toBe("slow");
   await win.getByRole("button", { name: "Close Maximizer" }).click();
 
   // ---- Master EQ ---- (active format: mono)
@@ -241,13 +240,20 @@ test("Link off in the Maximizer, Master EQ and Master Compressor edits only the 
   expect((await modOf(page, "comp")).formats?.stereo?.releaseMs).toBe(5);
 });
 
-// Known defect (2026-12-08): the Maximizer window opens at x = innerWidth/2 − 330 and covers the
-// right end of the master's format switch (Bin) at 1280 px.
+// Known defect (2026-12-08, fixed): the Maximizer window covered the right end of the master's
+// format switch at 1280 px. The artifact's window covers the strip, so it carries the switch in its
+// header, and 1 2 3 pick the format from anywhere in it.
 test("the format switch stays clickable with the Maximizer window open", async ({ page }) => {
   const master = await setup(page);
   await add(page, master, "Maximizer");
   await master.getByRole("button", { name: /^Maximizer/ }).click();
-  await expect(page.getByRole("dialog", { name: "Maximizer, Master" })).toBeVisible();
-  await page.getByTestId("bounce-binaural").click({ timeout: 3000 });
+  const win = page.getByRole("dialog", { name: "Maximizer, Master" });
+  await expect(win).toBeVisible();
+  await win.getByTestId("win-bounce-binaural").click({ timeout: 3000 });
   expect(await fmtOf(page)).toBe("binaural");
+  await expect(page.getByTestId("bounce-binaural")).toHaveAttribute("aria-checked", "true");
+  await win.getByTestId("max-feel-natural").focus();
+  await page.keyboard.press("Digit1");
+  await expect.poll(() => fmtOf(page), { timeout: 2000 }).toBe("mono");
+  await expect(win.getByTestId("win-bounce-mono")).toHaveAttribute("aria-checked", "true");
 });

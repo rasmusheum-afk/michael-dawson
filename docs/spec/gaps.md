@@ -1025,12 +1025,12 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - Its fixSet keeps the order: thresholds and the floor in whole LUFS, Squeeze at least 6 dB over Lift, the floor at least 12 dB under Lift, the ceiling in tenths. The stage that moves stops; a Lift threshold that moves down takes the floor with it.
   - A number outside its range is refused in words. A change that fixSet takes back entirely is refused with the reason ("Squeeze's threshold stays at least 6 dB over Lift's.").
   - A Maximizer already in a project keeps version one and sounds as it did, so ENGINE_VERSION stays 1. `useLoudnessMaximizer` brings one over in one step, with the artifact's starting settings (its `newSet`). Version one's settings stay in the file but are not read.
-  - A new Maximizer stays version one until the window is rebuilt, because the current window drives version one's settings. The window step makes the artifact's the default.
+  - A new Maximizer is the artifact's, with its starting settings, since the window step (below).
 - **Departures.**
   - **A song is not a loop.** The artifact renders its demo loop, which wraps round. A song is rendered as that loop with 5 s of silence before it and at least 5 s after it, to a whole segment. Its look-ahead and release have room, and nothing wraps from its end into its start. The song's samples are exactly what the artifact makes of that padded loop (tested). The report covers the song: its loudness range is read over the windows inside it, and the limiter's largest and average reduction over its own frames and samples, not the release running on into the silence.
   - **Rates.** Frames, segments, windows, the warm-up and the release are seconds × rate in whole samples. The K-weighting uses the artifact's coefficients at exactly 48 kHz and the BS.1770 filters designed for the rate elsewhere. The true-peak table works in fractions of a sample, so it is the same at every rate.
   - **Final quality only.** The artifact previews a draft while it renders; here there is one exact render, in the background like the master's other modules.
-  - **The starting settings.** The artifact opens on its Glue preset, with thresholds from the mix. A Maximizer switched over here starts from `newSet`: Natural, Lift by half under −26 LUFS over a −42 floor, Squeeze by half over −20, Target −14 LUFS under −1 dBTP, 40 % soft. The presets come with the window.
+  - **The starting settings.** The artifact opens on its Glue preset, with thresholds from the mix. A new Maximizer, or one switched over, starts from `newSet`: Natural, Lift by half under −26 LUFS over a −42 floor, Squeeze by half over −20, Target −14 LUFS under −1 dBTP, 40 % soft. The presets are in the window (below).
   - **Limits.** Songs up to 30 minutes, as the master's other modules take; longer is refused in words and the master plays without it. A mix holding a sample that is not a number is refused in words; the artifact would carry it through.
 - **Choices where the sources are silent.**
   - Loudness sums the K-weighted powers of the two sides (rule 7's loudness case). The true peak is the larger of the two sides', as the artifact's is.
@@ -1051,4 +1051,67 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
     - Lift raises the quiet bar and Squeeze lowers the loud ones.
   - `packages/graph/src/master.test.ts`, 5 tests: the chain at 44.1 and 48 kHz (the target reached under the ceiling in stereo and mono, the Mono bounce one signal, the same hash twice); Push; every stage off passing unchanged; version one kept until switched; the not-a-number refusal; Link off.
   - `packages/project/src/file.test.ts` ("format 36…"): the switch, fixSet's order, refusals in words, save and open, bad files refused, and a format-35 Maximizer opening as it was.
-- **Still open.** No golden hash pins the new Maximizer yet. At 44.1 kHz only its own tests hold it (the same bits twice, the song against its padded loop); at 48 kHz the parity test holds it. A stereo song at both rates joins the approvals for ENGINE_VERSION 2. The window, its presets, Link and the mode switch's carry-over come in step two.
+- **Still open.** No golden hash pins the new Maximizer yet. At 44.1 kHz only its own tests hold it (the same bits twice, the song against its padded loop); at 48 kHz the parity test holds it. A stereo song at both rates joins the approvals for ENGINE_VERSION 2. The window is step two, below.
+
+### The Maximizer's window after the Maximizer artifact (owner's notes, 2026-12-10)
+- **What the owner asked.** "All FX should closely match their corresponding artifacts both in processing and interface". Step two of two: the window, after `reference/demos/maximizer.html`. A new Maximizer is now the artifact's; one from before keeps version one's window, which offers "Use the artifact's Maximizer" (one step, ⌘Z brings version one back).
+- **Built.** The window is the artifact's page in its order and drawing:
+  - **Transport.** Play, the format switch, Original and Maximized, What changed, the heard line, then the time and the status pill on a second row, and the playhead bar.
+  - **Card.** Link, Presets, Feel and the Link line.
+  - **Loudness graph.** The curve over Lift's and Squeeze's zones, unity and the push line, the handles (L, S, the floor, the amount rings, the push or target ring), where the song spends its time along both axes, and the playhead's dot. Its readout follows the pointer, the playhead or rests on how to use it.
+  - **Peaks graph.** The soft limiter's curve, the ceiling and knee rings, peaks in and out along the axes, and its readout.
+  - **Panels.** Lift, Squeeze and Limit with their switches, dials, Threshold sections, Set by Push or Target and the push line.
+  - **Strip, tiles and keys.** The strip (loudness in and out over the song, each stage's gain, the legend, click to seek), the tiles, Match loudness when comparing, and the keys line.
+  - **Keys.** Enter or Space picks a graph's next handle; the arrows move it, ⌥ finer, and a run of keys is one step. 1 2 3 pick the format, X compares, B holds the original, D holds what changed, L is Link. Tab goes round inside the window; Esc closes it.
+  - **Edits.** A drag is one step. A double-click puts a handle or a dial back to the artifact's starting value, named "reset …". A preset, Feel, a stage switch, Set by and Link are one step each.
+  - **Hearing.** Original plays the mix before the master. Maximized plays the render, brought to the input's loudness when Match is on (`maxK`, within ±18 dB) and at full level when it is off. What changed plays the render less the mix before it. All of it is playback only and ends when the window closes.
+  - **Size.** As tall as the other big windows, but no wider than the artifact's page column (1 034 px), so its graphs fill their panels.
+- **Departures.**
+  - ⌥ fine-tunes (the artifact's ⇧). There are no Undo and Redo buttons: ⌘Z and History, as everywhere. B holds the original and X compares.
+  - The heard line says "matched up by" when the match raises the level; the artifact always says "down".
+  - Match is view state and playback only. The artifact's playback also lowers Original and Maximized to keep a 0.97 peak; nothing lowers them here.
+  - Clean, Glue and Loud read where the mix sits, so before the first render of the master they are refused in words.
+  - The artifact applies Glue as it starts; a new Maximizer here starts from `newSet`.
+  - The build prompt (§12) says to drop the Maximizer's Presets; the owner's later instruction to match the artifact keeps them.
+  - Presets is a button and a menu, not a select. Passing over an item with the arrows applies nothing (the artifact's select applies each one on Windows and Linux, so Clean, Glue and Loud were out of reach of the arrows), and a letter goes to the item it starts.
+  - The arrow keys are refused in words at a stop or a range end. A drag, and a dial, stop there silently, as the artifact's do.
+  - In Set by Push, the push the window carries over is the render's when the render belongs to the settings, otherwise the window's own estimate, as the artifact does. So that one stored value can come from the window's display maths (JS doubles); the render of whatever is stored stays exact. Set by Target carries the loudness the render reached, only when the render is current.
+  - The strip covers a song, not a loop: its seconds step from 4 s up to 10 minutes to keep their labels apart, and its last frame does not wrap round to the first. A silent song is framed at −60 to 0 LUFS.
+  - The strip's right margin is 4 px wider than the artifact's, so "Squeeze" clears its edge.
+  - In the strip, Limit's area has a dotted edge where it works, and its legend swatch shows the same. That way it is told from Squeeze's area by more than colour.
+  - The tiles show "…" until the first render. While bypassed, the limiter's tile and the strip say they wait for the Maximizer, not for a render.
+  - "unity" moves to the right of −14 LUFS when a handle sits on it (the S node does at the starting settings).
+  - The artifact's title and its line under it are the window's header, as on the Master EQ; the line's words are in the Guide entry.
+  - Play reads Stop while playing (the app's transport); the artifact's reads Pause.
+  - The format switch is the app's, as on the Master EQ: the owner's icons, with dots and words for ready, rendering and out of date, 36 px tall like the artifact's segment. 1 2 3 are steps (Format · Mono), as on the strip.
+  - The heard line is a live region. Lift's and Squeeze's dials are named with their stage for screen readers ("Lift amount").
+  - The header's bypass is named as the tile's ("Bypass · Maximizer · Master").
+- **Choices where the sources are silent.**
+  - A drag starts after 2 px, so a click alone moves nothing.
+  - A run of arrow keys becomes one step 400 ms after the last key.
+  - The last analysis of each Maximizer and format stays in view while a new render runs.
+  - Push and the target are kept in tenths, amounts in hundredths, and thresholds in whole LUFS (fixSet).
+- **Proof.**
+  - `apps/web/src/session/max-window-parity.test.ts`, 9 tests. The artifact's page code, read unchanged from `reference/demos/maximizer.html`, runs beside the window's on the artifact's own analysis and renders, with no difference, bit for bit or word for word, in:
+    - the estimate (predOf) and what the graphs draw (viewOf);
+    - the tiles and the push line;
+    - both readouts under the pointer, at the playhead and at rest;
+    - the handles and where they sit, at two sizes;
+    - the density strips;
+    - the level quantiles, the presets and fixSet (400 random settings).
+    - The cases are the starting settings; Tight Push with a firm knee; Slow with Lift off; Squeeze and the limiter off; every stage off; a change waiting for its render; and an unreachable target. Each runs in stereo and mono, with Match on and off.
+  - `tests/browser/maximizer-edges.spec.ts`, 10 tests, with real pointer and key events:
+    - the new module's look;
+    - keys and refusals;
+    - drags and double-clicks;
+    - presets, Set by, Feel, the switches and a dial;
+    - compare and Match;
+    - 1 2 3, L and the Tab loop;
+    - version one switched over and back;
+    - the Presets menu by keyboard;
+    - H on every part, the dials' names, a dial's reset and the bypassed words;
+    - the window's width and the heard line's room.
+  - `tests/browser/master.spec.ts` and `master-bounces-edges.spec.ts` drive the new window (Push to the end under the ceiling, Link off with Feel, the format switch in the window).
+  - `packages/graph/src/master.test.ts`: `maxK` is the match within ±18 dB, 1 without the artifact's Maximizer, and playback without an audition is the render bit for bit.
+  - `packages/project/src/file.test.ts`: a new Maximizer is the artifact's, and the presets set what the artifact's set.
+- **Found in passing.** A big window's toasts ("Master render ready", "All three bounces are ready") sit over part of it at 1440 × 900 and 1280 × 720. This is app-wide and left as it is.
