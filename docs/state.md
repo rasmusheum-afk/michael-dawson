@@ -494,10 +494,12 @@ Read at the start of every session; update at the end. Keep it short.
   the WAV header, a channel made from a file never repeating a name, the header's contrast).
   `folders.test.ts` 9, `workspace.test.ts` 3, `library-folders` 3 and `library-keys` 2 browser
   tests, `library.spec.ts` updated. Readings in gaps.md ("The Library's channel folders").
+- Fourth build of the owner's list of 2026-12-10: every FX after its artifact (Pitch to Master
+  Metrics), the Desk, the lanes and the Library. Unit 853, cargo 48 + 7 + 259, e2e 237 of 237;
+  the packaged build served by its own script opens cross-origin isolated with no page errors.
+  Build: `builds/michael-dawson-revision-4.zip` (64ecc8c).
 
 ## Next
-- Test build 4 for the owner, with the Maximizer details, Metrics, the Desk, the lanes and the
-  Library.
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
 - Phase 10 leftovers (gaps.md): a per-channel cache budget with eviction, renders kept
@@ -514,6 +516,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The fourth build (`builds/michael-dawson-revision-4.zip`) and its checks in docs/to-try.md,
+  from the Library down to Pitch.
 - The Library check in docs/to-try.md, and its readings in gaps.md ("The Library's channel
   folders"): ⌥↑ ↓ as the option for other channels' folders, Delete moving a file to Deleted.
 - The lanes check in docs/to-try.md, and two readings in gaps.md ("The lanes above the
