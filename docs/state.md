@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact). Session of 2026-12-12: the Maximizer's window.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window and Master Metrics.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -429,24 +429,34 @@ Read at the start of every session; update at the end. Keep it short.
   updated; `maxK` tested in `master.test.ts`. Unit 803, cargo 47 + 7 + 253. Reviewed by dsp-reviewer
   and browser-verifier; their fixes are in, the rest is in gaps.md ("The Maximizer's window after
   the Maximizer artifact"). Metrics is next.
+- Owner's revision list of 2026-12-10 (part two): Master Metrics after the Metrics artifact. Step
+  one, the measures (`crates/modules/src/metrics_song.rs`, `packages/ui/src/desk/metrics.ts`):
+  the artifact's reading and every number of its window for any scope, beside its own code with
+  no difference (`metrics-parity.test.ts`, 7). Step two, the window (`MetricsWindow.tsx`,
+  `metricsPaint.ts`): the artifact's page with the formats as its mixes, X and hold B for the
+  reference, L S W, the timeline's selection and keys, one frequency cursor; the vocal feed as
+  solo plays it (project format 37; the vocal rows read from the mix before the master); the
+  reference from `References/`, measured as the mix and played level-matched in its place,
+  gliding and crossfading (`refblend.ts`). The master's key leaves Metrics out; version one's
+  table and reading are gone. 4 `metrics` browser tests, the master spec updated, `refblend`
+  6, `metrics_song` 9. Reviewed by dsp-reviewer and browser-verifier; their fixes are in, the
+  rest is in gaps.md ("Master Metrics after the Metrics artifact, the window"). The Desk is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: Metrics and
-  the Desk against their artifacts, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
+- The rest of the owner's list of 2026-12-10: the Desk against its artifact, in processing and interface; the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
   ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
   window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
-- Phase 10 leftovers (gaps.md): reference tracks
-  from `References/` for Metering, a per-channel cache budget with eviction, renders kept
+- Phase 10 leftovers (gaps.md): a per-channel cache budget with eviction, renders kept
   in OPFS between sessions, focus on drawn controls inside windows.
 - Phase 9 leftovers (gaps.md): Chorus, Spectral Attenuator and Delay on channels (and Delay on
   sends); the Chorus timeline lanes. Saturation's
   channel matched to its own loudness, as the demo does (waits for ENGINE_VERSION 2).
 - Phase 8 leftovers (gaps.md): Bloom on a channel, its energy map and manual pedal; Pitch's
   melody source, glides, pen, slice and glue; dragging chord blocks.
-- Phase 7 leftovers (gaps.md): Original | Processed compare and "What changed", reference tracks,
-  Metrics' scopes, profiles and frequency panels, the consistency strip.
+- Phase 7 leftovers (gaps.md): the consistency strip; Metrics' editable profile table and
+  swappable lanes (the draft's; the artifact has neither).
 - Owed from Phase 4 feedback: Deck navigation (wheel zoom, scrolling, − Fit +, double-click to
   fill), copy/cut/paste/duplicate, import as takes, ⇧⌘X ripple cut and L normalize are built. Still open:
   Follow the music on real music (needs the file or a description).

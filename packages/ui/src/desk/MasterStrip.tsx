@@ -17,10 +17,11 @@ import { MasterEqWindow, type MasterEqReadout } from "./MasterEqWindow.tsx";
 import { MeqWindow, type MeqHear, type MeqRefAction, type MeqView } from "./MeqWindow.tsx";
 import { MaxWindow, type MaxHear } from "./MaxWindow.tsx";
 import type { MaxReadout } from "./max.ts";
-import { MetricsWindow, type MetricsReadout } from "./MetricsWindow.tsx";
+import { MetricsWindow } from "./MetricsWindow.tsx";
+import type { MetricsHear, MetricsRefAction, MetricsView } from "./metrics.ts";
 import { besideStrip, frameFor, useMovable } from "./movable.ts";
 
-export type { MasterEqReadout, MetricsReadout };
+export type { MasterEqReadout };
 
 export type MasterState = "none" | "hatched" | "progress" | "solid";
 
@@ -42,7 +43,6 @@ export interface MasterProps {
    *  input's analysis for its window). */
   readonly masterReport: MaximizerReadout | MaxReadout | null;
   readonly masterEqReport?: MasterEqReadout | null;
-  readonly masterMetrics?: MetricsReadout | null;
   /** Each bounce's render state, for the format switch's dots. */
   readonly bounceStates?: Readonly<Record<OutFormat, MasterState>>;
   onEdit(label: string, edit: (p: Project) => Edit): unknown;
@@ -63,6 +63,10 @@ export interface MasterProps {
   /** What the Maximizer's window lets you hear: the original, the maximized mix matched to the
    *  input's loudness, or only what the master changes. */
   onMaxAudition?(h: MaxHear | null): void;
+  /** Master Metrics' readings, its reference and what its window lets you hear (view state). */
+  readonly metricsView?: MetricsView | null;
+  onMetricsRef?(a: MetricsRefAction): void;
+  onMetricsHear?(h: MetricsHear): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -219,7 +223,23 @@ export function MasterStrip(p: MasterProps) {
       ) : (
         <MaximizerWindow {...p} mod={max} onClose={() => close(max.id, "tile:maximizer")} />
       ))}
-      {met && p.isOpen(met.id) && <MetricsWindow mod={met} report={p.masterMetrics ?? null} rendering={busy} onEdit={p.onEdit} onClose={() => close(met.id, "tile:metrics")} />}
+      {met && p.isOpen(met.id) && (
+        <MetricsWindow
+          project={p.project}
+          mod={met}
+          view={p.metricsView ?? null}
+          masterState={p.masterState}
+          playing={p.playing ?? false}
+          playhead={p.playhead ?? 0}
+          {...(p.onTogglePlay ? { onTogglePlay: p.onTogglePlay } : {})}
+          {...(p.onSeek ? { onSeek: p.onSeek } : {})}
+          {...(p.onMetricsRef ? { onRef: p.onMetricsRef } : {})}
+          {...(p.onMetricsHear ? { onHear: p.onMetricsHear } : {})}
+          onEdit={p.onEdit}
+          onClose={() => close(met.id, "tile:metrics")}
+          formats={<FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} inHeader />}
+        />
+      )}
       {meq && p.isOpen(meq.id) && (meq.linear ? (
         <MeqWindow
           project={p.project}

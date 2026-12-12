@@ -2,7 +2,7 @@
 // mix, then the format switch). Its modules run on the rendered path over the whole song, so the
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
-import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MaxReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport, type MetricsReport } from "@md/engine-wasm";
+import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MaxReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport } from "@md/engine-wasm";
 import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type OutFormat, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
@@ -17,8 +17,6 @@ export interface MasterAudio {
   readonly report: MaximizerReport | MaxReport | null;
   /** The Master EQ's readouts, when it ran: version one's, or after the artifact its analysis too. */
   readonly eq: MasterEqReport | MeqReport | null;
-  /** Master Metrics' reading of the chain's output, when it is on. */
-  readonly metrics: MetricsReport | null;
   /** Where the chain began reading the song, in project samples (the pre-roll before it is
    *  silent): the Master EQ's analysis covers the render from here to its end. */
   readonly start?: number;
@@ -34,8 +32,9 @@ export interface MasterAudio {
 }
 
 /** What the master render is made from: the whole project except what cannot change its sound
- *  (counters, switched-off ids, the master fader), the engine and any frozen compensation; null
- *  when the master has no module that changes the sound. */
+ *  (counters, switched-off ids, the master fader, Master Metrics, which only reads), the engine
+ *  and any frozen compensation; null when the master has no module that is on. Master Metrics on
+ *  its own still asks for a render (the mix as it reaches the master), which it reads. */
 export function masterKey(p: Project, engineVersion: number, compensation?: ReadonlyMap<string, SendSolution>): string | null {
   if (activeMaster(p).length === 0) return null;
   const { version: _v, nextId: _n, ho: _h, ...rest } = p;
@@ -43,7 +42,7 @@ export function masterKey(p: Project, engineVersion: number, compensation?: Read
   void _n;
   void _h;
   // The modules as this format reads them, so an edit to another format's copy keeps this key.
-  const body = { ...rest, master: { gain: 1, modules: masterModulesFor(p) } };
+  const body = { ...rest, master: { gain: 1, modules: masterModulesFor(p).filter((m) => m.kind !== "metrics") } };
   return JSON.stringify([engineVersion, body, compensation ? [...compensation].sort((a, b) => (a[0] < b[0] ? -1 : 1)) : []]);
 }
 
@@ -57,20 +56,12 @@ export function meqNode(b: MasterEqBand): MeqNodeArgs {
 export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>): MasterAudio {
   let report: MaximizerReport | MaxReport | null = null;
   let eq: MasterEqReport | MeqReport | null = null;
-  let metrics: MetricsReport | null = null;
   let outL = l;
   let outR = r;
   for (const m of activeMaster(p)) {
     if (m.kind === "metrics") {
-      // Read-only: it measures what the modules before it made and changes no sample.
-      const bl = engine.load(outL);
-      const br = engine.load(outR);
-      try {
-        metrics = engine.masterMetrics(bl, br, p.rate);
-      } finally {
-        engine.free(bl);
-        engine.free(br);
-      }
+      // Read-only: its window reads this render (see the mix worker's `metrics` job).
+      continue;
     } else if (m.kind === "meq") {
       // One band set on the master sum. After the owner's artifact: zero-phase, analysed first so
       // its dynamic bands follow the song; the Mono bounce is one signal, its bands those on Both
@@ -144,7 +135,7 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
   const shaped = activeMaster(p).some((m) => m.kind === "comp" || m.kind === "maximizer");
   const meqK = eq && "linear" in eq && !shaped ? engine.dbToGain(eq.matchDb + eq.outDb) : 1;
   const maxK = report && "loudness" in report ? engine.dbToGain(Math.min(18, Math.max(-18, report.inLufs - report.outLufs))) : 1;
-  return { l: outL, r: outR, report, eq, metrics, meqK, maxK };
+  return { l: outL, r: outR, report, eq, meqK, maxK };
 }
 
 /** How much of a reference track the Master EQ reads (the artifact's: its first 5 minutes, as at

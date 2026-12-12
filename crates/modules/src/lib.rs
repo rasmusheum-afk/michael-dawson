@@ -15,7 +15,6 @@ pub mod master_eq_linear;
 pub mod jsmath;
 pub mod maximizer;
 pub mod maximizer_lufs;
-pub mod metrics;
 pub mod metrics_song;
 pub mod noise;
 pub mod pitch;

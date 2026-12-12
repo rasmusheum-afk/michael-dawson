@@ -2,11 +2,12 @@
 // ceiling"; draft pp. 75–76).
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addMasterModule, addSource, addTrack, createProject, formatOf, placeClip, masterModulesFor, removeMasterModule, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, setMaximizerLoudness, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, type Edit, type MasterEqModule, type Project } from "@md/project";
+import { addMasterModule, addSource, addTrack, createProject, formatOf, placeClip, masterModulesFor, removeMasterModule, setFormat, setMasterEq, setMasterEqBands, setMasterGainDb, setMasterLink, setMaximizer, setMaximizerLoudness, setMasterBypass, setMetricsVocal, addAux, addGroup, setOutput, useLoudnessMaximizer, MAX_LOUDNESS_DEFAULT, type Edit, type MasterEqModule, type Project } from "@md/project";
 import type { MasterEqReport, MaximizerReport, MaxReport, MeqReport } from "@md/engine-wasm";
 import { applyMasterChain, masterKey } from "./master.ts";
+import { metricsFeed, metricsOnly } from "./metrics.ts";
 import { renderRange } from "./export.ts";
-import { renderMix, type SourceAudio } from "./mix.ts";
+import { audible, audibleAuxes, renderMix, type SourceAudio } from "./mix.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -325,32 +326,63 @@ describe("the Master EQ after the owner's Master EQ artifact", () => {
 });
 
 describe("Master Metrics (pp. 76–78)", () => {
-  it.each([44_100, 48_000])("reads a reference tone's known values at %i Hz and changes no sample of the mix", (rate) => {
+  it.each([44_100, 48_000])("changes no sample of the mix at %i Hz, and on its own the master's render is the mix as it reaches the master", (rate) => {
     const n = rate * 6;
     const l = new Float32Array(n);
     for (let i = 0; i < n; i++) l[i] = 0.1 * engine.sine(i, 997, rate);
     let p = createProject(rate);
     p = ok(addMasterModule(p, "metrics"));
+    expect(metricsOnly(p)).toBe(true);
     const out = applyMasterChain(engine, p, l, l.slice());
     expect(engine.hash(out.l)).toBe(engine.hash(l));
     expect(engine.hash(out.r)).toBe(engine.hash(l));
-    const m = out.metrics!;
-    expect(m.integrated).toBeCloseTo(-20, 1);
-    expect(m.tpL).toBeCloseTo(-20, 1);
-    expect(m.samplePeak).toBeCloseTo(-20, 1);
-    expect(m.rms).toBeCloseTo(-23.01, 1);
-    expect(m.range).toBeCloseTo(0, 1);
-    expect(m.monoLoss).toBeCloseTo(0, 2);
-    expect(Math.abs(m.dcL)).toBeLessThan(1e-4);
   });
 
-  it("reads what the modules before it made: after a Maximizer pushing 12 dB, its true peak sits under the ceiling", async () => {
-    const { p, sources, n } = setup(48_000, 12);
-    const q = ok(addMasterModule(p, "metrics"));
-    expect(q.master!.modules.map((m) => m.kind)).toEqual(["maximizer", "metrics"]);
-    const a = await master(q, sources, n);
-    expect(Math.max(a.metrics!.tpL, a.metrics!.tpR)).toBeLessThanOrEqual(-1 + 1e-9);
-    expect(a.metrics!.integrated).toBeCloseTo(a.report!.outLufs, 6);
+  it("never re-renders the master for its bypass or its vocal feed; on its own it still asks for a render, which it reads", async () => {
+    const { p } = setup(48_000, 6);
+    const key = masterKey(p, 1);
+    const m = addMasterModule(p, "metrics");
+    const q = ok(m);
+    const id = m.ok ? m.id! : "";
+    expect(metricsOnly(q)).toBe(false);
+    expect(masterKey(q, 1)).toBe(key);
+    expect(masterKey(ok(setMasterBypass(q, id, true)), 1)).toBe(key);
+    expect(masterKey(ok(setMetricsVocal(q, id, q.tracks[0]!.id)), 1)).toBe(key);
+    // Metrics alone: a render to read; bypassed too, none.
+    const alone = ok(addMasterModule(createProject(48_000), "metrics"));
+    const aid = alone.master!.modules[0]!.id;
+    expect(masterKey(alone, 1)).not.toBe(null);
+    expect(masterKey(ok(setMasterBypass(alone, aid, true)), 1)).toBe(null);
+  });
+
+  it("feeds the vocal as solo plays it: the channel, or the channels a group bus sums, with every aux muted; silence when the mix does not hear it", () => {
+    let p = createProject(48_000);
+    const v = addTrack(p, "Vox");
+    p = ok(v);
+    const b = addTrack(p, "Bass");
+    p = ok(b);
+    const c = addTrack(p, "Choir");
+    p = ok(c);
+    const g = addGroup(p);
+    p = ok(g);
+    const x = addAux(p);
+    p = ok(x);
+    const [vid, bid, cid, gid] = [v.ok ? v.id! : "", b.ok ? b.id! : "", c.ok ? c.id! : "", g.ok ? g.id! : ""];
+    p = ok(setOutput(p, vid, gid));
+    p = ok(setOutput(p, cid, gid));
+    const heard = (q: Project | null) => (q ? audible(q).map((t) => t.name) : null);
+    const flag = (q: Project, id: string, k: "mute" | "solo") => ({ ...q, tracks: q.tracks.map((t) => (t.id === id ? { ...t, [k]: true } : t)) });
+    const one = metricsFeed(p, vid);
+    expect(heard(one)).toEqual(["Vox"]);
+    expect(one!.auxes.every((a) => a.mute && !a.solo)).toBe(true);
+    expect(audibleAuxes(one!)).toEqual([]);
+    expect(heard(metricsFeed(p, gid))).toEqual(["Vox", "Choir"]);
+    // What the mix does not hear is silence: a muted vocal, or another strip soloed.
+    expect(metricsFeed(flag(p, vid, "mute"), vid)).toBe(null);
+    expect(metricsFeed(flag(p, bid, "solo"), vid)).toBe(null);
+    expect(heard(metricsFeed(flag(p, cid, "mute"), gid))).toEqual(["Vox"]);
+    // A soloed vocal stays the feed, and nothing else is.
+    expect(heard(metricsFeed(flag(flag(p, vid, "solo"), bid, "solo"), vid))).toEqual(["Vox"]);
   });
 });
 

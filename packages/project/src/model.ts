@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 36;
+export const PROJECT_FORMAT = 37;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -1087,11 +1087,16 @@ export type MasterModule = (MasterEqModule | MaximizerModule | CompModule | Metr
 };
 
 /** Master Metrics (pp. 76–78): reads the whole mix after the master's other modules, never
- *  changes a sample. Version one keeps no settings. */
+ *  changes a sample. After the owner's Master Metrics artifact (format 37) it keeps the strip its
+ *  Vocal − rest rows read. */
 export interface MetricsModule {
   readonly id: string;
   readonly kind: "metrics";
   readonly bypass: boolean;
+  /** The vocal feed (p. 77: "a sidechain from the vocal bus"): a channel's or a group bus's id.
+   *  Absent, or naming a strip no longer in the project: the estimate from the mid channel in the
+   *  vocal range, labelled as an estimate. */
+  readonly vocal?: string;
 }
 
 /** The master strip: the final sum (build prompt, The Desk). Its chain renders (rendered path);

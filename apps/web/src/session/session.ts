@@ -4,10 +4,10 @@
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
-import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsReport, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
+import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear } from "@md/ui";
+import { withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, beatsPerBar, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb } from "@md/project";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -21,6 +21,7 @@ import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
+import { refBlender, type RefPlay } from "./refblend.ts";
 
 /** How many of PAN+'s whole-song measures the page keeps, by project. */
 const FORMATS_KEPT = 8;
@@ -78,6 +79,19 @@ function now(): number {
 
 /** What T or ⌥T works on (pp. 26–28). */
 /** A reference track the Master EQ's window shows (the artifact's REFS entry for an upload). */
+/** Master Metrics' reference track: its audio at the project's rate (for Hear) and its reading
+ *  for the stereo bounces (false) and the Mono format (true, folded). */
+interface MetRefState {
+  readonly id: string;
+  readonly label: string;
+  readonly rate: number;
+  audio: { readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer> } | null;
+  readonly songs: Map<boolean, MetricsSong>;
+  readonly asked: Set<boolean>;
+  err: string;
+  note: string;
+}
+
 interface MeqRefState {
   /** The file's fingerprint. */
   readonly id: string;
@@ -639,6 +653,10 @@ export class Session {
     this.#masterFailed.clear();
     this.#masterCheck = null;
     this.#masterForMemo = null;
+    this.#metrics.clear();
+    this.#metricsAsked.clear();
+    this.#metricsFailed.clear();
+    this.#metricsGen++;
     this.#rideFailed.clear();
     this.#solveFailed.clear();
     this.#worker.postMessage({ type: "clear" } satisfies MixRequest);
@@ -1100,9 +1118,6 @@ export class Session {
   get masterEqReport(): MasterEqReport | MeqReport | null {
     return this.#masters.get(formatOf(this.project))?.audio.eq ?? null;
   }
-  get masterMetrics(): MetricsReport | null {
-    return this.#masters.get(formatOf(this.project))?.audio.metrics ?? null;
-  }
 
   #bounceKey(p: Project, f: OutFormat): string | null {
     const q = formatOf(p) === f ? p : { ...p, outFormat: f };
@@ -1156,7 +1171,7 @@ export class Session {
       this.#masterFailWhy.set(f, m.message ?? "no reason given");
       if (active) this.say(`The master could not be rendered, so it plays without its modules: ${m.message ?? "no reason given"}.`, true);
     } else {
-      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, metrics: m.metrics ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1 } });
+      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1 } });
       const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
       // While playing, the new render crossfades in at once (see `play`).
       if (active) this.say(this.playing ? "Master render ready: playback crossfades to it." : "Master render ready.");
@@ -1223,6 +1238,212 @@ export class Session {
     this.maxAudition = h ?? undefined;
     this.#changed();
   };
+
+  // ---- Master Metrics' window after the owner's Master Metrics artifact (view state) ----
+
+  /** Each format's last reading, with the key it was made from (the master's key and the vocal
+   *  feed) and the project sample its first segment begins at. Only the format heard is read. */
+  #metrics = new Map<OutFormat, { readonly key: string; readonly song: MetricsSong; readonly start: number }>();
+  #metricsAsked = new Map<OutFormat, string>();
+  #metricsFailed = new Map<OutFormat, { readonly key: string; readonly why: string }>();
+  #metricsGen = 0;
+  #metricsMemo: readonly unknown[] = [];
+  /** The reference track (the artifact's Reference): one at a time, its audio kept for Hear. */
+  #metRef: MetRefState | null = null;
+  #metHear: MetricsHear = "mix";
+  #metMessage: string | null = null;
+  #metVer = 0;
+  #metViewMemo: { readonly key: readonly unknown[]; readonly view: MetricsView } | null = null;
+
+  #metricsOpen(windows: readonly DeskWindow[] = this.windows): boolean {
+    const mods = masterOf(this.project).modules;
+    return windows.some((w) => w.strip === MASTER_ID && mods.some((m) => m.id === w.key && m.kind === "metrics"));
+  }
+
+  /** The Metrics module the format heard reads with (its vocal feed), if it is on. */
+  #metricsModule(p: Project): MetricsModule | null {
+    const m = masterModulesFor(p).find((x): x is MetricsModule & { formats?: never } => x.kind === "metrics");
+    return m && !m.bypass ? m : null;
+  }
+
+  /** The reading the format heard needs now: the master render it reads must be current. */
+  #metricsKey(p: Project): string | null {
+    const met = this.#metricsModule(p);
+    const f = formatOf(p);
+    const mk = this.#masterKeyNow.get(f) ?? null;
+    if (!met || mk === null || this.#masters.get(f)?.key !== mk) return null;
+    return JSON.stringify([mk, metricsVocalOf(p, met)]);
+  }
+
+  /** While its window is open, read the format heard once its master render is current, and its
+   *  reference for that format (folded for Mono). */
+  #checkMetrics(): void {
+    const p = this.project;
+    const f = formatOf(p);
+    const memo = [p, this.windows, this.#masters.get(f), this.#metricsGen, this.#solveVersion];
+    if (memo.length === this.#metricsMemo.length && memo.every((x, i) => x === this.#metricsMemo[i])) return;
+    this.#metricsMemo = memo;
+    if (!this.#metricsOpen()) return;
+    const key = this.#metricsKey(p);
+    if (key !== null && this.#metrics.get(f)?.key !== key && this.#metricsAsked.get(f) !== key && this.#metricsFailed.get(f)?.key !== key) {
+      this.#metricsAsked.set(f, key);
+      const met = this.#metricsModule(p)!;
+      this.#worker.postMessage({ type: "metrics", id: ++this.#job, key, format: f, project: p, vocal: metricsVocalOf(p, met), compensation: [...this.compFor(p)] } satisfies MixRequest);
+    }
+    const r = this.#metRef;
+    const mono = f === "mono";
+    if (r && r.audio && !r.songs.has(mono) && !r.asked.has(mono) && !r.err) {
+      r.asked.add(mono);
+      const channels = [r.audio.l.slice(), r.audio.r.slice()];
+      this.#worker.postMessage({ type: "metricsref", id: ++this.#job, ref: r.id, rate: r.rate, channels, mono } satisfies MixRequest, channels.map((c) => c.buffer));
+    }
+  }
+
+  #onMetrics(m: Extract<MixReply, { type: "metrics" }>): void {
+    if (this.#metricsAsked.get(m.format) === m.key) this.#metricsAsked.delete(m.format);
+    if (m.song) {
+      this.#metrics.set(m.format, { key: m.key, song: m.song, start: m.start });
+      this.#metricsFailed.delete(m.format);
+    } else {
+      this.#metricsFailed.set(m.format, { key: m.key, why: m.message ?? "no reason given" });
+      if (m.format === formatOf(this.project)) this.say(`Master Metrics could not read the master: ${m.message ?? "no reason given"}.`, true);
+    }
+    this.#metricsGen++;
+    this.#changed();
+  }
+
+  #onMetricsRef(m: Extract<MixReply, { type: "metricsref" }>): void {
+    const r = this.#metRef;
+    if (!r || r.id !== m.ref) return;
+    r.asked.delete(m.mono);
+    if (m.song) r.songs.set(m.mono, m.song);
+    else if (!r.err) {
+      r.err = m.message ?? "it could not be read";
+      this.#metMessage = `Could not read ${r.label}: ${r.err}`;
+      this.#metHear = "mix";
+    }
+    this.#metVer++;
+    this.#changed();
+  }
+
+  /** What Master Metrics' window shows besides its module. */
+  get metricsView(): MetricsView {
+    if (!this.#meqFilesRead) this.#meqFilesRead = this.#readReferences();
+    const p = this.project;
+    const f = formatOf(p);
+    const got = this.#metrics.get(f) ?? null;
+    const key = this.#metricsKey(p);
+    const failedKey = this.#masterFailed.get(f);
+    const failed = failedKey !== undefined && failedKey === this.#masterKeyNow.get(f) ? (this.#masterFailWhy.get(f) ?? null) : key !== null && this.#metricsFailed.get(f)?.key === key ? this.#metricsFailed.get(f)!.why : null;
+    const audio = this.#masters.get(f)?.audio ?? null;
+    const r = this.#metRef;
+    const refSong = r?.songs.get(f === "mono") ?? null;
+    const memoKey = [this.#metVer, this.#meqVer, f, got, key, failed, audio, refSong, r?.err, this.masterState, this.#metricsAsked.get(f)];
+    const had = this.#metViewMemo;
+    if (had && had.key.length === memoKey.length && had.key.every((x, i) => x === memoKey[i])) return had.view;
+    const fresh = !!got && key !== null && got.key === key;
+    const view: MetricsView = {
+      song: got?.song ?? null,
+      fresh,
+      start: got?.start ?? 0,
+      busy: !fresh && failed === null && this.#metricsModule(p) !== null,
+      failed,
+      audio: audio && got ? { l: audio.l.subarray(got.start), r: audio.r.subarray(got.start) } : null,
+      files: this.#meqFiles.map((x) => ({ name: x.name, fingerprint: x.fingerprint })),
+      ref: r ? { id: r.id, label: r.label, song: refSong, busy: !refSong && !r.err, err: r.err, note: r.note } : null,
+      hear: this.#metHear,
+      refGainDb: got && refSong ? this.#refGain(got.song, refSong) : null,
+      message: this.#metMessage,
+    };
+    this.#metViewMemo = { key: memoKey, view };
+    return view;
+  }
+
+  /** Pick a reference track from the Library's References folder, or none. */
+  onMetricsRef = (a: MetricsRefAction): void => {
+    this.#metMessage = null;
+    if (a.k === "clear") {
+      this.#metRef = null;
+      this.#metHear = "mix";
+    } else if (this.#metRef?.id !== a.fingerprint) void this.#loadMetRef(a.name, a.fingerprint);
+    this.#metVer++;
+    this.#changed();
+  };
+
+  /** Hear the mix or the reference in its place (X; hold B). Refused in words before the
+   *  reference and the mix are read, as it is level-matched by them. */
+  onMetricsHear = (h: MetricsHear): void => {
+    if (h === this.#metHear) return;
+    if (h === "ref" && this.metricsView.refGainDb === null) {
+      this.say(this.#metRef ? "The reference plays level-matched to the mix, so it waits until both are read." : "Pick a reference track first.", true);
+      return;
+    }
+    this.#metHear = h;
+    this.#metVer++;
+    this.#changed();
+  };
+
+  /** Read a reference track at the project's rate (its first 5 minutes), keep its audio for Hear
+   *  and have the mix worker read it as the mix is read. */
+  async #loadMetRef(name: string, fingerprint: string): Promise<void> {
+    const label = (name.split("/").pop() ?? name).replace(/\.[^.]+$/, "").slice(0, 28) || "Reference";
+    const rate = this.project.rate;
+    const r: MetRefState = { id: fingerprint, label, rate, audio: null, songs: new Map(), asked: new Set(), err: "", note: "" };
+    this.#metRef = r;
+    this.#metHear = "mix";
+    this.#metVer++;
+    this.#changed();
+    let dec: Awaited<ReturnType<Workspace["decode"]>>;
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      dec = await w.decode(`References/${name}`, rate);
+    } catch (err) {
+      dec = { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+    if (this.#metRef !== r) return; // another was picked meanwhile
+    const fail = (why: string): void => {
+      r.err = why;
+      this.#metMessage = `Could not read ${label}: ${why}`;
+      this.#metVer++;
+      this.#changed();
+    };
+    if (!dec.ok) return fail(dec.reason.replace("the Audio Library", "the Library's References folder"));
+    const ch = dec.audio.channels;
+    const n = Math.min(ch[0]!.length, Math.round(MEQ_REF_MAX_S * rate));
+    if (n < rate) return fail("That track is too short to read (it needs at least a second).");
+    r.note = ch[0]!.length > n ? "first 5 min" : "";
+    const l = ch[0]!.slice(0, n);
+    r.audio = { l, r: ch[1] ? ch[1].slice(0, n) : l };
+    this.#metricsGen++;
+    this.#metVer++;
+    this.#changed();
+  }
+
+  /** What Hear Reference plays now (null: the mix): the reference from the song's start, at its
+   *  level-matched gain from the readings the window shows (the project's format), folded when
+   *  the mix heard is folded (the Mono format or Hold for mono). A reference read at another rate
+   *  is never played. */
+  #refPlay(heard: Project): RefPlay | null {
+    if (this.#metHear !== "ref" || !this.#metricsOpen()) return null;
+    const r = this.#metRef;
+    if (!r?.audio || r.rate !== heard.rate) return null;
+    const f = formatOf(this.project);
+    const got = this.#metrics.get(f);
+    const song = r.songs.get(f === "mono");
+    if (!got || !song) return null;
+    return { l: r.audio.l, r: r.audio.r, start: got.start, gainDb: this.#refGain(got.song, song), mono: formatOf(heard) === "mono" };
+  }
+
+  /** The reference's level-matched gain for a pair of readings, kept while they stay (playback
+   *  asks every block). */
+  #refGainMemo: { readonly mix: MetricsSong; readonly ref: MetricsSong; readonly db: number } | null = null;
+  #refGain(mix: MetricsSong, ref: MetricsSong): number {
+    const m = this.#refGainMemo;
+    if (m && m.mix === mix && m.ref === ref) return m.db;
+    const db = metRefGainDb(mix, ref);
+    this.#refGainMemo = { mix, ref, db };
+    return db;
+  }
 
   /** The gain a master render added after its EQ (Match loudness and Output), which What changed
    *  takes back out so that it plays the artifact's difference (its render before them, less the
@@ -3036,6 +3257,8 @@ export class Session {
     if (m.type === "panplus") return this.#onPanPlus(m);
     if (m.type === "master") return this.#onMaster(m);
     if (m.type === "meqref") return this.#onMeqRef(m);
+    if (m.type === "metrics") return this.#onMetrics(m);
+    if (m.type === "metricsref") return this.#onMetricsRef(m);
     if (m.type === "failed") {
       // Not asked again at this recipe; its window says why.
       if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {
@@ -3136,6 +3359,11 @@ export class Session {
     // its Original, What changed and Match loudness when comparing.
     if (this.meqAudition && !next.some((w) => w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key && m.kind === "meq"))) this.meqAudition = undefined;
     if (this.maxAudition && !next.some((w) => w.strip === MASTER_ID && masterOf(this.project).modules.some((m) => m.id === w.key && m.kind === "maximizer"))) this.maxAudition = undefined;
+    // And closing Master Metrics' its Reference: the mix plays again.
+    if (this.#metHear === "ref" && !this.#metricsOpen(next)) {
+      this.#metHear = "mix";
+      this.#metVer++;
+    }
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -3169,6 +3397,7 @@ export class Session {
     this.#ensureFx();
     if (marked.length) this.#scheduleRenders();
     this.#checkMaster();
+    this.#checkMetrics();
     if (this.project !== this.#watched) {
       this.#watched = this.project;
       this.#scheduleAutosave();
@@ -3586,6 +3815,15 @@ export class Session {
     this.#reverbLooks.clear();
     this.#reverbFrom.clear();
     this.reverbAudition = undefined;
+    // Master Metrics: its readings and its reference were the other project's.
+    this.#metrics.clear();
+    this.#metricsAsked.clear();
+    this.#metricsFailed.clear();
+    this.#metricsGen++;
+    this.#metRef = null;
+    this.#metHear = "mix";
+    this.#metMessage = null;
+    this.#metVer++;
     this.#magicKeys.clear();
     for (const sid of this.#fxKeys.keys()) this.#worker.postMessage({ type: "drop", id: sid } satisfies MixRequest);
     this.#fxKeys.clear();
@@ -3885,6 +4123,9 @@ export class Session {
       if (auNow.wet === 1 && auNow.dry === 0 && !auWas) return undefined;
       return auWas ? { wet: auNow.wet, dry: auNow.dry, was: auWas } : { wet: auNow.wet, dry: auNow.dry };
     };
+    // Master Metrics' Hear Reference: the reference in the mix's place, level-matched, gliding and
+    // crossfading over the switch length (refblend.ts).
+    const refBlend = refBlender(this.engine, this.project.rate);
     const block = (at: number, n: number): Float32Array => {
       playedNow = null;
       // A new Delta starts at its own make-up.
@@ -4061,6 +4302,7 @@ export class Session {
     let listened: EqListen["mode"] | "out" = mix ? "out" : (this.eqListen?.mode ?? "out");
     void player.stream((at, n) => {
       const out = block(at, n);
+      if (!mix) refBlend(out, from + at, n, this.#refPlay(this.heard));
       played.set(formatOf(mix ?? this.heard), playedNow);
       this.#standinBlocks++;
       const now = mix ? "out" : (this.eqListen?.mode ?? "out");

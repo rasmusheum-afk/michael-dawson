@@ -503,7 +503,7 @@ function master(v: unknown, rate: number): Master {
   const one = (x: unknown): MasterModule => {
     const m = obj(x, "A master module");
     const kind = oneOf(m.kind, ["meq", "comp", "maximizer", "metrics"] as const, "A master module's kind");
-    if (kind === "metrics") return { id: str(m.id, "A module id"), kind: "metrics", bypass: bool(m.bypass, "A module's bypass") };
+    if (kind === "metrics") return { id: str(m.id, "A module id"), kind: "metrics", bypass: bool(m.bypass, "A module's bypass"), ...(m.vocal !== undefined ? { vocal: str(m.vocal, "Master Metrics' vocal feed") } : {}) };
     if (kind === "meq") {
       const bands = arr(m.bands, "The Master EQ's bands").map((y): MasterEqBand => {
         const o = obj(y, "A Master EQ band");
@@ -1003,7 +1003,14 @@ function from35(o: Obj): Obj {
   return { ...o, format: 36 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35 };
+/** Format 37 adds Master Metrics after the owner's Master Metrics artifact (owner's notes,
+ *  2026-12-10): its vocal feed, the strip its Vocal − rest rows read. An older Metrics has none, so
+ *  it reads the estimate; Metrics never changes a sample, so every project sounds as it did. */
+function from36(o: Obj): Obj {
+  return { ...o, format: 37 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

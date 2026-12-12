@@ -32,7 +32,7 @@
 #![allow(clippy::too_many_arguments, clippy::needless_range_loop, clippy::approx_constant)]
 
 extern crate alloc;
-use crate::maximizer_lufs::{kw_of, scan, tp_at, tp_tables, KwState, TpWork, TPT};
+use crate::maximizer_lufs::{kw_of, scan, tp_at, tp_tables, Kw, KwState, TpWork, TPT};
 use crate::noise::{built, filled, Fft};
 use alloc::vec::Vec;
 
@@ -209,6 +209,43 @@ fn band_of(edges: (f64, f64), rate: f64) -> Chain {
     Chain::new(&[edges.0], &[edges.1], rate)
 }
 
+/// The vocal and the rest, sample by sample (the artifact's pV, pRest, pVb and pRb sums): the
+/// K-weighted power of the feed and of the mix less it, and both between 1 and 4 kHz unweighted.
+/// One reading for `analyse` and `vocal_rows`, so the two give the same numbers.
+struct Vocal {
+    kvl: KwState,
+    kvr: KwState,
+    bvl: Chain,
+    bvr: Chain,
+    brl: Chain,
+    brr: Chain,
+    /// The estimate: the same feed on both sides, filtered once.
+    same: bool,
+}
+
+impl Vocal {
+    fn new(rate: f64, same: bool) -> Vocal {
+        Vocal { kvl: KwState::default(), kvr: KwState::default(), bvl: band_of(MID_BAND, rate), bvr: band_of(MID_BAND, rate), brl: band_of(MID_BAND, rate), brr: band_of(MID_BAND, rate), same }
+    }
+
+    /// One sample: `x` and `y` are the mix's K-weighted sides, `xl` and `xr` its samples, `fvl`
+    /// and `fvr` the feed's. Adds to `acc` = [vocal, rest, vocal 1–4 kHz, rest 1–4 kHz].
+    #[inline]
+    fn step(&mut self, kw: &Kw, x: f64, y: f64, xl: f32, xr: f32, fvl: f32, fvr: f32, acc: &mut [f64; 4]) {
+        let vx = self.kvl.step(kw, fvl as f64) as f64;
+        let vy = if self.same { vx } else { self.kvr.step(kw, fvr as f64) as f64 };
+        acc[0] += vx * vx + vy * vy;
+        let (rx, ry) = (x - vx, y - vy);
+        acc[1] += rx * rx + ry * ry;
+        let wl = self.bvl.step(fvl) as f64;
+        let wr = if self.same { wl } else { self.bvr.step(fvr) as f64 };
+        acc[2] += wl * wl + wr * wr;
+        let ql = self.brl.step((xl as f64 - fvl as f64) as f32) as f64;
+        let qr = self.brr.step((xr as f64 - fvr as f64) as f32) as f64;
+        acc[3] += ql * ql + qr * qr;
+    }
+}
+
 /// Read a song (`l` and `r`, `n` samples each; a mono bounce gives the same samples twice) and
 /// its vocal feed, or the estimate without one. None when the memory cannot be had. Nothing is
 /// written to the inputs.
@@ -237,14 +274,14 @@ pub fn analyse(l: &[f32], r: &[f32], feed: Option<(&[f32], &[f32])>, rate: f64) 
 
     // K-weighted powers, plain powers, the peak; the vocal and the rest, full band and 1 to 4 kHz.
     let kw = kw_of(rate);
-    let (mut kl, mut kr, mut kvl, mut kvr) = (KwState::default(), KwState::default(), KwState::default(), KwState::default());
-    let (mut bvl, mut bvr, mut brl, mut brr) = (band_of(MID_BAND, rate), band_of(MID_BAND, rate), band_of(MID_BAND, rate), band_of(MID_BAND, rate));
-    let same = est.is_some();
+    let (mut kl, mut kr) = (KwState::default(), KwState::default());
+    let mut voc = Vocal::new(rate, est.is_some());
     let mut clips = 0f64;
     let (mut dcl, mut dcr) = (0f64, 0f64);
     for k in 0..ns {
         let (i0, i1) = (starts[k], starts[k + 1].min(n));
-        let (mut a, mut b, mut m, mut s, mut ul, mut ur, mut lr, mut v, mut rr, mut pk, mut vb, mut rb) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f32, 0f64, 0f64);
+        let (mut a, mut b, mut m, mut s, mut ul, mut ur, mut lr, mut pk) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f32);
+        let mut acc = [0f64; 4];
         for i in i0..i1 {
             let (xl, xr) = (l[i], r[i]);
             let x = kl.step(&kw, xl as f64) as f64;
@@ -270,20 +307,10 @@ pub fn analyse(l: &[f32], r: &[f32], feed: Option<(&[f32], &[f32])>, rate: f64) 
             if al as f64 >= 0.9999 || ar as f64 >= 0.9999 {
                 clips += 1.0;
             }
-            let (fvl, fvr) = (at(vl, i), at(vr, i));
-            let vx = kvl.step(&kw, fvl as f64) as f64;
-            let vy = if same { vx } else { kvr.step(&kw, fvr as f64) as f64 };
-            v += vx * vx + vy * vy;
-            let (rx, ry) = (x - vx, y - vy);
-            rr += rx * rx + ry * ry;
-            let wl = bvl.step(fvl) as f64;
-            let wr = if same { wl } else { bvr.step(fvr) as f64 };
-            vb += wl * wl + wr * wr;
-            let ql = brl.step((fl - fvl as f64) as f32) as f64;
-            let qr = brr.step((fr - fvr as f64) as f32) as f64;
-            rb += ql * ql + qr * qr;
+            voc.step(&kw, x, y, xl, xr, at(vl, i), at(vr, i), &mut acc);
         }
         let g = (starts[k + 1] - starts[k]) as f64;
+        let [v, rr, vb, rb] = acc;
         for (row, val) in [a / g, b / g, m / g, s / g, ul / g, ur / g, lr / g, v / g, rr / g, vb / g, rb / g, pk as f64].into_iter().enumerate() {
             rows[row * ns + k] = val;
         }
@@ -440,6 +467,37 @@ pub fn analyse(l: &[f32], r: &[f32], feed: Option<(&[f32], &[f32])>, rate: f64) 
     Some(Song { dims: d, seg_rows: rows, band_rows: bands, band_e, spec, clips, dc: [dcl / nn, dcr / nn], estimate: feed.is_none() })
 }
 
+/// The Vocal − rest rows alone (pV, pRest, pVb and pRb, `4 × nseg`, in that order) for a vocal
+/// feed (`vl`, `vr`) against the mix it is part of (`ml`, `mr`), as `analyse` reads them with that
+/// feed. The window reads them from the mix before the master's modules, where the feed is still
+/// a part of it, and the rest of the reading from the master's output. None when the memory cannot
+/// be had. A feed shorter than the mix reads as silence past its end.
+pub fn vocal_rows(vl: &[f32], vr: &[f32], ml: &[f32], mr: &[f32], rate: f64) -> Option<Vec<f64>> {
+    let n = ml.len().min(mr.len());
+    let ns = dims(n, rate).nseg;
+    let starts = built(ns + 1, |k| seg_start(k, rate))?;
+    let mut rows = filled(4 * ns, 0f64)?;
+    let at = |v: &[f32], i: usize| if i < v.len() { v[i] } else { 0.0 };
+    let kw = kw_of(rate);
+    let (mut kl, mut kr) = (KwState::default(), KwState::default());
+    let mut voc = Vocal::new(rate, false);
+    for k in 0..ns {
+        let (i0, i1) = (starts[k], starts[k + 1].min(n));
+        let mut acc = [0f64; 4];
+        for i in i0..i1 {
+            let (xl, xr) = (ml[i], mr[i]);
+            let x = kl.step(&kw, xl as f64) as f64;
+            let y = kr.step(&kw, xr as f64) as f64;
+            voc.step(&kw, x, y, xl, xr, at(vl, i), at(vr, i), &mut acc);
+        }
+        let g = (starts[k + 1] - starts[k]) as f64;
+        for (row, val) in acc.into_iter().enumerate() {
+            rows[row * ns + k] = val / g;
+        }
+    }
+    Some(rows)
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -549,6 +607,31 @@ mod tests {
         let b = sine(60.0, -12.0, n);
         let low = analyse(&b, &b, None, RATE).unwrap();
         assert!(lufs(row(&low, 7)[10]) - lufs(row(&low, 8)[10]) < -20.0);
+    }
+
+    #[test]
+    fn vocal_rows_read_what_analyse_reads_with_that_feed() {
+        for rate in [44_100.0, 48_000.0, 11_025.0] {
+            let n = (rate * 2.3) as usize;
+            let v: Vec<f32> = (0..n).map(|i| (0.2 * libm::sin(2.0 * core::f64::consts::PI * 1500.0 * i as f64 / rate)) as f32).collect();
+            let b: Vec<f32> = (0..n).map(|i| (0.3 * libm::sin(2.0 * core::f64::consts::PI * 80.0 * i as f64 / rate)) as f32).collect();
+            let ml: Vec<f32> = (0..n).map(|i| v[i] + b[i]).collect();
+            let mr: Vec<f32> = (0..n).map(|i| 0.5 * v[i] + b[i]).collect();
+            let vr: Vec<f32> = v.iter().map(|x| 0.5 * x).collect();
+            let s = analyse(&ml, &mr, Some((&v, &vr)), rate).unwrap();
+            let rows = vocal_rows(&v, &vr, &ml, &mr, rate).unwrap();
+            let ns = s.dims.nseg;
+            assert_eq!(rows.len(), 4 * ns);
+            for r in 0..4 {
+                assert_eq!(&rows[r * ns..(r + 1) * ns], row(&s, 7 + r), "row {} at {rate}", 7 + r);
+            }
+        }
+        // A feed that ends early reads as silence past its end.
+        let n = (RATE * 1.0) as usize;
+        let t = sine(1000.0, -12.0, n);
+        let short = vocal_rows(&t[..n / 2], &t[..n / 2], &t, &t, RATE).unwrap();
+        let ns = dims(n, RATE).nseg;
+        assert!(short[2] > 1e-3 && short[ns - 1] < 1e-12 && short[2 * ns - 1] > 1e-3);
     }
 
     #[test]

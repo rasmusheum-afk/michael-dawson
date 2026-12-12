@@ -3,7 +3,7 @@
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
 import { checkBand, dbToGain, freshModule } from "./desk.ts";
 import { formatOf } from "./panplus.ts";
-import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type MaxLoudness, type MaxTiming, type Project } from "./model.ts";
+import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type MaxLoudness, type MaxTiming, type MetricsModule, type Project } from "./model.ts";
 
 export const MASTER_ID = "master";
 export const MASTER_DEFAULT: Master = { gain: 1, modules: [] };
@@ -144,6 +144,26 @@ export function meqPreset(k: MeqPresetName, thr: number): { readonly bands: read
   if (k === "fix") return { linear: { proc: "lr", amount: 1 }, bands: [node("highpass", 35, 0), node("peaking", 250, -3.5, { q: 1.1 }), node("peaking", 3300, 0, { q: 2.2, dynamic: { dir: "louder", thresholdDb: Math.round(Math.min(0, Math.max(-100, thr))), rangeDb: -7 } }), node("highshelf", 11000, 1.5, { q: 0.71 })] };
   if (k === "wide") return { linear: { proc: "ms", amount: 1 }, bands: [node("highpass", 120, 0, { slope: 12, acts: "side" }), node("peaking", 300, -2, { acts: "side" }), node("highshelf", 8000, 3, { q: 0.71, acts: "side" }), node("peaking", 2800, 1.5, { acts: "mid" })] };
   return { linear: { proc: "lr", amount: 1 }, bands: [] };
+}
+
+/** Master Metrics' vocal feed (p. 77: "a sidechain from the vocal bus or a stem tag from the
+ *  DAW"): a channel or a group bus, read as solo plays it; null reads the estimate from the mid
+ *  channel in the vocal range. Metrics never changes a sample, so this re-renders nothing. */
+export function setMetricsVocal(p: Project, id: string, vocal: string | null): Edit {
+  const cur = masterModulesFor(p).find((x): x is MasterModule & MetricsModule => x.id === id && x.kind === "metrics");
+  if (!cur) return refuse("That Master Metrics is no longer on the master.");
+  if (vocal !== null && !p.tracks.some((t) => t.id === vocal) && !(p.groups ?? []).some((g) => g.id === vocal)) return refuse("That strip is no longer in the project, so it cannot feed Master Metrics.");
+  if ((cur.vocal ?? null) === vocal) return refuse(vocal === null ? "Master Metrics already reads the estimate." : "Master Metrics already reads that strip.");
+  const { vocal: _v, ...own } = cur;
+  void _v;
+  return done(putMasterModule(p, vocal === null ? own : { ...own, vocal }));
+}
+
+/** The strip Master Metrics reads as its vocal feed, or null for the estimate (none set, or a strip
+ *  no longer in the project). */
+export function metricsVocalOf(p: Project, m: MetricsModule): string | null {
+  const v = m.vocal;
+  return v !== undefined && (p.tracks.some((t) => t.id === v) || (p.groups ?? []).some((g) => g.id === v)) ? v : null;
 }
 
 /** Switch a Master EQ or Maximizer in or out (the Master Compressor goes through the channel route). */

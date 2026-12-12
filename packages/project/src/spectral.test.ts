@@ -91,7 +91,7 @@ describe("Spectral Attenuator after the High-End Tamer", () => {
     old.project.tracks[0].clips[0].effects[0] = older;
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([33, 34, 35]);
+    expect(o.migrated).toEqual([33, 34, 35, 36]);
     expect(spectral(o.value.project)).toEqual(older);
     expect(spectral(o.value.project)).not.toHaveProperty("tamer");
     expect(spectralThresholdDb(spectral(o.value.project))).toBe(4);

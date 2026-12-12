@@ -1,6 +1,6 @@
 # Metering (METER)
 
-**Status:** Partly built. Phase 7: Master Metrics reads the whole song after the master's other modules (loudness, range, true peak, DC, mono-fold loss, balance). After the owner's Metrics artifact (owner's notes, 2026-12-10), step one is built: the artifact's measures and every number its window shows, for any scope (`docs/spec/gaps.md`, "Master Metrics after the Metrics artifact, the measures"); step two, the window, is next.
+**Status:** Built after the owner's Metrics artifact (owner's notes, 2026-12-10). Step one, the measures: the artifact's reading and every number its window shows, for any scope (`docs/spec/gaps.md`, "Master Metrics after the Metrics artifact, the measures"). Step two, the window: the artifact's page with its vocal feed (format 37), its reference from `References/`, Hear Reference and its keys (`docs/spec/gaps.md`, "Master Metrics after the Metrics artifact, the window"). Not built: the draft's editable profile table and swappable lanes (the artifact has neither).
 **Sources:** draft pp. 76–78; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/master-metrics.html`.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

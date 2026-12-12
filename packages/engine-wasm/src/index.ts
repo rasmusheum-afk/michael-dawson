@@ -89,7 +89,7 @@ interface Exports {
   md_maximizer_render(l: number, r: number, n: number, rate: number, params: number, out: number): number;
   md_max_dims(n: number, rate: number, looped: number, out: number): number;
   md_max_render(l: number, r: number, n: number, rate: number, mono: number, looped: number, params: number, frames: number, segs: number, curves: number, out: number): number;
-  md_master_metrics(l: number, r: number, n: number, rate: number, out: number): number;
+  md_metrics_vocal(vl: number, vr: number, ml: number, mr: number, n: number, rate: number, out: number): number;
   md_metrics_dims(n: number, rate: number, out: number): number;
   md_metrics_song(l: number, r: number, vl: number, vr: number, n: number, rate: number, seg: number, bands: number, bandE: number, spec: number, out: number): number;
   md_master_eq_render(l: number, r: number, n: number, rate: number, bands: number, count: number, out: number): number;
@@ -406,22 +406,6 @@ export interface MeqReport {
   readonly analysis: MeqAnalysis;
   /** Each band's share of the song past its threshold, 0 to 1 (0 for a static band or a cut). */
   readonly active: readonly number[];
-}
-
-/** What Master Metrics reads from the whole mix (pp. 76–78). */
-export interface MetricsReport {
-  readonly integrated: number;
-  readonly range: number;
-  readonly shortMax: number;
-  readonly tpL: number;
-  readonly tpR: number;
-  readonly samplePeak: number;
-  readonly rms: number;
-  readonly dcL: number;
-  readonly dcR: number;
-  readonly monoLoss: number;
-  readonly lMinusR: number;
-  readonly sMinusM: number;
 }
 
 /** Master Metrics after the owner's artifact: its reading of a song (its METDSP `analyse`), from
@@ -1353,22 +1337,6 @@ export class Engine {
     }
   }
 
-  /** Master Metrics over a whole stereo mix (pp. 76–78). Reads only. */
-  masterMetrics(l: EngineBuffer, r: EngineBuffer, rate: number): MetricsReport {
-    const x = this.#x;
-    if (l.length !== r.length) throw new RangeError("Both sides of the mix must be the same length.");
-    const out = x.md_alloc_f64(12);
-    try {
-      const ok = x.md_master_metrics(l.ptr, r.ptr, l.length, rate, out);
-      if (ok === 2) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
-      if (ok !== 1) throw new RangeError("Master Metrics cannot read at this sample rate.");
-      const o = new Float64Array(x.memory.buffer, out, 12);
-      return { integrated: o[0]!, range: o[1]!, shortMax: o[2]!, tpL: o[3]!, tpR: o[4]!, samplePeak: o[5]!, rms: o[6]!, dcL: o[7]!, dcR: o[8]!, monoLoss: o[9]!, lMinusR: o[10]!, sMinusM: o[11]! };
-    } finally {
-      x.md_free_f64(out, 12);
-    }
-  }
-
   /** Master Metrics after the owner's artifact over a song (pp. 76–78): `l` and `r` (the same
    *  array for a mono bounce) and the vocal feed, or null for the draft's estimate (the mid
    *  channel in the vocal range). Read-only. */
@@ -1435,6 +1403,47 @@ export class Engine {
       for (const b of held) this.free(b);
       for (const [ptr, len] of f64s) x.md_free_f64(ptr, len);
       for (const [ptr, len] of f32s) x.md_free(ptr, len);
+    }
+  }
+
+  /** Master Metrics' Vocal − rest rows for a vocal feed against the mix it is part of (p. 77):
+   *  4 × segments (pV, pRest, pVb and pRb, the rows 7 to 10 of `metricsSong`), as `metricsSong`
+   *  reads them with that feed. Read-only. */
+  metricsVocal(feed: { readonly l: Float32Array; readonly r: Float32Array }, mix: { readonly l: Float32Array; readonly r: Float32Array }, rate: number): Float64Array {
+    const x = this.#x;
+    const n = mix.l.length;
+    if (mix.r.length !== n || feed.l.length !== n || feed.r.length !== n) throw new RangeError("The song and its vocal feed must be the same length.");
+    if (n === 0) throw new RangeError("There is no audio to read.");
+    if (n > 1800 * rate) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
+    const dims = x.md_alloc_f64(8);
+    let nseg: number;
+    try {
+      if (x.md_metrics_dims(n, rate, dims) !== 1) throw new RangeError("Master Metrics cannot read at this sample rate.");
+      nseg = new Float64Array(x.memory.buffer, dims, 8)[1]!;
+    } finally {
+      x.md_free_f64(dims, 8);
+    }
+    const held: EngineBuffer[] = [];
+    const load = (a: Float32Array) => {
+      const b = this.load(a);
+      held.push(b);
+      return b;
+    };
+    let out = 0;
+    try {
+      const vl = load(feed.l);
+      const vr = feed.r === feed.l ? vl : load(feed.r);
+      const ml = load(mix.l);
+      const mr = mix.r === mix.l ? ml : load(mix.r);
+      out = x.md_alloc_f64(4 * nseg);
+      const ok = x.md_metrics_vocal(vl.ptr, vr.ptr, ml.ptr, mr.ptr, n, rate, out);
+      if (ok === 2) throw new RangeError("The song is longer than Master Metrics takes (30 minutes).");
+      if (ok === -3) throw new RangeError("Reading this song needs more memory than there is.");
+      if (ok !== 1) throw new RangeError("Master Metrics cannot read this audio.");
+      return new Float64Array(x.memory.buffer, out, 4 * nseg).slice();
+    } finally {
+      for (const b of held) this.free(b);
+      if (out) x.md_free_f64(out, 4 * nseg);
     }
   }
 

@@ -815,6 +815,15 @@ export function metScopes(A: MetA, scope: MetScopeId, sel: MetSel | null, t: num
   const sc = { live: false, circ: A.looped, k0: 0, k1: n };
   return { live: false, sc, sw: sc, t0: 0, t1: dur, label: A.looped ? "Whole loop" : "Whole song" };
 }
+/** The same scope on a reference track, which may be longer or shorter than the song: its own
+ *  whole song; the selection or the live window where the reference reaches them (cut at its end);
+ *  null where it does not, so its column and lines are left out there. */
+export function metRefScopes(R: MetA, scope: MetScopeId, sel: MetSel | null, t: number): MetScopes | null {
+  const n = R.nseg;
+  if (scope === "live") return Math.floor(t / MET_SEGT) < n ? metScopes(R, "live", null, t) : null;
+  if (scope === "sel" && sel) return sel.k0 < n ? metScopes(R, "sel", { k0: sel.k0, k1: Math.min(sel.k1, n) }, t) : null;
+  return metScopes(R, "whole", null, t);
+}
 /** A selection as the artifact's `setSel` keeps it: at least half a second, inside the song. */
 export function metSel(k0: number, k1: number, n: number): MetSel {
   const a = clamp(Math.round(k0), 0, Math.max(0, n - 5));
@@ -942,3 +951,61 @@ export function metTileText(x: MetTileDef, v: number | null): string {
 }
 /** The stereo groups' names (the page's GN). */
 export const MET_GN = ["Low <150 Hz", "Mid 150 Hz–2.5 kHz", "High >2.5 kHz"] as const;
+
+// ---------- what the window is given ----------
+
+/** What the window plays: the mix, or the reference in its place (the artifact's Hear). View state,
+ *  never a step. */
+export type MetricsHear = "mix" | "ref";
+/** A reference track (the artifact's Reference): a track from the Library's References folder,
+ *  read as the mix is (at the project's rate; folded for the Mono format). */
+export interface MetricsRefView {
+  readonly id: string;
+  readonly label: string;
+  /** Its reading for the format heard, once it is read. */
+  readonly song: MetricsSong | null;
+  readonly busy: boolean;
+  /** Why it could not be read, or "". */
+  readonly err: string;
+  /** "first 5 min" when only that much is read. */
+  readonly note: string;
+}
+export type MetricsRefAction = { readonly k: "pick"; readonly name: string; readonly fingerprint: string } | { readonly k: "clear" };
+/** What Master Metrics' window shows besides its module. */
+export interface MetricsView {
+  /** The last reading of the format heard (null before one). */
+  readonly song: MetricsSong | null;
+  /** It is of the master as it stands now. */
+  readonly fresh: boolean;
+  /** The project sample its first segment begins at (the song's first clip). */
+  readonly start: number;
+  /** A reading or the render it reads is on its way. */
+  readonly busy: boolean;
+  /** Why the last reading or render failed, or null. */
+  readonly failed: string | null;
+  /** The render the reading is of, for the goniometer's dots (from `start`). */
+  readonly audio: { readonly l: Float32Array; readonly r: Float32Array } | null;
+  /** The References folder's tracks, for the Reference select. */
+  readonly files: readonly { readonly name: string; readonly fingerprint: string }[];
+  readonly ref: MetricsRefView | null;
+  readonly hear: MetricsHear;
+  /** The reference's playback gain, dB (matched to the mix's loudness); null until both are read. */
+  readonly refGainDb: number | null;
+  /** A word about the last reference action, or null. */
+  readonly message: string | null;
+}
+
+/** A whole reading's integrated loudness and highest true peak. */
+export function metLevelOf(s: MetricsSong): { readonly lufs: number; readonly tp: number } {
+  const A = metAOf(s);
+  const t = metTilesOf(A, { live: false, circ: false, k0: 0, k1: A.nseg });
+  return { lufs: t.lufs, tp: t.tp };
+}
+/** The reference's playback gain, dB: the artifact level-matches what you hear by LUFS, no louder
+ *  than puts its true peak at 0.97 of full scale (its `levels`). Here it is matched to the mix as
+ *  it plays, so the mix keeps its own level. */
+export function metRefGainDb(mix: MetricsSong, ref: MetricsSong): number {
+  const a = metLevelOf(mix);
+  const b = metLevelOf(ref);
+  return Math.min(a.lufs - b.lufs, 20 * Math.log10(0.97) - Math.max(b.tp, -40));
+}

@@ -2858,27 +2858,6 @@ pub unsafe extern "C" fn md_meq_analyse(l: *const f32, r: *const f32, n: usize, 
     1
 }
 
-/// Master Metrics over a whole stereo mix, read-only (pp. 76–78). `out` receives 12: integrated
-/// loudness, loudness range, short-term maximum, true peak left and right, sample peak, RMS,
-/// DC left and right, mono-fold loss, L − R, S − M. Returns 1 measured, 0 when the rate is out
-/// of range, 2 when the mix is longer than Metrics takes.
-///
-/// # Safety
-/// `l` and `r` must point to `n` f32 samples and `out` to 12 f64.
-#[no_mangle]
-pub unsafe extern "C" fn md_master_metrics(l: *const f32, r: *const f32, n: usize, rate: f64, out: *mut f64) -> u32 {
-    if l.is_null() || r.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
-        return 0;
-    }
-    if n as f64 > modules::metrics::MAX_SECONDS * rate {
-        return 2;
-    }
-    let m = modules::metrics::measure(std::slice::from_raw_parts(l, n), std::slice::from_raw_parts(r, n), rate);
-    let o = std::slice::from_raw_parts_mut(out, 12);
-    o.copy_from_slice(&[m.integrated, m.range, m.short_max, m.tp_l, m.tp_r, m.sample_peak, m.rms, m.dc_l, m.dc_r, m.mono_loss, m.l_minus_r, m.s_minus_m]);
-    1
-}
-
 /// How Master Metrics after the owner's artifact cuts a song of `n` samples at `rate` (pp. 76–78):
 /// `out` receives 8: samples per segment, segments, the spectrum window, its hop, frames, bins
 /// per frame, frames per block and blocks. Returns 1; 0 when the rate is out of range or there
@@ -2943,6 +2922,35 @@ pub unsafe extern "C" fn md_metrics_song(l: *const f32, r: *const f32, vl: *cons
     std::slice::from_raw_parts_mut(band_e, n_e).copy_from_slice(&s.band_e);
     std::slice::from_raw_parts_mut(spec, n_spec).copy_from_slice(&s.spec);
     std::slice::from_raw_parts_mut(out, 4).copy_from_slice(&[s.clips, s.dc[0], s.dc[1], if s.estimate { 1.0 } else { 0.0 }]);
+    1
+}
+
+/// Master Metrics' Vocal − rest rows for a vocal feed (`vl`, `vr`) against the mix it is part of
+/// (`ml`, `mr`), `n` samples each, read-only (p. 77): writes 4 × segments f64 to `out` (the
+/// K-weighted power of the feed and of the rest, then both between 1 and 4 kHz), as
+/// `md_metrics_song` reads them with that feed. Returns 1; 0 when the arguments are not usable or
+/// `out` shares memory with an input; 2 when the song is longer than Metrics reads; −3 when the
+/// memory cannot be had (nothing is written).
+///
+/// # Safety
+/// The inputs must point to `n` f32 samples each and `out` to 4 × `md_metrics_dims`' segments f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_metrics_vocal(vl: *const f32, vr: *const f32, ml: *const f32, mr: *const f32, n: usize, rate: f64, out: *mut f64) -> i32 {
+    use modules::metrics_song::{dims, vocal_rows, MAX_SECONDS};
+    if vl.is_null() || vr.is_null() || ml.is_null() || mr.is_null() || out.is_null() || n == 0 || !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return 2;
+    }
+    let len = 4 * dims(n, rate).nseg;
+    let o = (out as u64, out as u64 + len as u64 * 8);
+    if [vl, vr, ml, mr].iter().any(|&p| (p as u64) < o.1 && o.0 < p as u64 + n as u64 * 4) {
+        return 0;
+    }
+    let slice = |p: *const f32| std::slice::from_raw_parts(p, n);
+    let Some(rows) = vocal_rows(slice(vl), slice(vr), slice(ml), slice(mr), rate) else { return -3 };
+    std::slice::from_raw_parts_mut(out, len).copy_from_slice(&rows);
     1
 }
 

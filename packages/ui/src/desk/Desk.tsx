@@ -17,7 +17,8 @@ import { Meter } from "./Meter.tsx";
 import { Slider } from "./Slider.tsx";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
-import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout, type MetricsReadout } from "./MasterStrip.tsx";
+import { MasterStrip, type MasterState, type MaximizerReadout, type MasterEqReadout } from "./MasterStrip.tsx";
+import type { MetricsHear, MetricsRefAction, MetricsView } from "./metrics.ts";
 import type { MeqHear, MeqRefAction, MeqView } from "./MeqWindow.tsx";
 import type { MaxHear } from "./MaxWindow.tsx";
 import type { MaxReadout } from "./max.ts";
@@ -453,7 +454,6 @@ export interface DeskProps {
   readonly masterState?: MasterState;
   readonly masterReport?: MaximizerReadout | MaxReadout | null;
   readonly masterEqReport?: MasterEqReadout | null;
-  readonly masterMetrics?: MetricsReadout | null;
   readonly bounceStates?: Readonly<Record<"mono" | "stereo" | "binaural", MasterState>>;
   /** The Master EQ window's references, the span its render read and its failures (view state),
    *  and what it lets you hear. */
@@ -462,6 +462,10 @@ export interface DeskProps {
   onMeqAudition?(mode: MeqHear | null): void;
   /** What the Maximizer's window lets you hear (view state). */
   onMaxAudition?(h: MaxHear | null): void;
+  /** Master Metrics' readings, its reference and what its window lets you hear (view state). */
+  readonly metricsView?: MetricsView | null;
+  onMetricsRef?(a: MetricsRefAction): void;
+  onMetricsHear?(h: MetricsHear): void;
   readonly selected: string | null;
   readonly windows: readonly DeskWindow[];
   /** Post-fader peaks per strip (linear), for the meters. */
@@ -658,9 +662,10 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} masterMetrics={props.masterMetrics ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
             playing={props.playing} playhead={props.playhead} {...(props.onTogglePlay ? { onTogglePlay: props.onTogglePlay } : {})} {...(props.onSeek ? { onSeek: props.onSeek } : {})}
-            meqView={props.meqView ?? null} {...(props.onMeqRef ? { onMeqRef: props.onMeqRef } : {})} {...(props.onMeqAudition ? { onMeqAudition: props.onMeqAudition } : {})} {...(props.onMaxAudition ? { onMaxAudition: props.onMaxAudition } : {})} />
+            meqView={props.meqView ?? null} {...(props.onMeqRef ? { onMeqRef: props.onMeqRef } : {})} {...(props.onMeqAudition ? { onMeqAudition: props.onMeqAudition } : {})} {...(props.onMaxAudition ? { onMaxAudition: props.onMaxAudition } : {})}
+            metricsView={props.metricsView ?? null} {...(props.onMetricsRef ? { onMetricsRef: props.onMetricsRef } : {})} {...(props.onMetricsHear ? { onMetricsHear: props.onMetricsHear } : {})} />
         </div>
       )}
       <div className="md-desk-side md-desk-groups" role="list" aria-label="Group buses">

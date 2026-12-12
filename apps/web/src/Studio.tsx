@@ -513,7 +513,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             masterState={s.masterState}
             masterReport={s.masterReport}
             masterEqReport={s.masterEqReport}
-            masterMetrics={s.masterMetrics}
             bounceStates={s.bounceStates}
             selected={s.deskSelected}
             windows={s.windows}
@@ -566,6 +565,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onMeqRef={s.onMeqRef}
             onMeqAudition={s.onMeqAudition}
             onMaxAudition={s.onMaxAudition}
+            metricsView={s.metricsView}
+            onMetricsRef={s.onMetricsRef}
+            onMetricsHear={s.onMetricsHear}
           />
         ) : (
         <Deck

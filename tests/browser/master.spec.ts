@@ -146,7 +146,7 @@ test("the Master EQ adds bands from the keyboard, sends one to the Side, makes i
   expect(n).toBe(2);
 });
 
-test("Master Metrics reads the whole song after the Maximizer, changes nothing, and closes back to its tile", async ({ page }) => {
+test("Master Metrics reads the master after the Maximizer, changes nothing, and closes back to its tile", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
   // The opening card is gone before anything is pictured.
@@ -162,12 +162,14 @@ test("Master Metrics reads the whole song after the Maximizer, changes nothing, 
   await master.getByRole("button", { name: /^Master Metrics/ }).focus();
   await page.keyboard.press("Enter");
   const win = page.getByRole("dialog", { name: "Master Metrics, Master" });
-  const table = page.getByTestId("metrics-table");
-  await expect(table).toContainText("Integrated loudness");
-  await expect(table).toContainText("Mono-fold loss");
-  await expect(table).toContainText("DC offset");
-  const tp = await table.getByRole("row", { name: /True peak/ }).innerText();
-  // Add a Maximizer (−14 LUFS into −1 dBTP): Metrics stays last and reads under its ceiling.
+  const table = win.getByTestId("met-table");
+  await expect(win.getByTestId("met-status")).toHaveText("Ready", { timeout: 30_000 });
+  for (const row of ["LUFS", "RMS, dBFS", "Peak, dBTP", "L − R, dB", "S − M, dB", "Vocal − rest, LU", "Vocal − rest, 1–4 kHz"]) await expect(table.getByRole("rowheader", { name: new RegExp(`^${row}`) })).toBeVisible();
+  await expect(win.getByTestId("met-tiles")).toContainText("Mono fold");
+  await expect(win.getByTestId("met-tiles")).toContainText("DC offset");
+  const peak = table.locator('tr[data-k="peak"] td:not(.md-tk)');
+  const tp = await peak.allInnerTexts();
+  // Add a Maximizer (into a −1 dBTP ceiling): Metrics stays last and reads under its ceiling.
   await page.keyboard.press("Escape");
   await expect(win).toHaveCount(0);
   await master.getByRole("button", { name: "Add module to the master" }).click();
@@ -177,9 +179,10 @@ test("Master Metrics reads the whole song after the Maximizer, changes nothing, 
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
   await master.getByRole("button", { name: /^Master Metrics/ }).click();
   await expect(win).toBeVisible();
-  const after = await page.getByTestId("metrics-table").getByRole("row", { name: /True peak/ }).innerText();
-  expect(after).not.toBe(tp);
-  for (const v of after.match(/−?\d+\.\d/g)!) expect(Number(v.replace("−", "-"))).toBeLessThanOrEqual(-1);
+  await expect(win.getByTestId("met-status")).toHaveText("Ready", { timeout: 30_000 });
+  await expect.poll(() => peak.allInnerTexts()).not.toEqual(tp);
+  for (const v of await peak.allInnerTexts()) expect(Number(v.replace("−", "-"))).toBeLessThanOrEqual(-1);
+  await expect(win.getByTestId("met-look")).toContainText("after the Maximizer, before the master fader");
   await page.screenshot({ path: "test-results/master-metrics.png" });
   await page.keyboard.press("Escape");
   await expect(win).toHaveCount(0);
