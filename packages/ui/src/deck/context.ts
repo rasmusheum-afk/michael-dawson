@@ -68,7 +68,7 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);
     chips.push(["sync", "Sync", "T", "Lines the channel up with the band: works out how late or early it was played and moves it. ⇧T moves only the selection."]);
     chips.push(["normalize", "Normalize", "L", "Sets how loud this is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
-    if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original."]);
+    if (t.rows.length === 1 && t.ids.length === 1 && hasTakes(p, t.rows[0]!)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this clip's stretch, then Original; ⌥↑ ↓ also the other channels' folders."]);
     if (t.set && t.set.tier === v.tier) {
       chips.push(["rename", `✎ ${t.set.name}`, "", "Renames the set."]);
       chips.push(["break", "Break set", "⇧⌘G", "Breaks the set; its clips stay where they are."]);
@@ -82,13 +82,13 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
     chips.push(["fx", k?.effects.length ? `FX · ${k.effects.length}` : "FX", "F", "Effects for this take: try one, then Render puts the processed audio in its place; this take stays underneath."]);
     chips.push(["sync", "Sync", "T", "Lines this take up with the band, wherever it is used."]);
     chips.push(["normalize", "Normalize", "L", "Sets how loud this is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
-    if (hasTakes(p, t.row)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original."]);
+    if (hasTakes(p, t.row)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for this take's stretch, then Original; ⌥↑ ↓ also the other channels' folders."]);
     chips.push(["original", "Original back", "", "Puts the original back for the stretch this take went in for."]);
   } else if (t.kind === "area") {
     if (t.first === t.last) chips.push(["snap", "Snap", "G", "Makes the strongest hit in the highlighted part the clip's hit, and snaps the clip by it."]);
     if (t.first === t.last && hasSeam(p, t.first, t.from, t.to)) chips.push(["magic", "Magic crossfade", "⌥X", "Joins the two takes in the area into one sound: matches pitch and phase, then blends them."]);
     if (t.first === t.last) chips.push(["normalize", "Normalize", "L", "Sets how loud each clip the area touches is by clip gain only: −23 LUFS. ⇧ (⇧L): peak to −3 dBFS. ⌥ (⌥L): every channel."]);
-    if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original."]);
+    if (t.first === t.last && hasTakes(p, t.first)) chips.push(["take", "Take", "↑ ↓", "Tries the channel's other takes for the highlighted stretch, then Original; ⌥↑ ↓ also the other channels' folders."]);
     chips.push(["split", "Split", "", "Makes the highlighted audio a clip of its own: cuts the clips at the area's two edges and selects what lies inside. It plays exactly as before."]);
     chips.push(["fx", "FX", "F", "Cuts the clips at the area's edges and opens the effects: Render puts the processed audio in over exactly the area; the original stays underneath as a take."]);
     chips.push(["set", "Make set", "⌘G", "Cuts the clips at the area's edges and makes the pieces inside a set. It plays exactly as before."]);

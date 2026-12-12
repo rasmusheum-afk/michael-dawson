@@ -1342,3 +1342,32 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - The `follow` cargo tests: the swing read beat by beat.
   - `packages/graph/src/chorus.test.ts`: a tempo node changes a synced Chorus's render and its key, for both Choruses.
   - The Deck's other specs, updated for the new heights (chords, follow, beats, mxf and the rest).
+
+### The Library's channel folders (owner's notes, 2026-12-10)
+- **What the owner asked** (confirmed with "Correct" on the coordinator's summary): each channel on the Deck gets one folder in the Library, with its name and colour; uploading a file never makes a channel or a clip, and files can be deleted; a file is synced once, opened large, by a timestamp on a transient or set by hand, nudged against the mix, and then always lands in that position; ↑ ↓ on a selected region swap only that region for the same span of the next file in the folder; by default takes come only from the channel's folder, and an option takes them from other channels' folders; a file that does not cover the whole selection is skipped for it.
+- **Readings.**
+  - The draft's tree "is exactly AudioLibrary/" (p. 11). The owner's folders are the project's view of the files, not folders on disk: a file is shared by every project, and a channel's folder is that project's arrangement. The tree on disk stays below them as **On disk**, with its folders, filters, sort and search, unchanged.
+  - A channel's folder is its take family (pp. 30–31) plus the files its clips play, listed apart as *On the channel* and *Takes*, so the originals and the takes are never confused.
+  - "Remove an inputted file" is read as Delete from the library. An original is never destroyed: the file moves to `AudioLibrary/Deleted/`, which the Library lists last and from which Put back returns it. Emptying it is left to the file browser.
+  - The timestamp is the file's *hit*: a point in the file (a source sample), the strongest onset in a highlight (as Snap's highlighted hit, p. 25, with the same 12 dB rise and 10 ms of slack) or a point clicked or typed by hand. "Falls on" is where that hit lands in the song; the file's place is its source origin less its sync offset (p. 23), so the takes already put in from it slide with it (`syncSource`, p. 27).
+  - "The option" to take audio from other channels is ⌥↑ ↓ (⌥ is the modifier for the alternative of an action); the plain ↑ ↓ keep to the channel's own folder.
+  - "It always lands in that position" also covers Place and drops from the Library: a synced file lands where it was synced, and ⌘ while dropping (the magnet off) places it at the pointer.
+- **Choices where the sources are silent.**
+  - The Library opens on the selected channel's folder, else the first channel's; with no channels, on Not in a channel.
+  - Files added in a channel's folder go into `AudioLibrary/` itself on disk; in On disk, into the open folder.
+  - Deleting a file the project holds is one step; deleting one only on disk is not a step (as moving one is not), and the message says Put back returns it. Put back returns a file to the folder it was deleted from in this session, else to `AudioLibrary/`.
+  - The sync window's audition starts 2 s before the hit (0.5 s before the file without one) and plays the mix 6 dB quieter by default (0 to −40 dB), without the master's modules, whose render is of the mix alone. A nudge, a typed place or a new level restarts it from the same point.
+  - Nudges: 1 ms, ⇧ 10 ms, ⌥ one sample. A run of nudges is one step, named with its total.
+  - A file not in the project sits on bar 1 until synced; the first step on it adds it to the project.
+  - In ⌥↑ ↓, another channel's original comes in where that channel plays it (one clip across the whole stretch), its takes where they are synced; the entries are named "channel · file".
+  - A take borrowed from another channel's folder is listed in the channel's folder while it plays there.
+  - Place and Enter put the picked file on the selected channel, else on the channel whose folder is open; in Not in a channel and On disk, with no channel selected, on a new channel.
+  - A channel made from a file (Place, Enter, Import) never repeats a channel's name: "Lead", then "Lead 2", "Lead 3", because each channel's folder carries its channel's name.
+  - The length shown for a file the project does not hold yet is read from its WAV header; other formats show none until the project decodes them.
+  - A pick in the file list is announced as the file's name, its role (on the channel, a take, deleted), its uses and "picked". Delete in Deleted says why it does nothing.
+  - On the Mix slider, the arrows, Home and End set the level (as on any slider); Space still plays over the mix and Esc still closes the window.
+- **Not built.**
+  - Waveforms in the file list (p. 11 mentions them); the sync window draws the file large instead.
+  - The mix's own waveform in the sync window: the song's bars and beats are drawn where the file sits.
+  - Emptying Deleted from inside the app.
+- **Proof.** `tests/browser/library-folders.spec.ts` (3 tests, real pointer and key events); `tests/browser/library-keys.spec.ts` (2 tests, keyboard alone: the places, picks announced, Delete refused, done and refused in Deleted, Enter placing and putting back, nothing reaching the Deck, unique channel names; the sync window's zoom keys, a click as the hit, a typed hit then the arrows, ⌥← in the same step, the Mix slider's keys with Space and Esc); `packages/project/src/folders.test.ts` (9 tests: folders, leaving and moving, the hit and the place, sliding takes, removal refusals, ⌥ entries and skipping, the file and format 38, places typed, unique channel names); `apps/web/src/workspace/workspace.test.ts` (3 tests: lengths from the WAV header); `tests/browser/library.spec.ts` updated (Show in library opens the channel's folder).

@@ -105,10 +105,10 @@ test("folders on disk, uses, Go →, drag a file onto a channel, and a file as a
   // Filters and search across folders.
   await lib.getByTestId("lib-folder-root").click();
   await lib.getByTestId("lib-filter-used").click();
-  await expect(lib.getByTestId("lib-list").locator(":scope > li")).toHaveCount(1); // Snare: Kick lives in Drums
+  await expect(lib.getByTestId("lib-list").locator(".md-lib-file")).toHaveCount(1); // Snare: Kick lives in Drums
   await lib.getByTestId("lib-filter-all").click();
   await lib.getByTestId("lib-search").fill("kick");
-  await expect(lib.getByTestId("lib-list").locator(":scope > li")).toHaveCount(2); // Drums/Kick.wav and Drums/Kick 2.wav, found from the top
+  await expect(lib.getByTestId("lib-list").locator(".md-lib-file")).toHaveCount(2); // Drums/Kick.wav and Drums/Kick 2.wav, found from the top
   // The list's arrow keys stay in the list: with Kick's clip selected, ↓ there puts no take in.
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] }; view: object; setView(v: unknown): void } }).mdSession;
@@ -172,8 +172,9 @@ test("rename a folder, the keyboard in the list, Show in library and Select all 
     const s = (window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] }; view: object; setView(v: unknown): void } }).mdSession;
     s.setView({ ...s.view, selectedClips: [s.project.tracks[0]!.clips[0]!.id] });
   });
+  // In library opens the clip's channel's folder (owner's notes, 2026-12-10), the file picked.
   await page.locator("[data-chip='in-library']").click();
-  await expect(lib.getByTestId("lib-folder-Lead vocals")).toHaveAttribute("class", /md-on/);
+  await expect(lib.getByTestId("lib-chan-0")).toHaveAttribute("class", /md-on/);
   await expect(lib.getByTestId("lib-file-Vox.wav")).toHaveAttribute("aria-current", "true");
   const title = await page.evaluate(() => (window as unknown as { mdSession: { clipTitle(id: string): string | null; project: { tracks: { clips: { id: string }[] }[] } } }).mdSession.clipTitle((window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] } } }).mdSession.project.tracks[0]!.clips[1]!.id));
   expect(title).toBe("Vox.wav · use 2 of 2");

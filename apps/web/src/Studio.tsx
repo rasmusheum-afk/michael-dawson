@@ -7,6 +7,7 @@ import OFL_MONO from "./fonts/OFL-DM-Mono.txt?raw";
 import OFL_SERIF from "./fonts/OFL-Instrument-Serif.txt?raw";
 import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
+import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
 import { Automation, cardAtTop, Deck, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
@@ -161,6 +162,28 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           s.toggleSheet(false);
         }
         return;
+      }
+      // The sync window's keys work wherever the focus is (owner's notes, 2026-12-10): Space plays
+      // the file over the mix, ← → nudge it (⇧ 10 ms, ⌥ one sample), Esc closes. The Deck's own
+      // keys wait until it is closed; ⌘ commands, H, Y and I still work.
+      if (s.syncing && !cmd) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          s.closeSync();
+          return;
+        }
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) s.syncPlay();
+          return;
+        }
+        if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+          e.preventDefault();
+          const step = e.altKey ? 1 : Math.round(s.project.rate * (e.shiftKey ? 0.01 : 0.001));
+          s.syncNudge((e.code === "ArrowRight" ? 1 : -1) * step);
+          return;
+        }
+        if (!/^Key[HYI]$/.test(e.code)) return;
       }
       // While K's marker is up (owner's notes, 2026-12-10): ← → choose the beat, Enter sets the
       // node, Esc cancels. A focused button on ⌘K's card keeps its own Enter.
@@ -453,9 +476,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
-      // ↑ ↓ try the strip's other takes; with no strip they keep scrolling the page (p. 30).
-      if (s.room === "deck" && (e.code === "ArrowUp" || e.code === "ArrowDown") && !e.altKey && !e.shiftKey) {
-        if (s.stepTake(e.code === "ArrowDown" ? 1 : -1)) e.preventDefault();
+      // ↑ ↓ try the strip's other takes; with no strip they keep scrolling the page (p. 30). ⌥↑ ↓
+      // try the other channels' folders too (owner's notes, 2026-12-10).
+      if (s.room === "deck" && (e.code === "ArrowUp" || e.code === "ArrowDown") && !e.shiftKey) {
+        if (s.stepTake(e.code === "ArrowDown" ? 1 : -1, e.altKey)) e.preventDefault();
         return;
       }
       switch (e.code) {
@@ -587,13 +611,15 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             const r = cv?.getBoundingClientRect();
             const head0 = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
             const hi = head0 ? Number(head0.getAttribute("data-testid")!.slice(8)) : NaN;
-            if (Number.isInteger(hi) && s.project.tracks[hi]) return void s.placeFromLibrary(lib, s.project.tracks[hi]!.id, s.view.playhead);
+            // A synced file lands where it was synced; ⌘ (the magnet off) drops it at the pointer.
+            const free = e.metaKey || e.ctrlKey;
+            if (Number.isInteger(hi) && s.project.tracks[hi]) return void s.placeFromLibrary(lib, s.project.tracks[hi]!.id, s.view.playhead, free);
             if (s.room === "deck" && r && e.clientX >= r.left && e.clientY >= r.top) {
               const row = rowAt(s.project, s.view, e.clientY - r.top);
               const t = s.project.tracks[row];
-              if (t) return void s.placeFromLibrary(lib, t.id, Math.max(0, tAt(s.project, s.view, e.clientX - r.left)));
+              if (t) return void s.placeFromLibrary(lib, t.id, Math.max(0, tAt(s.project, s.view, e.clientX - r.left)), free);
             }
-            return void s.placeFromLibrary(lib, null);
+            return void s.placeFromLibrary(lib, null, undefined, free);
           }
           // Dropped on a channel's name, the files become that channel's takes.
           const head = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
@@ -831,6 +857,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.inputOpen && <InputPanel s={s} />}
         {s.settingsOpen && <SettingsPanel s={s} />}
         {s.libraryOpen && <LibraryPanel s={s} />}
+        {s.syncing && <SyncWindow s={s} />}
         {s.saveDialog && <SaveDialog s={s} />}
         {s.projectsOpen && <ProjectsPanel s={s} />}
         {s.restoreOffer && (

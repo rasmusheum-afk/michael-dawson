@@ -114,7 +114,7 @@ describe("takes and comping (pp. 30–31)", () => {
     const lone = { ...p, tracks: p.tracks.map((x) => ({ ...x, family: null })) };
     const r = stepTake(lone, 0, 0, 48_000, 1);
     expect(r.edit.ok).toBe(false);
-    if (!r.edit.ok) expect(r.edit.reason).toBe("Lead has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one.");
+    if (!r.edit.ok) expect(r.edit.reason).toBe("Lead has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one; ⌥↑ ↓ tries the other channels' folders.");
     const q = ok(stepTake(p, 0, 48_000, 96_000, 1).edit);
     const back = parseProject(JSON.parse(JSON.stringify(q)));
     if (!back.ok) throw new Error(back.reason);

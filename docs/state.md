@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics, the Desk after its artifact and the lanes above the channels.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics, the Desk after its artifact, the lanes above the channels and the Library rework.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -477,10 +477,27 @@ Read at the start of every session; update at the end. Keep it short.
   `musical-lanes` tests, `musical.test.ts` 18, the `follow` cargo tests, `chorus.test.ts` tempo
   nodes, the Deck specs updated for the new heights. Readings in gaps.md ("The lanes above the
   channels"). The Library is next.
+- Owner's revision list of 2026-12-10 (part two): the Library rework
+  (`packages/project/src/library.ts`, `comping.ts`, `apps/web/src/LibraryPanel.tsx`,
+  `SyncWindow.tsx`). One folder per channel, with its name and colour, listing the files on the
+  channel apart from its takes; Not in a channel; On disk (the tree as it was); Deleted. Adding
+  files never makes a channel or a clip (in a channel's folder they become its takes, one step);
+  a drop on a folder or Move to makes a file a take; Delete is refused while a clip or take plays
+  the file and otherwise moves it to `AudioLibrary/Deleted/` (⌘Z and Put back return it). The
+  sync window: a transient in a highlight or a point by hand as the file's hit, where it falls
+  typed as bar.beat or seconds, ← → nudges while Space plays it over the mix (one step a run);
+  a synced file then lands there as a take, by Place or by a drop. ⌥↑ ↓ take audio from the
+  other channels' folders; a file that does not cover the stretch is skipped. Project format 39
+  (the hit). The browser review passed every gesture; its findings are fixed (picks announced,
+  plain buttons in the left column, Delete in Deleted saying why, Space and Esc on the Mix
+  slider, names on the zoom buttons and the slider, lengths for files not in the project from
+  the WAV header, a channel made from a file never repeating a name, the header's contrast).
+  `folders.test.ts` 9, `workspace.test.ts` 3, `library-folders` 3 and `library-keys` 2 browser
+  tests, `library.spec.ts` updated. Readings in gaps.md ("The Library's channel folders").
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the Library rework (upload without channels, the
-  sync window, deleting files, folders per channel, takes by region).
+- Test build 4 for the owner, with the Maximizer details, Metrics, the Desk, the lanes and the
+  Library.
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
 - Phase 10 leftovers (gaps.md): a per-channel cache budget with eviction, renders kept
@@ -497,6 +514,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The Library check in docs/to-try.md, and its readings in gaps.md ("The Library's channel
+  folders"): ⌥↑ ↓ as the option for other channels' folders, Delete moving a file to Deleted.
 - The lanes check in docs/to-try.md, and two readings in gaps.md ("The lanes above the
   channels"): "key signature" in the lane order read as the time signature, and "Command+K"
   read as ⌥K, Grid to beat.

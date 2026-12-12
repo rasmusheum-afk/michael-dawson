@@ -1,12 +1,12 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, hitIn, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
+import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, hitIn, SNAP_RISE_DB, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
 import { Player, wavFile } from "@md/audio";
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote } from "@md/project";
+import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -43,7 +43,7 @@ export interface ExportState {
 }
 
 const MIX_NAMES: Readonly<Record<OutFormat, string>> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
-import { decodeAt, folderNameProblem, Workspace, type LibraryFile } from "../workspace/workspace.ts";
+import { decodeAt, DELETED, folderNameProblem, Workspace, type LibraryFile } from "../workspace/workspace.ts";
 import { ProjectStore, type ProjectInfo } from "../workspace/projects.ts";
 import { askPermission, hasPermission, rememberedFolder, rememberFolder } from "../workspace/remember.ts";
 
@@ -58,6 +58,22 @@ export interface CacheReport {
   /** The browser's private storage for this page (imported audio and projects), when it says. */
   readonly storageBytes: number | null;
   readonly storageQuota: number | null;
+}
+
+/** What the Audio Library shows (owner's notes, 2026-12-10): a channel's folder, the files in no
+ *  channel's folder, the folders on disk (`Session.libraryFolder` is the open one), or the files
+ *  Delete put aside. */
+export type LibraryPlace = { readonly kind: "channel"; readonly track: string } | { readonly kind: "loose" } | { readonly kind: "disk" } | { readonly kind: "deleted" };
+
+/** The file the sync window has open (owner's notes, 2026-12-10). `id` is the source its audio
+ *  plays under: the project's, or a stand-in until the first step adds the file to the project. */
+export interface SyncFile {
+  readonly path: string;
+  readonly name: string;
+  readonly fingerprint: string;
+  readonly id: string;
+  readonly frames: number;
+  readonly channels: number;
 }
 
 export interface Status {
@@ -357,35 +373,66 @@ export class Session {
   libraryFolder = "";
   /** The file picked in the panel (its library path), or null. */
   libraryPick: string | null = null;
+  /** What the panel shows: a channel's folder, the files in none, the disk or Deleted. */
+  libraryPlace: LibraryPlace = { kind: "disk" };
+  #libraryPlaced = false;
+  /** The files in the Library's Deleted folder, read with the tree. */
+  libraryDeleted: readonly LibraryFile[] = [];
+  /** Files deleted with a step, so undo and redo put each back and take it away again:
+   *  fingerprint → the step, the folder it came from and where it is now. */
+  #trashed = new Map<string, { step: string; home: string; at: string }>();
+  #trashBusy = false;
 
   toggleLibrary(open = !this.libraryOpen): void {
     this.libraryOpen = open;
     if (open) {
       // One menu at a time (owner's notes, 2026-12-10).
       this.#closeMenus("library");
+      this.#placeLibrary();
       void this.refreshLibrary();
     }
     this.#changed();
   }
 
-  /** One menu at a time (owner's notes, 2026-12-10): opening the Library, History or a window
-   *  closes the others. */
-  #closeMenus(keep: "library" | "history" | "window"): void {
+  /** One menu at a time (owner's notes, 2026-12-10): opening the Library, History, the sync
+   *  window or a module window closes the others. */
+  #closeMenus(keep: "library" | "history" | "window" | "sync"): void {
     if (keep !== "library") this.libraryOpen = false;
     if (keep !== "history") this.historyOpen = false;
     if (keep !== "window" && this.windows.length) this.setWindows([]);
+    if (keep !== "sync" && this.syncing) this.#endSync(false);
+  }
+
+  /** The Library opens on a channel's folder (owner's notes, 2026-12-10: folders correspond to
+   *  the channels): the selected channel's, else the first; with no channels, the files in none. */
+  #placeLibrary(): void {
+    const pl = this.libraryPlace;
+    if (this.#libraryPlaced && (pl.kind !== "channel" || this.project.tracks.some((t) => t.id === pl.track))) return;
+    this.#libraryPlaced = true;
+    const t = this.project.tracks.find((x) => x.id === this.view.selectedTrack) ?? this.project.tracks[0];
+    this.libraryPlace = t ? { kind: "channel", track: t.id } : { kind: "loose" };
   }
 
   async refreshLibrary(): Promise<void> {
     const w = this.workspace ?? (this.workspace = await Workspace.private());
     this.libraryTree = await w.tree();
+    this.libraryDeleted = await w.deleted();
     if (this.libraryFolder && !this.libraryTree.folders.includes(this.libraryFolder)) this.libraryFolder = "";
-    if (this.libraryPick && !this.libraryTree.files.some((f) => f.name === this.libraryPick)) this.libraryPick = null;
+    if (this.libraryPick && !this.libraryTree.files.some((f) => f.name === this.libraryPick) && !this.libraryDeleted.some((f) => f.name === this.libraryPick)) this.libraryPick = null;
     this.#changed();
   }
 
   openLibraryFolder(folder: string): void {
     this.libraryFolder = folder;
+    this.libraryPlace = { kind: "disk" };
+    this.#libraryPlaced = true;
+    this.#changed();
+  }
+
+  /** Open a channel's folder, the files in no channel's folder, or the Deleted folder. */
+  openLibraryPlace(place: LibraryPlace): void {
+    this.libraryPlace = place;
+    this.#libraryPlaced = true;
     this.#changed();
   }
 
@@ -403,6 +450,7 @@ export class Session {
       return false;
     }
     this.libraryFolder = r.path;
+    this.libraryPlace = { kind: "disk" };
     this.say(`Made the folder AudioLibrary/${r.path}. Imports go into it while it is open.`);
     await this.refreshLibrary();
     return true;
@@ -463,14 +511,18 @@ export class Session {
   }
 
   /** Place a library file: one more use, never a copy (p. 12). On `trackId` at `at`, or on a new
-   *  channel at the song's start when no channel is given. One step. */
-  async placeFromLibrary(path: string, trackId: string | null, at?: number): Promise<void> {
+   *  channel at the song's start when no channel is given. A file synced in the sync window lands
+   *  where it was synced (owner's notes, 2026-12-10: after that it always lands in that position),
+   *  unless `free` (⌘ while dropping: the magnet off) places it at `at`. One step. */
+  async placeFromLibrary(path: string, trackId: string | null, at?: number, free = false): Promise<void> {
     const a = await this.#libraryAudio(path);
     if (!a.ok) return this.say(a.reason, true);
     const base = path.split("/").pop()!;
     const stem = base.replace(/\.[^.]+$/, "");
     const target = trackId ? this.project.tracks.find((t) => t.id === trackId) : null;
     if (trackId && !target) return this.say("That channel is no longer in the project.", true);
+    const known = this.project.pool.find((x) => x.fingerprint === a.fingerprint);
+    const synced = known?.synced && !free ? sourceZero(known) : null;
     let sourceId = "";
     let clipId = "";
     const r = this.history.apply(target ? `Place ${base} · ${target.name}` : `Place ${base}`, (p) => {
@@ -480,13 +532,14 @@ export class Session {
       let q = s.project;
       let tid = target?.id ?? "";
       if (!target) {
-        const t = addTrack(q, stem);
+        const t = addTrack(q, freeTrackName(q, stem));
         if (!t.ok) return t;
         q = t.project;
         tid = t.id!;
       }
       const anyClips = q.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
-      const c = placeClip(q, tid, sourceId, Math.max(0, Math.round(at ?? (anyClips ? projectStart(q) : barOneTime(q)))));
+      // Synced before the song's start, its audio from zero on is placed.
+      const c = synced !== null ? placeClip(q, tid, sourceId, Math.max(0, synced), Math.max(0, -synced)) : placeClip(q, tid, sourceId, Math.max(0, Math.round(at ?? (anyClips ? projectStart(q) : barOneTime(q)))));
       if (c.ok) clipId = c.id!;
       return c;
     }, now());
@@ -494,32 +547,190 @@ export class Session {
     this.#loadSource(sourceId, path, a.channels);
     this.view = { ...this.view, selectedClips: [clipId], area: null };
     const n = libraryUses(this.project, a.fingerprint).length;
-    this.say(`Placed ${base}: use ${n} of ${n}. ⌘Z undoes.`);
+    this.say(`Placed ${base}${synced !== null ? `, where it was synced (⌘ while dropping places it at the pointer)` : ""}: use ${n} of ${n}. ⌘Z undoes.`);
     if (this.view.pps === EMPTY_VIEW.pps) this.setView({ ...this.view, pps: -1 });
     this.#scheduleRenders();
     this.#changed();
   }
 
-  /** Make a library file one of a channel's takes (pp. 30–31): lined up with its original, tried
-   *  with ↑ ↓ on a stretch of the channel. One step. */
+  /** Make a library file one of a channel's takes (pp. 30–31): lined up with its original (or
+   *  where it was synced), tried with ↑ ↓ on a stretch of the channel. One step. */
   async libraryAsTake(path: string, trackId: string): Promise<void> {
+    if (!this.project.tracks.some((t) => t.id === trackId)) return this.say("Select a channel first: click its name. The file becomes one of its takes.", true);
+    return this.moveToChannel(path, trackId);
+  }
+
+  /** Move a library file into a channel's folder, as one of its takes (out of another channel's
+   *  folder first), or with `trackId` null out of its channel's folder (owner's notes,
+   *  2026-12-10). Nothing moves on disk. One step. */
+  async moveToChannel(path: string, trackId: string | null): Promise<void> {
+    const base = path.split("/").pop()!;
+    if (trackId === null) {
+      const f = this.libraryTree?.files.find((x) => x.name === path);
+      const src = f ? this.project.pool.find((x) => x.fingerprint === f.fingerprint) : undefined;
+      const owner = src?.family ? this.project.tracks.find((t) => t.family === src.family) : undefined;
+      if (!src || !owner) {
+        const on = f ? libraryUses(this.project, f.fingerprint).find((u) => u.kind === "clip") : undefined;
+        return this.say(on ? `${base} plays on ${on.trackName}, so it stays in that channel's folder while a clip plays it.` : `${base} is not in a channel's folder.`, true);
+      }
+      const r = this.history.apply(`Out of ${owner.name}'s folder · ${base}`, (p) => leaveFamily(p, src.id), now());
+      if (!r.ok) return this.say(r.reason, true);
+      this.#prune();
+      return this.say(`${base} left ${owner.name}'s folder: ↑ ↓ there no longer try it. ⌘Z undoes.`);
+    }
     const a = await this.#libraryAudio(path);
     if (!a.ok) return this.say(a.reason, true);
-    const base = path.split("/").pop()!;
     const target = this.project.tracks.find((t) => t.id === trackId);
-    if (!target) return this.say("Select a channel first: click its name. The file becomes one of its takes.", true);
+    if (!target) return this.say("That channel is no longer in the project.", true);
     let sourceId = "";
     const r = this.history.apply(`Take of ${target.name} · ${base}`, (p) => {
       const s = addSource(p, { name: base.replace(/\.[^.]+$/, ""), fingerprint: a.fingerprint, length: a.frames as never, channels: a.channels.length });
       if (!s.ok) return s;
       sourceId = s.id!;
-      return joinFamily(s.project, s.project.tracks.findIndex((t) => t.id === trackId), sourceId);
+      return moveToFamily(s.project, s.project.tracks.findIndex((t) => t.id === trackId), sourceId);
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#loadSource(sourceId, path, a.channels);
-    this.say(`${base} is now a take of ${target.name}: select a stretch on it and press ↓. ⌘Z undoes.`);
+    const src = this.project.pool.find((x) => x.id === sourceId);
+    this.say(`${base} is now a take of ${target.name}${src?.synced ? ", where it was synced" : ""}: highlight a stretch on it and press ↓. ⌘Z undoes.`);
     this.#changed();
   }
+
+  /** Add files to the Library without making a channel or a clip (owner's notes, 2026-12-10).
+   *  In a channel's folder they become its takes, in one step; elsewhere they are only copied into
+   *  the library (into the open folder on disk), which changes nothing in the project. */
+  async addToLibrary(list: readonly File[]): Promise<void> {
+    if (list.length === 0) return;
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const pl = this.libraryPlace;
+    const target = pl.kind === "channel" ? this.project.tracks.find((t) => t.id === pl.track) ?? null : null;
+    if (pl.kind === "deleted") return this.say("Files cannot be added to Deleted: open a channel's folder, or Not in a channel, first.", true);
+    const folder = pl.kind === "disk" ? this.libraryFolder : "";
+    const added: { name: string; fingerprint: string; reused: boolean }[] = [];
+    for (const file of list) {
+      const imp = await w.import(file, folder);
+      if (!imp.ok) {
+        this.say(imp.reason, true);
+        continue;
+      }
+      added.push({ name: imp.file.name, fingerprint: imp.file.fingerprint, reused: imp.reused });
+    }
+    if (added.length === 0) return;
+    const one = added.length === 1 ? added[0]!.name.split("/").pop()! : `${added.length} files`;
+    if (!target) {
+      await this.refreshLibrary();
+      const again = added.filter((x) => x.reused).length;
+      return this.say(`${again === added.length ? "Already in the Audio Library" : "Added to the Audio Library"}: ${one}, in no channel. Drag a file onto a channel's folder to make it a take, or onto the Deck to place it.`);
+    }
+    const audio: { name: string; fingerprint: string; frames: number; channels: readonly Float32Array[] }[] = [];
+    for (const x of added) {
+      const dec = await w.decode(x.name, this.project.rate);
+      if (!dec.ok) this.say(dec.reason, true);
+      else audio.push({ name: x.name, fingerprint: x.fingerprint, frames: dec.audio.frames, channels: dec.audio.channels });
+    }
+    const ids = new Map<string, string>();
+    const why: string[] = [];
+    const r = this.history.apply(added.length === 1 ? `Take of ${target.name} · ${one}` : `Takes of ${target.name} · ${one}`, (p) => {
+      let q = p;
+      for (const x of audio) {
+        const base = x.name.split("/").pop()!;
+        const s = addSource(q, { name: base.replace(/\.[^.]+$/, ""), fingerprint: x.fingerprint, length: x.frames as never, channels: x.channels.length });
+        if (!s.ok) {
+          why.push(s.reason);
+          continue;
+        }
+        const j = moveToFamily(s.project, s.project.tracks.findIndex((t) => t.id === target.id), s.id!);
+        if (!j.ok) {
+          why.push(j.reason);
+          continue;
+        }
+        q = j.project;
+        ids.set(x.name, s.id!);
+      }
+      return ids.size ? done(q) : refuse(why[0] ?? "Nothing was added.");
+    }, now());
+    await this.refreshLibrary();
+    if (!r.ok) return this.say(r.reason, true);
+    for (const x of audio) {
+      const id = ids.get(x.name);
+      if (id) this.#loadSource(id, x.name, x.channels);
+    }
+    this.say(`Added ${ids.size === 1 ? [...ids.keys()][0]!.split("/").pop()! : `${ids.size} files`} to ${target.name}'s takes: highlight a stretch on it and press ↓ to try ${ids.size === 1 ? "it" : "them"}.${why.length ? ` ${why[0]}` : ""} ⌘Z undoes.`, why.length > 0);
+  }
+
+  /** Delete a file from the Library (owner's notes, 2026-12-10). Refused, changing nothing, while
+   *  a clip or a take plays it. A file the project holds (a channel's take, a synced file) leaves
+   *  it in one step; the file itself moves to the Library's Deleted folder, never destroyed, and
+   *  ⌘Z puts both back. */
+  async deleteLibraryFile(path: string): Promise<void> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const base = path.split("/").pop()!;
+    if (path.startsWith(`${DELETED}/`)) return this.say(`${base} is already in the Library's Deleted folder: Put back returns it.`, true);
+    const f = this.libraryTree?.files.find((x) => x.name === path);
+    if (!f) return this.say(`${path} is no longer in the Audio Library.`, true);
+    const src = this.project.pool.find((x) => x.fingerprint === f.fingerprint);
+    let step: string | null = null;
+    if (src) {
+      const r = this.history.apply(`Delete ${base}`, (p) => removeSource(p, src.id), now());
+      if (!r.ok) return this.say(r.reason, true);
+      step = this.history.latestId;
+      this.#prune();
+    }
+    const moved = await w.trash(path);
+    if (!moved.ok) return this.say(src ? `${base} left the project, but the file could not be moved: ${moved.reason}` : moved.reason, true);
+    this.#relinkMoved(path, moved.path);
+    if (step) this.#trashed.set(f.fingerprint, { step, home: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "", at: moved.path });
+    if (this.libraryPick === path) this.libraryPick = null;
+    await this.refreshLibrary();
+    this.say(step ? `Deleted ${base}: it is in the Library's Deleted folder. ⌘Z puts it back.` : `Deleted ${base}: it is in the Library's Deleted folder, where Put back returns it.`);
+  }
+
+  /** Put back: a file in the Library's Deleted folder returns to where it was deleted from (or
+   *  to AudioLibrary/ itself). Nothing in the project changes. */
+  async restoreLibraryFile(path: string): Promise<void> {
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const f = this.libraryDeleted.find((x) => x.name === path);
+    if (!f) return this.say("That file is no longer in the Library's Deleted folder.", true);
+    const t = this.#trashed.get(f.fingerprint);
+    const home = t && t.at === path ? t.home : "";
+    const folders = this.libraryTree?.folders ?? [];
+    const r = await w.moveFile(path, home && folders.includes(home) ? home : "");
+    if (!r.ok) return this.say(r.reason, true);
+    this.#trashed.delete(f.fingerprint);
+    this.#relinkMoved(path, r.path);
+    if (this.libraryPick === path) this.libraryPick = r.path;
+    await this.refreshLibrary();
+    this.say(`Put back ${path.split("/").pop()} in AudioLibrary/${r.path.includes("/") ? r.path.slice(0, r.path.lastIndexOf("/")) : ""}.`);
+  }
+
+  /** After undo, redo or a switched step: a file deleted with a step is in the Deleted folder
+   *  exactly while that step is in effect. */
+  async #reconcileTrash(): Promise<void> {
+    const w = this.workspace;
+    if (!w || this.#trashBusy || this.#trashed.size === 0) return;
+    this.#trashBusy = true;
+    let moved = false;
+    try {
+      const all = this.history.state();
+      for (const [fp, e] of [...this.#trashed]) {
+        const done = all.done.some((x) => x.id === e.step);
+        const live = done && !this.history.isOff(e.step);
+        // A step undone and then overwritten by a new one can never come back: forget it.
+        if (!done && !all.undone.some((x) => x.entry.id === e.step)) this.#trashed.delete(fp);
+        const away = e.at.startsWith(`${DELETED}/`);
+        if (live === away) continue;
+        const r = live ? await w.trash(e.at) : await w.moveFile(e.at, (this.libraryTree?.folders ?? []).includes(e.home) ? e.home : "");
+        if (!r.ok) continue;
+        this.#relinkMoved(e.at, r.path);
+        if (this.#trashed.has(fp)) this.#trashed.set(fp, { ...e, at: r.path });
+        moved = true;
+      }
+    } finally {
+      this.#trashBusy = false;
+    }
+    if (moved && this.libraryOpen) await this.refreshLibrary();
+  }
+
 
   /** Go →: the Deck scrolls and zooms to a use and selects it (p. 11). */
   goToUse(clipId: string): void {
@@ -558,6 +769,10 @@ export class Session {
     const at = path.lastIndexOf("/");
     this.libraryFolder = at < 0 ? "" : path.slice(0, at);
     this.libraryPick = path;
+    // Its channel's folder (owner's notes, 2026-12-10).
+    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
+    this.libraryPlace = t ? { kind: "channel", track: t.id } : { kind: "disk" };
+    this.#libraryPlaced = true;
     this.toggleLibrary(true);
   }
 
@@ -571,6 +786,230 @@ export class Session {
     const uses = libraryUses(this.project, src.fingerprint).filter((u) => u.kind === "clip");
     this.setView({ ...this.view, selectedClips: uses.map((u) => u.clip), area: null, tier: 1 });
     this.say(`${countText(uses.length, "use", "uses")} of ${src.name} selected.`);
+  }
+
+  // ---- The sync window (owner's notes, 2026-12-10) ----
+  // A library file opened large: its timestamp set on a transient (found in a highlight) or by
+  // hand, the place in the song it falls on typed or nudged while it plays over the mix. The file
+  // keeps that place: whenever it is used as a take, it is already lined up.
+
+  /** The file open in the sync window, or null. */
+  syncing: SyncFile | null = null;
+  /** How loud the mix plays under the file, in dB (the background, not a step). */
+  syncMixDb = -6;
+  #syncAudio: readonly Float32Array[] | null = null;
+  #syncCue: number | null = null;
+  #nudgeRun: { id: string; total: number; after: Project } | null = null;
+
+  /** The project's source for the open file, once a step has added it. */
+  syncSource(p: Project = this.project): Source | null {
+    const f = this.syncing;
+    return f ? p.pool.find((x) => x.fingerprint === f.fingerprint) ?? null : null;
+  }
+
+  /** Where the open file's first sample sits in the song: where it was synced, else bar 1. */
+  syncZero(p: Project = this.project): number {
+    const src = this.syncSource(p);
+    return src ? sourceZero(src) : barOneTime(p);
+  }
+
+  /** Open a library file in the sync window (the picked one by default). The Library closes
+   *  (one menu at a time) and comes back with the window. */
+  async openSync(path = this.libraryPick): Promise<void> {
+    if (!path) return this.say("Pick a file first: Sync opens it large.", true);
+    if (path.startsWith(`${DELETED}/`)) return this.say("Put the file back first: a deleted file cannot be synced.", true);
+    const a = await this.#libraryAudio(path);
+    if (!a.ok) return this.say(a.reason, true);
+    const base = path.split("/").pop()!;
+    const src = this.project.pool.find((x) => x.fingerprint === a.fingerprint);
+    let id = src?.id ?? `sync:${a.fingerprint}`;
+    if (src && !this.audio.has(src.id)) this.#loadSource(src.id, path, a.channels);
+    if (!src && !this.audio.has(id)) {
+      this.audio.set(id, { channels: a.channels.map((c) => this.engine.load(c)) });
+      this.peaks.set(id, computePeaks(a.channels));
+      this.peaksVersion++;
+    }
+    if (src) id = src.id;
+    this.#syncAudio = a.channels;
+    this.#closeMenus("sync");
+    this.libraryPick = path;
+    this.syncing = { path, name: base, fingerprint: a.fingerprint, id, frames: a.frames, channels: a.channels.length };
+    this.#nudgeRun = null;
+    this.say(src?.hit !== undefined ? `Sync ${base}: Space plays it over the mix; ← → nudge it.` : `Sync ${base}: highlight its first clear hit on the waveform (or click exactly where it is), then type where it falls in the song.`);
+  }
+
+  /** Close the sync window; the Library opens again with the file picked. */
+  closeSync(): void {
+    if (!this.syncing) return;
+    this.#endSync(true);
+    this.#changed();
+  }
+
+  #endSync(back: boolean): void {
+    const f = this.syncing;
+    if (!f) return;
+    if (this.#syncCue !== null && this.playing) this.stop();
+    this.#syncCue = null;
+    if (f.id.startsWith("sync:")) {
+      for (const b of this.audio.get(f.id)?.channels ?? []) this.engine.free(b);
+      this.audio.delete(f.id);
+      this.peaks.delete(f.id);
+    }
+    this.syncing = null;
+    this.#syncAudio = null;
+    if (back) {
+      this.libraryOpen = true;
+      void this.refreshLibrary();
+    }
+  }
+
+  /** Run one sync step on the open file, adding it to the project first when it is not yet in it
+   *  (sitting on bar 1, not synced). */
+  #syncStep(label: string, edit: (p: Project, id: string) => Edit, runId: string | null = null): { ok: boolean; id?: string } {
+    const f = this.syncing;
+    if (!f) return { ok: false };
+    let newId = "";
+    const r = this.history.applyRun(label, (p) => {
+      let q = p;
+      let src = this.syncSource(q);
+      if (!src) {
+        const a = addSource(q, { name: f.name.replace(/\.[^.]+$/, ""), fingerprint: f.fingerprint, length: f.frames as never, channels: f.channels, origin: barOneTime(q) });
+        if (!a.ok) return a;
+        q = a.project;
+        src = q.pool.find((x) => x.id === a.id)!;
+        newId = src.id;
+      }
+      return edit(q, src.id);
+    }, now(), runId);
+    if (!r.ok) {
+      this.say(r.reason, true);
+      return { ok: false };
+    }
+    if (newId && f.id.startsWith("sync:") && this.#syncAudio) {
+      // The stand-in's audio becomes the project's source.
+      for (const b of this.audio.get(f.id)?.channels ?? []) this.engine.free(b);
+      this.audio.delete(f.id);
+      this.peaks.delete(f.id);
+      this.#loadSource(newId, f.path, this.#syncAudio);
+      this.syncing = { ...f, id: newId };
+    }
+    this.#prune();
+    return r.id === undefined ? { ok: true } : { ok: true, id: r.id };
+  }
+
+  /** The file's timestamp, set by hand at a point in the file (a source sample). One step. */
+  syncSetHit(hit: number, found = false): void {
+    const f = this.syncing;
+    if (!f) return;
+    const at = Math.round(hit);
+    const secs = (at / this.project.rate).toFixed(3);
+    this.#nudgeRun = null;
+    const r = this.#syncStep(`Hit of ${f.name} · ${secs} s`, (p, id) => setSourceHit(p, id, at));
+    if (!r.ok) return;
+    this.say(`${found ? "The strongest transient in the highlight" : "The hit"} is at ${secs} s in ${f.name}: now type where it falls in the song, or nudge with ← → while it plays.`);
+    if (this.syncPlaying) this.#syncRestart();
+  }
+
+  /** Highlighting part of the file: the strongest transient in it (10 ms of slack at each end)
+   *  becomes its timestamp, as Snap's highlighted hit does (p. 25). */
+  syncFindHit(from: number, to: number): void {
+    const f = this.syncing;
+    if (!f) return;
+    const slack = Math.round(0.01 * this.project.rate);
+    const a = Math.max(0, Math.min(from, to) - slack);
+    const b = Math.min(f.frames, Math.max(from, to) + slack);
+    const found = this.analysis.onsets(f.id, a, b - a, SNAP_RISE_DB);
+    if (found.length === 0) return this.say(`There is no clear transient in that part of ${f.name}. Highlight a note's start, or click exactly where the hit is.`, true);
+    let best = found[0]!;
+    for (const o of found) if (o.rise > best.rise) best = o;
+    this.syncSetHit(best.at, true);
+  }
+
+  /** Where the hit falls in the song: the file moves so its timestamp lands there, and keeps that
+   *  place. One step. */
+  syncFallsOn(t: number): void {
+    const f = this.syncing;
+    if (!f) return;
+    const hit = this.syncSource()?.hit;
+    if (hit === undefined) return this.say("Set the hit first: highlight a transient on the waveform, or click exactly where it is.", true);
+    this.#nudgeRun = null;
+    const r = this.#syncStep(`Sync ${f.name} · hit on ${placeName(this.project, t)}`, (p, id) => alignSource(p, id, Math.round(t) - hit));
+    if (!r.ok) return;
+    this.say(`${f.name}'s hit falls on ${placeName(this.project, t)} (${(t / this.project.rate).toFixed(3)} s). Whenever it is used as a take it sits there. ⌘Z undoes.`);
+    if (this.syncPlaying) this.#syncRestart();
+  }
+
+  /** ← →: the file sits `d` samples later; a run of nudges is one step. */
+  syncNudge(d: number): void {
+    const f = this.syncing;
+    if (!f || d === 0) return;
+    const run = this.#nudgeRun && this.#nudgeRun.after === this.project ? this.#nudgeRun : null;
+    const total = (run?.total ?? 0) + d;
+    const ms = (total / this.project.rate) * 1000;
+    const label = `Nudge ${f.name} · ${ms >= 0 ? "+" : "−"}${Math.abs(ms).toFixed(ms % 1 === 0 ? 0 : 2)} ms`;
+    const zero = this.syncZero();
+    const r = this.#syncStep(label, (p, id) => alignSource(p, id, zero + d), run?.id ?? null);
+    if (!r.ok) return;
+    this.#nudgeRun = r.id ? { id: r.id, total, after: this.project } : null;
+    this.say(`${label}. ⌘Z undoes the nudges.`);
+    if (this.syncPlaying) this.#syncRestart();
+  }
+
+  setSyncMixDb(db: number): void {
+    this.syncMixDb = Math.max(-40, Math.min(0, Math.round(db)));
+    if (this.syncPlaying) this.#syncRestart();
+    this.#changed();
+  }
+
+  /** What the window plays: the mix as it is heard, quieter by the Mix level and without the
+   *  master's modules (whose render is of the mix alone), with the file on a channel of its own
+   *  at its place. */
+  #syncAudition(): Project | null {
+    const f = this.syncing;
+    if (!f) return null;
+    const heard = this.#soloed(this.heard);
+    const k = dbToGain(this.syncMixDb);
+    let q: Project = { ...heard, tracks: heard.tracks.map((t) => ({ ...t, gain: t.gain * k })), auxes: heard.auxes.map((t) => ({ ...t, gain: t.gain * k })), master: { ...masterOf(heard), modules: [] } };
+    const zero = this.syncZero(heard);
+    if (!q.pool.some((x) => x.id === f.id)) q = { ...q, pool: [...q.pool, { id: f.id, name: f.name, fingerprint: f.fingerprint, length: f.frames as never, channels: f.channels, family: null, origin: zero, syncOffset: 0, synced: false }] };
+    const t = addTrack(q, f.name);
+    if (!t.ok) return null;
+    const solo = heard.tracks.some((x) => x.solo);
+    q = { ...t.project, tracks: t.project.tracks.map((x) => (x.id === t.id ? { ...x, solo } : x)) };
+    const c = placeClip(q, t.id!, f.id, Math.max(0, zero), Math.max(0, -zero));
+    return c.ok ? c.project : null;
+  }
+
+  /** Space in the window: the file over the mix from two seconds before its hit (or from its
+   *  start), and Space again stops. */
+  syncPlay(): void {
+    const f = this.syncing;
+    if (!f) return;
+    if (this.playing) {
+      this.stop();
+      this.#syncCue = null;
+      return;
+    }
+    const hit = this.syncSource()?.hit;
+    const zero = this.syncZero();
+    this.#syncCue = Math.max(0, hit !== undefined ? zero + hit - 2 * this.project.rate : zero - Math.round(0.5 * this.project.rate));
+    this.#syncRestart();
+  }
+
+  #syncRestart(): void {
+    const f = this.syncing;
+    const mix = this.#syncAudition();
+    if (!f || !mix || this.#syncCue === null) return;
+    const from = this.#syncCue;
+    const end = Math.max(projectLength(mix), this.syncZero() + f.frames);
+    if (this.playing) this.stop();
+    this.#syncCue = from;
+    void this.#play(from, end, undefined, mix);
+  }
+
+  /** Whether the window's audition is playing. */
+  get syncPlaying(): boolean {
+    return this.playing && this.#syncCue !== null;
   }
 
   settingsOpen = false;
@@ -3452,6 +3891,8 @@ export class Session {
     if (this.project !== this.#watched) {
       this.#watched = this.project;
       this.#scheduleAutosave();
+      // A file deleted with a step follows the step through undo and redo.
+      if (this.#trashed.size) void this.#reconcileTrash();
       // A live module's edit (a Compressor added or changed) marks nothing to render, but
       // auto-gain's whole-song measure follows it, so the window's number is the measured gain.
       // So does PAN+'s measure for the format (a format change marks nothing either); a measure
@@ -4021,7 +4462,7 @@ export class Session {
           const ti = s.project.tracks.findIndex((t) => t.id === target.id);
           return joinFamily(s.project, ti, s.id!);
         }
-        const t = addTrack(s.project, stem);
+        const t = addTrack(s.project, freeTrackName(s.project, stem));
         if (!t.ok) return t;
         // A new channel's audio starts with the song's other audio, so stems bounced from one
         // session stay lined up; in an empty song it starts at bar 1, after the pre-roll.
@@ -5649,15 +6090,16 @@ export class Session {
 
   /** ↓ (1) or ↑ (−1): try the next or previous take for the strip, then play it (p. 31). Returns
    *  false when there is no strip, so the arrows keep scrolling the page. */
-  stepTake(dir: 1 | -1): boolean {
+  stepTake(dir: 1 | -1, wide = false): boolean {
     const st = this.takeStrip();
     if (!st) return false;
     const run = this.#takeRun;
     const again = run !== null && run.ti === st.ti && run.from === st.from && run.to === st.to && run.after === this.project ? run.id : null;
     const t = this.project.tracks[st.ti]!;
     let entryName = "";
-    const r = this.history.applyRun(stepTake(this.project, st.ti, st.from, st.to, dir).label || "Take", (p) => {
-      const step = stepTake(p, st.ti, st.from, st.to, dir);
+    // ⌥↑ ↓ take the other channels' folders in too (owner's notes, 2026-12-10).
+    const r = this.history.applyRun(stepTake(this.project, st.ti, st.from, st.to, dir, wide).label || "Take", (p) => {
+      const step = stepTake(p, st.ti, st.from, st.to, dir, wide);
       entryName = step.entry?.name ?? "";
       return step.edit;
     }, now(), again);

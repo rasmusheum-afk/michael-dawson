@@ -1,8 +1,11 @@
 // The Audio Library's uses (draft pp. 10–12, "Audio clip manager"; docs/spec/panels/audio-library.md).
 // Files and uses are separate: a library file is listed once, and every clip or take that plays
 // it is a use, with what was done to it recorded on the use. Nothing here touches a file.
+import { syncSource } from "./comping.ts";
 import { MODULE_NAMES } from "./desk.ts";
-import type { Clip, Project } from "./model.ts";
+import { barAndBeat, barName, barStart, beatAt, beatTime, meterOfBar, type Timed } from "./grid.ts";
+import { bump, done, findSource, refuse, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
+import { samples } from "./samples.ts";
 
 export interface LibraryEntry {
   /** The path inside AudioLibrary/, such as "Drums/kick.wav". */
@@ -10,6 +13,8 @@ export interface LibraryEntry {
   readonly fingerprint: string;
   readonly bytes: number;
   readonly modified?: number;
+  /** The file's length in seconds from its header, when the workspace could read one. */
+  readonly seconds?: number;
 }
 
 /** One place a library file plays in the project. */
@@ -67,9 +72,10 @@ export function takeOwner(p: Project, fingerprint: string): string | null {
 export type LibraryFilter = "all" | "used" | "unused";
 export type LibrarySort = "name" | "date" | "length" | "uses";
 
-/** A file's length in samples at the project rate, when the project knows it. */
+/** A file's length in samples at the project rate: the project's when it holds the file, else
+ *  from the file's header, else 0. */
 function lengthOf(p: Project, f: LibraryEntry): number {
-  return p.pool.find((s) => s.fingerprint === f.fingerprint)?.length ?? 0;
+  return p.pool.find((s) => s.fingerprint === f.fingerprint)?.length ?? (f.seconds === undefined ? 0 : Math.round(f.seconds * p.rate));
 }
 
 /** The files to show: in `folder` (and its subfolders when `deep`, as a search is), matching
@@ -101,4 +107,117 @@ export function folderTotal(p: Project, files: readonly LibraryEntry[], folder: 
 
 export function countText(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+// ---- Channel folders (owner's notes, 2026-12-10; docs/spec/panels/audio-library.md) ----
+// Each channel on the Deck has one folder in the Library, with its name and colour: the files on
+// the channel and the files that are its takes. A file in no channel's folder is "Not in a
+// channel". The folders are the project's view of the library: nothing moves on disk.
+
+export interface ChannelFolder {
+  readonly track: Track;
+  readonly ti: number;
+  /** The files the channel's clips play (its originals), in timeline order of first use. */
+  readonly originals: readonly Source[];
+  /** Its takes: the files of its family, and any other file put in over it, in pool order. */
+  readonly takes: readonly Source[];
+}
+
+export function channelFolders(p: Project): ChannelFolder[] {
+  return p.tracks.map((track, ti) => {
+    const seen = new Set<string>();
+    const originals: Source[] = [];
+    for (const c of [...track.clips].sort((a, b) => a.start - b.start)) {
+      const s = c.magic ? undefined : findSource(p, c.source);
+      if (!s || seen.has(s.id)) continue;
+      seen.add(s.id);
+      originals.push(s);
+    }
+    const put = new Set(track.takes.map((k) => k.source));
+    const takes = p.pool.filter((s) => !seen.has(s.id) && ((track.family !== null && s.family === track.family) || put.has(s.id)));
+    return { track, ti, originals, takes };
+  });
+}
+
+/** Whether a file is in a channel's folder: a clip or a take plays it, or it is one of a
+ *  channel's takes. */
+export function inChannel(p: Project, fingerprint: string): boolean {
+  const mine = p.pool.filter((s) => s.fingerprint === fingerprint);
+  if (mine.some((s) => s.family !== null && p.tracks.some((t) => t.family === s.family))) return true;
+  return mine.length > 0 && libraryUses(p, fingerprint).length > 0;
+}
+
+/** The library files in no channel's folder, in name order. */
+export function looseFiles(p: Project, files: readonly LibraryEntry[]): LibraryEntry[] {
+  return files.filter((f) => !inChannel(p, f.fingerprint));
+}
+
+/** Where a file's first sample sits on the song's timeline: its origin less its sync offset
+ *  (p. 23). A take put in from it takes its audio from there. */
+export function sourceZero(s: Source): number {
+  return s.origin - s.syncOffset;
+}
+
+/** The file's timestamp (owner's notes, 2026-12-10): the point in it, a transient or one set by
+ *  hand, that the sync window lines up with the song. One step. */
+export function setSourceHit(p: Project, sourceId: string, hit: number): Edit {
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That file is no longer in the project.");
+  if (!Number.isSafeInteger(hit)) return refuse(`The hit must be a whole number of samples, got ${hit}.`);
+  if (hit < 0 || hit >= s.length) return refuse(`That point is outside ${s.name}.`);
+  if (s.hit === hit) return refuse(`The hit of ${s.name} is already there.`);
+  return done(bump({ ...p, pool: p.pool.map((x) => (x.id === s.id ? { ...x, hit: samples(hit) } : x)) }), s.id);
+}
+
+/** Line a file up with the song (owner's notes, 2026-12-10): its first sample sits at `zero`
+ *  from now on, so whenever it is used as a take it is already in place, and the takes already
+ *  put in from it slide with it. It is marked synced. One step. */
+export function alignSource(p: Project, sourceId: string, zero: number): Edit {
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That file is no longer in the project.");
+  if (!Number.isSafeInteger(zero)) return refuse(`The place must be a whole number of samples, got ${zero}.`);
+  if (zero + s.length <= 0) return refuse(`That puts all of ${s.name} before the song starts.`);
+  if (zero === sourceZero(s) && s.synced) return refuse(`${s.name} already sits there.`);
+  return syncSource(p, s.id, zero - sourceZero(s));
+}
+
+/** Take a file out of the project (owner's notes, 2026-12-10: a file can be removed from the
+ *  Library). Refused while a clip or a take plays it: those go first. One step. */
+export function removeSource(p: Project, sourceId: string): Edit {
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That file is no longer in the project.");
+  const uses = libraryUses(p, s.fingerprint);
+  const clips = uses.filter((u) => u.kind === "clip");
+  const where = (us: readonly LibraryUse[]) => [...new Set(us.map((u) => u.trackName))].join(", ");
+  if (clips.length) return refuse(`${s.name} plays in ${countText(clips.length, "clip", "clips")} on ${where(clips)}. Delete those first, then the file.`);
+  if (uses.length) return refuse(`${s.name} plays as a take on ${where(uses)} in ${countText(uses.length, "place", "places")}. Put the original back there first (↑ ↓), then delete the file.`);
+  return done(bump({ ...p, pool: p.pool.filter((x) => x.id !== s.id) }));
+}
+
+/** A song time typed in the sync window, as bar.beat ("5.1", "0.3" in the pre-roll), seconds
+ *  ("12.5 s") or minutes and seconds ("1:02.5"): its sample, or why it does not read. */
+export function parsePlace(p: Timed, text: string): number | string {
+  const t = text.trim().replace(/\u2212/g, "-");
+  const secs = /^(-?\d+(?:\.\d+)?)\s*s$/.exec(t);
+  if (secs) return Math.round(Number(secs[1]) * p.rate);
+  const clock = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(t);
+  if (clock) return Math.round((Number(clock[1]) * 60 + Number(clock[2])) * p.rate);
+  const bb = /^(-?\d+)(?:\.(\d+))?$/.exec(t);
+  if (bb) {
+    const bar = Number(bb[1]);
+    const beat = bb[2] === undefined ? 1 : Number(bb[2]);
+    const n = meterOfBar(p, bar).beats;
+    if (beat < 1 || beat > n) return `Bar ${barName(bar)} has beats 1 to ${n}.`;
+    return Math.round(beatTime(p, barStart(p, bar) + beat - 1));
+  }
+  return "Type where it falls as bar.beat, such as 5.1, or in seconds, such as 12.5 s.";
+}
+
+/** A song time as the sync window shows it: "5.1" on a beat's line, "5.1 + 12.5 ms" past it. */
+export function placeName(p: Timed, t: number): string {
+  const b = barAndBeat(p, t);
+  const head = `${barName(b.bar)}.${b.beat}`;
+  const line = Math.round(beatTime(p, Math.floor(beatAt(p, t) + 1e-9)));
+  const off = ((t - line) / p.rate) * 1000;
+  return Math.abs(off) < 0.05 ? head : `${head} + ${off.toFixed(1)} ms`;
 }

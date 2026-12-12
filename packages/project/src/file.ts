@@ -73,7 +73,10 @@ const BANDS: readonly BandKind[] = ["lowpass", "highpass", "peaking", "lowshelf"
 
 function source(v: unknown, i: number): Source {
   const o = obj(v, `Source ${i + 1}`);
-  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length: pos(o.length, "A source length"), channels: int(o.channels, "A channel count"), family: o.family === null ? null : str(o.family, "A take family"), origin: int(o.origin, "A source's origin"), syncOffset: int(o.syncOffset, "A sync offset"), synced: bool(o.synced, "A synced flag") };
+  const length = pos(o.length, "A source length");
+  const hit = o.hit === undefined ? undefined : pos(o.hit, "A file's hit");
+  if (hit !== undefined && hit >= length) throw new Bad("A file's hit is after its end.");
+  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length, channels: int(o.channels, "A channel count"), family: o.family === null ? null : str(o.family, "A take family"), origin: int(o.origin, "A source's origin"), syncOffset: int(o.syncOffset, "A sync offset"), synced: bool(o.synced, "A synced flag"), ...(hit === undefined ? {} : { hit }) };
 }
 
 function clip(v: unknown): Clip {
@@ -1081,7 +1084,14 @@ function from37(o: Obj): Obj {
   return { ...o, format: 38 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37 };
+/** Format 39 adds a file's timestamp, the hit the Library's sync window lines up with the song
+ *  (owner's notes, 2026-12-10). An older project's files have none; where they sit is unchanged,
+ *  so every take lines up and sounds as it did. */
+function from38(o: Obj): Obj {
+  return { ...o, format: 39 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

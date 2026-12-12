@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 38;
+export const PROJECT_FORMAT = 39;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -28,6 +28,10 @@ export interface Source {
   /** How much later than the band the whole take was played (p. 23); a take's window adds it. */
   readonly syncOffset: number;
   readonly synced: boolean;
+  /** The file's timestamp in the sync window (owner's notes, 2026-12-10; format 39): a source
+   *  sample, a transient found in a highlight or a point set by hand, that is lined up with the
+   *  song. Absent until one is set. */
+  readonly hit?: Samples;
 }
 
 export interface Clip {

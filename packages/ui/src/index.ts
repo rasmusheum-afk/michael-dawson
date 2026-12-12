@@ -24,3 +24,4 @@ export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./exp
 export * from "./guide/entries.ts";
 export * from "./guide/resolve.ts";
 export { GuideCard, ShortcutSheet, TourCard } from "./guide/Guide.tsx";
+export { alpha, readPalette, type Palette } from "./deck/paint.ts";

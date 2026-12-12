@@ -247,7 +247,7 @@ describe("the project file", () => {
     const r = parseProject(old);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.migrated).toEqual([37]);
+    expect(r.migrated).toEqual([37, 38]);
     expect(r.value.grid).toEqual(STRAIGHT_GRID);
     expect(beatTime(r.value, 10)).toBe(10 * BEAT);
   });

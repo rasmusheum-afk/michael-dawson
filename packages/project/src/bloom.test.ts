@@ -126,7 +126,7 @@ describe("Bloom after Loom B", () => {
     old.project.tracks[0].clips[0].effects[0] = older;
     const o = parseProjectFile(JSON.stringify(old));
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    expect(o.migrated).toEqual([28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]);
     expect(bloom(o.value.project)).toEqual(older);
     expect(bloom(o.value.project)).not.toHaveProperty("loom");
     // Its Loom B settings are offered whole, in one step.

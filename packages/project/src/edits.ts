@@ -67,6 +67,14 @@ export function addSource(p: Project, s: NewSource): Edit {
   return done(bump({ ...q, pool: [...q.pool, full] }), id);
 }
 
+/** A channel name no channel has yet: "Lead", then "Lead 2", "Lead 3". The Library names a
+ *  channel's folder after it, so a channel made from a file never repeats a name. */
+export function freeTrackName(p: Project, name: string): string {
+  const taken = (n: string) => p.tracks.some((t) => t.name === n);
+  if (!taken(name)) return name;
+  for (let n = 2; ; n++) if (!taken(`${name} ${n}`)) return `${name} ${n}`;
+}
+
 export function addTrack(p: Project, name: string): Edit {
   const [id, q] = takeId(p, "t");
   const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [], panPlus: PANPLUS_DEFAULT };

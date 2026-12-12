@@ -15,7 +15,10 @@ export function findTake(p: Project, takeIdToFind: string): { track: Track; take
   return null;
 }
 
-export type TakeEntry = { readonly kind: "original"; readonly name: string } | { readonly kind: "take"; readonly name: string; readonly source: string };
+/** An entry of a channel's take cycle. A take borrowed from another channel's folder (⌥↑ ↓) names
+ *  that channel, and `at` is where its first sample sits when it is that channel's original (where
+ *  that channel plays it), not its own synced place. */
+export type TakeEntry = { readonly kind: "original"; readonly name: string } | { readonly kind: "take"; readonly name: string; readonly source: string; readonly channel?: string; readonly at?: number };
 
 /** Original, then each take of the channel's family; null when the channel has no family. A
  *  channel with no clips reads Empty for its first entry (p. 30). */
@@ -26,22 +29,61 @@ export function takeEntries(p: Project, ti: number): TakeEntry[] | null {
   return [{ kind: "original", name: t.clips.length > 0 ? "Original" : "Empty" }, ...takes];
 }
 
+/** What a strip plays now: null for the original, the source of the one take covering all of
+ *  it, or undefined for a mix of takes (p. 30). */
+function sourceAt(t: Track, from: number, to: number): string | null | undefined {
+  const cover = t.takes.filter((k) => k.start < to && clipEnd(k) > from).sort((a, b) => a.start - b.start);
+  if (cover.length === 0) return null;
+  const src = cover[0]!.source;
+  let at = from;
+  for (const k of cover) {
+    if (k.source !== src || k.start > at) return undefined;
+    at = Math.max(at, clipEnd(k));
+  }
+  return at < to ? undefined : src;
+}
+
 /** Which entry a strip plays now: 0 for Original, the entry of the one take covering all of it,
  *  or −1 for a mix of takes (p. 30). */
 export function takeAt(p: Project, ti: number, from: number, to: number): number {
   const t = p.tracks[ti];
   const entries = takeEntries(p, ti);
   if (!t || !entries) return 0;
-  const cover = t.takes.filter((k) => k.start < to && clipEnd(k) > from).sort((a, b) => a.start - b.start);
-  if (cover.length === 0) return 0;
-  const src = cover[0]!.source;
-  let at = from;
-  for (const k of cover) {
-    if (k.source !== src || k.start > at) return -1;
-    at = Math.max(at, clipEnd(k));
-  }
-  if (at < to) return -1;
+  const src = sourceAt(t, from, to);
+  if (src === null) return 0;
+  if (src === undefined) return -1;
   return entries.findIndex((e) => e.kind === "take" && e.source === src);
+}
+
+/**
+ * The audio in the other channels' folders that covers all of a strip (owner's notes,
+ * 2026-12-10: an option to take audio from other channels; ⌥↑ ↓): channel by channel, the clip
+ * each plays across the whole strip, where it plays it, then each of its takes at its own synced
+ * place. A file that is already in this channel's cycle is not listed twice.
+ */
+export function otherTakes(p: Project, ti: number, from: number, to: number): TakeEntry[] {
+  const own = p.tracks[ti];
+  if (!own) return [];
+  const seen = new Set<string>([...own.clips.map((c) => c.source), ...(own.family === null ? [] : p.pool.filter((s) => s.family === own.family).map((s) => s.id))]);
+  const out: TakeEntry[] = [];
+  p.tracks.forEach((t, i) => {
+    if (i === ti) return;
+    const c = t.clips.find((x) => !x.magic && x.start <= from && clipEnd(x) >= to);
+    const cs = c ? findSource(p, c.source) : null;
+    if (c && cs && !seen.has(cs.id)) {
+      seen.add(cs.id);
+      out.push({ kind: "take", name: `${t.name} · ${cs.name}`, source: cs.id, channel: t.name, at: c.start - c.sourceStart });
+    }
+    if (t.family === null) return;
+    for (const s of p.pool) {
+      if (s.family !== t.family || seen.has(s.id)) continue;
+      const zero = s.origin - s.syncOffset;
+      if (zero > from || zero + s.length < to) continue;
+      seen.add(s.id);
+      out.push({ kind: "take", name: `${t.name} · ${s.name}`, source: s.id, channel: t.name });
+    }
+  });
+  return out;
 }
 
 /** Cut every take of a channel at a strip's edges and drop what lies inside, so a take reaching
@@ -135,30 +177,37 @@ export function originalFor(p: Project, ti: number, from: number, to: number): E
 /**
  * Try the next (dir 1) or previous (dir −1) entry for a strip, as one action (p. 31): Original,
  * then each take of the family, wrapping around; from a mix of takes ↓ goes to the first take
- * and ↑ to Original. Returns the edit with the label its undo step carries.
+ * and ↑ to Original. With `wide` (⌥↑ ↓; owner's notes, 2026-12-10) the audio in the other
+ * channels' folders follows the channel's own takes. Returns the edit with the label its undo
+ * step carries.
  */
-export function stepTake(p: Project, ti: number, from: number, to: number, dir: 1 | -1): { edit: Edit; label: string; entry: TakeEntry | null } {
+export function stepTake(p: Project, ti: number, from: number, to: number, dir: 1 | -1, wide = false): { edit: Edit; label: string; entry: TakeEntry | null } {
   const t = p.tracks[ti];
   if (!t) return { edit: refuse("That channel is no longer in the project."), label: "", entry: null };
   // Only the takes that cover the whole strip take part (owner's notes, 2026-12-10): a take that
   // has no audio for some of it is left out of the cycle there.
-  const all = takeEntries(p, ti);
+  const own = takeEntries(p, ti);
+  const all = wide ? [...(own ?? [{ kind: "original", name: t.clips.length > 0 ? "Original" : "Empty" } as const]), ...otherTakes(p, ti, from, to)] : own;
   const covers = (e: TakeEntry) => {
     if (e.kind === "original") return true;
     const s = findSource(p, e.source);
-    return !!s && s.origin - s.syncOffset <= from && s.origin - s.syncOffset + s.length >= to;
+    const zero = e.at ?? (s ? s.origin - s.syncOffset : 0);
+    return !!s && zero <= from && zero + s.length >= to;
   };
   const entries = all ? all.filter(covers) : null;
-  if (!entries || entries.length < 2) return { edit: refuse(`${t.name} has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one.`), label: "", entry: null };
-  const at = takeAt(p, ti, from, to);
-  const cur = at < 0 ? -1 : entries.indexOf(all![at]!);
+  if (!entries || entries.length < 2) {
+    const why = wide ? `Neither ${t.name}'s folder nor another channel's has audio for all of this stretch.` : `${t.name} has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one; ⌥↑ ↓ tries the other channels' folders.`;
+    return { edit: refuse(why), label: "", entry: null };
+  }
+  const src = sourceAt(t, from, to);
+  const cur = src === undefined ? -1 : src === null ? 0 : entries.findIndex((e) => e.kind === "take" && e.source === src);
   const idx = cur < 0 ? (dir > 0 ? 1 : 0) : (cur + dir + entries.length) % entries.length;
   const e = entries[idx]!;
   if (e.kind === "original") {
     const edit = t.takes.some((k) => k.start < to && clipEnd(k) > from) ? done(bump(cutTakes(p, ti, from, to))) : refuse(`${t.name} already plays the original there.`);
     return { edit, label: "Back to the original", entry: e };
   }
-  return { edit: putTake(p, ti, from, to, e.source), label: `Take: ${e.name}`, entry: e };
+  return { edit: putTake(p, ti, from, to, e.source, undefined, e.at), label: `Take: ${e.name}`, entry: e };
 }
 
 /** Delete a take: the original is back underneath (p. 31). */
@@ -239,8 +288,32 @@ export function joinFamily(p: Project, ti: number, sourceId: string): Edit {
   }
   const q = replaceTrack(p, ti, { ...t, family });
   // The take lines up with the channel's original: its first sample where the original's is
-  // (imports start on bar 1, after the pre-roll; owner's notes, 2026-12-09).
+  // (imports start on bar 1, after the pre-roll; owner's notes, 2026-12-09). A file already synced
+  // in the Library keeps its place (owner's notes, 2026-12-10: synced once, it is aligned whenever
+  // it is used as a take).
   const c = t.clips[0];
-  const origin = c ? c.start - c.sourceStart : s.origin;
+  const origin = s.synced ? s.origin : c ? c.start - c.sourceStart : s.origin;
   return done(bump({ ...q, pool: q.pool.map((x) => (x.id === s.id ? { ...x, family, origin } : x)) }), s.id);
+}
+
+/** A take leaves its channel's folder (owner's notes, 2026-12-10): it is no longer tried with
+ *  ↑ ↓ there. Where it was already put in, it keeps playing. */
+export function leaveFamily(p: Project, sourceId: string): Edit {
+  const s = findSource(p, sourceId);
+  if (!s) return refuse("That file is no longer in the project.");
+  if (s.family === null) return refuse(`${s.name} is not in a channel's folder.`);
+  return done(bump({ ...p, pool: p.pool.map((x) => (x.id === s.id ? { ...x, family: null } : x)) }), s.id);
+}
+
+/** A file moves into a channel's folder as one of its takes, out of another channel's folder
+ *  first when it was in one: one step. */
+export function moveToFamily(p: Project, ti: number, sourceId: string): Edit {
+  const t = p.tracks[ti];
+  const s = findSource(p, sourceId);
+  if (!t) return refuse("That channel is no longer in the project.");
+  if (!s) return refuse("That file is no longer in the project.");
+  if (s.family !== null && s.family === t.family) return refuse(`${s.name} is already one of ${t.name}'s takes.`);
+  if (t.clips.some((c) => c.source === s.id)) return refuse(`${s.name} already plays on ${t.name} as its original.`);
+  const out = s.family === null ? done(p) : leaveFamily(p, s.id);
+  return out.ok ? joinFamily(out.project, ti, s.id) : out;
 }

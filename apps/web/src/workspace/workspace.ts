@@ -12,6 +12,9 @@ export const LIBRARY = "AudioLibrary";
 export const PROJECTS = "Projects";
 /** The Library's role folders: they replace every per-module file picker (build prompt §6, §12). */
 export const ROLES = ["References", "Impulses", "Presets"] as const;
+/** Where the Library's Delete puts a file (owner's notes, 2026-12-10): out of the Library, never
+ *  destroyed. Put back returns it; emptying the folder is left to the user's file browser. */
+export const DELETED = "Deleted";
 
 export interface LibraryFile {
   readonly name: string;
@@ -19,6 +22,33 @@ export interface LibraryFile {
   readonly bytes: number;
   /** When the file last changed on disk (ms since 1970); 0 when not known. */
   readonly modified?: number;
+  /** A WAV file's length in seconds, from its header; absent for other files. Only for showing
+   *  in the Library: the project's lengths come from decoding. */
+  readonly seconds?: number;
+}
+
+type Known = { readonly key: string; readonly fingerprint: string; readonly seconds?: number };
+
+/** A WAV file's length in seconds, read from its header (the fmt chunk's bytes per second and the
+ *  data chunk's size); undefined for any other file or a header this cannot read. */
+export function wavSeconds(bytes: ArrayBuffer): number | undefined {
+  const v = new DataView(bytes);
+  const n = bytes.byteLength;
+  const tag = (at: number) => String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3));
+  if (n < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return undefined;
+  let perSecond = 0;
+  for (let at = 12; at + 8 <= n; ) {
+    const id = tag(at);
+    const size = v.getUint32(at + 4, true);
+    if (id === "fmt " && at + 20 <= n) perSecond = v.getUint32(at + 16, true);
+    if (id === "data") return perSecond > 0 ? Math.min(size, n - at - 8) / perSecond : undefined;
+    at += 8 + size + (size & 1);
+  }
+  return undefined;
+}
+
+function entry(name: string, known: Known, file: File): LibraryFile {
+  return { name, fingerprint: known.fingerprint, bytes: file.size, modified: file.lastModified, ...(known.seconds === undefined ? {} : { seconds: known.seconds }) };
 }
 
 /** Why a folder name cannot be used, or null. */
@@ -47,11 +77,24 @@ export class Workspace {
   readonly root: FileSystemDirectoryHandle;
   readonly kind: "folder" | "private";
   /** name → fingerprint, filled as files are read; keyed with size and date so a changed file is read again. */
-  readonly #known = new Map<string, { key: string; fingerprint: string }>();
+  readonly #known = new Map<string, Known>();
 
   private constructor(root: FileSystemDirectoryHandle, kind: "folder" | "private") {
     this.root = root;
     this.kind = kind;
+  }
+
+  /** The fingerprint (and a WAV file's length) of the file at `path`, read again only when its
+   *  size or date changed. */
+  async #know(path: string, file: File): Promise<Known> {
+    const key = `${file.size}:${file.lastModified}`;
+    const was = this.#known.get(path);
+    if (was && was.key === key) return was;
+    const bytes = await file.arrayBuffer();
+    const seconds = wavSeconds(bytes);
+    const known: Known = { key, fingerprint: await fingerprintOf(bytes), ...(seconds === undefined ? {} : { seconds }) };
+    this.#known.set(path, known);
+    return known;
   }
 
   /** Ask the user for the workspace folder (Chrome and Edge). */
@@ -147,24 +190,43 @@ export class Workspace {
       for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
         const path = at ? `${at}/${name}` : name;
         if (h.kind === "directory") {
-          if (!at && (ROLES as readonly string[]).includes(name)) continue;
+          if (!at && ((ROLES as readonly string[]).includes(name) || name === DELETED)) continue;
           folders.push(path);
           await walk(h as FileSystemDirectoryHandle, path);
           continue;
         }
         if (!AUDIO.test(name)) continue;
         const file = await (h as FileSystemFileHandle).getFile();
-        const key = `${file.size}:${file.lastModified}`;
-        let known = this.#known.get(path);
-        if (!known || known.key !== key) {
-          known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };
-          this.#known.set(path, known);
-        }
-        out.push({ name: path, fingerprint: known.fingerprint, bytes: file.size, modified: file.lastModified });
+        out.push(entry(path, await this.#know(path, file), file));
       }
     };
     await walk(lib, "");
     return { folders: folders.sort((a, b) => a.localeCompare(b)), files: out.sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+
+  /** The files the Library's Delete put aside, named from AudioLibrary/ ("Deleted/kick.wav"). */
+  async deleted(): Promise<LibraryFile[]> {
+    let dir: FileSystemDirectoryHandle;
+    try {
+      dir = await this.#folder(DELETED, false);
+    } catch {
+      return [];
+    }
+    const out: LibraryFile[] = [];
+    for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+      if (h.kind !== "file" || !AUDIO.test(name)) continue;
+      const path = `${DELETED}/${name}`;
+      const file = await (h as FileSystemFileHandle).getFile();
+      out.push(entry(path, await this.#know(path, file), file));
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Delete from the Library: the file moves into Deleted/, its bytes unchanged. */
+  async trash(path: string): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
+    if (path.startsWith(`${DELETED}/`)) return { ok: false, reason: `${path.slice(DELETED.length + 1)} is already in the Library's Deleted folder.` };
+    await this.#folder(DELETED, true);
+    return this.moveFile(path, DELETED);
   }
 
   /** The impulse responses in the Library's Impulses folder (Reverb's Space): every audio file
@@ -193,14 +255,7 @@ export class Workspace {
         }
         if (!AUDIO.test(name)) continue;
         const file = await (h as FileSystemFileHandle).getFile();
-        const key = `${file.size}:${file.lastModified}`;
-        const full = `${role}/${path}`;
-        let known = this.#known.get(full);
-        if (!known || known.key !== key) {
-          known = { key, fingerprint: await fingerprintOf(await file.arrayBuffer()) };
-          this.#known.set(full, known);
-        }
-        out.push({ name: path, fingerprint: known.fingerprint, bytes: file.size, modified: file.lastModified });
+        out.push(entry(path, await this.#know(`${role}/${path}`, file), file));
       }
     };
     await walk(dir, "");
@@ -219,6 +274,7 @@ export class Workspace {
     const bad = folderNameProblem(name);
     if (bad) return { ok: false, reason: bad };
     if (!parent && (ROLES as readonly string[]).includes(name.trim())) return { ok: false, reason: `${name.trim()} is one of the Library's role folders.` };
+    if (!parent && name.trim() === DELETED) return { ok: false, reason: "Deleted is where the Library puts deleted files: choose another name." };
     const dir = await this.#folder(parent, false);
     try {
       await dir.getDirectoryHandle(name.trim());
@@ -255,7 +311,7 @@ export class Workspace {
     const known = this.#known.get(path);
     this.#known.delete(path);
     const f = await h.getFile();
-    if (known) this.#known.set(to, { key: `${f.size}:${f.lastModified}`, fingerprint: known.fingerprint });
+    if (known) this.#known.set(to, { ...known, key: `${f.size}:${f.lastModified}` });
     return { ok: true, path: to };
   }
 
@@ -292,8 +348,10 @@ export class Workspace {
     await w.close();
     const f = await h.getFile();
     const name = folder ? `${folder}/${base}` : base;
-    this.#known.set(name, { key: `${f.size}:${f.lastModified}`, fingerprint });
-    return { ok: true, file: { name, fingerprint, bytes: bytes.byteLength, modified: f.lastModified }, reused: false };
+    const seconds = wavSeconds(bytes);
+    const known: Known = { key: `${f.size}:${f.lastModified}`, fingerprint, ...(seconds === undefined ? {} : { seconds }) };
+    this.#known.set(name, known);
+    return { ok: true, file: entry(name, known, f), reused: false };
   }
 
   /** "kick.wav", then "kick 2.wav", "kick 3.wav": never overwrite a file in the library. */
@@ -311,9 +369,11 @@ export class Workspace {
     }
   }
 
-  /** Find a library file by fingerprint (it may have been renamed: relink). */
+  /** Find a library file by fingerprint (it may have been renamed: relink). A file deleted from
+   *  the Library while another project still plays it is found in Deleted/, so nothing goes
+   *  missing. */
   async byFingerprint(fingerprint: string): Promise<LibraryFile | null> {
-    return (await this.files()).find((f) => f.fingerprint === fingerprint) ?? null;
+    return (await this.files()).find((f) => f.fingerprint === fingerprint) ?? (await this.deleted()).find((f) => f.fingerprint === fingerprint) ?? null;
   }
 
   /** Read and decode a library file at the project rate. */
