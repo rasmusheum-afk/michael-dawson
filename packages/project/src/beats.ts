@@ -51,10 +51,26 @@ function spaced(list: readonly number[], base: readonly number[], gap: number): 
   return true;
 }
 
+/** The grid with its tempo nodes written into its beat list: the lines stay exactly where they
+ *  are, the nodes go, and the beats they held become pins, which hold still when a beat is
+ *  dragged. A grid without nodes comes back as it is. */
+export function bakeNodes(p: Project, upTo = 0): Grid {
+  const g = p.grid;
+  if (!g.nodes || g.nodes.length === 0) return g;
+  const beats = beatList(p, upTo);
+  const one = g.bar1 ?? 0;
+  const held = g.nodes.filter((n) => Math.abs(n.pos - Math.round(n.pos)) < 1e-9).map((n) => one + Math.round(n.pos)).filter((i) => i >= 0 && i < beats.length);
+  const { nodes: _gone, ...rest } = g;
+  void _gone;
+  return { ...rest, beats, pins: [...new Set([...g.pins, ...held])].sort((a, b) => a - b) };
+}
+
 /** Move beat `index` so it falls at sample `to` (one undo step). The move is shortened to what
- *  keeps every line 120 ms from the next; a move that cannot go anywhere is refused. */
-export function moveBeat(p: Project, index: number, to: number, how: BeatMove = "follow"): Edit {
-  if (!Number.isSafeInteger(index) || index < 0 || index > beatList(p).length + 10_000) return refuse("That beat is not on the grid.");
+ *  keeps every line 120 ms from the next; a move that cannot go anywhere is refused. Tempo nodes
+ *  are written into the beat list first (their beats become pins). */
+export function moveBeat(p0: Project, index: number, to: number, how: BeatMove = "follow"): Edit {
+  if (!Number.isSafeInteger(index) || index < 0 || index > beatList(p0).length + 10_000) return refuse("That beat is not on the grid.");
+  const p = p0.grid.nodes?.length ? { ...p0, grid: bakeNodes(p0, index) } : p0;
   const list = beatList(p, index);
   const pins = new Set(p.grid.pins);
   const d = Math.round(to) - list[index]!;

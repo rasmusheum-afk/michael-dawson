@@ -18,11 +18,11 @@ test("⌥K makes the grid follow the drums in one step; N visits the doubts; ⌘
   await expect(page.getByTestId("follow")).toHaveText(/^Grid to beat/);
   await expect(page.getByTestId("reset-grid")).toHaveCount(0);
 
-  // The grid bar sits in the tempo lane, its buttons on one line (24 px ruler, 34 px lane).
+  // The grid bar sits on the 24 px ruler, its buttons on one line, clear of the lanes below.
   const canvas = (await page.getByTestId("deck-canvas").boundingBox())!;
   const bar = (await page.getByTestId("grid-bar").boundingBox())!;
-  expect(bar.y - canvas.y).toBeGreaterThanOrEqual(24);
-  expect(bar.y + bar.height - canvas.y).toBeLessThanOrEqual(46);
+  expect(bar.y - canvas.y).toBeGreaterThanOrEqual(0);
+  expect(bar.y + bar.height - canvas.y).toBeLessThanOrEqual(24);
   expect((await page.getByTestId("follow").boundingBox())!.height).toBeLessThanOrEqual(18);
 
   await page.keyboard.press("Alt+k");

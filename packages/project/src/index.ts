@@ -30,5 +30,6 @@ export * from "./normalize.ts";
 export * from "./ripple.ts";
 export * from "./master.ts";
 export * from "./chords.ts";
+export * from "./musical.ts";
 export * from "./midi.ts";
 export * from "./library.ts";

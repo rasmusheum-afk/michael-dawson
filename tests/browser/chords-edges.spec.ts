@@ -73,25 +73,36 @@ async function blur(page: Page) {
   await page.locator("body").click({ position: { x: 5, y: 5 } });
 }
 
-test("Tab reaches the Chords toggle, the + button and each chord block", async ({ page }) => {
+test("Tab reaches the chord lane's name, the + button and each chord block", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am F G7");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "F", "G7"]);
+  // A click elsewhere closes the lane; from the keyboard alone, Tab to its name and Enter opens it.
   await blur(page);
+  await expect(page.getByTestId("lane-chords")).toHaveAttribute("aria-expanded", "false");
   const seen = new Set<string>();
+  for (let k = 0; k < 250 && !seen.has("lane-chords"); k++) {
+    await page.keyboard.press("Tab");
+    const id = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
+    if (id) seen.add(id);
+  }
+  expect(seen, "Tab reaches the lane's name").toContain("lane-chords");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lane-chords")).toHaveAttribute("aria-expanded", "true");
   for (let k = 0; k < 250; k++) {
     await page.keyboard.press("Tab");
     const id = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
     if (id) seen.add(id);
   }
-  for (const id of ["chords-toggle", "chord-type", "chord-0", "chord-1", "chord-2", "chord-3"]) expect(seen, `Tab reaches ${id}`).toContain(id);
-  // Enter on the focused toggle (keyboard only) hides and shows the lane.
-  await page.getByTestId("chords-toggle").focus();
+  for (const id of ["chord-type", "chord-0", "chord-1", "chord-2", "chord-3"]) expect(seen, `Tab reaches ${id}`).toContain(id);
+  // Enter on the focused name (keyboard only) closes and opens the lane.
+  await page.getByTestId("lane-chords").focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("chord-lane")).toHaveCount(0);
+  await expect(page.getByTestId("lane-chords")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("chord-0")).toHaveCount(0);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("chord-lane")).toBeVisible();
+  await expect(page.getByTestId("chord-0")).toBeVisible();
 });
 
 test("keys typed in the chord field never reach the Deck's shortcuts", async ({ page }) => {
@@ -99,9 +110,9 @@ test("keys typed in the chord field never reach the Deck's shortcuts", async ({ 
   await importWavs(page, 1);
   // Pick the clip with a real click.
   const cv = (await page.getByTestId("deck-canvas").boundingBox())!;
-  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 58 + 40);
+  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 108 + 40);
   await expect.poll(async () => (await state(page)).selected.length).toBe(1);
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   const before = await state(page);
   const lane = (await page.getByRole("group", { name: /Chord lane/ }).boundingBox())!;
   await page.mouse.click(lane.x + 4, lane.y + lane.height / 2);
@@ -135,12 +146,15 @@ test("keys typed in the chord field never reach the Deck's shortcuts", async ({ 
 test("Delete on a picked chord does not delete the selected clip, even pressed twice", async ({ page }) => {
   await page.goto("/");
   await importWavs(page, 1);
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am F G7");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "F", "G7"]);
+  // Picking the clip closes the lane (a click elsewhere); its name opens it again. With the chord
+  // lane open (34 px, not 14) the first channel starts at 128 px.
   const cv = (await page.getByTestId("deck-canvas").boundingBox())!;
-  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 58 + 40);
+  await page.mouse.click(cv.x + (await clipX(page)), cv.y + 128 + 20);
   await expect.poll(async () => (await state(page)).selected.length).toBe(1);
+  await page.getByTestId("lane-chords").click();
   const clips = (await state(page)).clips;
   await page.getByTestId("chord-1").click();
   await page.keyboard.press("Delete");
@@ -157,7 +171,7 @@ test("Delete on a picked chord does not delete the selected clip, even pressed t
 test("double-click retypes; clicking away commits exactly once", async ({ page }) => {
   await page.goto("/");
   await importWavs(page, 1);
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am F G7");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "F", "G7"]);
   // Double-click retypes, Enter commits.
@@ -182,8 +196,10 @@ test("double-click retypes; clicking away commits exactly once", async ({ page }
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am", "Fmaj7", "G9"]);
   expect((await state(page)).steps - steps, "one undo step for a retype committed by clicking away").toBe(1);
   expect((await state(page)).undo).toBe("Chord · G9");
-  // New chords typed, then click elsewhere on the page: one step.
+  // New chords typed, then click elsewhere on the page: one step. (The click on the timeline
+  // closed the lane; its name opens it again.)
   steps = (await state(page)).steps;
+  await page.getByTestId("lane-chords").click();
   await page.getByTestId("chord-type").click();
   await expect(field).toBeFocused();
   await page.keyboard.type("D Em");
@@ -195,6 +211,7 @@ test("double-click retypes; clicking away commits exactly once", async ({ page }
   expect((await state(page)).undo).toBe("Type chords · D Em");
   // Enter then a click away: still one step.
   steps = (await state(page)).steps;
+  await page.getByTestId("lane-chords").click();
   await page.getByTestId("chord-0").dblclick();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Dm7");
@@ -227,11 +244,12 @@ async function aligned(page: Page) {
 test("blocks stay on the timeline's bars when zooming and scrolling", async ({ page }) => {
   await page.goto("/");
   await importWavs(page, 1, 30);
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am F G7 C Am F G7 Dm G");
   await expect.poll(async () => (await state(page)).chords.length).toBe(10);
-  await blur(page);
   const check = async (when: string) => {
+    // A click on a zoom button closes the lane; its name opens it again (the view stays).
+    if ((await page.getByTestId("lane-chords").getAttribute("aria-expanded")) !== "true") await page.getByTestId("lane-chords").click();
     const a = await aligned(page);
     expect(a.length, `${when}: some block visible`).toBeGreaterThan(0);
     for (const r of a) expect(Math.abs(r.got - r.want), `${when}: block ${r.i} at ${r.got}, bar at ${r.want - 1}`).toBeLessThanOrEqual(1.5);
@@ -259,7 +277,7 @@ test("blocks stay on the timeline's bars when zooming and scrolling", async ({ p
   await check("after scroll slider End");
 });
 
-test("the lane does not hide the last channel with several channels", async ({ page }) => {
+test("the open lane pushes the channels down and covers none of them, with several channels", async ({ page }) => {
   await page.goto("/");
   await importWavs(page, 6, 4);
   const last = page.getByTestId("channel-5");
@@ -269,24 +287,24 @@ test("the lane does not hide the last channel with several channels", async ({ p
     return { bottom: b.y + b.height, canvasBottom: cv.y + cv.height };
   };
   const off = await visible();
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am F G7");
   await expect.poll(async () => (await state(page)).chords.length).toBe(4);
-  await blur(page);
   const on = await visible();
   const lane = (await page.getByTestId("chord-lane").boundingBox())!;
+  const first = (await page.getByTestId("channel-0").boundingBox())!;
   await page.screenshot({ path: "test-results/chords-edges-deck.png" });
-  expect(off.bottom, "last channel fits without the lane").toBeLessThanOrEqual(off.canvasBottom + 1);
-  expect(on.bottom, "last channel fits above the lane").toBeLessThanOrEqual(on.canvasBottom + 1);
-  expect(on.bottom, "lane does not cover the last channel").toBeLessThanOrEqual(lane.y + 1);
+  expect(off.bottom, "last channel fits with the lanes slim").toBeLessThanOrEqual(off.canvasBottom + 1);
+  expect(on.bottom, "last channel fits with the chord lane open").toBeLessThanOrEqual(on.canvasBottom + 1);
+  expect(lane.y + lane.height, "the lane does not cover the first channel").toBeLessThanOrEqual(first.y + 1);
 });
 
 test("screen-reader names and the picked cue", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Chords", exact: true })).toHaveAttribute("aria-pressed", "false");
-  const clipped = await page.getByTestId("chords-toggle").evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth }));
-  expect.soft(clipped.scroll, `the Chords toggle shows its whole word (${clipped.scroll} px of text in ${clipped.client} px)`).toBeLessThanOrEqual(clipped.client);
-  await page.getByRole("button", { name: "Chords", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Chords lane/ })).toHaveAttribute("aria-expanded", "false");
+  const clipped = await page.getByTestId("lane-chords").evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth }));
+  expect.soft(clipped.scroll, `the lane's name shows its whole word (${clipped.scroll} px of text in ${clipped.client} px)`).toBeLessThanOrEqual(clipped.client);
+  await page.getByRole("button", { name: /^Chords lane/ }).click();
   await expect(page.getByRole("button", { name: "Type chords at the playhead" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Chord lane: 0 chords" })).toBeVisible();
   await typeChords(page, "C Am");
@@ -300,7 +318,8 @@ test("screen-reader names and the picked cue", async ({ page }) => {
       return { borderWidth: c.borderTopWidth, borderStyle: c.borderTopStyle, borderColor: c.borderTopColor, outline: `${c.outlineStyle} ${c.outlineWidth}`, shadow: c.boxShadow, weight: c.fontWeight, deco: c.textDecorationLine, bg: c.backgroundColor, text: e.textContent };
     });
   await page.getByTestId("chord-0").click();
-  await blur(page); // drop focus so the focus ring does not count as the cue
+  // Drop focus so the focus ring does not count as the cue (a click elsewhere would close the lane).
+  await page.getByTestId("chord-0").evaluate((e) => (e as HTMLElement).blur());
   const a = await picked(0);
   const b = await picked(1);
   expect(role, "a chord block is a plain button").toBeNull();
@@ -311,7 +330,7 @@ test("screen-reader names and the picked cue", async ({ page }) => {
 
 test("a MIDI file with only a drum channel is refused in words and changes nothing", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await typeChords(page, "C Am");
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am"]);
   const before = await state(page);

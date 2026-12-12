@@ -2,7 +2,7 @@
 // See the package table in docs/spec/systems/architecture.md for what this package may import.
 export const PACKAGE = "ui" as const;
 export { App, type AppProps } from "./App.tsx";
-export { Deck, type DeckProps, type GridAction, type Seam, type Flash } from "./deck/Deck.tsx";
+export { Deck, type DeckProps, type GridAction, type GridEdit, type Seam, type Flash, type TempoK } from "./deck/Deck.tsx";
 export { Automation, type AutomationProps } from "./automation/Automation.tsx";
 export * from "./deck/geometry.ts";
 export { zoneAt, type Zone } from "./deck/zones.ts";

@@ -1,11 +1,9 @@
 // Deck geometry (draft pp. 16–19; docs/spec/rooms/deck.md). Every y comes from rowH and rowY;
 // no code counts rows by multiplication. Time maps to x with X(t) = (t − t0) × pps, here with t
 // in samples: x = (t − t0) / rate × pps.
-import { barAndBeat, barName, barOfBeat, beatAt, beatTime, eighthLine, projectLength, subdivisions, type Project, type Timed } from "@md/project";
+import { barAndBeat, barName, barOfBeat, beatAt, beatTime, chordsOf, eighthLine, melodiesOf, projectLength, subdivisions, swingAt, type Project, type Timed } from "@md/project";
 
 export const RULER_H = 24;
-export const TEMPO_H = 34;
-export const TOP_H = RULER_H + TEMPO_H; // the Channels column's top cell, 58 px
 export const ROW_H = 66;
 export const ROW_MIN = 40;
 export const ROW_MAX = 420;
@@ -33,8 +31,63 @@ export interface DeckView {
   readonly tier: number;
   /** Channels whose lanes show beneath them (hold A and click the channel; p. 79). View state. */
   readonly lanesShown?: readonly string[];
-  /** The chord lane under the timeline: shown or hidden; absent shows it when it holds chords. */
-  readonly chords?: boolean;
+  /** The lane above the channels that is open (owner's notes, 2026-12-10: lanes "may be expanded
+   *  by clicking on them … Clicking elsewhere will close the expansion"): "tempo", "meter",
+   *  "swing", "key", "chords" or "melody:<id>". View state. */
+  readonly lane?: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The lanes above the channels (owner's notes, 2026-12-10): stacked from the top under the ruler,
+// tempo, time signature, swing, key, chords, then the melody lanes; slim when closed, one open at
+// a time.
+
+export type LaneKind = "tempo" | "meter" | "swing" | "key" | "chords" | "melody";
+/** A closed lane's height: slim, "so as to not clutter and distract from audio-clips". */
+export const LANE_SLIM = 14;
+/** An open lane's height: the tempo and swing curves, blocks with room to type in, and a melody's
+ *  piano roll ("When melody is expanded is it increases a lot"). */
+export const LANE_OPEN_H: Readonly<Record<LaneKind, number>> = { tempo: 112, meter: 34, swing: 84, key: 34, chords: 34, melody: 196 };
+/** The open tempo lane's strip of beat ticks along its bottom, where a beat is dragged by hand. */
+export const TICKS_H = 18;
+/** Each lane's colour token (the draft's palette); its name is always written beside it. */
+export const LANE_COLOUR: Readonly<Record<LaneKind, string>> = { tempo: "--md-orange", meter: "--md-gold", swing: "--md-pink", key: "--md-teal", chords: "--md-purple", melody: "--md-cyan" };
+export const LANE_NAME: Readonly<Record<LaneKind, string>> = { tempo: "Tempo", meter: "Time signature", swing: "Swing", key: "Key", chords: "Chords", melody: "Melody" };
+
+export interface LaneRow {
+  /** "tempo", "meter", "swing", "key", "chords" or "melody:<id>" ("melody:" before any exists). */
+  readonly id: string;
+  readonly kind: LaneKind;
+  readonly y: number;
+  readonly h: number;
+  readonly open: boolean;
+  /** The melody lane's id, or null (also for the empty lane shown before any exists). */
+  readonly melody: string | null;
+  readonly name: string;
+}
+
+/** The lanes in order with their place: y from the canvas's top. */
+export function laneRows(p: Project, v: DeckView): LaneRow[] {
+  const out: LaneRow[] = [];
+  let y = RULER_H;
+  const add = (id: string, kind: LaneKind, melody: string | null, name: string) => {
+    const open = v.lane === id;
+    const h = open ? LANE_OPEN_H[kind] : LANE_SLIM;
+    out.push({ id, kind, y, h, open, melody, name });
+    y += h;
+  };
+  for (const k of ["tempo", "meter", "swing", "key", "chords"] as const) add(k, k, null, LANE_NAME[k]);
+  const ms = p.melodies ?? [];
+  if (ms.length === 0) add("melody:", "melody", null, "Melody");
+  for (const m of ms) add(`melody:${m.id}`, "melody", m.id, m.name);
+  return out;
+}
+
+/** Where the channels start: under the ruler and the lanes. */
+export function topH(p: Project, v: DeckView): number {
+  const rows = laneRows(p, v);
+  const last = rows[rows.length - 1]!;
+  return last.y + last.h;
 }
 
 export const EMPTY_VIEW: DeckView = { t0: 0, pps: 60, heights: {}, selectedClips: [], selectedTrack: null, area: null, playhead: 0, tier: 1, lanesShown: [] };
@@ -56,14 +109,14 @@ export function bandH(p: Project, v: DeckView, i: number): number {
 }
 
 export function rowY(p: Project, v: DeckView, i: number): number {
-  let y = TOP_H;
+  let y = topH(p, v);
   for (let k = 0; k < i; k++) y += rowH(p, v, k) + bandH(p, v, k);
   return y;
 }
 
 /** Which channel row is at y, or -1 above the rows, in a lanes band or below the last one. */
 export function rowAt(p: Project, v: DeckView, y: number): number {
-  if (y < TOP_H) return -1;
+  if (y < topH(p, v)) return -1;
   for (let i = 0; i < p.tracks.length; i++) {
     const top = rowY(p, v, i);
     if (y < top + rowH(p, v, i)) return i;
@@ -100,13 +153,14 @@ export interface GridLine {
  *  sub-beat lines sit at the swing (p. 25). Zoom thresholds are for the straight grid's beat. */
 export function gridLines(p: Timed, pps: number, from: number, to: number): GridLine[] {
   const subs = pps >= 520 ? 4 : pps >= 170 ? 2 : 1;
-  const fr = subdivisions(p.grid.swing, subs);
   const out: GridLine[] = [];
   const k0 = Math.floor(beatAt(p, Math.max(0, from)));
   for (let k = k0; ; k++) {
     if (beatTime(p, k) > to) break;
     const { bar, beat } = barOfBeat(p, k);
     const inBar = beat - 1;
+    // Each beat's lines sit at its own swing (the swing lane, owner's notes, 2026-12-10).
+    const fr = subdivisions(swingAt(p, k), subs);
     for (let j = 0; j < fr.length; j++) {
       const t = Math.round(beatTime(p, k + fr[j]!));
       if (t < 0 || t < from || t > to) continue;
@@ -126,6 +180,15 @@ export function snapToEighth(p: Timed, t: number): number {
 export function timeLabel(p: Timed, t: number): string {
   const { bar, beat, past } = barAndBeat(p, t);
   return `${barName(bar)}.${beat}${past ? "+" : ""} · ${(t / p.rate).toFixed(2)} s`;
+}
+
+/** Where what the Deck shows ends: the clips and takes, and the notes on the melody lanes and the
+ *  chord lane, so a session of MIDI alone fits and scrolls too. */
+export function viewLength(p: Project): number {
+  let end = projectLength(p);
+  for (const m of melodiesOf(p)) for (const n of m.notes) end = Math.max(end, n.start + n.length);
+  for (const c of chordsOf(p)) end = Math.max(end, c.start + c.length);
+  return end;
 }
 
 /** pps that fits the whole session in `width` pixels, within the allowed range. */
@@ -152,13 +215,13 @@ export const PAGE_AT = 0.94;
 /** The lowest pps: the whole session fits (p. 18). Never above the current pps, so a view
  *  already wider than the fit is not jumped. */
 function minPps(p: Project, v: DeckView, width: number): number {
-  return Math.min(v.pps, fitPps(p.rate, projectLength(p), width));
+  return Math.min(v.pps, fitPps(p.rate, viewLength(p), width));
 }
 
 /** Keeps t0 between the session's start and the point where its end meets the right edge. */
 export function clampT0(p: Project, v: DeckView, t0: number, width: number): number {
   const span = (width / v.pps) * p.rate;
-  const last = Math.max(0, projectLength(p) - span);
+  const last = Math.max(0, viewLength(p) - span);
   return Math.round(Math.min(Math.max(0, t0), Math.max(last, v.t0)));
 }
 
@@ -201,7 +264,7 @@ export function followPlayhead(p: Project, v: DeckView, width: number): DeckView
 /** The scroll slider: the part of the session in view, as fractions of the scrollable range. */
 export function scrollRange(p: Project, v: DeckView, width: number): { readonly max: number; readonly span: number } {
   const span = Math.round((width / v.pps) * p.rate);
-  return { max: Math.max(0, projectLength(p) - span, v.t0), span };
+  return { max: Math.max(0, viewLength(p) - span, v.t0), span };
 }
 
 /** How near, in pixels, a dragged clip's edge must come to another clip's edge to be pulled onto

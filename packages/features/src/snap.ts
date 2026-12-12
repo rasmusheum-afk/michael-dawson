@@ -34,24 +34,33 @@ export type SnapPlan =
  * (p. 25). With an area inside one clip, the strongest transient in the area (10 ms of slack at
  * each end) becomes that clip's anchor and the clip snaps by it.
  */
+/** The highlighted hit (p. 25, and K on the tempo lane): the strongest transient inside an area
+ *  on one clip, with 10 ms of slack at each end. `at` is in source samples, `hit` on the
+ *  timeline. */
+export function hitIn(p: Project, a: Analysis, area: { readonly row: number; readonly from: number; readonly to: number }, what = "choose its hit, or select clips to snap"): { readonly ok: true; readonly clip: Clip; readonly at: number; readonly hit: number } | { readonly ok: false; readonly reason: string } {
+  const track = p.tracks[area.row];
+  const c = track?.clips.find((x) => x.start <= area.from && x.start + x.length >= area.to && !(x.start === area.from && x.start + x.length === area.to));
+  if (!c) return { ok: false, reason: `Highlight part of one clip to ${what}.` };
+  const slack = ms(p.rate, 10);
+  const from = Math.max(c.sourceStart, c.sourceStart + (area.from - c.start) - slack);
+  const to = Math.min(c.sourceStart + c.length, c.sourceStart + (area.to - c.start) + slack);
+  const found = a.onsets(c.source, from, to - from, SNAP_RISE_DB);
+  if (found.length === 0) return { ok: false, reason: `There is no clear hit in the highlighted part of ${c.name}. Highlight a note's start.` };
+  let best = found[0]!;
+  for (const o of found) if (o.rise > best.rise) best = o;
+  return { ok: true, clip: c, at: best.at, hit: c.start + (best.at - c.sourceStart) };
+}
+
 export function planSnap(p: Project, ids: readonly string[], choice: LineChoice, a: Analysis, area?: { readonly row: number; readonly from: number; readonly to: number }): SnapPlan {
   let targets = ids.filter((id) => findClip(p, id) !== null);
   let anchor: { clip: string; at: number } | undefined;
   let hit: number | null = null;
   if (area) {
-    const track = p.tracks[area.row];
-    const c = track?.clips.find((x) => x.start <= area.from && x.start + x.length >= area.to && !(x.start === area.from && x.start + x.length === area.to));
-    if (!c) return { ok: false, reason: "Highlight part of one clip to choose its hit, or select clips to snap." };
-    const slack = ms(p.rate, 10);
-    const from = Math.max(c.sourceStart, c.sourceStart + (area.from - c.start) - slack);
-    const to = Math.min(c.sourceStart + c.length, c.sourceStart + (area.to - c.start) + slack);
-    const found = a.onsets(c.source, from, to - from, SNAP_RISE_DB);
-    if (found.length === 0) return { ok: false, reason: `There is no clear hit in the highlighted part of ${c.name}. Highlight a note's start.` };
-    let best = found[0]!;
-    for (const o of found) if (o.rise > best.rise) best = o;
-    anchor = { clip: c.id, at: best.at };
-    targets = [c.id];
-    hit = c.start + (best.at - c.sourceStart);
+    const h = hitIn(p, a, area);
+    if (!h.ok) return h;
+    anchor = { clip: h.clip.id, at: h.at };
+    targets = [h.clip.id];
+    hit = h.hit;
   }
   if (targets.length === 0) return { ok: false, reason: "Select a clip to snap first." };
   // The first clip is the earliest one.

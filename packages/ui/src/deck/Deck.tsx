@@ -3,15 +3,19 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { KEYS } from "@md/features";
-import { anyClip, barAndBeat, barName, barOfBeat, DEFAULT_FADE_MS, tempoAround, chordsOf, beatTime, clipEnd, moveBeat, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type Edit, type Project } from "@md/project";
-import { bandH, BEATS_PER_BAR, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, TOP_H, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
+import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
 import { MagicCard } from "./MagicCard.tsx";
-import { ChordLane } from "./ChordLane.tsx";
+import { LaneBodies, LaneHeaders, useLanesShared } from "./lanes/Lanes.tsx";
+import { KCard, KFlag, type TempoK } from "./lanes/KCard.tsx";
+import type { GridEdit } from "./lanes/common.ts";
+
+export type { GridEdit } from "./lanes/common.ts";
+export type { TempoK } from "./lanes/KCard.tsx";
 
 export interface DeckProps {
   /** A is held: a click on a channel shows or hides its lanes beneath it (p. 79). */
@@ -48,8 +52,14 @@ export interface DeckProps {
    *  the selected channel), the next doubtful beat, Reset grid and Click. */
   readonly click?: boolean;
   onGrid?(action: GridAction): void;
-  /** The grid's typed settings: tempo, metre, key, swing, bar 1 at the playhead. */
+  /** The grid's typed starting values: tempo, time signature, key, swing. */
   onGridEdit?(change: GridEdit): void;
+  /** A MIDI file for a melody lane: fills lane `id`, or with null makes a new lane from it. */
+  onMelodyMidi?(id: string | null, file: File): void;
+  /** K's pending tempo node, drawn as a marker on the ruler; with ⌘K its card (owner's notes,
+   *  2026-12-10). */
+  readonly tempoK?: TempoK | null;
+  onTempoK?(action: { readonly count: Partial<CountedNote> } | "commit" | "cancel"): void;
   /** Sync by tapping (p. 28): which pass is playing and the taps so far. */
   readonly tapping?: { readonly name: string; readonly pass: "band" | "part"; readonly round: number; readonly band: readonly number[]; readonly part: readonly number[] } | null;
   onTapping?(action: "virtual" | "cancel"): void;
@@ -89,7 +99,7 @@ function TapStrip(props: DeckProps) {
   );
 }
 
-export type GridAction = "follow" | "follow-selected" | "doubt" | "reset" | "click";
+export type GridAction = "follow" | "doubt" | "reset" | "click";
 /** The sparkle or the shake: the area, and when it started (ms on the page's clock) and for how
  *  long it plays. The Deck draws it frame by frame. */
 export interface Flash {
@@ -110,68 +120,17 @@ export interface Seam {
   readonly project: Project;
 }
 
-export type GridEdit = { readonly bpm?: number; readonly meter?: { readonly beats: number; readonly unit: number }; readonly key?: string | null; readonly swing?: number; readonly barOne?: boolean };
-
-/** One number typed into the grid's readout: committed on Return or when focus leaves. */
-function GridNumber({ value, label, width, step, onCommit, testid }: { value: number; label: string; width: number; step: number; onCommit(v: number): void; testid: string }) {
-  return (
-    <input key={value} type="number" className="md-grid-num" data-testid={testid} aria-label={label} title={label} step={step} defaultValue={value} style={{ width }}
-      onBlur={(e) => {
-        const v = e.currentTarget.value.trim() === "" ? NaN : Number(e.currentTarget.value);
-        if (Number.isFinite(v) && v !== value) onCommit(v);
-        e.currentTarget.value = String(value);
-      }}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = String(value); e.currentTarget.blur(); } }} />
-  );
-}
-
-/** The grid's readout at the left of the tempo lane (owner's notes, 2026-12-09): what the grid
- *  follows, its tempo at the playhead, the metre, the key and the swing, each typed by hand. The
- *  pre-roll before bar 1 is simply there (owner's notes, 2026-12-10: no Bar 1 button). */
-function GridInfo(props: DeckProps) {
-  const p = props.project;
-  const g = p.grid;
-  const e = (c: GridEdit) => props.onGridEdit?.(c);
-  const bpm = Math.round(tempoAround(p, props.view.playhead) * 10) / 10;
-  const m = g.meter ?? { beats: 4, unit: 4 };
-  return (
-    <div role="toolbar" aria-label="Grid settings" data-testid="grid-info" data-guide="grid-info" className="md-grid-info" style={{ position: "absolute", left: 6, top: RULER_H + 2, height: 18, display: "flex", gap: 6, alignItems: "center", zIndex: 4, fontSize: 11, color: "var(--md-text-2)" }}>
-      <span data-testid="grid-follows" role="note" aria-label={`Grid: ${g.beats !== null ? (g.follows ? `beat of ${g.follows}` : "set by hand") : "straight"}`}>{g.beats !== null ? (g.follows ? `beat of ${g.follows}` : "set by hand") : "straight"}</span>
-      <span className="md-grid-sep" aria-hidden="true" />
-      <label style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>
-        <GridNumber value={bpm} label={g.beats !== null ? "Tempo at the playhead in bpm; typing one makes the grid straight" : "Tempo in bpm"} width={44} step={0.1} testid="grid-bpm" onCommit={(v) => e({ bpm: v })} />bpm
-      </label>
-      <span className="md-grid-sep" aria-hidden="true" />
-      <span style={{ display: "inline-flex", gap: 1, alignItems: "center" }}>
-        <GridNumber value={m.beats} label="Beats in a bar" width={24} step={1} testid="grid-beats" onCommit={(v) => e({ meter: { beats: v, unit: m.unit } })} />/
-        <select className="md-grid-num" aria-label="The note that is one beat" data-testid="grid-unit" value={m.unit} onChange={(x) => e({ meter: { beats: m.beats, unit: Number(x.currentTarget.value) } })}>
-          {[2, 4, 8].map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
-      </span>
-      <span className="md-grid-sep" aria-hidden="true" />
-      <select className="md-grid-num" aria-label="Key" data-testid="grid-key" value={g.key ?? ""} onChange={(x) => e({ key: x.currentTarget.value || null })}>
-        <option value="">No key</option>
-        {KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
-      </select>
-      <span className="md-grid-sep" aria-hidden="true" />
-      <label style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>swing
-        <GridNumber value={Math.round(g.swing * 1000) / 10} label="Swing in %, 50 straight to 75" width={36} step={0.5} testid="grid-swing" onCommit={(v) => e({ swing: v })} />%
-      </label>
-    </div>
-  );
-}
-
-/** Grid-bar buttons size to their words, on one line, and leave the tempo lane's ticks below. */
+/** Grid-bar buttons size to their words, on one line, inside the ruler. */
 const GRID_BTN = { width: "auto", height: 18, whiteSpace: "nowrap", padding: "0 8px" } as const;
 
-/** The grid bar at the top right of the canvas, in the tempo lane (pp. 24–25). */
+/** The grid bar at the top right of the canvas, on the ruler (pp. 24–25). */
 function GridBar(props: DeckProps) {
   const g = props.project.grid;
   const act = (a: GridAction) => props.onGrid?.(a);
   const n = g.doubt.length;
   return (
-    <div role="toolbar" aria-label="Grid" data-testid="grid-bar" data-guide="grid-bar" style={{ position: "absolute", right: 6, top: RULER_H + 2, height: 18, display: "flex", gap: 4, zIndex: 4 }}>
-      <button className="md-mini" data-testid="follow" aria-keyshortcuts="Alt+K" title={`Listen to the selected channel (or ${props.project.tracks[0]?.name ?? "channel 1"}) and move the grid so its lines fall on the hits, its tempo following the band beat by beat (⌥K).`} onClick={(e) => act(e.shiftKey ? "follow-selected" : "follow")} style={{ ...GRID_BTN }}>
+    <div role="toolbar" aria-label="Grid" data-testid="grid-bar" data-guide="grid-bar" style={{ position: "absolute", right: 6, top: 3, height: 18, display: "flex", gap: 4, zIndex: 4 }}>
+      <button className="md-mini" data-testid="follow" aria-keyshortcuts="Alt+K" title="Listen to the selected clips or set (or the selected channel, or the first) and move the grid so its lines fall on their hits, the tempo and the swing following them beat by beat (⌥K)." onClick={() => act("follow")} style={{ ...GRID_BTN }}>
         {g.conformed ? "Grid to beat again" : "Grid to beat"} <span style={{ color: "var(--md-text-3)" }}>⌥K</span>
       </button>
       {n > 0 && (
@@ -194,7 +153,7 @@ function GridBar(props: DeckProps) {
 const STRIP_H = 26;
 
 /** The context strip: a small glass bar centred on the selection, 4 px above its top row, or just
- *  under it when the tempo lane would be covered; hidden during a drag (p. 22). */
+ *  under it when the lanes above the channels would be covered; hidden during a drag (p. 22). */
 function Strip(props: DeckProps & { width: number; height: number }) {
   const { project: p, view: v } = props;
   const stripRef = useRef<HTMLDivElement>(null);
@@ -216,7 +175,7 @@ function Strip(props: DeckProps & { width: number; height: number }) {
   const top = Math.min(...rows);
   const bottom = Math.max(...rows);
   let y = rowY(p, v, top) - 4 - STRIP_H;
-  if (y < TOP_H) y = rowY(p, v, bottom) + rowH(p, v, bottom) + 4;
+  if (y < topH(p, v)) y = rowY(p, v, bottom) + rowH(p, v, bottom) + 4;
   const mid = seam ? xOf(p, v, seam.mid) : t.kind === "none" ? 0 : (xOf(p, v, t.from) + xOf(p, v, t.to)) / 2;
   // Kept whole inside the canvas: its centre stays half its width from either side.
   const half = stripW / 2 + 4;
@@ -379,6 +338,10 @@ export function Deck(props: DeckProps) {
   const [ghost, setGhost] = useState<number | null>(null);
   /** What a fade drag reads out in the hint line: where the ramp starts and ends, in ms (p. 39). */
   const [readout, setReadout] = useState<string | null>(null);
+  /** What the lane under the pointer says in the hint line. */
+  const [laneHint, setLaneHint] = useState<string | null>(null);
+  const lanesShared = useLanesShared();
+  const lanesBox = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const project = draft ?? committed;
   const shown = draftView ?? view;
@@ -407,9 +370,11 @@ export function Deck(props: DeckProps) {
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? z.w : 1;
       if (e.altKey && !e.shiftKey) return; // the channels scroll as a page does
       const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      // Over the lanes above the channels the wheel does the same as over the clips.
+      const x = e.clientX - c.getBoundingClientRect().left;
       if (e.metaKey || e.ctrlKey || (!sideways && e.deltaY !== 0)) {
         e.preventDefault();
-        const next = zoomAt(q.project, q.view, Math.pow(ZOOM_KEY_WHEEL, -(e.deltaY * unit) / 100), e.offsetX, z.w);
+        const next = zoomAt(q.project, q.view, Math.pow(ZOOM_KEY_WHEEL, -(e.deltaY * unit) / 100), x, z.w);
         if (next !== q.view) q.onView(next);
       } else if (sideways) {
         e.preventDefault();
@@ -418,8 +383,13 @@ export function Deck(props: DeckProps) {
         if (next !== q.view) q.onView(next);
       }
     };
+    const l = lanesBox.current;
     c.addEventListener("wheel", onWheel, { passive: false });
-    return () => c.removeEventListener("wheel", onWheel);
+    l?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      c.removeEventListener("wheel", onWheel);
+      l?.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   // The sparkle and the shake play frame by frame for their length, then stop (p. 16: the canvas
@@ -449,8 +419,11 @@ export function Deck(props: DeckProps) {
     const now = performance.now();
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const flash = (a: Flash | null | undefined) => (a && now - a.at < a.dur ? { row: a.row, from: a.from, to: a.to, u: (now - a.at) / a.dur, still } : null);
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, frame]);
+    const k = props.tempoK;
+    const nodeGhost = k ? { hit: k.hit, pos: k.pos, refused: k.why !== null } : null;
+    const tempoColour = getComputedStyle(c).getPropertyValue("--md-orange").trim() || undefined;
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), nodeGhost, ...(tempoColour ? { tempoColour } : {}), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, props.tempoK, frame]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();
@@ -499,7 +472,7 @@ export function Deck(props: DeckProps) {
       // The magnet (owner's notes, 2026-12-09): onto a nearby clip's edge first, else the grid; ⌘ frees it.
       if (magnet && !e.shiftKey) delta = magnetStart(p, view.pps, ids, lead.start + dt, lead.length).start - lead.start;
       const startRow = rowAt(p, view, d.y);
-      const nowRow = rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1)));
+      const nowRow = rowAt(p, view, Math.max(topH(p, view), Math.min(y, rowY(p, view, p.tracks.length) - 1)));
       const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
       const copy = e.altKey;
       d.label = `${copy ? "Copy" : "Move"} · ${lead.name}`;
@@ -509,19 +482,6 @@ export function Deck(props: DeckProps) {
         setDraft(r.project);
         d.select = r.moved ?? ids;
       }
-    } else if (z.kind === "beat") {
-      // Correcting a beat by hand (p. 25): the tick follows the pointer, free of the magnet.
-      const from = beatTime(p, z.index);
-      const how = e.shiftKey ? "later" : e.altKey ? "only" : "follow";
-      const bb = barOfBeat(p, z.index);
-      d.label = `Move beat ${bb.bar}.${bb.beat}`;
-      d.edit = (q) => moveBeat(q, z.index, Math.round(from + dt), how);
-      const r = d.edit(p);
-      if (r.ok) {
-        setDraft(r.project);
-        const by = (beatTime(r.project, z.index) - from) / p.rate * 1000;
-        setReadout(`${d.label} · ${by >= 0 ? "+" : "−"}${Math.abs(Math.round(by))} ms${how === "later" ? " · every later beat" : how === "only" ? " · this beat only" : ""}`);
-      } else setReadout(r.reason);
     } else if (z.kind === "slip") {
       // The take stays; its audio slides under it, free of the grid: the manual fine-tuning for
       // sync (p. 31).
@@ -576,7 +536,7 @@ export function Deck(props: DeckProps) {
       const from = magnet ? snapToEighth(p, a) : a;
       const to = magnet ? snapToEighth(p, b) : b;
       const r1 = z.row;
-      const r2 = Math.max(0, rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1))));
+      const r2 = Math.max(0, rowAt(p, view, Math.max(topH(p, view), Math.min(y, rowY(p, view, p.tracks.length) - 1))));
       setDraftView({ ...view, area: to > from ? { from: Math.max(0, from), to, first: Math.min(r1, r2), last: Math.max(r1, r2) } : null, selectedClips: [] });
     } else if (z.kind === "area-grab" && view.area) {
       // The grabber on the highlight (Clip Desk demo): lift the stretch out and move it.
@@ -584,7 +544,7 @@ export function Deck(props: DeckProps) {
       let delta = e.shiftKey ? 0 : dt;
       if (magnet && !e.shiftKey) delta = snapToEighth(p, a.from + dt) - a.from;
       const startRow = rowAt(p, view, d.y);
-      const nowRow = rowAt(p, view, Math.max(TOP_H, Math.min(y, rowY(p, view, p.tracks.length) - 1)));
+      const nowRow = rowAt(p, view, Math.max(topH(p, view), Math.min(y, rowY(p, view, p.tracks.length) - 1)));
       const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
       const copy = e.altKey;
       d.label = `${copy ? "Copy" : "Move"} · area`;
@@ -647,7 +607,7 @@ export function Deck(props: DeckProps) {
 
   function click(z: Zone, x: number, shift: boolean) {
     const t = Math.max(0, tAt(committed, view, x));
-    if (z.kind === "ruler" || z.kind === "beat") props.onView({ ...view, playhead: t });
+    if (z.kind === "ruler") props.onView({ ...view, playhead: t });
     else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;
@@ -699,14 +659,26 @@ export function Deck(props: DeckProps) {
     return true;
   }
 
-  const hint = readout ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
+  const hint = readout ?? laneHint ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
   const rowsBottom = rowY(project, shown, project.tracks.length);
-  const chordLane = view.chords ?? chordsOf(project).length > 0;
+  const lanes = {
+    project,
+    view: shown,
+    width: size.w,
+    onEdit: (label: string, edit: (p: Project) => Edit) => props.onEdit(label, edit),
+    onView: props.onView,
+    onSay: props.onSay,
+    ...(props.onGridEdit ? { onGridEdit: props.onGridEdit } : {}),
+    ...(props.onMelodyMidi ? { onMelodyMidi: props.onMelodyMidi } : {}),
+    onHint: setLaneHint,
+    onDraft: setDraft,
+    shared: lanesShared,
+  };
   return (
-    <div style={{ display: "grid", gridTemplateRows: chordLane ? "1fr auto auto" : "1fr auto", height: "100%", minHeight: 0 }}>
+    <div style={{ display: "grid", gridTemplateRows: "1fr auto", height: "100%", minHeight: 0 }}>
       <div style={{ display: "grid", gridTemplateColumns: `${COLUMN_W}px 1fr`, minHeight: 0, border: "1px solid var(--md-line)", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ position: "relative", background: "var(--md-bg)", borderRight: "1px solid var(--md-line)" }} aria-label="Channels">
-          <div style={{ height: TOP_H, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "5px 6px 6px 8px", color: "var(--md-text-3)", fontSize: 11.5, boxSizing: "border-box" }}>
+          <div style={{ height: RULER_H, display: "flex", alignItems: "center", padding: "0 6px 0 8px", boxSizing: "border-box", borderBottom: "1px solid var(--md-line)" }}>
             {/* The tier bar: the tiers in use plus one spare, each with a count of its sets (p. 17). */}
             <div role="toolbar" aria-label="Set tiers" data-guide="tier-bar" style={{ display: "flex", gap: 2 }}>
               {Array.from({ length: Math.max(tiersShown(project), view.tier) }, (_, k) => k + 1).map((n) => {
@@ -719,8 +691,8 @@ export function Deck(props: DeckProps) {
                 );
               })}
             </div>
-            <span>Channels</span>
           </div>
+          <LaneHeaders {...lanes} />
           {project.tracks.map((t, i) => (
             <div
               key={t.id}
@@ -768,7 +740,8 @@ export function Deck(props: DeckProps) {
             tabIndex={0}
             aria-keyshortcuts="ArrowLeft ArrowRight"
             onKeyDown={(e) => {
-              if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+              // While K's marker is up, ← → choose its beat instead (owner's notes, 2026-12-10).
+              if (props.tempoK || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
               if (pickByKey(e.key === "ArrowRight" ? 1 : -1, size)) e.preventDefault();
             }}
             aria-label={`Timeline: ${project.tracks.length} channels, ${project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips.${view.tier > 1 ? ` Tier ${view.tier}: ${project.sets.filter((x) => x.tier === view.tier).map((x) => `${x.name}, ${x.ids.length} clips`).join("; ") || "no sets"}.` : ""} ${hint}`}
@@ -789,18 +762,27 @@ export function Deck(props: DeckProps) {
               }
             }}
           />
+          <div ref={lanesBox}>
+            <LaneBodies {...lanes} />
+          </div>
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} height={size.h} />}
-          {props.onGridEdit && !props.tapping && <GridInfo {...props} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
+          {props.tempoK && <KFlag project={committed} view={shown} width={size.w} k={props.tempoK} box={box} />}
+          {props.tempoK?.counted && props.onTempoK && (
+            <KCard
+              project={committed}
+              view={view}
+              width={size.w}
+              k={props.tempoK}
+              onCount={(count) => props.onTempoK!({ count })}
+              onCommit={() => props.onTempoK!("commit")}
+              onCancel={() => props.onTempoK!("cancel")}
+            />
+          )}
           {props.tapping && <TapStrip {...props} />}
           {props.overlay}
         </div>
       </div>
-      {chordLane && (
-        <div style={{ border: "1px solid var(--md-line)", borderTop: "none", borderRadius: "0 0 12px 12px", overflow: "hidden", marginTop: -1 }}>
-          <ChordLane project={committed} view={view} width={size.w} onEdit={props.onEdit} onView={props.onView} />
-        </div>
-      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 2px", minHeight: 18 }}>
         {(() => {
           // The footer (p. 16): scroll slider, − Fit +, then the hint line.
@@ -815,7 +797,6 @@ export function Deck(props: DeckProps) {
           <button className="md-mini" aria-label="Fit the session" aria-keyshortcuts="0" onClick={() => props.onView({ ...view, t0: 0, pps: -1 })}>Fit</button>
           <button className="md-mini" aria-label="Zoom in" aria-keyshortcuts="+" onClick={() => props.onView(zoomStep(committed, view, ZOOM_BUTTON, size.w))}>+</button>
         </div>
-        <button className="md-mini" data-testid="chords-toggle" data-guide="chords-toggle" aria-pressed={chordLane} onClick={() => props.onView({ ...view, chords: !chordLane })} style={{ flex: "none", width: "auto", padding: "0 8px" }}>Chords</button>
         <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
       </div>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>

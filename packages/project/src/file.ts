@@ -3,12 +3,12 @@
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
 import { History, type Entry } from "./history.ts";
-import { GRID_BPM_MAX, GRID_BPM_MIN, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type Meter } from "./grid.ts";
+import { GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type Meter, type MeterChange, type SwingNode, type TempoNode } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
@@ -606,7 +606,70 @@ function grid(v: unknown): Grid {
     ...(o.bar1 === undefined ? {} : { bar1: int(o.bar1, "Bar 1") }),
     ...(o.origin === undefined ? {} : { origin: int(o.origin, "The grid's origin") }),
     ...(o.key === undefined ? {} : { key: o.key === null ? null : str(o.key, "The key") }),
+    ...(o.nodes === undefined ? {} : { nodes: tempoNodes(o.nodes) }),
+    ...(o.meters === undefined ? {} : { meters: meterChanges(o.meters) }),
+    ...(o.keys === undefined ? {} : { keys: keyChanges(o.keys) }),
+    ...(o.swings === undefined ? {} : { swings: arr(o.swings, "The swing beat by beat").map((x) => checked(num(x, "A beat's swing"), (v) => v >= SWING_MIN && v <= SWING_MAX, "A beat's swing is out of range.")) }),
+    ...(o.swingNodes === undefined ? {} : { swingNodes: swingNodes(o.swingNodes) }),
   };
+}
+
+/** Tempo nodes (format 38): rising positions on rising samples. */
+function tempoNodes(v: unknown): TempoNode[] {
+  const out = arr(v, "Tempo nodes").map((x) => {
+    const n = obj(x, "A tempo node");
+    return { pos: num(n.pos, "A tempo node's position"), at: int(n.at, "A tempo node's sample") };
+  });
+  for (let i = 1; i < out.length; i++) if (out[i]!.pos <= out[i - 1]!.pos || out[i]!.at <= out[i - 1]!.at) throw new Bad("The tempo nodes are not in order.");
+  if (out.some((n) => n.at < 0)) throw new Bad("A tempo node sits before the song.");
+  return out;
+}
+
+/** Time-signature changes (format 38): after bar 1, rising, each a metre the grid takes. */
+function meterChanges(v: unknown): MeterChange[] {
+  const out = arr(v, "Time signatures").map((x) => {
+    const c = obj(x, "A time signature");
+    const m = meter(c);
+    return { bar: int(c.bar, "A time signature's bar"), beats: m.beats, unit: m.unit };
+  });
+  for (let i = 0; i < out.length; i++) if (out[i]!.bar < 2 || (i > 0 && out[i]!.bar <= out[i - 1]!.bar)) throw new Bad("The time signatures are not in order after bar 1.");
+  return out;
+}
+
+/** Key changes (format 38): after the start, rising, each a key the lane names or none. */
+function keyChanges(v: unknown): KeyChange[] {
+  const out = arr(v, "Key changes").map((x) => {
+    const c = obj(x, "A key change");
+    const key = c.key === null ? null : str(c.key, "A key");
+    if (key !== null && !KEY_NAMES.includes(key)) throw new Bad(`The key “${key}” is not one the lane names.`);
+    return { at: int(c.at, "A key change's sample"), key };
+  });
+  for (let i = 0; i < out.length; i++) if (out[i]!.at <= 0 || (i > 0 && out[i]!.at <= out[i - 1]!.at)) throw new Bad("The key changes are not in order after the start.");
+  return out;
+}
+
+/** Swing nodes (format 38): rising samples, each a swing the grid takes. */
+function swingNodes(v: unknown): SwingNode[] {
+  const out = arr(v, "Swing nodes").map((x) => {
+    const n = obj(x, "A swing node");
+    return { at: int(n.at, "A swing node's sample"), swing: checked(num(n.swing, "A swing node's swing"), (s) => s >= SWING_MIN && s <= SWING_MAX, "A swing node's swing is out of range.") };
+  });
+  for (let i = 0; i < out.length; i++) if (out[i]!.at < 0 || (i > 0 && out[i]!.at <= out[i - 1]!.at)) throw new Bad("The swing nodes are not in order.");
+  return out;
+}
+
+/** A melody lane (format 38): a label and notes on whole samples. */
+function melodyLane(v: unknown): MelodyLane {
+  const o = obj(v, "A melody lane");
+  const notes = arr(o.notes, "A melody lane's notes").map((x) => {
+    const n = obj(x, "A note");
+    const note = { key: int(n.key, "A note's key"), start: int(n.start, "A note's start"), length: int(n.length, "A note's length") };
+    if (note.key < 0 || note.key > 127 || note.start < 0 || note.length <= 0) throw new Bad("A melody note is out of range.");
+    return note;
+  });
+  const name = str(o.name, "A melody lane's label");
+  if (name.trim() === "") throw new Bad("A melody lane has no label.");
+  return { id: str(o.id, "A melody lane's id"), name, notes };
 }
 
 function checked(x: number, ok: (x: number) => boolean, why: string): number {
@@ -1010,7 +1073,15 @@ function from36(o: Obj): Obj {
   return { ...o, format: 37 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36 };
+/** Format 38 adds the musical lanes above the Deck's channels (owner's notes, 2026-12-10): tempo
+ *  nodes, time-signature and key changes, the swing beat by beat and swing nodes on the grid, and
+ *  melody lanes. An older project has none of them, so its grid reads, and everything synced to it
+ *  sounds, exactly as before. */
+function from37(o: Obj): Obj {
+  return { ...o, format: 38 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");
@@ -1050,6 +1121,7 @@ export function parseProject(v: unknown): Parsed<Project> {
       ...(o.outFormat === undefined ? {} : { outFormat: oneOf(o.outFormat, ["mono", "stereo", "binaural"] as const, "The format") }),
       ...(o.panPlus === undefined ? {} : { panPlus: panPlusMix(o.panPlus) }),
       ...(o.chords === undefined ? {} : { chords: arr(o.chords, "The chord lane").map(chordBlock) }),
+      ...(o.melodies === undefined ? {} : { melodies: arr(o.melodies, "Melody lanes").map(melodyLane) }),
       ho: arr(o.ho, "Switched-off steps").map((x) => str(x, "A switched-off step")),
       version: int(o.version, "The version counter"),
       nextId: int(o.nextId, "The next id"),

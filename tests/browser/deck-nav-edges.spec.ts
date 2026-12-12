@@ -72,7 +72,7 @@ test("nav: zoom limits, sideways wheel, slider when the session fits, + − 0 ke
   await page.keyboard.up("Shift");
   expect((await view(page)).t0).toBe(end.t0);
   // Keys: 0 fits, = zooms in by 1.4, - zooms out by 1.4.
-  await canvas.click({ position: { x: 5, y: 30 } }); // focus back to the page
+  await canvas.click({ position: { x: 5, y: box.height - 10 } }); // focus back to the page, below the channels
   await page.keyboard.press("Digit0");
   await expect.poll(async () => (await view(page)).pps).toBeCloseTo(fit.pps, 3);
   await page.keyboard.press("Equal");
@@ -91,9 +91,9 @@ test("nav: wheel during a drag changes nothing", async ({ page }) => {
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   const before = await view(page);
-  await page.mouse.move(box.x + 100, box.y + 58 + 10);
+  await page.mouse.move(box.x + 100, box.y + 108 + 10);
   await page.mouse.down();
-  await page.mouse.move(box.x + 200, box.y + 58 + 10, { steps: 4 });
+  await page.mouse.move(box.x + 200, box.y + 108 + 10, { steps: 4 });
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -400);
   await page.keyboard.up("Control");
@@ -164,9 +164,9 @@ test("clipboard: refusals change nothing; copy across channels refused off the l
   }
   // Highlight 1–2 s across both channels (drag from Vox down into Gtr).
   const b = (await canvas.boundingBox())!;
-  await page.mouse.move(b.x + x(R), b.y + 58 + 10);
+  await page.mouse.move(b.x + x(R), b.y + 108 + 10);
   await page.mouse.down();
-  await page.mouse.move(b.x + x(2 * R), b.y + 58 + 66 + 10, { steps: 6 });
+  await page.mouse.move(b.x + x(2 * R), b.y + 108 + 66 + 10, { steps: 6 });
   await page.mouse.up();
   const area = (await view(page)).area!;
   expect([area.first, area.last]).toEqual([0, 1]);
@@ -202,16 +202,16 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   const x = (t: number) => ((t + BAR1 - v.t0) / R) * v.pps;
   const b = (await canvas.boundingBox())!;
   const n0 = (await snap(page)).n;
-  await page.mouse.move(b.x + x(R), b.y + 58 + 10);
+  await page.mouse.move(b.x + x(R), b.y + 108 + 10);
   await page.mouse.down();
-  await page.mouse.move(b.x + x(2 * R), b.y + 58 + 10, { steps: 6 });
+  await page.mouse.move(b.x + x(2 * R), b.y + 108 + 10, { steps: 6 });
   await page.mouse.up();
   await page.keyboard.press("Control+KeyX");
   const afterCut = await snap(page);
   expect(afterCut.n).toBe(n0 + 1);
   console.log(`cut undo=${afterCut.undo} status=${await status.textContent()}`);
   // Paste at a playhead placed by clicking on Gtr's upper half at 5 s.
-  await canvas.click({ position: { x: x(5 * R), y: 58 + 66 + 10 } });
+  await canvas.click({ position: { x: x(5 * R), y: 108 + 66 + 10 } });
   await page.getByTestId("channel-1").click();
   const ph = (await view(page)).playhead;
   await page.keyboard.press("Control+KeyV");
@@ -224,7 +224,7 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   await page.screenshot({ path: "test-results/clip-edges-paste.png" });
   // ⌘D on a selected clip (Vox's second piece after the cut) duplicates it right after itself.
   await page.keyboard.press("Escape");
-  await canvas.click({ position: { x: x(3 * R), y: 58 + 40 } });
+  await canvas.click({ position: { x: x(3 * R), y: 108 + 40 } });
   const sel = (await view(page)).selectedClips;
   expect(sel.length).toBe(1);
   const clip = (await tracks(page))[0]!.clips.find((c) => c.id === sel[0])!;
@@ -234,7 +234,7 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   expect(d.map((k) => [k.start, k.length])).toEqual([[clip.start + clip.length, clip.length]]);
   // ⌘C on the selected clip copies its extent.
   await page.keyboard.press("Escape");
-  await canvas.click({ position: { x: x(3 * R), y: 58 + 40 } });
+  await canvas.click({ position: { x: x(3 * R), y: 108 + 40 } });
   await page.keyboard.press("Control+KeyC");
   await expect(status).toContainText(`Copied ${(clip.length / R).toFixed(2)} s`);
 });
@@ -274,7 +274,7 @@ test("import as takes: refusal without a channel, drop on a name, the original a
   console.log(`original as take: status=${await status.textContent()} takes=${await page.getByTestId("takes-0").textContent()}`);
   // ↓ ↓ ↑ on the clip.
   const canvas = page.getByTestId("deck-canvas");
-  await canvas.click({ position: { x: await clipX(page), y: 58 + 15 } });
+  await canvas.click({ position: { x: await clipX(page), y: 108 + 15 } });
   const seen: string[] = [];
   for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) {
     await page.keyboard.press(k);

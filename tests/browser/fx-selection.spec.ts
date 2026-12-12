@@ -39,7 +39,7 @@ test("F on an area inside one clip, then Reverse: rendered in its place as a new
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   // Highlight the middle of Gtr's clip by dragging across its upper half (the area zone).
-  const y = box.y + 58 + 14;
+  const y = box.y + 108 + 14;
   await page.mouse.move(box.x + (await clipX(page, 0, 0.2)), y);
   await page.mouse.down();
   await page.mouse.move(box.x + (await clipX(page, 0, 0.6)), y, { steps: 6 });

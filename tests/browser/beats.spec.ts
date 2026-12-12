@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import { hitsWav } from "./support/wav.ts";
 
 // Correcting a beat by hand (draft p. 25; owner's Phase 5 report that lanes could not be
-// changed): drag a beat's tick in the tempo lane with real pointer events.
+// changed): open the tempo lane and drag a beat's tick along its bottom with real pointer events.
 
 type W = { mdSession: { project: { rate: number; grid: { beats: number[] | null; pins: number[] } }; view: { t0: number; pps: number }; history: { undoLabel: string | null } } };
 const RULER_H = 24;
+/** The open tempo lane is 112 px; its beat ticks run along its bottom 18 px. */
+const TEMPO_OPEN_H = 112;
 
 test("dragging a beat tick moves the beat, pins it, and ⌘Z puts the grid back", async ({ page }) => {
   await page.goto("/");
@@ -14,11 +16,13 @@ test("dragging a beat tick moves the beat, pins it, and ⌘Z puts the grid back"
   await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.project.grid.beats)).toBeNull();
   await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.view.pps)).toBeGreaterThan(0);
   await page.waitForTimeout(300);
+  await page.getByTestId("lane-tempo").click();
+  await expect(page.getByTestId("lane-tempo")).toHaveAttribute("aria-expanded", "true");
   const v = await page.evaluate(() => { const s = (window as unknown as W).mdSession; return { t0: s.view.t0, pps: s.view.pps, rate: s.project.rate }; });
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   // Beat 12 (bar 2, beat 1, after the two pre-roll bars) on the straight 100 bpm grid is at 7.2 s.
   const x = box.x + ((7.2 * v.rate - v.t0) / v.rate) * v.pps;
-  const y = box.y + RULER_H + 26;
+  const y = box.y + RULER_H + TEMPO_OPEN_H - 8;
   await page.mouse.move(x, y);
   await expect(page.getByTestId("deck-hint")).toHaveText(/Drag the beat's tick/);
   await page.mouse.down();

@@ -21,7 +21,7 @@ test("L and ⇧L set a clip's gain to the target, as one undo step; again says A
   await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(3, 440) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Tone");
   const before = (await gains(page))[0]![0]!;
-  await canvas.click({ position: { x: await clipX(page, 0, 0.15), y: 58 + 15 } });
+  await canvas.click({ position: { x: await clipX(page, 0, 0.15), y: 108 + 15 } });
   await page.keyboard.press("KeyL");
   await expect(page.getByTestId("status")).toContainText("now −23 LUFS");
   const after = (await gains(page))[0]![0]!;

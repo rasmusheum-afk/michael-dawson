@@ -48,7 +48,7 @@ test("⌘ + wheel zooms around the pointer, ⇧ + wheel scrolls, double-click fi
   await expect.poll(async () => (await view(page)).pps).toBeCloseTo(fit.pps, 3);
   // Double-click the short clip: it fills the view (2 s × 1.1).
   const v = await view(page);
-  await canvas.dblclick({ position: { x: ((rate * (4.8 + 1) - v.t0) / rate) * v.pps, y: 58 + 66 + 15 } }); // 1 s into it, on bar 1
+  await canvas.dblclick({ position: { x: ((rate * (4.8 + 1) - v.t0) / rate) * v.pps, y: 108 + 66 + 15 } }); // 1 s into it, on bar 1
   await expect.poll(async () => (await view(page)).pps).toBeCloseTo(box.width / 2.2, 0);
   // The buttons zoom by 1.5.
   const before = (await view(page)).pps;

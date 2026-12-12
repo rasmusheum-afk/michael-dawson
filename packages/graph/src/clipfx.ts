@@ -299,8 +299,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
-    // On the straight grid its tempo and origin are what the beats come from.
-    ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && chorusSynced(m)) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round((CHORUS_KEY_REACH_S + (fx.some((m) => m.kind === "bloom") ? BLOOM_RING_S : 0)) * p.rate)) ?? [gridBpm(p), p.grid.origin ?? 0] } : {}) } : {}),
+    // On the straight grid its tempo and origin are what the beats come from; tempo nodes (K)
+    // bend the map, so they are part of it, at their beat from beat 0.
+    ...(fx.some((m) => m.kind === "chorus") ? { t0: at, ...(fx.some((m) => m.kind === "chorus" && chorusSynced(m)) ? { gb: gridKey(p, at, bounds(pieces).end + Math.round((CHORUS_KEY_REACH_S + (fx.some((m) => m.kind === "bloom") ? BLOOM_RING_S : 0)) * p.rate)) ?? [gridBpm(p), p.grid.origin ?? 0], ...(p.grid.nodes?.length ? { gn: p.grid.nodes.map((n) => [(p.grid.bar1 ?? 0) + n.pos, n.at]) } : {}) } : {}) } : {}),
     // After the Quad Chorus artifact its lanes run along the clip or the set (where this clip sits
     // in it matters), and a synced sweep takes its note from the tempo where that span starts.
     ...(fx.some((m) => m.kind === "chorus" && m.quad) ? { cq: fx.flatMap((m) => { if (m.kind !== "chorus" || !m.quad) return []; const sp = chorusSpan(p, m.id, at, bounds(pieces).end - at); const cp = chorusQuadParams(m.quad, p, sp, at); return [[cp.spanFrom, cp.spanLen, cp.chr.syncBeats]]; }) } : {}),

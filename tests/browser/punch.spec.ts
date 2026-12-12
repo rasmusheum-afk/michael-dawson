@@ -103,11 +103,11 @@ test("punches a take in over the area on the armed channel as one step", async (
   });
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const xEnd = box.x + ((take.start + take.length - g.t0) / RATE) * g.pps;
-  await page.mouse.move(xEnd - 2, box.y + 58 + 40);
+  await page.mouse.move(xEnd - 2, box.y + 108 + 40);
   await expect(page.getByTestId("deck-hint")).toHaveText(/Drag to trim/);
   await page.keyboard.down("Control");
   await page.mouse.down();
-  await page.mouse.move(xEnd - 30, box.y + 58 + 40, { steps: 5 });
+  await page.mouse.move(xEnd - 30, box.y + 108 + 40, { steps: 5 });
   await page.mouse.up();
   await page.keyboard.up("Control");
   run = await state(page);

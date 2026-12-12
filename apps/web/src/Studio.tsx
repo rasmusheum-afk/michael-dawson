@@ -162,6 +162,26 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         }
         return;
       }
+      // While K's marker is up (owner's notes, 2026-12-10): ← → choose the beat, Enter sets the
+      // node, Esc cancels. A focused button on ⌘K's card keeps its own Enter.
+      if (s.tempoK && s.room === "deck" && !cmd) {
+        const onCardButton = !!target?.closest("[data-k-card]") && (target?.tagName === "BUTTON");
+        if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && !e.altKey && !e.shiftKey) {
+          e.preventDefault();
+          s.tempoKStep(e.code === "ArrowRight" ? 1 : -1);
+          return;
+        }
+        if (e.key === "Enter" && !onCardButton) {
+          e.preventDefault();
+          s.tempoKCommit();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          s.tempoKCancel();
+          return;
+        }
+      }
       if (e.key === "@" && !cmd) {
         // @ steps through the three rooms: Deck, Desk, Automation (owner's request, 2026-12-09).
         // On Windows and Linux layouts @ is ⇧2 or AltGr-2; e.key is "@" on all of them.
@@ -250,6 +270,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (e.code === "KeyV" && s.room === "desk" && !e.shiftKey) {
           e.preventDefault();
           s.pasteTileSettings();
+          return;
+        }
+        // ⌘K: a tempo node on the highlighted hit, counted as a subdivision (owner's notes,
+        // 2026-12-10).
+        if (s.room === "deck" && e.code === "KeyK" && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          if (!e.repeat) s.tempoKey(true);
           return;
         }
         // ⌘J merges clips on the Deck (owner's notes, 2026-12-09). Split is a chip on the context
@@ -396,10 +423,16 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (!e.repeat) s.magicCrossfade();
         return;
       }
-      // ⌥K follows the music (⇧⌥K the selected channel); N visits the doubtful beats (p. 25).
+      // ⌥K: Grid to beat on the selected clips, set or channel (owner's notes, 2026-12-10); K pins
+      // a beat of the grid to the highlighted hit; N visits the doubtful beats (p. 25).
       if (s.room === "deck" && e.code === "KeyK" && e.altKey) {
         e.preventDefault();
-        if (!e.repeat) s.followMusic(e.shiftKey);
+        if (!e.repeat) s.followMusic();
+        return;
+      }
+      if (s.room === "deck" && e.code === "KeyK" && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) s.tempoKey(false);
         return;
       }
       if (s.room === "deck" && e.code === "KeyN" && !e.altKey && !e.shiftKey) {
@@ -428,6 +461,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       switch (e.code) {
         case "Delete":
         case "Backspace":
+          // On a lane above the channels (its name or its body), Delete belongs to the lane: a
+          // focused node or block takes it. Anywhere else on a lane it takes nothing away, and
+          // never the clips or the highlight below.
+          if (target?.closest("[data-lane-id]")) {
+            s.say("Delete takes away a focused node or block on the lane: Tab to one first. Nothing changed.", true);
+            break;
+          }
           deleteSelection(s);
           break;
         case "KeyY":
@@ -440,6 +480,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           else if (s.libraryOpen) s.toggleLibrary(false);
           else if (s.fxHost) s.openFx(null);
           else if (s.magicCard) s.openMagicCard(null);
+          else if (v.lane) s.setView({ ...v, lane: null });
           else if (s.playing) s.stop();
           else s.setView({ ...v, selectedClips: [], area: null });
           break;
@@ -483,6 +524,20 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       window.removeEventListener("blur", onBlur);
     };
   }, [s]);
+
+  // A click anywhere but ⌘K's card sets K's pending tempo node (owner's notes, 2026-12-10:
+  // "Before committing to the node by clicking elsewhere").
+  const kPending = s.tempoK !== null;
+  useEffect(() => {
+    if (!kPending) return;
+    const onClick = (e: MouseEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest("[data-k-card]")) return;
+      if (s.tempoK) s.tempoKCommit();
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [s, kPending]);
 
   const p: Project = s.project;
   return (
@@ -689,8 +744,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           tapping={s.tapping}
           onTapping={(a) => (a === "virtual" ? s.virtualTaps() : s.cancelTapping())}
           onGridEdit={(c) => s.gridEdit(c)}
+          onMelodyMidi={(id, f) => void s.importMelody(id, f)}
+          tempoK={s.tempoK}
+          onTempoK={(a) => (a === "commit" ? s.tempoKCommit() : a === "cancel" ? s.tempoKCancel() : s.tempoKCount(a.count))}
           onGrid={(a) => {
-            if (a === "follow" || a === "follow-selected") s.followMusic(a === "follow-selected");
+            if (a === "follow") s.followMusic();
             else if (a === "doubt") s.nextDoubt();
             else if (a === "reset") s.resetGrid();
             else s.toggleClick();

@@ -2,9 +2,9 @@
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
 import { laneName } from "@md/project";
 import { posOf } from "../desk/taper.ts";
-import { clipEnd, effectsOf, fxSourceId, MICRO_FADE_MS, setOf, tempoAt, type Clip, type Module, type Project } from "@md/project";
+import { beatTime, clipEnd, effectsOf, fxSourceId, meterSegments, MICRO_FADE_MS, posBeat, setOf, tempoAt, type Clip, type Module, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
-import { bandH, LANE_BAND_H, barLabelEvery, BEATS_PER_BAR, CLIP_INSET, DEFAULT_BPM, gridLines, timeLabel, RULER_H, rowH, rowY, TEMPO_H, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { bandH, LANE_BAND_H, barLabelEvery, CLIP_INSET, DEFAULT_BPM, gridLines, laneRows, timeLabel, RULER_H, rowH, rowY, topH, xOf, type DeckView } from "./geometry.ts";
 import type { Zone } from "./zones.ts";
 
 export interface Palette {
@@ -73,6 +73,12 @@ export interface PaintInput {
   /** A new magic crossfade's area: glitter and sparks for 1.5 s (p. 30), `u` from 0 to 1 through
    *  it; under reduced motion only the fading outline. */
   readonly sparkle?: FlashFrame | null;
+  /** K's tempo node before it is set (owner's notes, 2026-12-10): the highlighted hit, the grid
+   *  position it will hold and its name ("5.3"), drawn as a marker on the ruler with a line
+   *  from where that beat is now. */
+  readonly nodeGhost?: { readonly hit: number; readonly pos: number; readonly refused: boolean } | null;
+  /** The tempo lane's colour, read from its CSS variable with the palette. */
+  readonly tempoColour?: string;
 }
 
 /** One frame of the sparkle or the shake (Clip Desk artifact): the area, how far through it is,
@@ -161,7 +167,7 @@ export function setColour(p: Project, setId: string, c: Palette): string {
   return colours[Math.max(0, i) % colours.length]!;
 }
 
-function alpha(hex: string, a: number): string {
+export function alpha(hex: string, a: number): string {
   const h = hex.replace("#", "");
   const n = parseInt(h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
@@ -190,31 +196,42 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   const rowsBottom = rowY(p, v, p.tracks.length);
   paintBands(g, d);
 
-  // Grid lines, full height from the ruler down.
-  for (const l of gridLines(p, v.pps, v.t0, t1)) {
+  // Grid lines, from the ruler down through the channels; the lanes above the channels show only
+  // the bar lines, faintly, so their own curves and blocks read first.
+  const top = topH(p, v);
+  const lines = gridLines(p, v.pps, v.t0, t1);
+  for (const l of lines) {
     const x = Math.round(xOf(p, v, l.t)) + 0.5;
     g.fillStyle = alpha(c.text, l.kind === "bar" ? 0.3 : l.kind === "beat" ? 0.12 : 0.07);
-    g.fillRect(x, RULER_H, 1, Math.max(rowsBottom, height) - RULER_H);
+    g.fillRect(x, top, 1, Math.max(rowsBottom, height) - top);
   }
 
-  // Ruler and tempo lane.
+  // The ruler, and the ground of the lanes above the channels (owner's notes, 2026-12-10).
   g.fillStyle = c.bg;
-  g.fillRect(0, 0, width, TOP_H);
+  g.fillRect(0, 0, width, top);
+  for (const l of lines) {
+    if (l.kind !== "bar") continue;
+    g.fillStyle = alpha(c.text, 0.1);
+    g.fillRect(Math.round(xOf(p, v, l.t)), RULER_H, 1, top - RULER_H);
+  }
   g.fillStyle = c.line;
   g.fillRect(0, RULER_H - 1, width, 1);
-  g.fillRect(0, TOP_H - 1, width, 1);
+  for (const r of laneRows(p, v)) {
+    g.fillStyle = r.open ? c.line : alpha(c.line, 0.6);
+    g.fillRect(0, r.y + r.h - 1, width, 1);
+  }
   g.font = "11px ui-monospace, 'DM Mono', monospace";
   g.textBaseline = "middle";
   // Labels never overlap: a bar number is written every 1, 2, 4, 8… bars, whichever leaves room
   // for the widest number in view, and beat labels only where a beat is wide enough (R's notes).
-  const lines = gridLines(p, v.pps, v.t0, t1);
   const lastBar = lines.length ? lines[lines.length - 1]!.bar : 1;
   g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
   const barText = g.measureText(String(lastBar)).width + 10;
   g.font = "11px ui-monospace, 'DM Mono', monospace";
-  // The narrowest beat in view decides whether beat labels fit (the grid may follow the music).
+  // The narrowest beat in view decides whether beat labels fit (the grid may follow the music),
+  // and the shortest bar of any time signature how often bars are numbered.
   const beatPx = (60 / Math.max(DEFAULT_BPM, ...lines.filter((l) => l.kind !== "sub").map((l) => tempoAt(p, l.t)))) * v.pps;
-  const barPx = beatPx * BEATS_PER_BAR;
+  const barPx = beatPx * Math.min(...meterSegments(p).map((m) => m.beats));
   const every = barLabelEvery(barPx, barText);
   const beatText = g.measureText(`${lastBar}.4`).width + 10;
   for (const l of lines) {
@@ -232,35 +249,6 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.fillText(`${l.bar < 0 ? `−${-l.bar}` : l.bar}.${l.beat}`, x + 3, RULER_H / 2);
     }
   }
-  // The tempo lane (p. 25): a tick on every beat of a grid that follows the music, amber "?"
-  // markers on the doubtful beats, and what the grid follows with its tempo at the playhead.
-  // Every beat has a tick that can be dragged to correct it; a hand-moved beat (a pin) gets a dot.
-  const followed = p.grid.beats !== null;
-  const doubt = new Set(p.grid.doubt);
-  const pins = new Set(p.grid.pins);
-  for (const l of lines) {
-    if (l.kind === "sub") continue;
-    const x = Math.round(xOf(p, v, l.t)) + 0.5;
-    const bad = doubt.has(l.index);
-    g.fillStyle = bad ? c.amber : alpha(c.text, (l.kind === "bar" ? 0.7 : 0.45) * (followed ? 1 : 0.8));
-    g.fillRect(x, TOP_H - (l.kind === "bar" ? 12 : 8), bad ? 2 : 1, l.kind === "bar" ? 11 : 7);
-    if (bad) {
-      g.font = "bold 11px ui-monospace, 'DM Mono', monospace";
-      g.fillText("?", x + 4, TOP_H - 7);
-      g.font = "11px ui-monospace, 'DM Mono', monospace";
-    }
-    if (pins.has(l.index)) {
-      g.beginPath();
-      g.arc(x, TOP_H - 15, 3, 0, Math.PI * 2);
-      g.fillStyle = c.bg;
-      g.fill();
-      g.strokeStyle = c.text;
-      g.lineWidth = 1;
-      g.stroke();
-    }
-  }
-  g.fillStyle = c.text3;
-  // What the grid follows and its tempo are typed in the grid readout over this lane.
 
   // Pointing at a member of a set outlines its mates in blue (p. 33).
   const hoverClip = "clip" in d.hover && typeof d.hover.clip === "string" ? d.hover.clip : null;
@@ -606,6 +594,48 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   // Over everything but the playhead: a refused magic crossfade shakes its area in red (the words
   // are in the toast); a new one glitters and sparks in purple and amber.
   paintFlashes(g, p, v, c, d);
+
+  // K's marker (owner's notes, 2026-12-10): which beat, in which bar, the grid will stretch onto
+  // the highlighted hit. A dashed line marks the hit; a thin line and an arrow show where that
+  // beat is now. Red while it cannot be set. The flag that names the beat is the Deck's (KFlag),
+  // above the ruler's grid bar.
+  const ng = d.nodeGhost;
+  if (ng) {
+    const col = ng.refused ? c.red : (d.tempoColour ?? c.amber);
+    const hx = Math.round(xOf(p, v, ng.hit)) + 0.5;
+    const bx = Math.round(xOf(p, v, beatTime(p, posBeat(p, ng.pos)))) + 0.5;
+    const bottom = Math.max(rowsBottom, height);
+    g.strokeStyle = alpha(col, 0.55);
+    g.lineWidth = 1;
+    g.setLineDash([2, 3]);
+    g.beginPath();
+    g.moveTo(bx, RULER_H);
+    g.lineTo(bx, bottom);
+    g.stroke();
+    g.strokeStyle = col;
+    g.lineWidth = 1.5;
+    g.setLineDash([5, 4]);
+    g.beginPath();
+    g.moveTo(hx, RULER_H);
+    g.lineTo(hx, bottom);
+    g.stroke();
+    g.setLineDash([]);
+    if (Math.abs(hx - bx) > 6) {
+      const y = RULER_H - 4;
+      const dir = hx > bx ? 1 : -1;
+      g.beginPath();
+      g.moveTo(bx, y);
+      g.lineTo(hx - dir * 4, y);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(hx, y);
+      g.lineTo(hx - dir * 5, y - 3);
+      g.lineTo(hx - dir * 5, y + 3);
+      g.closePath();
+      g.fillStyle = col;
+      g.fill();
+    }
+  }
 
   // Playhead.
   const px = Math.round(xOf(p, v, v.playhead)) + 0.5;

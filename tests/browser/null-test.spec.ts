@@ -65,7 +65,7 @@ test("a copy with its polarity flipped cancels the original in the export", asyn
   }, c.id);
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const x = box.x + (g.x0 + g.x1) / 2;
-  const y = box.y + 58 + 50;
+  const y = box.y + 108 + 50;
   await page.mouse.move(x, y);
   await page.keyboard.down("Alt");
   await page.mouse.down();

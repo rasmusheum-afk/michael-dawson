@@ -1792,7 +1792,8 @@ pub unsafe extern "C" fn md_audible_end(l: *const f32, r: *const f32, n: usize, 
 /// Follow the music (pp. 24–25) on `n` samples (mono sum of `l` and optional `r`), starting at
 /// `bpm0`, with the grid's current beats (`hint_n` f64 sample times, or none) as a hint. Writes
 /// into `out` (up to `cap` f64 values): swing, the counts of beats, confidences and doubts,
-/// then the beats, the confidences and the doubtful indices. Returns how many values that is
+/// then the beats, the confidences and the doubtful indices, then the count of per-beat swings and
+/// the swings (one per beat, read over the intervals around it). Returns how many values that is
 /// (which may exceed `cap`, in which case nothing past `cap` is written), or 0 when the
 /// channel has no hit to follow.
 ///
@@ -1809,7 +1810,7 @@ pub unsafe extern "C" fn md_follow(l: *const f32, r: *const f32, n: usize, rate:
     let Some(f) = dsp_core::follow::follow(std::slice::from_raw_parts(l, n), right, rate, bpm0, hint) else {
         return 0;
     };
-    let mut v: Vec<f64> = Vec::with_capacity(4 + f.beats.len() + f.conf.len() + f.doubt.len());
+    let mut v: Vec<f64> = Vec::with_capacity(5 + f.beats.len() + f.conf.len() + f.doubt.len() + f.swings.len());
     v.push(f.swing);
     v.push(f.beats.len() as f64);
     v.push(f.conf.len() as f64);
@@ -1817,6 +1818,9 @@ pub unsafe extern "C" fn md_follow(l: *const f32, r: *const f32, n: usize, rate:
     v.extend(f.beats.iter().map(|&b| b as f64));
     v.extend(f.conf.iter().copied());
     v.extend(f.doubt.iter().map(|&d| d as f64));
+    // Then the swing beat by beat, after its count.
+    v.push(f.swings.len() as f64);
+    v.extend(f.swings.iter().copied());
     if !out.is_null() {
         for (k, x) in v.iter().take(cap).enumerate() {
             *out.add(k) = *x;

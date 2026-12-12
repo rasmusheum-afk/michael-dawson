@@ -39,7 +39,7 @@ test("⌘C copies an area, ⌘V pastes it at the playhead as a take, ⌘D duplic
   const v = await page.evaluate(() => (window as unknown as { mdSession: { view: { t0: number; pps: number } } }).mdSession.view);
   const x = (t: number) => ((t + BAR1 - v.t0) / R) * v.pps;
   // Highlight 1 s to 2 s on Vox by dragging in the upper half of its row.
-  const y = 58 + 15;
+  const y = 108 + 15;
   await canvas.hover({ position: { x: x(R), y } });
   await page.mouse.down();
   await page.mouse.move((await canvas.boundingBox())!.x + x(2 * R), (await canvas.boundingBox())!.y + y, { steps: 6 });

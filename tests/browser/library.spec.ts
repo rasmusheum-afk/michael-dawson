@@ -73,7 +73,7 @@ test("folders on disk, uses, Go →, drag a file onto a channel, and a file as a
   await page.mouse.move(lb.x + lb.width / 2 + 400, lb.y + 20, { steps: 5 });
   await page.mouse.up();
   expect((await lib.boundingBox())!.x).toBeGreaterThan(lb.x + 350);
-  await lib.getByTestId("lib-file-Kick.wav").dragTo(page.getByTestId("deck-canvas"), { targetPosition: { x: Math.min(Math.max(x, 20), 250), y: 58 + 64 + 20 } });
+  await lib.getByTestId("lib-file-Kick.wav").dragTo(page.getByTestId("deck-canvas"), { targetPosition: { x: Math.min(Math.max(x, 20), 250), y: 108 + 64 + 20 } });
   await expect.poll(async () => (await session(page)).tracks[1]!.clips.map((c) => c.source)).toEqual(["Snare", "Kick"]);
   let st = await session(page);
   await expect(lib.getByTestId("lib-uses-Kick.wav")).toHaveText("2 uses");

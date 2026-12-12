@@ -22,7 +22,7 @@ async function open(page: Page): Promise<{ win: Locator; strip: Locator }> {
   for (let i = 0; i < RATE; i++) x[i] = 0.3 * Math.sin((2 * Math.PI * 327.03 * i) / RATE);
   await page.getByTestId("import-input").setInputFiles([{ name: "Third.wav", mimeType: "audio/wav", buffer: monoWav(x, RATE) }]);
   await expect.poll(async () => (await state(page)).id).not.toBe("");
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await page.getByTestId("chord-type").click();
   await page.getByTestId("chord-input").fill("C C");
   await page.keyboard.press("Enter");

@@ -3,7 +3,7 @@
 // artifact"). Pure helpers the window draws with: how far each moment of the trace is from what it
 // should be (the artifact's recolor), the chords under it, the song's bars and beats, the curve
 // between its points (the artifact's cEval) and the sung pitch a point snaps to (its snapM).
-import { barName, barOfBeat, beatAt, beatTime, chordsOf, parseChord, subdivisions, type Project } from "@md/project";
+import { barName, barOfBeat, beatAt, beatTime, chordsOf, parseChord, subdivisions, swingAt, type Project } from "@md/project";
 
 /** Just intervals above a root, in cents (the artifact's JI). */
 export const JI = [0, 111.73, 203.91, 315.64, 386.31, 498.04, 590.22, 701.96, 813.69, 884.36, 1017.6, 1088.27] as const;
@@ -183,7 +183,7 @@ export function beatLines(p: Project, from: number, to: number, subs: 1 | 2 | 4)
     const t = beatTime(p, k);
     const bb = barOfBeat(p, k);
     if (t >= from && t < to) out.push(bb.beat === 1 ? { t, kind: "bar", bar: barName(bb.bar) } : { t, kind: "beat" });
-    for (const f of subdivisions(p.grid.swing, subs).slice(1)) {
+    for (const f of subdivisions(swingAt(p, k), subs).slice(1)) {
       const ts = beatTime(p, k + f);
       if (ts >= from && ts < to) out.push({ t: ts, kind: "sub" });
     }

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, removeModule as removeEffect, setSat, addSource, addTrack, checkChorus, CHORUS_DEFAULTS, chorusPreset, CHORUS_PRESETS, createProject, makeSet, moveClip, parseProjectFile, placeClip, projectFile, setChorus, setChorusQuad, type ChorusModule, type Edit, type Project } from "@md/project";
+import { addEffect, removeModule as removeEffect, setSat, addSource, addTrack, checkChorus, CHORUS_DEFAULTS, chorusPreset, CHORUS_PRESETS, createProject, makeSet, moveClip, parseProjectFile, placeClip, projectFile, setChorus, setChorusQuad, setTempoNode, type ChorusModule, type Edit, type Project } from "@md/project";
 import { chorusQuadParams, chorusSpan, clipFxKey, renderClipFx, type ChorusQuadClipStats, type ClipStats } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
 
@@ -99,6 +99,19 @@ describe("Chorus from before the Quad Chorus, on a clip", () => {
     expect(clipFxKey(free, free.tracks[0]!, fc, 1)).toBe(clipFxKey(freeFast, freeFast.tracks[0]!, fc, 1));
   });
 
+  it("a tempo node (K) bends the map a synced Chorus reads: its render and its cache key change", () => {
+    const { p, m, clip, sources } = setup(48_000);
+    const q = ok(setChorus(p, clip, m, { power: [false, false, true, false], mix: 1, sweep: { syncBeats: 1 } }));
+    // Beat 2 of bar 1 (0.6 s a beat at 100 bpm) pinned 7,000 samples later than its line.
+    const pinned = ok(setTempoNode(q, 2, 2 * 28_800 + 7_000));
+    const key = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    expect(key(q)).not.toBe(key(pinned));
+    expect(Array.from(cache(q, clip, sources)[0]!.subarray(20_000, 20_200))).not.toEqual(Array.from(cache(pinned, clip, sources)[0]!.subarray(20_000, 20_200)));
+    // Free-running, the node does not enter the key.
+    const free = ok(setChorus(q, clip, m, { sweep: { syncBeats: 0 } }));
+    expect(key(free)).toBe(key(ok(setTempoNode(free, 2, 2 * 28_800 + 7_000))));
+  });
+
   it("modulators run on timeline time: moving the clip changes its cache key", () => {
     const { p, clip, tid } = setup(48_000);
     const t = p.tracks[0]!;
@@ -193,6 +206,16 @@ describe("Chorus after the Quad Chorus artifact, on a clip and a set", () => {
     // A synced sweep with the Chorus module off reads no tempo.
     const off = ok(setChorusQuad(synced, clip, m, { pow: [true, true, false, true] }));
     expect(key(off)).toBe(key({ ...off, grid: { ...off.grid, bpm: 132 } }));
+    expect(key(off)).toBe(key(ok(setTempoNode(off, 2, 2 * 28_800 + 7_000))));
+  });
+
+  it("a tempo node (K) moves a synced sweep's beats: the render and its cache key change", () => {
+    const { quad: p, m, clip, sources } = setup(48_000);
+    const synced = ok(setChorusQuad(p, clip, m, { chr: { sync: true } }));
+    const pinned = ok(setTempoNode(synced, 2, 2 * 28_800 + 7_000));
+    const key = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
+    expect(key(synced)).not.toBe(key(pinned));
+    expect(Array.from(cache(synced, clip, sources)[0]!.subarray(20_000, 20_200))).not.toEqual(Array.from(cache(pinned, clip, sources)[0]!.subarray(20_000, 20_200)));
   });
 
   it("on a set its lanes run along the whole set: each clip renders its own part of them", () => {

@@ -1278,3 +1278,67 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - `packages/ui/src/desk/taper.test.ts`: the master's taper equals the channels' to 0 dB, puts +6 dB nine-tenths up and +12 dB at the top, and round-trips; a meter holds at its scale's top.
   - `tests/browser/desk.spec.ts`: keys step 1 dB and ⌥ 0.1 dB; the aux's list.
   - `tests/browser/guide.spec.ts`: every control on the Desk has its entry.
+
+### The lanes above the channels (owner's notes, 2026-12-10)
+- **What the owner asked.** Tempo, time signature and swing as lanes along the timeline above the channels, slim until clicked, colour-coded, with the starting values typed by the user; ⌥K (Grid to beat) on a clip, a set or a channel; K on a highlighted hit pins a node of the tempo curve, ⌘K counts the hit as a subdivision with note symbols and tuplets; time signatures as typed blocks; swing between a straight and a swung line; chord, key and melody lanes, melody from MIDI in a piano roll, more melody lanes with labels.
+- **Readings.**
+  - The stack sentence names "tempo, key signature, swing", but the numbered list after it describes tempo, time signature and swing. Read as time signature. The key gets a lane of its own beside the chords, which point 4 describes as blocks.
+  - "As we already have Command+K creating an automatic calibration": the app's automatic calibration is ⌥K (Grid to beat), which the first paragraph also calls Option + K. Read as ⌥K. K sets a node; ⌘K ("«K» + Command") opens the counted-note card.
+  - "applied when clicking on the audio clip or set or channel": ⌥K follows the selected clips (a set brings all its clips), else the selected channel, else the first. Clips on several channels are summed to one mono signal first.
+  - "a continuous function inferred from the main time difference between the main transients": the curve is the tempo between the grid's beats (found by Grid to beat, or bent by nodes), smoothed over 1.5 beats. It is only drawn; the grid itself is the beats.
+  - "Clicking elsewhere will close the expansion" and "Before committing to the node by clicking elsewhere": a click outside the open lane closes it; a click anywhere outside ⌘K's card sets a waiting node. Enter sets it too, and Esc cancels it.
+- **Built.**
+  - **The stack**, always shown: Tempo, Time signature, Swing, Key, Chords, then the melody lanes (one empty Melody lane before there are any).
+    - Slim, each is 14 px. Open: tempo 112, time signature 34, swing 84, key 34, chords 34 and melody 196 px.
+    - One lane is open at a time; a click elsewhere or Esc closes it. Opening is view state, never an undo step.
+  - **Colours** from the palette: tempo orange, time signature gold, swing pink, key teal, chords purple, melody cyan. Each name has its colour's edge and its name in words, so colour is never the only cue.
+  - **The starting values**, in each open lane's name column: the tempo at bar 1 (typing it straightens the grid), the first time signature, the starting swing (typing it makes the swing constant) and the key from the start.
+  - **Tempo.**
+    - The curve with a bpm axis, and a reading in bpm at bar.beat under the pointer.
+    - The beat ticks along its foot still drag (⇧ every later beat, ⌥ only that one).
+    - Nodes are diamonds: drag one, ← → move it 5 ms (⌥ 1 ms), Delete takes it away.
+  - **K.**
+    - It assumes the beat on the current grid nearest to the highlighted hit (the strongest onset in a highlight on one clip, or the selected clip's anchor).
+    - A flag names that beat on the ruler (just under the ruler where the grid bar is), a dashed line marks the hit, and an arrow shows where the beat is now.
+    - ← → pick another beat. Enter or a click elsewhere sets the node; Esc cancels. A node that cannot be set stays up in red with its reason.
+    - One node shifts the grid, two stretch it, three or more bend it smoothly through each (no tempo jumps, never running back).
+  - **⌘K** opens a card: the bar, the note value as note symbols (half to thirty-second), which one from beat 1, and a tuplet. It names the place (such as 1.2 + 1/2), or why the note is past the bar's end.
+  - **Time signature and key.** Blocks from a bar, typed: fractions of 1 to 16 beats over 2, 4 or 8, and keys such as Am, F♯, E♭ major or none. A block that repeats the one before it is no change.
+  - **Swing.**
+    - The stretch from 46 % to at least 70 % is shown, with straight (50 %) and swung (66.7 %) as dashed, named lines.
+    - The curve follows Grid to beat's swing beat by beat. The pointer reads it as a percentage.
+    - A click adds a node at the middle of the beat (⌘ frees it), held on a line within 4 px. ↑ ↓ change it 0.5 % (⌥ 0.1 %), ← → move it a beat, and Delete or a double-click takes it away.
+  - **Chords**: the chord lane's blocks as before, now in the stack.
+  - **Melody.**
+    - Slim, a melody lane shows nothing. Open, it is a piano roll of its notes, an octave at least.
+    - Import MIDI fills the lane. A MIDI file of single notes brought in with Import gets a new lane named after it; a file with chords goes to the chord lane.
+    - + melody lane adds one, and each can be renamed and removed. A session holding only MIDI fits its notes in view.
+  - A synced Chorus renders again after a tempo node: the nodes are part of its cache key.
+- **After the browser review.** Its run was cut off by a restart before it reported. These are what its screenshots showed, all fixed and proved:
+  - A refused time signature (such as 0/4), or a key already in force, said the step's words of success after the reason. Now only the reason is said.
+  - After ← → moved a swing node the focus was lost, and Delete then removed the selected clip. The moved node keeps the focus and the view follows it; a removed node passes the focus to the next one or to the lane's name; and Delete anywhere else on a lane takes nothing away and says so.
+  - Typing a block ended with the focus nowhere. It now ends on the block typed.
+  - K's flag was hidden under the ruler's grid bar near the right end. There it now drops just under the ruler.
+  - The tempo axis's numbers sit on a patch over the curve, and the empty melody lane's words are brighter.
+  - A session of MIDI alone fitted only the pre-roll, so its notes were out of view.
+- **Choices where the sources are silent.**
+  - The heights, and 14 px slim.
+  - Tempo nodes stay at least 60 ms apart and keep the tempo within 30 to 300 bpm; swing nodes stay at least 20 ms apart, from 50 % to 75 %.
+  - K assumes the nearest beat; ⌘K starts on eighths, counted from beat 1 of the hit's bar and rolling over into the next bar.
+  - While K's marker is up, ← → pick its beat instead of a clip.
+- **Not built.**
+  - Playing notes in from a MIDI keyboard: melody and chords come from MIDI files.
+  - Drawing or editing notes in the piano roll; it shows them only.
+  - Finding the key or the chords from the audio.
+- **Proof.**
+  - `tests/browser/musical-lanes.spec.ts`, 6 tests with real pointer and key events:
+    - the stack's order, heights, opening and closing;
+    - K with ← →, Enter and the flag, also under the grid bar; a second node by a click elsewhere; Delete keeping to the lane;
+    - ⌘K's card with sixteenths, a triplet refusal, Enter and Esc;
+    - time-signature and key blocks, their refusals and the focus after typing;
+    - swing nodes by a click and by keys, the focus after ← → and Delete;
+    - a MIDI melody lane, relabelled, a second lane, the notes in view.
+  - `packages/project/src/musical.test.ts`, 18 tests: nodes shift, stretch and bend; their refusals; the tempo curve; time signatures; keys; the swing curve; melody lanes; the file (format 37 to 38); a ripple cut.
+  - The `follow` cargo tests: the swing read beat by beat.
+  - `packages/graph/src/chorus.test.ts`: a tempo node changes a synced Chorus's render and its key, for both Choruses.
+  - The Deck's other specs, updated for the new heights (chords, follow, beats, mxf and the rest).

@@ -182,6 +182,8 @@ export interface FollowResult {
   readonly conf: number[];
   readonly doubt: number[];
   readonly swing: number;
+  /** The swing of each beat's interval, read over the nine intervals around it. */
+  readonly swings: number[];
 }
 
 /** A live module chain in the engine (one per Desk strip). Free it once with `Engine.chainFree`. */
@@ -1631,7 +1633,7 @@ export class Engine {
     // A first guess at the room needed: beats rarely come closer than half a starting period,
     // and there are at least 60. When more are found, the engine says how many; ask again.
     const per0 = (60 / bpm0) * rate;
-    let cap = 4 + 3 * Math.max(60, Math.ceil((w.n + per0) / (0.5 * per0)) + 4);
+    let cap = 5 + 4 * Math.max(60, Math.ceil((w.n + per0) / (0.5 * per0)) + 4);
     try {
       if (h) new Float64Array(x.memory.buffer, h, hint!.length).set(hint!);
       for (;;) {
@@ -1646,11 +1648,15 @@ export class Engine {
           }
           const v = new Float64Array(x.memory.buffer, out, used);
           const nb = v[1]!, nc = v[2]!, nd = v[3]!;
+          // Then the swing beat by beat (owner's notes, 2026-12-10), after its count.
+          const at = 4 + nb + nc + nd;
+          const ns = used > at ? v[at]! : 0;
           return {
             swing: v[0]!,
             beats: Array.from(v.subarray(4, 4 + nb)),
             conf: Array.from(v.subarray(4 + nb, 4 + nb + nc)),
-            doubt: Array.from(v.subarray(4 + nb + nc, 4 + nb + nc + nd)),
+            doubt: Array.from(v.subarray(4 + nb + nc, at)),
+            swings: Array.from(v.subarray(at + 1, at + 1 + ns)),
           };
         } finally {
           x.md_free_f64(out, size);

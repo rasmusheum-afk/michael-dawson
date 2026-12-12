@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, createProject, placeClip, pullFade, setFade, type Edit, type Project } from "@md/project";
-import { EMPTY_VIEW, rowY, TOP_H, xOf, type DeckView } from "./geometry.ts";
+import { EMPTY_VIEW, laneRows, LANE_SLIM, RULER_H, rowY, topH, xOf, type DeckView } from "./geometry.ts";
 import { zoneAt } from "./zones.ts";
 
 function ok(e: Edit): Project {
@@ -58,7 +58,18 @@ describe("smart-tool zones", () => {
   it("puts the area edge first, on the channels the area covers", () => {
     const w: DeckView = { ...v, area: { from: 48_000 * 2, to: 48_000 * 2.5, first: 0, last: 0 } };
     expect(zoneAt(p, w, 202, top + 40)).toEqual({ kind: "area-edge", side: "start" });
-    expect(TOP_H).toBe(58);
+  });
+  it("stacks the slim lanes under the ruler, one open at a time, the channels below them", () => {
+    // Tempo, time signature, swing, key, chords and one melody lane, 14 px each when closed.
+    expect(laneRows(p, v).map((l) => l.id)).toEqual(["tempo", "meter", "swing", "key", "chords", "melody:"]);
+    expect(topH(p, v)).toBe(RULER_H + 6 * LANE_SLIM);
+    expect(rowY(p, v, 0)).toBe(108);
+    const open: DeckView = { ...v, lane: "tempo" };
+    expect(laneRows(p, open)[1]!.y).toBe(RULER_H + 112);
+    expect(topH(p, open)).toBe(RULER_H + 112 + 5 * LANE_SLIM);
+    // The lanes answer their own pointer; the ruler is above them.
+    expect(zoneAt(p, v, 100, RULER_H + 3)).toEqual({ kind: "none" });
+    expect(zoneAt(p, v, 100, 10)).toEqual({ kind: "ruler" });
   });
 });
 

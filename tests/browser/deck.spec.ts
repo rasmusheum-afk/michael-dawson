@@ -19,7 +19,7 @@ async function geometry(page: Page, clipId: string) {
     const ti = s.project.tracks.findIndex((t) => t.clips.some((c) => c.id === id));
     const c = s.project.tracks[ti]!.clips.find((x) => x.id === id)!;
     const x = (t: number) => ((t - s.view.t0) / s.project.rate) * s.view.pps;
-    const top = 58 + ti * 66;
+    const top = 108 + ti * 66;
     return { x0: x(c.start), x1: x(c.start + c.length), top, bottom: top + 66, pps: s.view.pps, rate: s.project.rate };
   }, clipId);
 }
@@ -302,7 +302,7 @@ test("History (Y) lists edits, switches one off without undoing later ones, and 
   for (const [clip, row] of [[bass, 0], [keys, 1]] as const) {
     const g = await geometry(page, clip.id);
     const x = box.x + (g.x0 + g.x1) / 2;
-    const y = box.y + 58 + row * 66 + 50;
+    const y = box.y + 108 + row * 66 + 50;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 130, y, { steps: 6 });

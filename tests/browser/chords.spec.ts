@@ -33,10 +33,11 @@ function midi(): Buffer {
 
 test("type chords on the lane, retype and remove one, each one step; a MIDI file fills it", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("chord-lane")).toHaveCount(0);
-  await page.getByTestId("chords-toggle").click();
+  // The chord lane is one of the slim lanes above the channels; a click on its name opens it.
+  await expect(page.getByTestId("lane-chords")).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("lane-chords").click();
   await expect(page.getByTestId("chord-lane")).toBeVisible();
-  await expect(page.getByTestId("chords-toggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("lane-chords")).toHaveAttribute("aria-expanded", "true");
   // Click just after bar 1 on the lane (after the two pre-roll bars) and type four chords.
   const lane = (await page.getByRole("group", { name: /Chord lane/ }).boundingBox())!;
   await page.mouse.click(lane.x + (await timeX(page, BAR1)) + 5, lane.y + lane.height / 2);
@@ -99,7 +100,7 @@ test("Pitch on Chords follows the chord lane", async ({ page }) => {
   }
   await page.getByTestId("import-input").setInputFiles([{ name: "Voice.wav", mimeType: "audio/wav", buffer: monoWav(x, RATE) }]);
   await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]?.clips[0]?.id ?? "")).not.toBe("");
-  await page.getByTestId("chords-toggle").click();
+  await page.getByTestId("lane-chords").click();
   await setPlayhead(page, BAR1); // the clip's bar, after the pre-roll
   await page.getByTestId("chord-type").click();
   await page.getByTestId("chord-input").fill("C");

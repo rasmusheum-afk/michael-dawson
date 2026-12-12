@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics and the Desk after its artifact.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics, the Desk after its artifact and the lanes above the channels.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -460,11 +460,27 @@ Read at the start of every session; update at the end. Keep it short.
   made to read the step's name instead of a status line a render can overwrite); the taper's
   unit tests. Not built: the master's Utility, M and S, and the setups
   other than Flat (gaps.md, "The Desk after the Desk artifact"). The lanes are next.
+- Owner's revision list of 2026-12-10 (part two): the lanes above the channels
+  (`packages/project/src/musical.ts`, `packages/ui/src/deck/lanes/`, `crates/dsp-core/src/follow.rs`).
+  Tempo, time signature, swing, key, chords and melody, always shown, 14 px slim and opened one at
+  a time by a click (a click elsewhere or Esc closes), each in its palette colour, with the
+  starting values in their names. The tempo curve (smoothed, read in bpm under the pointer);
+  K pins the nearest beat to a highlighted hit (a flag names it, ← → another, Enter or a click
+  elsewhere sets it); ⌘K's card counts a subdivision (note symbols, which, tuplets); nodes shift,
+  stretch and bend the grid. Time signatures and keys as typed blocks; swing between straight and
+  swung lines, filled beat by beat by Grid to beat, with nodes; melody lanes as piano rolls from
+  MIDI, several, labelled. ⌥K follows the selected clips, set or channel. Project format 38. A
+  synced Chorus renders again after a tempo node (the dsp-reviewer's finding). The browser
+  review's run was cut off by a restart; the defects its screenshots showed are fixed: refusals
+  followed by words of success, the focus lost after moving a swing node (Delete then took the
+  clip), K's flag under the grid bar, a MIDI-only session showing only the pre-roll. 6
+  `musical-lanes` tests, `musical.test.ts` 18, the `follow` cargo tests, `chorus.test.ts` tempo
+  nodes, the Deck specs updated for the new heights. Readings in gaps.md ("The lanes above the
+  channels"). The Library is next.
 
 ## Next
-- The rest of the owner's list of 2026-12-10: the tempo, time-signature, swing, key, chord and melody lanes (K, ⌘K,
-  ⌥K, tuplets, several melody lanes); the Library rework (upload without channels, the sync
-  window, deleting files, folders per channel, takes by region).
+- The rest of the owner's list of 2026-12-10: the Library rework (upload without channels, the
+  sync window, deleting files, folders per channel, takes by region).
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
 - Phase 10 leftovers (gaps.md): a per-channel cache budget with eviction, renders kept
@@ -481,6 +497,9 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The lanes check in docs/to-try.md, and two readings in gaps.md ("The lanes above the
+  channels"): "key signature" in the lane order read as the time signature, and "Command+K"
+  read as ⌥K, Grid to beat.
 - Third build checks in docs/to-try.md: the magic crossfade, binaural, FX as takes and
   auto-gain, tape, Split, paste and Polarity, the Desk and the windows; then Pitch, the
   Compressor, Smart-rider's Leveler, Bloom and PAN+ (its window, the format switch and the

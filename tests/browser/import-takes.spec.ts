@@ -28,7 +28,7 @@ test("⌥-click Import adds files as takes of the selected channel; ↓ on a cli
   await expect(page.getByTestId("channel-1")).toHaveCount(0);
   // Select the clip and press ↓: the first imported take is put in for the clip's stretch.
   const canvas = page.getByTestId("deck-canvas");
-  await canvas.click({ position: { x: await clipX(page), y: 58 + 15 } });
+  await canvas.click({ position: { x: await clipX(page), y: 108 + 15 } });
   await page.keyboard.press("ArrowDown");
   const takes = await page.evaluate(() => (window as unknown as { mdSession: { project: { pool: { id: string; name: string }[]; tracks: { takes: { source: string }[] }[] } } }).mdSession.project);
   const names = takes.tracks[0]!.takes.map((k) => takes.pool.find((s) => s.id === k.source)!.name);

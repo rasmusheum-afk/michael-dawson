@@ -41,7 +41,7 @@ async function highlight(page: Page, from: number, to: number) {
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const { view, rate } = await state(page);
   const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
-  const y = box.y + 24 + 34 + 14; // ruler, tempo lane, then the upper half of the first channel
+  const y = box.y + 24 + 84 + 14; // ruler, the six slim lanes, then the upper half of the first channel
   await page.mouse.move(x(from), y);
   await page.mouse.down();
   await page.mouse.move(x((from + to) / 2), y, { steps: 4 });
@@ -147,7 +147,7 @@ async function countNear(page: Page, from: number, to: number, rgb: readonly [nu
   return page.evaluate(({ x0, x1, rgb }) => {
     const c = document.querySelector<HTMLCanvasElement>('[data-testid="deck-canvas"]')!;
     const k = c.width / c.getBoundingClientRect().width;
-    const d = c.getContext("2d")!.getImageData(Math.round(x0 * k), Math.round(58 * k), Math.round((x1 - x0) * k), Math.round(66 * k)).data;
+    const d = c.getContext("2d")!.getImageData(Math.round(x0 * k), Math.round(108 * k), Math.round((x1 - x0) * k), Math.round(66 * k)).data;
     let n = 0;
     for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - rgb[0]) + Math.abs(d[i + 1]! - rgb[1]) + Math.abs(d[i + 2]! - rgb[2]) < 60) n++;
     return n;
@@ -183,7 +183,7 @@ async function trimSecondStart(page: Page, to: number) {
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const { view, rate } = await state(page);
   const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
-  const y = box.y + 24 + 34 + 32; // between the fade handles at the top and the crossfade zone at the bottom
+  const y = box.y + 24 + 84 + 32; // between the fade handles at the top and the crossfade zone at the bottom
   await page.mouse.move(x(1.5) + 2, y);
   await page.mouse.down();
   await page.mouse.move(x((1.5 + to) / 2), y, { steps: 4 });
@@ -237,7 +237,7 @@ test("a crossfade dragged at a seam offers the same chip; Edge to edge meets in 
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
   const { view, rate } = await state(page);
   const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
-  const y = box.y + 24 + 34 + 66 - 3 - 8; // the bottom of the seam: the crossfade zone
+  const y = box.y + 24 + 84 + 66 - 3 - 8; // the bottom of the seam: the crossfade zone
   await page.mouse.move(x(1.5), y);
   await page.mouse.down();
   await page.mouse.move(x(1.55), y, { steps: 3 });
@@ -258,7 +258,7 @@ test("a crossfade dragged at a seam offers the same chip; Edge to edge meets in 
   await page.mouse.up();
   await expect(strip).toBeVisible();
   const before = await state(page);
-  await page.mouse.click(x(0.5), box.y + 24 + 34 + 14);
+  await page.mouse.click(x(0.5), box.y + 24 + 84 + 14);
   await expect(strip).toHaveCount(0);
   expect((await state(page)).clips).toEqual(before.clips);
 });

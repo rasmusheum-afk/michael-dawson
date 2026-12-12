@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 37;
+export const PROJECT_FORMAT = 38;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -1130,12 +1130,30 @@ export interface Project {
   readonly panPlus?: PanPlusMix;
   /** The shared chord lane (build prompt §13), in time order; absent is no chords. */
   readonly chords?: readonly ChordBlock[];
+  /** Melody lanes (owner's notes, 2026-12-10: "melody has its own lane … The user should be able
+   *  to add more melody-lanes and label them for clarity"), each filled from a MIDI file. Absent
+   *  or empty: one empty lane is shown. */
+  readonly melodies?: readonly MelodyLane[];
   /** Ids of history entries switched off (p. 35, "ho"). Kept in snapshots so they stay off. */
   readonly ho: readonly string[];
   /** Bumped by every change; caches of resolved pieces key on it (p. 38). */
   readonly version: number;
   /** The next id number. Ids are deterministic so the same edits give the same project. */
   readonly nextId: number;
+}
+
+/** A melody lane: its label and its notes in project time. */
+export interface MelodyLane {
+  readonly id: string;
+  readonly name: string;
+  readonly notes: readonly MelodyNote[];
+}
+
+/** One note on a melody lane: its MIDI key (60 is middle C) over whole samples. */
+export interface MelodyNote {
+  readonly key: number;
+  readonly start: number;
+  readonly length: number;
 }
 
 /** A block on the chord lane: a chord symbol over a stretch of project time. */

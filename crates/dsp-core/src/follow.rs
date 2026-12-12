@@ -24,7 +24,16 @@ pub struct Followed {
     pub doubt: Vec<usize>,
     /// Swing, 0.50 to 0.75 in steps of 0.005 (0.5 is straight).
     pub swing: f64,
+    /// The swing of each beat's interval, read over the nine intervals around it (owner's notes,
+    /// 2026-12-10: "swing will largely be interpolated by the Grid to beat function"); the whole
+    /// song's swing where fewer than three of them have a hat to read. One per beat.
+    pub swings: Vec<f64>,
 }
+
+/// Intervals each side of a beat that its own swing is read over.
+pub const SWING_REACH: usize = 4;
+/// Fewest hats in that reach for a swing of its own.
+pub const SWING_MIN_HATS: usize = 3;
 
 #[derive(Clone, Copy)]
 struct Event {
@@ -585,17 +594,34 @@ pub fn follow(l: &[f32], r: Option<&[f32]>, rate: f64, bpm0: f64, hint: Option<&
 
     // Step 8: swing from the first hat between 40 % and 80 % of each interval.
     let mut fr: Vec<f64> = Vec::new();
+    // Each interval's own hat, where it has one, for the swing beat by beat.
+    let mut each: Vec<Option<f64>> = Vec::with_capacity(len);
     for i in 0..len.saturating_sub(1) {
         let (a, d) = (sm[i], sm[i + 1] - sm[i]);
+        let mut found = None;
         for h in &high {
             let f = (h.at as f64 - a) / d;
             if f > 0.4 && f < 0.8 {
                 fr.push(f);
+                found = Some(f);
                 break;
             }
         }
+        each.push(found);
     }
     let swing = clamp(libm::round(median(&mut fr) * 200.0) / 200.0, 0.5, 0.75);
+    // The swing beat by beat: the median of the hats in the nine intervals around each one.
+    let mut swings: Vec<f64> = Vec::with_capacity(len.max(MIN_BEATS));
+    let mut near: Vec<f64> = Vec::with_capacity(2 * SWING_REACH + 1);
+    for i in 0..len {
+        near.clear();
+        let lo = i.saturating_sub(SWING_REACH);
+        let hi = (i + SWING_REACH + 1).min(each.len());
+        for x in each.iter().take(hi).skip(lo).flatten() {
+            near.push(*x);
+        }
+        swings.push(if near.len() >= SWING_MIN_HATS { clamp(libm::round(median(&mut near) * 200.0) / 200.0, 0.5, 0.75) } else { swing });
+    }
 
     // Step 9: complete the list by repeating the last interval.
     while sm.len() < MIN_BEATS {
@@ -604,8 +630,13 @@ pub fn follow(l: &[f32], r: Option<&[f32]>, rate: f64, bpm0: f64, hint: Option<&
         let next = sm[k - 1] + last;
         sm.push(next);
     }
+    // The completed tail keeps the last swing read.
+    let tail = swings.last().copied().unwrap_or(swing);
+    while swings.len() < sm.len() {
+        swings.push(tail);
+    }
     let beats = sm.iter().map(|&v| libm::round(v) as i64).collect();
-    Some(Followed { beats, conf, doubt, swing })
+    Some(Followed { beats, conf, doubt, swing, swings })
 }
 
 #[cfg(test)]
@@ -779,6 +810,49 @@ mod tests {
         assert!(close * 100 >= nb * 95, "{close} of {nb} beats within 15 ms at {bpm} bpm, {rate} Hz");
         assert!(f.swing <= 0.51, "swing {} on a straight groove", f.swing);
         assert!(f.doubt.len() * 100 <= nb * 2, "{} doubtful beats of {nb}", f.doubt.len());
+    }
+
+    /// A groove whose hats sit at `first` of the beat for the first half and at `second` after:
+    /// the swing read beat by beat follows the change; the whole song's swing is one number.
+    #[test]
+    fn reads_the_swing_beat_by_beat() {
+        for rate in [48_000.0, 44_100.0] {
+            let mut rng = Rng(0x0bad_cafe_f00d_1234);
+            let secs_long = 64.0;
+            let n = (secs_long * rate) as usize;
+            let mut x = alloc::vec![0.0f32; n];
+            let tau = 2.0 * core::f64::consts::PI;
+            let kick = |t: f64, _: &mut Rng| libm::sin(tau * (50.0 * t + 60.0 * (1.0 - libm::exp(-t * 30.0)) / 30.0)) * libm::exp(-t * 9.0);
+            let snare = |t: f64, r: &mut Rng| (0.6 * (r.next() * 2.0 - 1.0) + 0.4 * libm::sin(tau * 190.0 * t)) * libm::exp(-t * 22.0);
+            let hat = |t: f64, r: &mut Rng| (r.next() - r.next()) * libm::exp(-t * 70.0);
+            let beat = 0.5;
+            let t0 = 0.1;
+            let count = libm::floor((secs_long - 1.0 - t0) / beat) as usize;
+            let mut beats = Vec::new();
+            for b in 0..count {
+                let t = t0 + b as f64 * beat;
+                beats.push(t);
+                if b % 2 == 0 {
+                    add(&mut x, t + rng.gauss() * 0.002, rate, &kick, 0.35, 0.75, &mut rng);
+                } else {
+                    add(&mut x, t + rng.gauss() * 0.002, rate, &snare, 0.25, 0.62, &mut rng);
+                }
+                let off = if b < count / 2 { 0.5 } else { 0.66 };
+                add(&mut x, t + rng.gauss() * 0.002, rate, &hat, 0.06, 1.0, &mut rng);
+                add(&mut x, t + off * beat + rng.gauss() * 0.002, rate, &hat, 0.06, 0.7, &mut rng);
+            }
+            let f = follow(&x, None, rate, 100.0, None).expect("the groove has hits");
+            assert_eq!(f.swings.len(), f.beats.len());
+            // Beats well inside each half: the straight half reads straight, the swung half 66 %.
+            let nb = beats.len();
+            for i in 6..nb / 2 - 6 {
+                assert!(f.swings[i] <= 0.52, "beat {i}: swing {} in the straight half at {rate}", f.swings[i]);
+            }
+            for i in nb / 2 + 6..nb - 6 {
+                assert!((0.63..=0.69).contains(&f.swings[i]), "beat {i}: swing {} in the swung half at {rate}", f.swings[i]);
+            }
+            assert!(f.swings.iter().all(|s| (0.5..=0.75).contains(s)));
+        }
     }
 
     #[test]

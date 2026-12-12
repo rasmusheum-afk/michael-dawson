@@ -339,7 +339,7 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   const s0 = await st();
   const orig = s0.clips[0]!;
   // Select the clip, ⌘D: a copy right after it.
-  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 58 + 14 } });
+  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 108 + 14 } });
   await page.keyboard.press("ControlOrMeta+KeyD");
   await expect.poll(async () => (await st()).takes.length).toBe(1);
   const copy = (await st()).takes[0]!;
@@ -347,11 +347,11 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   // 0 fits the session, so both are on screen.
   await page.keyboard.press("0");
   // F on the original opens its card; clicking the copy moves the card to the copy.
-  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 58 + 14 } });
+  await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 108 + 14 } });
   await page.keyboard.press("f");
   await expect(page.getByTestId("fx-card")).toBeVisible();
   expect((await st()).host).toBe(orig.id);
-  await canvas.click({ position: { x: await x(copy.start + copy.length * 0.5), y: 58 + 14 } });
+  await canvas.click({ position: { x: await x(copy.start + copy.length * 0.5), y: 108 + 14 } });
   await expect.poll(async () => (await st()).host).toBe(copy.id);
   await page.getByTestId("fx-add-polarity").click();
   await expect(page.getByTestId("status")).toContainText("Rendered", { timeout: 20_000 });
@@ -367,6 +367,6 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   await expect(page.getByTestId("fx-card")).toHaveCount(0);
   await page.keyboard.press("f");
   await expect(page.getByTestId("fx-card")).toBeVisible();
-  await canvas.click({ position: { x: await x(orig.start - s1.rate), y: 58 + 14 } });
+  await canvas.click({ position: { x: await x(orig.start - s1.rate), y: 108 + 14 } });
   await expect(page.getByTestId("fx-card")).toHaveCount(0);
 });
