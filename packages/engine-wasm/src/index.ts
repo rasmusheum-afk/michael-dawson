@@ -118,6 +118,9 @@ interface Exports {
   md_bloom_loom_tail(params: number, lanes: number, lanesLen: number, rate: number): number;
   md_bloom_loom_render(l: number, r: number, n: number, rate: number, params: number, strings: number, lanes: number, lanesLen: number, origin: number, outL: number, outR: number, total: number, wetOut: number, report: number): number;
   md_pitch_frames(n: number, rate: number): number;
+  md_guide_hop(rate: number): number;
+  md_guide_frames(n: number, rate: number): number;
+  md_guide_render(l: number, r: number, n: number, rate: number, params: number, notes: number, nNotes: number, frames: number, phrases: number, phraseCap: number, summary: number, perNote: number): number;
   md_pitch_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, manual: number, nManual: number, curves: number, curveLen: number, track: number, notes: number, noteCap: number): number;
   md_noise_spectrogram(inL: number, inR: number, n: number, rate: number, cols: number, rows: number, fmin: number, fmax: number, out: number): number;
   md_binaural_render(inL: number, inR: number, n: number, rate: number, params: number, path: number, count: number, outL: number, outR: number, outN: number): number;
@@ -1811,65 +1814,75 @@ export class Engine {
     }
   }
 
-  /** Pitch (pp. 52–56; after the pitch graph artifact, owner's notes 2026-12-10) over a whole
-   *  clip, in place on one or two channels. Chord spans, manual targets and curve nodes are in
-   *  samples of the input (a node may lie outside it); a manual `cents` is an absolute pitch
-   *  (MIDI × 100) and null leaves the note alone; a node's `m` is a MIDI note. Returns the graph's
-   *  analysis (10 ms frames) and the automatic targets' notes for the window. */
-  pitchRender(io: readonly EngineBuffer[], rate: number, p: PitchParams, chords: readonly PitchChord[], manual: readonly PitchTarget[], curves: readonly (readonly PitchNode[])[]): PitchStats {
+  /** The Pitch guide (owner's Pitch guide notes, 2026-12-19) over a whole clip, in place on one
+   *  or two channels, against melody notes in samples of the input. */
+  guideRender(io: readonly EngineBuffer[], rate: number, p: GuideParams, notes: readonly GuideNote[]): PitchStats {
     const x = this.#x;
     const l = io[0]!;
     const r = io[1] ?? null;
     const n = l.length;
-    const nf = x.md_pitch_frames(n, rate);
-    const cap = Math.max(1, x.md_pitch_frames(n, rate) * 2);
-    const curveLen = curves.reduce((s, c) => s + 1 + 2 * c.length, 0);
-    const pp = x.md_alloc_f64(5);
-    const cp = x.md_alloc_f64(Math.max(1, chords.length * 3));
-    const mp = x.md_alloc_f64(Math.max(1, manual.length * 2));
-    const vp = x.md_alloc_f64(Math.max(1, curveLen));
-    const tp = x.md_alloc_f64(Math.max(1, nf * 3));
-    const np = x.md_alloc_f64(cap * 5);
+    const nf = Math.max(1, x.md_guide_frames(n, rate));
+    const cap = 512;
+    const nn = notes.length;
+    const pp = x.md_alloc_f64(11);
+    const np = x.md_alloc_f64(Math.max(1, nn * 11));
+    const fp = x.md_alloc_f64(nf * 6);
+    const hp = x.md_alloc_f64(cap * 4);
+    const sp = x.md_alloc_f64(6);
+    const op = x.md_alloc_f64(Math.max(1, nn * 2));
     try {
-      new Float64Array(x.memory.buffer, pp, 5).set([p.strength, p.natural, PITCH_AUTO.indexOf(p.auto), p.method === "psola" ? 1 : 0, p.formant]);
-      const cv = new Float64Array(x.memory.buffer, cp, Math.max(1, chords.length * 3));
-      chords.forEach((c, i) => cv.set([c.from, c.to, c.mask], i * 3));
-      const mv = new Float64Array(x.memory.buffer, mp, Math.max(1, manual.length * 2));
-      manual.forEach((m, i) => mv.set([m.at, m.cents === null ? Number.NaN : m.cents], i * 2));
-      const vv = new Float64Array(x.memory.buffer, vp, Math.max(1, curveLen));
-      let k = 0;
-      for (const c of curves) {
-        vv[k++] = c.length;
-        for (const nd of c) {
-          vv[k++] = nd.at;
-          vv[k++] = nd.m;
-        }
-      }
-      const count = x.md_pitch_render(l.ptr, r ? r.ptr : 0, n, rate, pp, cp, chords.length, mp, manual.length, vp, curveLen, tp, np, cap);
-      if (count === -2) throw new RangeError("Pitch takes clips up to ten minutes long.");
-      if (count < 0) throw new RangeError("Pitch could not render with those settings.");
-      const f = new Float64Array(x.memory.buffer, tp, nf * 3);
-      const raw = new Float32Array(nf), level = new Float32Array(nf), smooth = new Float32Array(nf);
-      for (let j = 0; j < nf; j++) {
-        raw[j] = f[j * 3]!;
-        level[j] = f[j * 3 + 1]!;
-        smooth[j] = f[j * 3 + 2]!;
-      }
-      const nv = new Float64Array(x.memory.buffer, np, count * 5);
-      const notes: PitchNote[] = [];
-      for (let j = 0; j < count; j++) {
-        notes.push({ start: nv[j * 5]!, end: nv[j * 5 + 1]!, pitch: nv[j * 5 + 2]!, target: nv[j * 5 + 3]!, source: PITCH_SOURCES[nv[j * 5 + 4]!] ?? "tet" });
-      }
-      return { kind: "pitch", hop: x.md_pitch_hop(rate), origin: 0, raw, level, smooth, notes };
+      new Float64Array(x.memory.buffer, pp, 11).set([["dip", "wow", "pivot"].indexOf(p.mode), p.intensity, p.ignoreCents, p.fullCents, p.speed, p.pivotMs, p.maxShiftMs, p.pauseMs, p.leaveCents, p.maxCorrection, p.anyOctave ? 1 : 0]);
+      const nv = new Float64Array(x.memory.buffer, np, Math.max(1, nn * 11));
+      notes.forEach((q, i) => {
+        const g = q.glide;
+        nv.set([q.start, q.length, q.cents, g ? 1 : 0, g?.off ?? 0, g?.len ?? 0, g?.x1 ?? 0, g?.y1 ?? 0, g?.x2 ?? 1, g?.y2 ?? 1, q.trim], i * 11);
+      });
+      const ok = x.md_guide_render(l.ptr, r ? r.ptr : 0, n, rate, pp, np, nn, fp, hp, cap, sp, op);
+      if (ok === -2) throw new RangeError("The Pitch guide takes clips up to seven minutes long.");
+      if (ok === -3) throw new RangeError("The Pitch guide could not render: one of its settings is not a number.");
+      if (ok === -4) throw new RangeError("The Pitch guide could not render: it works as Auto-Dip, Auto-Wow or Pivot.");
+      if (ok === -5) throw new RangeError("The Pitch guide could not render: a melody note has no length or a value that is not a number.");
+      if (ok !== 1) throw new RangeError("The Pitch guide could not render: the engine was given no audio or a sample rate outside 8 to 384 kHz.");
+      const fv = new Float64Array(x.memory.buffer, fp, nf * 6);
+      const col = (k: number) => {
+        const a = new Float32Array(nf);
+        for (let j = 0; j < nf; j++) a[j] = fv[j * 6 + k]!;
+        return a;
+      };
+      const sv = new Float64Array(x.memory.buffer, sp, 6);
+      const count = Math.min(cap, sv[5]!);
+      const hv = new Float64Array(x.memory.buffer, hp, cap * 4);
+      const phrases = Array.from({ length: count }, (_, k) => ({ start: hv[k * 4]!, end: hv[k * 4 + 1]!, wow: hv[k * 4 + 2] === 1, shift: hv[k * 4 + 3]! }));
+      const ov = new Float64Array(x.memory.buffer, op, Math.max(1, nn * 2));
+      return {
+        kind: "pitch",
+        hop: Math.max(1, x.md_guide_hop(rate)),
+        origin: 0,
+        sung: col(0),
+        reference: col(1),
+        weight: col(2),
+        centre: col(3),
+        correction: col(4),
+        dip: col(5),
+        phrases,
+        maxShift: sv[0]!,
+        heldBack: sv[1] === 1,
+        unpaid: sv[2] === 1,
+        dipped: sv[3]!,
+        deepest: sv[4]!,
+        before: Array.from({ length: nn }, (_, k) => ov[k * 2]!),
+        after: Array.from({ length: nn }, (_, k) => ov[k * 2 + 1]!),
+      };
     } finally {
-      x.md_free_f64(pp, 5);
-      x.md_free_f64(cp, Math.max(1, chords.length * 3));
-      x.md_free_f64(mp, Math.max(1, manual.length * 2));
-      x.md_free_f64(vp, Math.max(1, curveLen));
-      x.md_free_f64(tp, Math.max(1, nf * 3));
-      x.md_free_f64(np, cap * 5);
+      x.md_free_f64(pp, 11);
+      x.md_free_f64(np, Math.max(1, nn * 11));
+      x.md_free_f64(fp, nf * 6);
+      x.md_free_f64(hp, cap * 4);
+      x.md_free_f64(sp, 6);
+      x.md_free_f64(op, Math.max(1, nn * 2));
     }
   }
+
 
   /** Where Bloom's pedal is down over `n` samples, as its render holds it. */
   bloomPedal(pedal: BloomParams["pedal"], chords: readonly BloomChord[], n: number, rate: number): { from: number; to: number }[] {
@@ -3086,18 +3099,60 @@ export interface PitchNote {
 /** The pitch trace (one value per hop, cents; 0 where unvoiced) and the notes. */
 /** Pitch's graph (the pitch graph artifact's analysis, one frame per `hop` samples, 10 ms) and
  *  the automatic targets' notes. */
+/** A melody note for the Pitch guide, in samples of its input: MIDI cents (key × 100 + fine), a
+ *  glide to the next note (a cubic Bézier easing over `len` samples, starting `off` from the next
+ *  note's start) and this clip's trim in cents (Tune by ear). */
+export interface GuideNote {
+  readonly start: number;
+  readonly length: number;
+  readonly cents: number;
+  readonly glide?: { readonly off: number; readonly len: number; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number } | null;
+  readonly trim: number;
+}
+
+/** The Pitch guide's settings (owner's Pitch guide notes, the settings table). */
+export interface GuideParams {
+  readonly mode: "dip" | "wow" | "pivot";
+  readonly intensity: number;
+  readonly ignoreCents: number;
+  readonly fullCents: number;
+  readonly speed: number;
+  readonly pivotMs: number;
+  readonly maxShiftMs: number;
+  readonly pauseMs: number;
+  readonly leaveCents: number;
+  readonly maxCorrection: number;
+  readonly anyOctave: boolean;
+}
+
+/** What the Pitch guide measured and did, a reading every 6 ms. */
 export interface PitchStats {
   readonly kind: "pitch";
   readonly hop: number;
-  /** The source sample that frame 0 and sample 0 of `notes` stand for (set by the clip layer). */
+  /** The source sample that reading 0 stands for (set by the clip layer). */
   readonly origin: number;
-  /** The raw pitch, MIDI notes (69 = A4); NaN where unvoiced. */
-  readonly raw: Float32Array;
-  /** The level, dBFS. */
-  readonly level: Float32Array;
-  /** The pitch smoothed over ±50 ms, MIDI notes; NaN where unvoiced. */
-  readonly smooth: Float32Array;
-  readonly notes: readonly PitchNote[];
+  /** The sung pitch and the melody's, MIDI cents; NaN where none. */
+  readonly sung: Float32Array;
+  readonly reference: Float32Array;
+  /** How far each reading can be trusted, 0 to 1 (0: skipped). */
+  readonly weight: Float32Array;
+  /** The centre of the note's gap, cents; NaN where none. */
+  readonly centre: Float32Array;
+  /** The correction applied (Auto-Wow, cents) and the dip (Auto-Dip, dB). */
+  readonly correction: Float32Array;
+  readonly dip: Float32Array;
+  /** Phrases in samples of the input, with their method and largest timing shift (samples). */
+  readonly phrases: readonly { readonly start: number; readonly end: number; readonly wow: boolean; readonly shift: number }[];
+  readonly maxShift: number;
+  readonly heldBack: boolean;
+  readonly unpaid: boolean;
+  readonly dipped: number;
+  readonly deepest: number;
+  /** Per melody note given: its gap's centre before and after, cents (NaN when not sung). */
+  readonly before: readonly number[];
+  readonly after: readonly number[];
+  /** The melody notes it was given, in the order of `before` and `after` (set by the clip layer). */
+  readonly given?: readonly GuideNote[];
 }
 
 /** A Noise editor area, in samples of its input and hertz. */

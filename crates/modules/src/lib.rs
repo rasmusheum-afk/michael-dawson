@@ -19,6 +19,7 @@ pub mod metrics_song;
 pub mod noise;
 pub mod pitch;
 pub mod pitch_graph;
+pub mod pitch_guide;
 pub mod quad;
 pub mod reverb;
 pub mod reverb_quad;

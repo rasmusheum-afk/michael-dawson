@@ -212,9 +212,11 @@ describe("the Noise editor on a clip", () => {
   });
 });
 
-describe("Pitch on a clip", () => {
-  /** A 1.2 s voice-like tone (five harmonics) 30 cents sharp of A3, in a 2 s source. */
-  async function voice() {
+describe("Pitch on a clip: the Pitch guide (owner's notes, 2026-12-19)", () => {
+  /** A 1.2 s voice-like tone (five harmonics) 30 cents sharp of A3, in a 2 s source, placed at
+   *  0.25 s; with a melody lane holding A3 under the tone when `lane`. */
+  async function voice(lane = true) {
+    const { addMelodyLane } = await import("@md/project");
     let p = createProject(RATE);
     const n = RATE * 2;
     const s = addSource(p, { name: "Voice", fingerprint: "pv", length: n as never, channels: 1 });
@@ -231,17 +233,10 @@ describe("Pitch on a clip", () => {
       x[i] = 0.2 * v;
     }
     const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    if (lane) p = ok(addMelodyLane(p, "Lead", [{ key: 57, start: 12_000 + 24_000, length: 57_600 }]));
     const e = addEffect(p, c.ok ? c.id! : "", "pitch");
     p = ok(e);
-    return { p, id: c.ok ? c.id! : "", mid: e.ok ? e.id! : "", sources };
-  }
-  /** The middle note's average pitch in cents, measured by Pitch itself at Strength 0. */
-  function measure(y: Float32Array<ArrayBuffer>): number {
-    const b = engine.load(y);
-    const st = engine.pitchRender([b], RATE, { strength: 0, natural: 0, auto: "tet", method: "harmonic", formant: 0 }, [], [], []);
-    engine.free(b);
-    const longest = [...st.notes].sort((a, b) => b.end - b.start - (a.end - a.start))[0]!;
-    return longest.pitch;
+    return { p, id: c.ok ? c.id! : "", mid: e.ok ? e.id! : "", sources, x };
   }
   /** The fundamental between two times of the source (s), in Hz: the peak of a Hann-windowed
    *  Fourier sum between lo and hi, found to 0.005 Hz. */
@@ -274,128 +269,90 @@ describe("Pitch on a clip", () => {
     return best;
   }
 
-  it("a new Pitch changes nothing until a curve is drawn, and still reads the pitch for its graph", async () => {
-    const { p, mid, sources } = await voice();
-    const t = p.tracks[0]!;
-    const m = t.clips[0]!.effects[0]!;
-    expect(m.kind === "pitch" && [m.source, m.method, m.grid, m.formant]).toEqual(["curves", "harmonic", "tet", 0]);
-    const stats = new Map();
-    const out = renderClipFx(engine, p, t, t.clips[0]!, sources, stats)![0]!;
-    const x = engine.read(sources.values().next().value!.channels[0]!);
-    expect(out.slice(0, 90_000)).toEqual(x.slice(0, 90_000));
-    const st = stats.get(mid);
-    expect(st.hop).toBe(480);
-    // The tone sits 30 cents over A3 (MIDI 57.3) from 0.5 s to 1.7 s, and nowhere else.
-    const at = (s: number) => st.raw[Math.round((s * RATE - st.origin) / st.hop)];
-    expect(Math.abs(at(1.0) - 57.3)).toBeLessThan(0.02);
-    expect(Math.abs(st.smooth[Math.round((RATE - st.origin) / st.hop)] - 57.3)).toBeLessThan(0.02);
-    expect(Number.isNaN(at(0.2))).toBe(true);
-    expect(st.level[Math.round((RATE - st.origin) / st.hop)]).toBeGreaterThan(-30);
-    expect(st.notes).toEqual([]);
-  });
+  const cents = (f: number, ref: number) => 1200 * Math.log2(f / ref);
+  const rms = (y: Float32Array, from: number, to: number) => {
+    let e = 0;
+    for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) e += y[i]! ** 2;
+    return Math.sqrt(e / (Math.round(to * RATE) - Math.round(from * RATE)));
+  };
 
-  it("a drawn curve moves the sung pitch onto it, in source time, and moves with the clip", async () => {
-    const { setPitch } = await import("@md/project");
-    const { p, id, mid, sources } = await voice();
-    // From the sung pitch at 0.6 s down to A3 by 0.8 s, held to 1.4 s, back up by 1.6 s; between
-    // 1.0 s and 1.2 s the curve lies flat on A3 (220 Hz), 30 cents under the tone.
-    const curve = [0.6, 0.8, 1.0, 1.2, 1.4, 1.6].map((s, i, all) => ({ at: s * RATE, m: i === 0 || i === all.length - 1 ? 57.3 : 57 }));
-    const q = ok(setPitch(p, id, mid, { curves: [curve] }));
-    const t = q.tracks[0]!;
-    const out = renderClipFx(engine, q, t, t.clips[0]!, sources)![0]!;
-    const x0 = engine.read(sources.values().next().value!.channels[0]!);
-    expect(Math.abs(1200 * Math.log2(fundamental(x0, 1.0, 1.2, 215, 230) / (220 * 2 ** (30 / 1200))))).toBeLessThan(0.5);
-    expect(Math.abs(1200 * Math.log2(fundamental(out, 1.0, 1.2, 210, 230) / 220))).toBeLessThan(1);
-    // Outside the curve nothing moves: the first 0.55 s of the tone is as it was.
-    const x = engine.read(sources.values().next().value!.channels[0]!);
-    expect(out.slice(0, 26_000)).toEqual(x.slice(0, 26_000));
-    const moved = ok(moveClip(q, id, 60_000));
-    const k = (y: typeof q) => clipFxKey(y, y.tracks[0]!, y.tracks[0]!.clips[0]!, 1);
-    expect(k(moved)).toBe(k(q));
-    expect(k(q)).not.toBe(k(p));
-  });
-
-  it("the grid and named stretches only change how the graph is drawn, so the render is kept", async () => {
-    const { setPitch } = await import("@md/project");
-    const { p, id, mid } = await voice();
-    const k = (y: typeof p) => clipFxKey(y, y.tracks[0]!, y.tracks[0]!.clips[0]!, 1);
-    const q = ok(setPitch(p, id, mid, { grid: "ji", marks: [{ from: 24_000, to: 30_000, note: 57 }] }));
-    expect(k(q)).toBe(k(p));
-    expect(k(ok(setPitch(p, id, mid, { method: "psola" })))).not.toBe(k(p));
-    expect(k(ok(setPitch(p, id, mid, { formant: 0.5 })))).not.toBe(k(p));
-  });
-
-  it("corrects the drift to the nearest note, keeps the cache when moved, and reports in source time", async () => {
-    const { setPitch } = await import("@md/project");
-    const voiced = await voice();
-    const { id, mid, sources } = voiced;
-    const p = ok(setPitch(voiced.p, id, mid, { source: "chromatic" }));
+  it("with no melody lane, changes nothing and still reads the sung pitch", async () => {
+    const { p, mid, sources, x } = await voice(false);
     const t = p.tracks[0]!;
     const stats = new Map();
     const out = renderClipFx(engine, p, t, t.clips[0]!, sources, stats)![0]!;
-    expect(Math.abs(measure(out) - 5700)).toBeLessThanOrEqual(5);
+    let diff = 0;
+    for (let i = 0; i < 90_000; i++) diff = Math.max(diff, Math.abs(out[i]! - x[i]!));
+    expect(diff).toBeLessThan(1e-6);
     const st = stats.get(mid);
     expect(st.kind).toBe("pitch");
-    // The note sits from 0.5 s in the source (sample 24 000), whatever the clip's place.
-    expect(Math.abs(st.notes[0].start - 24_000)).toBeLessThan(RATE * 0.05);
-    expect(Math.abs(st.notes[0].pitch - 5730)).toBeLessThanOrEqual(5);
-    expect(st.notes[0].target).toBe(5700);
-    // A note set by hand, in source time, moves with the clip.
-    const q = ok(setPitch(p, id, mid, { manual: [{ at: 48_000, cents: 5900 }] }));
-    const up = renderClipFx(engine, q, q.tracks[0]!, q.tracks[0]!.clips[0]!, sources)![0]!;
-    expect(Math.abs(measure(up) - 5900)).toBeLessThanOrEqual(5);
-    const moved = ok(moveClip(q, id, 60_000));
-    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).toBe(clipFxKey(q, q.tracks[0]!, q.tracks[0]!.clips[0]!, 1));
-    // Left alone (M), the note keeps its own pitch.
-    const left = ok(setPitch(p, id, mid, { manual: [{ at: 48_000, cents: null }] }));
-    const same = renderClipFx(engine, left, left.tracks[0]!, left.tracks[0]!.clips[0]!, sources)![0]!;
-    expect(Math.abs(measure(same) - 5730)).toBeLessThanOrEqual(5);
-    // Version one's PSOLA, which older files keep, corrects it alike.
-    const old = ok(setPitch(p, id, mid, { method: "psola" }));
-    const ps = renderClipFx(engine, old, old.tracks[0]!, old.tracks[0]!.clips[0]!, sources)![0]!;
-    expect(Math.abs(measure(ps) - 5700)).toBeLessThanOrEqual(5);
+    // Readings every 6 ms, from the clip's start on the timeline.
+    expect(st.hop).toBe(288);
+    expect(st.origin).toBe(12_000);
+    const at = (s: number) => st.sung[Math.round((s * RATE + 12_000 - st.origin) / st.hop)];
+    expect(Math.abs(at(1.0) - 5730)).toBeLessThan(3);
+    expect(Number.isNaN(at(0.2))).toBe(true);
   });
 
-  it("on Chords, a note goes to the nearest tone of the chord lane under it", async () => {
-    const { setPitch, typeChords } = await import("@md/project");
-    const { p, id, mid, sources } = await voice();
-    // The note sounds from 0.5 s in the source, 0.75 s on the timeline: inside the first bar.
-    const q = ok(typeChords(ok(setPitch(p, id, mid, { source: "chords" })), 0, "C"));
+  it("Auto-Wow at full speed pulls the note onto the melody and reports before and after", async () => {
+    const { setPitch } = await import("@md/project");
+    const v = await voice();
+    const p = ok(setPitch(v.p, v.id, v.mid, { mode: "wow", speed: 1, leaveCents: 0 }));
+    const t = p.tracks[0]!;
     const stats = new Map();
-    const out = renderClipFx(engine, q, q.tracks[0]!, q.tracks[0]!.clips[0]!, sources, stats)![0]!;
-    // A3 + 30¢ is nearer G3 (230¢ down) than C4 (270¢ up).
-    expect(stats.get(mid).notes[0].target).toBe(5500);
-    expect(stats.get(mid).notes[0].source).toBe("chord");
-    expect(Math.abs(measure(out) - 5500)).toBeLessThanOrEqual(5);
-    // A different chord under the clip renders it again.
-    const k = (x: typeof q) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips[0]!, 1);
-    expect(k(ok(typeChords(q, 0, "Am")))).not.toBe(k(q));
-    // On Chromatic the lane is not read, so it does not change the key.
-    const chroma = ok(setPitch(q, id, mid, { source: "chromatic" }));
-    expect(k(ok(typeChords(chroma, 0, "Am")))).toBe(k(chroma));
+    const out = renderClipFx(engine, p, t, t.clips[0]!, v.sources, stats)![0]!;
+    expect(Math.abs(cents(fundamental(out, 0.9, 1.4, 200, 240), 220))).toBeLessThan(4);
+    const st = stats.get(v.mid);
+    expect(Math.abs(st.before[0] - 30)).toBeLessThan(3);
+    expect(Math.abs(st.after[0])).toBeLessThan(4);
+    expect(st.phrases.length).toBe(1);
+    expect(st.phrases[0].wow).toBe(true);
+  });
+
+  it("Tune by ear moves a note's target by its trim", async () => {
+    const { setPitch } = await import("@md/project");
+    const v = await voice();
+    const p = ok(setPitch(v.p, v.id, v.mid, { mode: "wow", speed: 1, leaveCents: 0, trims: [{ at: 36_000, key: 57, cents: 12 }] }));
+    const t = p.tracks[0]!;
+    const out = renderClipFx(engine, p, t, t.clips[0]!, v.sources)![0]!;
+    expect(Math.abs(cents(fundamental(out, 0.9, 1.4, 200, 240), 220) - 12)).toBeLessThan(4);
+  });
+
+  it("Auto-Dip leaves the pitch and turns the note down by how far off it is", async () => {
+    const { setPitch } = await import("@md/project");
+    const v = await voice();
+    const p = ok(setPitch(v.p, v.id, v.mid, { mode: "dip", intensity: 1 }));
+    const t = p.tracks[0]!;
+    const stats = new Map();
+    const out = renderClipFx(engine, p, t, t.clips[0]!, v.sources, stats)![0]!;
+    expect(Math.abs(cents(fundamental(out, 0.9, 1.4, 200, 240), 220) - 30)).toBeLessThan(3);
+    const st = stats.get(v.mid);
+    expect(st.dipped).toBeGreaterThan(0);
+    expect(st.deepest).toBeGreaterThan(1);
+    expect(rms(out, 0.9, 1.4)).toBeLessThan(rms(v.x, 0.9, 1.4) * 0.9);
+  });
+
+  it("gives the render a note outside its window when that note glides into one inside", async () => {
+    const { addMelodyLane, newGlide, PITCH_DEFAULTS } = await import("@md/project");
+    const { guideNotes } = await import("./clipfx.ts");
+    const a = { key: 57, start: 0, length: 96_000 };
+    const b = { key: 60, start: 100_000, length: 48_000 };
+    const p = ok(addMelodyLane(createProject(RATE), "Lead", [{ ...a, glide: newGlide(a, b, RATE) }, b]));
+    const m = { id: "m", kind: "pitch" as const, bypass: false, ...PITCH_DEFAULTS, trims: [] };
+    // A window from 3.2 s: its 1 s of pad reaches back to 2.2 s, past A's end at 2 s, so only B
+    // is inside; A comes too because it glides into B.
+    const given = guideNotes(p, m, 153_600, 48_000);
+    expect(given.map((n) => n.cents)).toEqual([5700, 6000]);
+    expect(given[0]!.glide).not.toBeNull();
   });
 
   it("refuses values out of range in words and changes nothing", async () => {
     const { setPitch } = await import("@md/project");
-    const { p, id, mid } = await voice();
-    const r = setPitch(p, id, mid, { strength: 1.5 });
-    expect(r.ok ? "" : r.reason).toBe("Strength goes from 0 to 100%.");
-    const m = setPitch(p, id, mid, { manual: [{ at: 10, cents: 20_000 }] });
-    expect(m.ok ? "" : m.reason).toBe("A target goes from C−1 to G9.");
-    const why = (patch: Parameters<typeof setPitch>[3]) => {
-      const e = setPitch(p, id, mid, patch);
-      return e.ok ? "" : e.reason;
-    };
-    expect(why({ curves: [[{ at: 10, m: 60 }]] })).toBe("A curve has two points or more.");
-    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 10, m: 61 }]] })).toBe("A curve's points go from left to right.");
-    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 20.5, m: 61 }]] })).toBe("A curve's point sits at a whole sample.");
-    expect(why({ curves: [[{ at: 10, m: 60 }, { at: 20, m: 128 }]] })).toBe("A curve goes from C−1 to G9.");
-    expect(why({ marks: [{ from: 30, to: 20, note: 60 }] })).toBe("A named stretch runs forwards, at whole samples.");
-    expect(why({ marks: [{ from: 20, to: 30, note: 60.5 }] })).toBe("A named note goes from C−1 to G9.");
-    expect(why({ grid: "pyth" as never })).toBe("The colours measure against 12TET or just intonation.");
-    expect(why({ method: "stft" as never })).toBe("Pitch renders with the harmonic engine or PSOLA.");
-    expect(why({ formant: 2 })).toBe("Formants follow the pitch from 0 to 100%.");
-    expect(why({ source: "melody" as never })).toBe("Pitch follows its curves only, the nearest semitone or the chords.");
+    const v = await voice();
+    const r = setPitch(v.p, v.id, v.mid, { intensity: 2 });
+    expect(r.ok ? "" : r.reason).toBe("Intensity goes from 0 to 100 %.");
+    const w = setPitch(v.p, v.id, v.mid, { mode: "loud" as never });
+    expect(w.ok ? "" : w.reason).toBe("The Pitch guide works as Auto-Dip, Auto-Wow or Pivot.");
   });
 });
 

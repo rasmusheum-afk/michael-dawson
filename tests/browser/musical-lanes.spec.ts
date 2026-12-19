@@ -307,7 +307,7 @@ test("a MIDI melody gets a melody lane of its own: a piano roll when open, label
   expect(s.melodies[0]!.notes.map((n) => n.key)).toEqual([60, 62, 64, 67]);
   expect(s.lane).toBe(`melody:${s.melodies[0]!.id}`);
   const id = s.melodies[0]!.id;
-  await expect(page.getByTestId(`melody-lane-body-${id}`)).toHaveAccessibleName("Hook: 4 notes from C4 to G4");
+  await expect(page.getByTestId(`melody-lane-body-${id}`)).toHaveAccessibleName(/^Hook: 4 notes from C4 to G4\./);
   expect((await page.getByTestId(`lane-head-melody:${id}`).boundingBox())!.height).toBeCloseTo(196, 0);
   await page.screenshot({ path: "test-results/lanes-melody.png" });
   // Relabel it, then add a second lane under it.

@@ -1,6 +1,6 @@
 # Pitch (P)
 
-**Status:** Rebuilt after the owner's pitch graph artifact (owner's notes, 2026-12-10): the artifact's graph, drawn curves and harmonic engine, matched to the artifact's own code; the earlier automatic targets (Chromatic, Chords) stay as a Target, and PSOLA as the older method. Proof: `apps/web/src/session/pitch-parity.test.ts`, `crates/modules/src/pitch_graph.rs` tests, `crates/modules/src/pitch.rs` tests, `packages/graph/src/clipfx.test.ts` ("Pitch on a clip"), `packages/ui/src/desk/pitchGraph.test.ts`, `tests/browser/pitch.spec.ts`. Open items: `docs/spec/gaps.md`, "Pitch" and "Pitch after the pitch graph artifact".
+**Status:** Rebuilt as the owner's Pitch guide (owner's notes, 2026-12-19): Auto-Dip, Auto-Wow and Pivot against the melody lane, which takes fine pitch and glides; Tune by ear per clip. Proof: `crates/modules/src/pitch_guide.rs` tests, `packages/graph/src/clipfx.test.ts` ("the Pitch guide"), `packages/project/src/musical.test.ts`, `tests/browser/pitch.spec.ts`. Open items: `docs/spec/gaps.md`, "Revision 5". The pitch graph before it is retired.
 **Sources:** draft pp. 52–56; build prompt §12 (module tables), §13; revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/ipa-pitch-studio.html`.
 **Context class:** Whole-clip (build prompt §12, the plan's suggestion). **Path:** Rendered (`docs/decisions.md`; game plan).
 

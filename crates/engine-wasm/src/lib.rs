@@ -3956,3 +3956,110 @@ mod tests {
         }
     }
 }
+
+/// The Pitch guide's reading length in samples at `rate` (6 ms).
+#[no_mangle]
+pub extern "C" fn md_guide_hop(rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    modules::pitch_guide::hop(rate)
+}
+
+/// The Pitch guide's readings for `n` samples at `rate`.
+#[no_mangle]
+pub extern "C" fn md_guide_frames(n: usize, rate: f64) -> usize {
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return 0;
+    }
+    n / modules::pitch_guide::hop(rate)
+}
+
+/// The Pitch guide over a whole clip, in place (owner's Pitch guide notes, 2026-12-19).
+/// `params`: mode (0 Auto-Dip, 1 Auto-Wow, 2 Pivot), intensity, ignore gaps under (¢), full
+/// effect from (¢), retune speed, Pivot threshold (ms), largest timing shift (ms), pause that ends
+/// a phrase (ms), leave alone within (¢), largest correction (¢), any octave (1 or 0).
+/// `notes`: `n_notes` × 11 (start, length in samples of the input, MIDI cents, has glide, glide
+/// offset and length in samples, x1, y1, x2, y2, trim ¢). Writes `md_guide_frames` × 6 to
+/// `frames` (sung, melody, weight, centre, correction ¢, dip dB; NaN where none), up to
+/// `phrase_cap` × 4 to `phrases` (start, end, 1 Auto-Wow or 0 Auto-Dip, largest shift in
+/// samples), 6 to `summary` (largest shift, held back, unpaid, share dipped, deepest dip, phrase
+/// count) and `n_notes` × 2 to `per_note` (centre gap before and after). Returns 1; −1 with no audio or a rate
+/// outside 8 to 384 kHz; −2 when the clip is longer than seven minutes; −3 when a setting is not
+/// finite; −4 for an unknown mode; −5 for a melody note with no length or a value that is not
+/// finite (nothing is changed).
+///
+/// # Safety
+/// `l` (and `r` unless null) must point to `n` f32; the other pointers to the sizes above.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_guide_render(l: *mut f32, r: *mut f32, n: usize, rate: f64, params: *const f64, notes: *const f64, n_notes: usize, frames: *mut f64, phrases: *mut f64, phrase_cap: usize, summary: *mut f64, per_note: *mut f64) -> i32 {
+    use modules::pitch_guide::{render, Glide, Mode, Note, Params, MAX_SECONDS};
+    if l.is_null() || params.is_null() || frames.is_null() || phrases.is_null() || summary.is_null() || (n_notes > 0 && (notes.is_null() || per_note.is_null())) || !(8_000.0..=384_000.0).contains(&rate) {
+        return -1;
+    }
+    if n as f64 > MAX_SECONDS * rate {
+        return -2;
+    }
+    let v = std::slice::from_raw_parts(params, 11);
+    if v.iter().any(|x| !x.is_finite()) {
+        return -3;
+    }
+    let mode = match v[0] as i32 {
+        0 => Mode::Dip,
+        1 => Mode::Wow,
+        2 => Mode::Pivot,
+        _ => return -4,
+    };
+    let p = Params { mode, intensity: v[1].clamp(0.0, 1.0), ignore_cents: v[2].clamp(0.0, 50.0), full_cents: v[3].clamp(30.0, 300.0).max(v[2] + 20.0), speed: v[4].clamp(0.0, 1.0), pivot_ms: v[5].clamp(10.0, 100.0), max_shift_ms: v[6].clamp(10.0, 150.0), pause_ms: v[7].clamp(100.0, 600.0), leave_cents: v[8].clamp(0.0, 30.0), max_correction: v[9].clamp(50.0, 600.0), any_octave: v[10] != 0.0 };
+    let nv = if n_notes > 0 { std::slice::from_raw_parts(notes, n_notes * 11) } else { &[][..] };
+    let mut ns: Vec<Note> = Vec::with_capacity(n_notes);
+    for k in 0..n_notes {
+        let q = &nv[k * 11..k * 11 + 11];
+        if q.iter().any(|x| !x.is_finite()) || q[1] <= 0.0 {
+            return -5;
+        }
+        let glide = if q[3] != 0.0 && q[5] > 0.0 { Some(Glide { off: q[4], len: q[5], x1: q[6].clamp(0.0, 1.0), y1: q[7], x2: q[8].clamp(0.0, 1.0), y2: q[9] }) } else { None };
+        ns.push(Note { start: q[0], len: q[1], cents: q[2], glide, trim: q[10].clamp(-50.0, 50.0) });
+    }
+    let rep = {
+        let left = std::slice::from_raw_parts_mut(l, n);
+        if r.is_null() {
+            render(&mut [left], rate, &ns, &p)
+        } else {
+            render(&mut [left, std::slice::from_raw_parts_mut(r, n)], rate, &ns, &p)
+        }
+    };
+    let count = md_guide_frames(n, rate);
+    let fo = std::slice::from_raw_parts_mut(frames, count * 6);
+    for (f, slot) in fo.chunks_mut(6).enumerate() {
+        match rep.frames.get(f) {
+            Some(fr) => {
+                slot[0] = fr.sung;
+                slot[1] = fr.reference;
+                slot[2] = fr.weight;
+                slot[3] = fr.centre;
+                slot[4] = rep.correction.get(f).copied().unwrap_or(0.0);
+                slot[5] = rep.dip_db.get(f).copied().unwrap_or(0.0);
+            }
+            None => slot.fill(f64::NAN),
+        }
+    }
+    let po = std::slice::from_raw_parts_mut(phrases, phrase_cap * 4);
+    for (k, ph) in rep.phrases.iter().take(phrase_cap).enumerate() {
+        po[k * 4] = ph.start as f64;
+        po[k * 4 + 1] = ph.end as f64;
+        po[k * 4 + 2] = if ph.wow { 1.0 } else { 0.0 };
+        po[k * 4 + 3] = ph.shift;
+    }
+    let so = std::slice::from_raw_parts_mut(summary, 6);
+    so.copy_from_slice(&[rep.max_shift, if rep.held_back { 1.0 } else { 0.0 }, if rep.unpaid { 1.0 } else { 0.0 }, rep.dipped, rep.deepest, rep.phrases.len().min(phrase_cap) as f64]);
+    if n_notes > 0 {
+        let no = std::slice::from_raw_parts_mut(per_note, n_notes * 2);
+        for k in 0..n_notes {
+            no[k * 2] = rep.before[k];
+            no[k * 2 + 1] = rep.after[k];
+        }
+    }
+    1
+}

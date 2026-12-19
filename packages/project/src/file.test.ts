@@ -315,9 +315,9 @@ describe("format 25: auto-gain (owner's notes, 2026-12-10)", () => {
   });
 });
 
-describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the pitch graph artifact)", () => {
-  it("keeps curves, named stretches, grid, method and formants through save and open, and an older Pitch keeps version one's engine", async () => {
-    const { addEffect, setPitch } = await import("./desk.ts");
+describe("the Pitch guide (owner's notes, 2026-12-19): settings, Tune by ear, fine pitch and glides", () => {
+  it("keeps the guide's settings and trims, refuses them out of range, and an older Pitch opens as a new guide", async () => {
+    const { addEffect, setPitch, PITCH_DEFAULTS } = await import("./desk.ts");
     let p = createProject(48_000);
     const s = addSource(p, { name: "V", fingerprint: "v", length: 96_000 as never, channels: 1 });
     p = s.ok ? s.project : p;
@@ -328,26 +328,46 @@ describe("format 26: Pitch's drawn curves (owner's notes, 2026-12-10, after the 
     const e = addEffect(p, c.ok ? c.id! : "", "pitch");
     p = e.ok ? e.project : p;
     const fresh = p.tracks[0]!.clips[0]!.effects[0]!;
-    expect(fresh).toMatchObject({ kind: "pitch", source: "curves", method: "harmonic", grid: "tet", formant: 0, curves: [], marks: [] });
-    const q = setPitch(p, c.ok ? c.id! : "", e.ok ? e.id! : "", { curves: [[{ at: 4_800, m: 57.3 }, { at: 9_600, m: 57 }, { at: 14_400, m: 57.25 }]], marks: [{ from: 20_000, to: 26_000, note: 60 }], grid: "ji", formant: 0.4 });
+    expect(fresh).toMatchObject({ kind: "pitch", ...PITCH_DEFAULTS, trims: [] });
+    const q = setPitch(p, c.ok ? c.id! : "", e.ok ? e.id! : "", { mode: "wow", speed: 0.4, trims: [{ at: 4_800, key: 57, cents: -12 }] });
     if (!q.ok) throw new Error(q.reason);
     const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
     expect(back.ok && back.value.project).toEqual(q.project);
-    // Saved before format 26, Pitch had only its automatic targets: it opens on PSOLA, as it rendered.
+    const far = setPitch(p, c.ok ? c.id! : "", e.ok ? e.id! : "", { trims: [{ at: 4_800, key: 57, cents: 60 }] });
+    expect(far.ok ? "" : far.reason).toBe("Tune by ear goes from −50 to +50 ¢.");
+    const close = setPitch(p, c.ok ? c.id! : "", e.ok ? e.id! : "", { ignoreCents: 40, fullCents: 50 });
+    expect(close.ok ? "" : close.reason).toBe("Full effect from stays at least 20 ¢ above Ignore gaps under.");
+    // A Pitch saved before the guide (the pitch graph's curves) opens with the guide's defaults.
     const old = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, p)));
-    old.project.format = 25;
     const m = old.project.tracks[0].clips[0].effects[0];
-    for (const k of ["curves", "marks", "grid", "method", "formant"]) delete m[k];
-    m.source = "chromatic";
+    for (const k of Object.keys(m)) if (!["id", "kind", "bypass"].includes(k)) delete m[k];
+    Object.assign(m, { strength: 1, source: "curves", curves: [[{ at: 4_800, m: 57 }]], marks: [], grid: "tet", method: "harmonic", formant: 0 });
     const r = parseProjectFile(JSON.stringify(old));
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]);
-    expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toMatchObject({ kind: "pitch", source: "chromatic", method: "psola", grid: "tet", formant: 0, curves: [], marks: [] });
-    // A curve out of order is refused in words.
-    const bad = JSON.parse(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
-    bad.project.tracks[0].clips[0].effects[0].curves[0][1].at = 1_000;
-    const no = parseProjectFile(JSON.stringify(bad));
-    expect(no.ok ? "" : no.reason).toContain("A curve's points go from left to right.");
+    expect(r.value.project.tracks[0]!.clips[0]!.effects[0]).toEqual({ id: fresh.id, kind: "pitch", bypass: false, ...PITCH_DEFAULTS, trims: [] });
+  });
+
+  it("keeps a melody's fine pitch and glides through save and open, and refuses a glide that leaves its notes", async () => {
+    const { addMelodyLane, setMelodyNotes, newGlide } = await import("./musical.ts");
+    let p = createProject(48_000);
+    const a = { key: 60, start: 0, length: 24_000, fine: 20 };
+    const b = { key: 62, start: 26_400, length: 24_000 };
+    const l = addMelodyLane(p, "Lead", []);
+    if (!l.ok) throw new Error(l.reason);
+    p = l.project;
+    const g = newGlide(a, b, 48_000);
+    // Centred on the gap, 0.2 s wide, the guide's easing.
+    expect(g).toEqual({ offset: -1_200 - 4_800, length: 9_600, x1: 0.45, y1: 0, x2: 0.55, y2: 1 });
+    const q = setMelodyNotes(p, l.id!, [{ ...a, glide: g }, b]);
+    if (!q.ok) throw new Error(q.reason);
+    const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
+    expect(back.ok && back.value.project).toEqual(q.project);
+    const out = setMelodyNotes(p, l.id!, [{ ...a, glide: { ...g, length: 40_000 } }, b]);
+    expect(out.ok ? "" : out.reason).toBe("A glide stays 20 ms inside the two notes it joins.");
+    const same = setMelodyNotes(p, l.id!, [{ ...a, glide: g }, { ...b, key: 60, fine: 40 }]);
+    expect(same.ok ? "" : same.reason).toBe("A glide joins notes at least half a semitone apart.");
+    const fine = setMelodyNotes(p, l.id!, [{ ...a, fine: 70 }]);
+    expect(fine.ok ? "" : fine.reason).toBe("Fine pitch goes from −50 to +50 cents. Past that, move the note a semitone.");
   });
 });
 

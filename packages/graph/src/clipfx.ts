@@ -4,7 +4,7 @@
 // the result, with any reverb tail after it, is the clip's cache. Playback adds the cache where
 // the clip's audio starts instead of the clip's pieces. The cache is keyed by what the render
 // reads, relative to where the clip starts, so moving a clip keeps it.
-import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusQuadParams, type ChorusQuadStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats } from "@md/engine-wasm";
+import { CHORUS_BEAT_HOP, SPECTRAL_ROWS, type BloomLoomParams, type BloomLoomStats, type BloomStats, type ChorusQuadParams, type ChorusQuadStats, type ChorusStats, type SpectralStats, type SpectralParams, type DelayParams, type Engine, type EngineBuffer, type NoiseStats, type PitchStats, type GuideNote } from "@md/engine-wasm";
 
 /** What a clip's rendered modules report to their windows. */
 export type ClipStats = NoiseClipStats | PitchStats | BloomStats | BloomLoomClipStats | ChorusStats | ChorusQuadClipStats | ReverbQuadClipStats | SpectralStats;
@@ -137,7 +137,7 @@ function noiseRun(engine: Engine, rate: number, input: readonly EngineBuffer[], 
  *  Tamer artifact's 800. */
 export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { type BloomLoom, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
+import { type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -288,15 +288,15 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     // Pitch's colours (its grid and named stretches) only change how its window draws.
     // After the High-End Tamer artifact the Spectral Attenuator's trim is heard when the clip
     // plays, not rendered.
-    fx: fx.map(({ id: _id, ...rest }) => (rest.kind === "pitch" ? (({ grid: _g, marks: _m, ...r }) => r)(rest) : rest.kind === "spectral" && rest.tamer ? (({ trimDb: _t, ...r }) => r)(rest) : rest)),
+    fx: fx.map(({ id: _id, ...rest }) => (rest.kind === "spectral" && rest.tamer ? (({ trimDb: _t, ...r }) => r)(rest) : rest)),
     // How the channel plays a mono clip (auto-gain's measure of it as heard, owner's notes,
     // 2026-12-10): on both sides at full level on a stereo channel, at −3 dB each on a mono one.
     ns: stereoByAudio(p, track),
     // A set's Noise editor works in timeline samples and learns from the whole set: where this
     // clip sits and the set's pieces matter.
     ...(fx.some((m) => m.kind === "noise" && setOfModule(p, m.id)) ? { t0: at, sn: fx.flatMap((m) => { const s = m.kind === "noise" ? setOfModule(p, m.id) : null; const sp = s ? setPieces(p, s) : null; return sp ? [sp.pieces.map((x) => [fp(x.source), x.sourceStart, x.start, x.length, x.gain, x.fadeIn, x.fadeOut, x.fadeInShape])] : []; }) } : {}),
-    // Pitch on Chords reads the chord lane under the clip, relative to where the clip starts.
-    ...(fx.some((m) => m.kind === "pitch" && m.source === "chords") ? { ch: chordSpans(p, at, bounds(pieces).end).map((c) => [c.from - at, c.to - at, c.mask]) } : {}),
+    // The Pitch guide reads the melody lane under the clip, relative to where the clip starts.
+    ...(fx.some((m) => m.kind === "pitch") ? { ml: fx.flatMap((m) => (m.kind === "pitch" ? [guideNotes(p, m, at, bounds(pieces).end - at)] : [])) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
     // On the straight grid its tempo and origin are what the beats come from; tempo nodes (K)
@@ -654,16 +654,12 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         continue;
       }
       if (m.kind === "pitch") {
-        // In place on the clip as it stands; manual targets and curves are in source time.
+        // In place on the clip as it stands, against the melody lane under it (buffer time).
         flush();
-        const at = clip.start - clip.sourceStart - from;
-        const manual = m.manual.map((x) => ({ at: x.at + at, cents: x.cents })).filter((x) => x.at >= 0 && x.at < l.length);
-        const curves = m.curves.map((c) => c.map((nd) => ({ at: nd.at + at, m: nd.m })));
-        // The chord lane is in project time; the buffer starts at the clip's first piece.
-        const chords = m.source === "chords" ? chordSpans(p, from, from + l.length).map((c) => ({ from: Math.max(0, c.from - from), to: Math.min(l.length, c.to - from), mask: c.mask })) : [];
-        const auto = m.source === "curves" ? "none" : m.source === "chords" ? "chords" : "tet";
-        const st = engine.pitchRender(r ? [l, r] : [l], p.rate, { strength: m.strength, natural: m.natural, auto, method: m.method, formant: m.formant }, chords, manual, curves);
-        stats?.set(m.id, { ...st, origin: -at, notes: st.notes.map((x) => ({ ...x, start: x.start - at, end: x.end - at })) });
+        // The melody over the clip's own span, as the cache key reads it (a tail adds no notes).
+        const given = guideNotes(p, m, from, n);
+        const st = engine.guideRender(r ? [l, r] : [l], p.rate, m, given);
+        stats?.set(m.id, { ...st, origin: from, given });
         continue;
       }
       if (m.kind === "sat" && m.autoGain && m.match) {
@@ -747,4 +743,25 @@ export function delaySamples(t: DelayTime, p: Project | undefined, at: number, r
 /** The project's Delay settings in engine units, resolved at `at`. */
 export function delayParams(m: DelayModule, p: Project | undefined, at: number, rate: number): DelayParams {
   return { mode: m.mode, left: delaySamples(m.left, p, at, rate), right: delaySamples(m.right, p, at, rate), feedback: m.feedback, lowCutHz: m.lowCutHz, highCutHz: m.highCutHz, mix: m.mix };
+}
+
+/** The Pitch guide's melody (owner's notes, 2026-12-19): the notes of its melody lane that reach
+ *  into [from, from + length) of project time, in samples from `from`, each with its fine pitch,
+ *  its glide and this clip's trim. */
+export function guideNotes(p: Project, m: PitchModule, from: number, length: number): GuideNote[] {
+  const lanes = melodiesOf(p);
+  const lane = lanes.find((x) => x.id === m.melody) ?? lanes[0];
+  if (!lane) return [];
+  const pad = Math.round(p.rate);
+  const out: GuideNote[] = [];
+  const notes = lane.notes;
+  const inside = (n: { start: number; length: number }) => !(n.start + n.length < from - pad || n.start > from + length + pad);
+  notes.forEach((n, i) => {
+    // A note just outside that glides into one inside is given too, so the glide is kept.
+    const next = notes[i + 1];
+    if (!inside(n) && !(n.glide && next && inside(next))) return;
+    const g = n.glide && next ? { off: n.glide.offset, len: n.glide.length, x1: n.glide.x1, y1: n.glide.y1, x2: n.glide.x2, y2: n.glide.y2 } : null;
+    out.push({ start: n.start - from, length: n.length, cents: n.key * 100 + (n.fine ?? 0), glide: g, trim: m.trims.find((t) => t.at === n.start && t.key === n.key)?.cents ?? 0 });
+  });
+  return out;
 }

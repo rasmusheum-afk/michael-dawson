@@ -686,6 +686,13 @@
 .md-pitch-pop .md-menu-head { flex: 1 0 100%; text-transform: none; letter-spacing: 0; font: 600 11px var(--md-sans); }
 .md-pitch-pop button { border: 1px solid var(--md-line); padding: 4px 9px; }
 .md-pitch-hint { margin: 0; }
+.md-pitch-end { font-size: 11.5px; color: var(--md-text-2); }
+.md-pitch-what { margin: 0; max-width: 90ch; }
+.md-pitch-fine summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.md-pitch-fine .md-pitch-bar { display: flex; flex-wrap: wrap; margin-top: 6px; }
+.md-pitch-fine .md-pitch-bar input[type="number"] { width: 9ch; }
+.md-pitch-lane { display: block; border-top: 1px solid var(--md-line); }
+.md-pitch-trim { display: flex; flex-wrap: wrap; align-items: center; min-height: 34px; }
 
 /* The Compressor after the owner's LUFS compressor and gate artifact: lanes, transport and
    figures on the left, the transfer curve and the controls on the right. */
@@ -1463,3 +1470,6 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 /* The channels' sideways scroll bar is always drawn, slim and plum (owner's list, 2026-12-19:
    scrolling sideways with many strips). */
 .md-desk-chans { scrollbar-width: thin; scrollbar-color: var(--md-text-3) transparent; }
+/* The melody lane's + between two notes that can take a glide (the Pitch guide). */
+.md-melody-link { padding: 0; border-radius: 50%; border: 1px solid var(--md-text-2); background: var(--md-bg); color: var(--md-text); font: 600 11px/14px var(--md-sans); cursor: pointer; }
+.md-melody-link:hover, .md-melody-link:focus-visible { border-color: var(--md-orange); color: var(--md-orange); }

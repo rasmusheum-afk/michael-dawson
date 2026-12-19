@@ -3,7 +3,7 @@
 // is one named step; a refusal says why in plain words and changes nothing.
 import { barName, barOfBeat, barStart, beatTime, GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, meterOfBar, METER_BEATS_MAX, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type MeterChange, type SwingNode, type TempoNode, type Timed } from "./grid.ts";
 import type { MidiNote } from "./midi.ts";
-import { bump, done, refuse, takeId, type Edit, type MelodyLane, type MelodyNote, type Project } from "./model.ts";
+import { bump, done, refuse, takeId, type Edit, type MelodyGlide, type MelodyLane, type MelodyNote, type Project } from "./model.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Positions: a grid position is counted in beats from bar 1's first beat (so it keeps its bar and
@@ -313,7 +313,7 @@ export function nextMelodyName(p: Project): string {
 
 /** Add an empty melody lane under the others. One step; the edit carries its id. */
 export function addMelodyLane(p: Project, name = nextMelodyName(p), notes: readonly MelodyNote[] = []): Edit {
-  const why = checkName(name) ?? checkNotes(notes);
+  const why = checkName(name) ?? checkNotes(notes, p.rate);
   if (why) return refuse(why);
   const [id, q] = takeId(p, "ml");
   return done(bump({ ...q, melodies: [...melodiesOf(q), { id, name: name.trim(), notes: [...notes] }] }), id);
@@ -335,18 +335,136 @@ export function removeMelodyLane(p: Project, id: string): Edit {
   return done(bump({ ...p, melodies: melodiesOf(p).filter((m) => m.id !== id) }));
 }
 
-function checkNotes(notes: readonly MelodyNote[]): string | null {
-  for (const n of notes) {
+/** Fine pitch goes from −50 to +50 cents (the Pitch guide's Fine pitch). */
+export const FINE_MAX = 50;
+/** A glide only joins neighbours less than 0.6 s apart and at least half a semitone apart, and
+ *  keeps 20 ms inside both notes, at least 30 ms long (the Pitch guide's linksList and fixGlides). */
+export const GLIDE_GAP_S = 0.6;
+export const GLIDE_MIN_CENTS = 50;
+export const GLIDE_EDGE_S = 0.02;
+export const GLIDE_MIN_S = 0.03;
+/** The guide's easing for a new glide. */
+export const GLIDE_EASE = { x1: 0.45, y1: 0, x2: 0.55, y2: 1 } as const;
+
+/** A note's pitch in cents (MIDI key × 100 plus its fine pitch). */
+export const noteCents = (n: MelodyNote): number => n.key * 100 + (n.fine ?? 0);
+
+/** Whether two neighbours can take a glide, and why not. */
+export function glideWhyNot(a: MelodyNote, b: MelodyNote, rate: number): string | null {
+  if (b.start - (a.start + a.length) > GLIDE_GAP_S * rate) return "A glide joins notes less than 0.6 s apart.";
+  if (Math.abs(noteCents(b) - noteCents(a)) < GLIDE_MIN_CENTS) return "A glide joins notes at least half a semitone apart.";
+  return null;
+}
+
+/** Where a glide may lie, in samples from the next note's start. */
+export function glideBounds(a: MelodyNote, b: MelodyNote, rate: number): { lo: number; hi: number } {
+  const edge = Math.round(GLIDE_EDGE_S * rate);
+  return { lo: a.start + edge - b.start, hi: b.length - edge };
+}
+
+/** The glide the guide adds between two notes: centred on the gap, up to 0.2 s wide. */
+export function newGlide(a: MelodyNote, b: MelodyNote, rate: number): MelodyGlide {
+  const gap = Math.max(0, b.start - (a.start + a.length));
+  const centre = (a.start + a.length + b.start) / 2 - b.start;
+  const w = Math.min(0.2 * rate, 0.8 * ((a.length + b.length) / 2) + gap);
+  const { lo, hi } = glideBounds(a, b, rate);
+  const min = Math.round(0.06 * rate);
+  const offset = Math.round(Math.min(Math.max(centre - w / 2, lo), hi - min));
+  const end = Math.round(Math.min(Math.max(centre + w / 2, offset + min), hi));
+  return { offset, length: end - offset, ...GLIDE_EASE };
+}
+
+/** The guide's fixGlides: each glide clamped back inside its two notes, and dropped where the
+ *  notes no longer take one. Notes in time order. */
+export function fixGlides(notes: readonly MelodyNote[], rate: number): MelodyNote[] {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.key - b.key);
+  return sorted.map((n, i) => {
+    if (!n.glide) return n;
+    const b = sorted[i + 1];
+    const { glide: _g, ...bare } = n;
+    if (!b || glideWhyNot(n, b, rate)) return bare;
+    const { lo, hi } = glideBounds(n, b, rate);
+    const min = Math.round(GLIDE_MIN_S * rate);
+    if (hi - lo < min) return bare;
+    const offset = Math.min(Math.max(n.glide.offset, lo), hi - min);
+    const length = Math.min(Math.max(n.glide.length, min), hi - offset);
+    return { ...n, glide: { ...n.glide, offset, length } };
+  });
+}
+
+/** Move some notes (by index into `notes`, in time order) by cents and samples, as the guide's
+ *  keys do: the pitch carries over between key and fine pitch, and the time stops at the
+ *  neighbours that are not moving. Returns the notes, or why they cannot move. */
+export function moveMelodyNotes(notes: readonly MelodyNote[], pick: readonly number[], cents: number, samples: number, rate: number): { notes: MelodyNote[]; moved: number[] } | { why: string } {
+  const set = new Set(pick);
+  if (set.size === 0) return { why: "Select a note first: click it, or press , and . to step through." };
+  let dt = samples;
+  // How far the group may move before it runs into a note that stays.
+  for (const i of set) {
+    const n = notes[i]!;
+    for (let j = 0; j < notes.length; j++) {
+      if (set.has(j)) continue;
+      const o = notes[j]!;
+      if (o.start >= n.start + n.length && dt > 0) dt = Math.min(dt, o.start - (n.start + n.length));
+      if (o.start + o.length <= n.start && dt < 0) dt = Math.max(dt, o.start + o.length - n.start);
+    }
+    if (dt < 0) dt = Math.max(dt, -n.start);
+  }
+  if (samples !== 0 && dt === 0) return { why: samples > 0 ? "The next note is in the way." : "The note before is in the way." };
+  const out: { n: MelodyNote; moved: boolean }[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (!set.has(i)) {
+      out.push({ n, moved: false });
+      continue;
+    }
+    const c = noteCents(n) + cents;
+    const key = Math.round(c / 100);
+    if (key < 0 || key > 127) return { why: "A note's key is a MIDI key from 0 to 127." };
+    const fine = Math.round(c - key * 100);
+    const { fine: _f, ...rest } = n;
+    out.push({ n: { ...rest, key, start: n.start + dt, ...(fine !== 0 ? { fine } : {}) }, moved: true });
+  }
+  out.sort((a, b) => a.n.start - b.n.start || a.n.key - b.n.key);
+  return { notes: fixGlides(out.map((x) => x.n), rate), moved: out.flatMap((x, i) => (x.moved ? [i] : [])) };
+}
+
+const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+/** "C4", or "C4 +20¢" with fine pitch. */
+export function melodyNoteName(n: MelodyNote): string {
+  const k = n.key;
+  const name = `${PITCH_NAMES[k % 12]}${Math.floor(k / 12) - 1}`;
+  const f = n.fine ?? 0;
+  return f === 0 ? name : `${name} ${f > 0 ? "+" : "−"}${Math.abs(f)}¢`;
+}
+
+function checkNotes(notes: readonly MelodyNote[], rate: number): string | null {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.key - b.key);
+  for (let i = 0; i < sorted.length; i++) {
+    const n = sorted[i]!;
     if (!Number.isInteger(n.key) || n.key < 0 || n.key > 127) return "A note's key is a MIDI key from 0 to 127.";
     if (!Number.isSafeInteger(n.start) || n.start < 0 || !Number.isSafeInteger(n.length) || n.length <= 0) return "A note sits at a whole sample from the start and lasts at least one.";
+    if (n.fine !== undefined && !(Number.isFinite(n.fine) && Math.abs(n.fine) <= FINE_MAX)) return "Fine pitch goes from −50 to +50 cents. Past that, move the note a semitone.";
+    const g = n.glide;
+    if (g) {
+      const b = sorted[i + 1];
+      if (!b) return "A glide needs a next note to go to.";
+      const why = glideWhyNot(n, b, rate);
+      if (why) return why;
+      const { lo, hi } = glideBounds(n, b, rate);
+      if (!Number.isSafeInteger(g.offset) || !Number.isSafeInteger(g.length) || g.length < Math.round(GLIDE_MIN_S * rate)) return "A glide lasts at least 30 ms.";
+      if (g.offset < lo || g.offset + g.length > hi) return "A glide stays 20 ms inside the two notes it joins.";
+      if (!(g.x1 >= 0 && g.x1 <= 1 && g.x2 >= 0 && g.x2 <= 1 && Number.isFinite(g.y1) && Number.isFinite(g.y2))) return "A glide's curve keeps its handles inside its time.";
+    }
   }
   return null;
 }
 
-/** Fill a melody lane with notes (a MIDI file), in place of what it held. One step. */
+/** Fill a melody lane with notes (a MIDI file, or an edit of its notes), in place of what it
+ *  held. One step. */
 export function setMelodyNotes(p: Project, id: string, notes: readonly MelodyNote[]): Edit {
   if (!melodiesOf(p).some((m) => m.id === id)) return refuse("That melody lane is gone.");
-  const why = checkNotes(notes);
+  const why = checkNotes(notes, p.rate);
   if (why) return refuse(why);
   const sorted = [...notes].sort((a, b) => a.start - b.start || a.key - b.key);
   return done(bump({ ...p, melodies: melodiesOf(p).map((m) => (m.id === id ? { ...m, notes: sorted } : m)) }));

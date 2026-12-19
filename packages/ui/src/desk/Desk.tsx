@@ -44,23 +44,36 @@ export interface NoiseView {
   readonly rate: number;
 }
 
-/** What Pitch found on its host's last render (the pitch graph artifact's analysis), with the
- *  clip's span of its source. Times are source samples, one frame per `hop` from `origin`;
- *  pitches are MIDI notes (69 = A4), NaN where unvoiced; the notes' pitches are cents. */
+/** The Pitch guide's window (owner's Pitch guide, 2026-12-19): the host's span on the timeline,
+ *  the melody notes under it and what its last render measured and did. Times are project
+ *  samples; one reading per `hop` from `origin`; pitches are MIDI cents (6900 = A4), NaN where
+ *  none. */
 export interface PitchView {
-  readonly clipFrom: number;
-  readonly clipTo: number;
-  /** Where source sample 0 sits on the timeline: the clip's start minus its source start. */
-  readonly offset: number;
+  readonly from: number;
+  readonly to: number;
   readonly rate: number;
-  readonly hop: number;
-  readonly origin: number;
-  readonly raw: Float32Array;
-  /** dBFS. */
-  readonly level: Float32Array;
-  readonly smooth: Float32Array;
-  /** The automatic targets' notes (none when Pitch follows its curves only). */
-  readonly notes: readonly { readonly start: number; readonly end: number; readonly pitch: number; readonly target: number; readonly source: "tet" | "chord" | "manual" | "left" }[];
+  /** The melody lane it follows, or null when the project has none. */
+  readonly lane: { readonly id: string; readonly name: string } | null;
+  readonly lanes: readonly { readonly id: string; readonly name: string }[];
+  /** The melody's notes under the host, with their trims; `at` and `key` name a note for a trim. */
+  readonly notes: readonly { readonly at: number; readonly key: number; readonly start: number; readonly length: number; readonly cents: number; readonly trim: number; readonly glide: { readonly start: number; readonly length: number; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly to: number } | null; /** Its gap's centre before and after the last render, cents; NaN when not sung. */ readonly before: number; readonly after: number }[];
+  readonly stats: {
+    readonly hop: number;
+    readonly origin: number;
+    readonly sung: Float32Array;
+    readonly reference: Float32Array;
+    readonly weight: Float32Array;
+    readonly correction: Float32Array;
+    readonly dip: Float32Array;
+    readonly phrases: readonly { readonly start: number; readonly end: number; readonly wow: boolean; readonly shift: number }[];
+    readonly maxShift: number;
+    readonly heldBack: boolean;
+    readonly unpaid: boolean;
+    readonly dipped: number;
+    readonly deepest: number;
+    readonly before: readonly number[];
+    readonly after: readonly number[];
+  } | null;
 }
 
 /** Bloom's window: the clip's span on the timeline with its ring, the chords under it and where

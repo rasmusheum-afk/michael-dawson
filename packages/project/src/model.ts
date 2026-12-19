@@ -447,55 +447,46 @@ export interface RiderLeveler {
 }
 
 /** An added module on a strip, a clip or a set. Utility, Send and Pan+ are fixed tiles. */
-/** A manual target on a Pitch note (p. 54): the note that holds `at` (source samples) goes to
- *  `cents` (MIDI cents, 6900 = A4), or is left uncorrected when `cents` is null (M). */
-export interface PitchManual {
+/** A trim (Tune by ear, the owner's Pitch guide notes): the melody note that starts at `at`
+ *  (project samples) on MIDI key `key` is corrected `cents` higher in this clip only. */
+export interface PitchTrim {
   readonly at: number;
-  readonly cents: number | null;
+  readonly key: number;
+  readonly cents: number;
 }
 
-/** A point of a drawn Pitch curve: a sample of the clip's source and a MIDI note (69 = A4), with
- *  cents as decimals. */
-export interface PitchNode {
-  readonly at: number;
-  readonly m: number;
-}
-
-/** A stretch of the trace whose note the user named (the pitch graph artifact's "Target note for
- *  this stretch"): the trace's colours measure it against that note. It does not render. Source
- *  samples; `note` a MIDI note. */
-export interface PitchMark {
-  readonly from: number;
-  readonly to: number;
-  readonly note: number;
-}
-
-/** Pitch (pp. 52–56; owner's notes, 2026-12-10, after the pitch graph artifact): a clip and set
- *  tool. Drawn curves move the pitch where they lie; elsewhere a note's target can come from the
- *  nearest semitone or the chord lane. Only the smoothed pitch moves; the voice's own small
- *  movements ride on top. */
+/** Pitch: the Pitch guide (owner's notes and artifact, 2026-12-19). The voice is measured against
+ *  the Deck's melody lane every 6 ms and a note that is off is made quieter (Auto-Dip), played a
+ *  little faster or slower until it lands (Auto-Wow), or one of the two per phrase (Pivot). On
+ *  clips and sets; each render is a new alternative take. */
 export interface PitchModule {
   readonly id: string;
   readonly kind: "pitch";
   readonly bypass: boolean;
-  /** 0 to 1: how far the automatic targets pull. */
-  readonly strength: number;
-  /** 0 to 1: how much of each note's own drift the automatic targets keep. */
-  readonly natural: number;
-  /** Automatic targets: none (only drawn curves, as in the artifact), the nearest semitone
-   *  (Chromatic), or the chord lane where it has a chord, then the nearest semitone. */
-  readonly source: "curves" | "chromatic" | "chords";
-  /** Notes set by hand in version one (used with automatic targets). */
-  readonly manual: readonly PitchManual[];
-  /** Drawn curves, two points or more each, later and later, in source samples. */
-  readonly curves: readonly (readonly PitchNode[])[];
-  /** What the trace's colours measure against: 12TET, or just intonation from each chord's root. */
-  readonly grid: "tet" | "ji";
-  /** The harmonic engine (the artifact's, cycle-accurate) or PSOLA (version one's). */
-  readonly method: "harmonic" | "psola";
-  /** 0 to 1: how far the formants follow the pitch; 0 keeps them. */
-  readonly formant: number;
-  readonly marks: readonly PitchMark[];
+  readonly mode: "dip" | "wow" | "pivot";
+  /** Auto-Dip and Pivot: 0 to 1, the deepest dip is 48 dB × intensity. */
+  readonly intensity: number;
+  /** Fine tuning: no dip under this gap (0 to 50 ¢), the deepest from this one (30 to 300 ¢). */
+  readonly ignoreCents: number;
+  readonly fullCents: number;
+  /** Auto-Wow and Pivot: 0 to 1, how fast a miss is corrected and how much vibrato is kept. */
+  readonly speed: number;
+  /** Pivot: the timing shift above which a phrase goes to Auto-Dip, 10 to 100 ms. */
+  readonly pivotMs: number;
+  /** Fine tuning, Auto-Wow: the most a phrase may drift, 10 to 150 ms. */
+  readonly maxShiftMs: number;
+  /** Fine tuning: the pause that ends a phrase, 100 to 600 ms. */
+  readonly pauseMs: number;
+  /** Fine tuning: errors this small are left alone, 0 to 30 ¢. */
+  readonly leaveCents: number;
+  /** Fine tuning: the ceiling on any correction, 50 to 600 ¢. */
+  readonly maxCorrection: number;
+  /** Fine tuning: any octave counts as in tune. */
+  readonly anyOctave: boolean;
+  /** The melody lane it follows; absent: the first. */
+  readonly melody?: string;
+  /** Tune by ear, this clip only. */
+  readonly trims: readonly PitchTrim[];
 }
 
 /** Bloom (pp. 56–61): the ring of undamped piano strings, on a clip or set. Chords come from the
@@ -1161,11 +1152,27 @@ export interface MelodyLane {
   readonly notes: readonly MelodyNote[];
 }
 
-/** One note on a melody lane: its MIDI key (60 is middle C) over whole samples. */
+/** One note on a melody lane: its MIDI key (60 is middle C) over whole samples, a fine offset
+ *  of −50 to +50 cents (the Pitch guide's Fine pitch; absent: 0) and a glide to the next note
+ *  (absent: none). */
 export interface MelodyNote {
   readonly key: number;
   readonly start: number;
   readonly length: number;
+  readonly fine?: number;
+  readonly glide?: MelodyGlide;
+}
+
+/** A glide to the next note (the Pitch guide): a cubic Bézier easing like CSS's, (x1, y1, x2,
+ *  y2), over `length` samples (at least 30 ms) starting `offset` samples from the next note's
+ *  start (negative: before it), kept 20 ms inside the two notes (the guide's fixGlides). */
+export interface MelodyGlide {
+  readonly offset: number;
+  readonly length: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
 }
 
 /** A block on the chord lane: a chord symbol over a stretch of project time. */

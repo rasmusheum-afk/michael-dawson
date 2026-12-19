@@ -2856,14 +2856,30 @@ export class Session {
     const fresh: NoiseLook["fresh"] = failed || !stats ? (state === "solid" || failed ? "none" : "busy") : state === "solid" ? "final" : state === "hatched" ? "stale" : "busy";
     return { stats, pics, status, state: kind, fresh, removedDb: 20 * Math.log10(this.#deltaGain(p, hostId, moduleId)), stereo, ...span, rate: p.rate };
   };
-  /** Pitch's window: the trace and notes of the host's last render, with the clip's span. */
+  /** The Pitch guide's window: the melody under the host and what its last render measured. */
   pitchView = (hostId: string, moduleId: string): PitchView | null => {
+    const p = this.project;
     const c = this.#noiseClip(hostId);
+    const m = hostOf(p, hostId)?.modules.find((x) => x.id === moduleId);
+    if (!c || !m || m.kind !== "pitch") return null;
     const st = this.pitchStats(hostId, moduleId);
-    if (!c || !st) return null;
-    const a = this.audio.get(c.source);
-    const end = a ? Math.min(c.sourceStart + c.length, a.channels[0]!.length) : c.sourceStart + c.length;
-    return { clipFrom: c.sourceStart, clipTo: end, offset: c.start - c.sourceStart, rate: this.project.rate, hop: st.hop, origin: st.origin, raw: st.raw, level: st.level, smooth: st.smooth, notes: st.notes };
+    const from = st ? st.origin : c.start;
+    const to = st ? st.origin + st.sung.length * st.hop : c.start + c.length;
+    const lanes = melodiesOf(p).map((l) => ({ id: l.id, name: l.name }));
+    const lane = melodiesOf(p).find((l) => l.id === m.melody) ?? melodiesOf(p)[0];
+    const all = lane?.notes ?? [];
+    const notes = all.flatMap((n, i) => {
+      if (n.start + n.length <= from || n.start >= to) return [];
+      const next = all[i + 1];
+      const g = n.glide && next ? { start: next.start + n.glide.offset, length: n.glide.length, x1: n.glide.x1, y1: n.glide.y1, x2: n.glide.x2, y2: n.glide.y2, to: next.key * 100 + (next.fine ?? 0) } : null;
+      const cents = n.key * 100 + (n.fine ?? 0);
+      // What the last render measured for it: the given note at its place and pitch.
+      const k = st?.given ? st.given.findIndex((x) => x.start + from === n.start && x.cents === cents) : -1;
+      const before = k >= 0 ? st!.before[k]! : NaN;
+      const after = k >= 0 ? st!.after[k]! : NaN;
+      return [{ at: n.start, key: n.key, start: n.start, length: n.length, cents, trim: m.trims.find((t) => t.at === n.start && t.key === n.key)?.cents ?? 0, glide: g, before, after }];
+    });
+    return { from, to, rate: p.rate, lane: lane ? { id: lane.id, name: lane.name } : null, lanes, notes, stats: st };
   };
   /** What Pitch found on the host's last render: its trace and notes, in source samples. */
   pitchStats = (hostId: string, moduleId: string): PitchStats | null => {

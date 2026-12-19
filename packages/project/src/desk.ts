@@ -333,7 +333,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
   if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_DEFAULTS } satisfies RiderModule;
-  if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, manual: [], curves: [], marks: [] } satisfies PitchModule;
+  if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, trims: [] } satisfies PitchModule;
   // A new Bloom is the owner's Loom B (format 29); the settings before it stay for older ones.
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS, loom: BLOOM_LOOM_DEFAULTS } satisfies BloomModule;
   if (kind === "sat") return { id, kind, bypass: false, ...SAT_DEFAULTS } satisfies SatModule;
@@ -709,44 +709,42 @@ export function rerollSeed(seed: number): number {
   return ((seed * 1_103_515_245 + 12_345) % 2_147_483_647) % 4_000_000_000;
 }
 
-/** Pitch's defaults: full strength, no drift kept, 12TET (docs/spec/gaps.md). */
-/** A new Pitch, as the pitch graph artifact opens: nothing moves until a curve is drawn (or an
- *  automatic target is chosen), formants kept, the harmonic engine, colours against 12TET. */
-export const PITCH_DEFAULTS = { strength: 1, natural: 0, source: "curves", grid: "tet", method: "harmonic", formant: 0 } as const;
+/** The Pitch guide's defaults (its settings table): Pivot, intensity 70 %, dips from 10 ¢ to full
+ *  at 90 ¢, retune speed 70 %, Auto-Dip above 30 ms, phrases drift at most 50 ms, a 200 ms pause
+ *  ends a phrase, 8 ¢ left alone, corrections up to 200 ¢, any octave in tune. */
+export const PITCH_DEFAULTS = { mode: "pivot", intensity: 0.7, ignoreCents: 10, fullCents: 90, speed: 0.7, pivotMs: 30, maxShiftMs: 50, pauseMs: 200, leaveCents: 8, maxCorrection: 200, anyOctave: true } as const;
 
-/** Why Pitch's settings cannot be kept, or null. */
+/** The settings' ranges, with their names for refusals. */
+export const PITCH_RANGES = {
+  intensity: [0, 1, "Intensity goes from 0 to 100 %."],
+  ignoreCents: [0, 50, "Ignore gaps under goes from 0 to 50 ¢."],
+  fullCents: [30, 300, "Full effect from goes from 30 to 300 ¢."],
+  speed: [0, 1, "Retune speed goes from 0 to 100 %."],
+  pivotMs: [10, 100, "Use Auto-Dip above goes from 10 to 100 ms."],
+  maxShiftMs: [10, 150, "Largest timing shift goes from 10 to 150 ms."],
+  pauseMs: [100, 600, "Pause that ends a phrase goes from 100 to 600 ms."],
+  leaveCents: [0, 30, "Leave alone within goes from 0 to 30 ¢."],
+  maxCorrection: [50, 600, "Largest correction goes from 50 to 600 ¢."],
+} as const;
+
+/** Why the Pitch guide's settings cannot be kept, or null. */
 export function checkPitch(m: Omit<PitchModule, "id" | "kind" | "bypass">): string | null {
-  if (!(m.strength >= 0 && m.strength <= 1)) return "Strength goes from 0 to 100%.";
-  if (!(m.natural >= 0 && m.natural <= 1)) return "Natural feel goes from 0 to 100%.";
-  if (m.source !== "curves" && m.source !== "chromatic" && m.source !== "chords") return "Pitch follows its curves only, the nearest semitone or the chords.";
-  if (m.grid !== "tet" && m.grid !== "ji") return "The colours measure against 12TET or just intonation.";
-  if (m.method !== "harmonic" && m.method !== "psola") return "Pitch renders with the harmonic engine or PSOLA.";
-  if (!(m.formant >= 0 && m.formant <= 1)) return "Formants follow the pitch from 0 to 100%.";
-  for (const x of m.manual) {
-    if (!Number.isSafeInteger(x.at) || x.at < 0) return "A manual target sits at a whole sample of the clip.";
-    if (x.cents !== null && !(x.cents >= 0 && x.cents <= 12_700)) return "A target goes from C−1 to G9.";
+  if (m.mode !== "dip" && m.mode !== "wow" && m.mode !== "pivot") return "The Pitch guide works as Auto-Dip, Auto-Wow or Pivot.";
+  for (const [k, [lo, hi, why]] of Object.entries(PITCH_RANGES) as [keyof typeof PITCH_RANGES, readonly [number, number, string]][]) {
+    const v = m[k];
+    if (!(typeof v === "number" && v >= lo && v <= hi)) return why;
   }
-  for (const c of m.curves) {
-    if (c.length < 2) return "A curve has two points or more.";
-    for (let i = 0; i < c.length; i++) {
-      const nd = c[i]!;
-      if (!Number.isSafeInteger(nd.at)) return "A curve's point sits at a whole sample.";
-      if (!(nd.m >= 0 && nd.m <= 127)) return "A curve goes from C−1 to G9.";
-      if (i > 0 && nd.at <= c[i - 1]!.at) return "A curve's points go from left to right.";
-    }
-  }
-  for (const x of m.marks) {
-    if (!Number.isSafeInteger(x.from) || !Number.isSafeInteger(x.to) || x.to < x.from) return "A named stretch runs forwards, at whole samples.";
-    if (!Number.isInteger(x.note) || x.note < 0 || x.note > 127) return "A named note goes from C−1 to G9.";
+  if (m.fullCents < m.ignoreCents + 20) return "Full effect from stays at least 20 ¢ above Ignore gaps under.";
+  if (typeof m.anyOctave !== "boolean") return "Any octave counts as in tune is on or off.";
+  for (const t of m.trims) {
+    if (!Number.isSafeInteger(t.at) || t.at < 0 || !Number.isInteger(t.key)) return "A trim belongs to a melody note.";
+    if (!(t.cents >= -50 && t.cents <= 50)) return "Tune by ear goes from −50 to +50 ¢.";
   }
   return null;
 }
 
-/** Change Pitch's settings, curves or named stretches: one step. */
+/** Change the Pitch guide's settings or trims: one step. */
 export function setPitch(p: Project, hostId: string, moduleId: string, patch: Partial<Omit<PitchModule, "id" | "kind" | "bypass">>): Edit {
-  // Manual targets, curves and named stretches sit in source time, like the Noise editor's areas.
-  if (patch.manual && patch.manual.length > 0 && !oneRecording(p, hostId)) return refuse("Notes set by hand on a set need clips cut from one recording without moving them. Put Pitch on each clip instead.");
-  if (((patch.curves && patch.curves.length > 0) || (patch.marks && patch.marks.length > 0)) && !oneRecording(p, hostId)) return refuse("Curves on a set need clips cut from one recording without moving them. Put Pitch on each clip instead.");
   return withModule(p, hostId, moduleId, (m) => {
     if (m.kind !== "pitch") return "That module is not Pitch.";
     const next = { ...m, ...patch };

@@ -290,3 +290,38 @@ describe("a ripple cut", () => {
     expect(q.melodies![0]!.notes[0]!.start).toBe(400_000 - 115_200);
   });
 });
+
+describe("melody notes moved by the Pitch guide's keys (owner's notes, 2026-12-19)", () => {
+  const R = 48_000;
+  it("carries pitch between key and fine pitch, stops at a note that stays, and keeps or drops glides", async () => {
+    const { moveMelodyNotes, melodyNoteName, newGlide } = await import("./musical.ts");
+    const a = { key: 60, start: 0, length: 24_000 };
+    const b = { key: 62, start: 26_400, length: 24_000 };
+    const notes: import("./model.ts").MelodyNote[] = [{ ...a, glide: newGlide(a, b, R) }, b];
+    // 10 cents at a time: 60 +40¢, then over the middle to C♯4 −50¢ … C♯4 −40¢.
+    let r = moveMelodyNotes(notes, [0], 40, 0, R);
+    if ("why" in r) throw new Error(r.why);
+    expect(melodyNoteName(r.notes[0]!)).toBe("C4 +40¢");
+    r = moveMelodyNotes(r.notes, [0], 20, 0, R);
+    if ("why" in r) throw new Error(r.why);
+    expect(r.notes[0]).toMatchObject({ key: 61, fine: -40 });
+    expect(melodyNoteName(r.notes[0]!)).toBe("C♯4 −40¢");
+    // Still 1.4 semitones from D: the glide stays.
+    expect(r.notes[0]!.glide).toBeDefined();
+    // Up to D −20¢: the two are less than half a semitone apart, so the glide goes.
+    r = moveMelodyNotes(r.notes, [0], 120, 0, R);
+    if ("why" in r) throw new Error(r.why);
+    expect(r.notes[0]!.glide).toBeUndefined();
+    // In time, the first note stops at the second.
+    const t = moveMelodyNotes(notes, [0], 0, 10_000, R);
+    if ("why" in t) throw new Error(t.why);
+    expect(t.notes[0]!.start).toBe(2_400);
+    const no = moveMelodyNotes(t.notes, [0], 0, 100, R);
+    expect("why" in no && no.why).toBe("The next note is in the way.");
+    // Both together move freely.
+    const both = moveMelodyNotes(notes, [0, 1], 0, 4_800, R);
+    if ("why" in both) throw new Error(both.why);
+    expect(both.notes.map((n) => n.start)).toEqual([4_800, 31_200]);
+    expect(both.notes[0]!.glide).toEqual(notes[0]!.glide);
+  });
+});

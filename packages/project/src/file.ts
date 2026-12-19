@@ -8,11 +8,11 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
-import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, PITCH_DEFAULTS, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -262,27 +262,23 @@ function module(v: unknown): Module {
     return m;
   }
   if (kind === "pitch") {
-    const manual = arr(o.manual, "Pitch's manual targets").map((v) => {
-      const x = obj(v, "A manual target");
-      return { at: pos(x.at, "A manual target's place"), cents: x.cents === null ? null : num(x.cents, "A manual target") };
-    });
-    // Format 26 (owner's notes, 2026-12-10, after the pitch graph artifact) adds drawn curves,
-    // named stretches, the colours' grid, the method and the formants. An older Pitch has none of
-    // them and keeps version one's engine (PSOLA), so it renders as it did.
-    const curves = o.curves === undefined ? [] : arr(o.curves, "Pitch's curves").map((c) => arr(c, "A pitch curve").map((v) => {
-      const x = obj(v, "A curve's point");
-      return { at: int(x.at, "A curve point's place"), m: num(x.m, "A curve point's pitch") };
-    }));
-    const marks = o.marks === undefined ? [] : arr(o.marks, "Pitch's named stretches").map((v) => {
-      const x = obj(v, "A named stretch");
-      return { from: int(x.from, "A named stretch's start"), to: int(x.to, "A named stretch's end"), note: int(x.note, "A named note") };
+    // The Pitch guide (owner's notes, 2026-12-19) replaces the pitch graph. A Pitch saved before it
+    // (it has `strength`) opens as a new Pitch guide with the defaults: its curves and targets
+    // have no meaning there (docs/spec/gaps.md).
+    if (o.mode === undefined) return { id, kind, bypass, ...PITCH_DEFAULTS, trims: [] };
+    const trims = arr(o.trims ?? [], "Tune by ear").map((v) => {
+      const x = obj(v, "A trim");
+      return { at: pos(x.at, "A trim's note"), key: int(x.key, "A trim's key"), cents: num(x.cents, "A trim") };
     });
     const m = {
-      id, kind, bypass, strength: num(o.strength, "Strength"), natural: num(o.natural, "Natural feel"),
-      source: oneOf(o.source, ["curves", "chromatic", "chords"] as const, "The target source"), manual, curves, marks,
-      grid: o.grid === undefined ? ("tet" as const) : oneOf(o.grid, ["tet", "ji"] as const, "The colours' grid"),
-      method: o.method === undefined ? ("psola" as const) : oneOf(o.method, ["harmonic", "psola"] as const, "Pitch's method"),
-      formant: o.formant === undefined ? 0 : num(o.formant, "Formants"),
+      id, kind, bypass,
+      mode: oneOf(o.mode, ["dip", "wow", "pivot"] as const, "The Pitch guide's mode"),
+      intensity: num(o.intensity, "Intensity"), ignoreCents: num(o.ignoreCents, "Ignore gaps under"), fullCents: num(o.fullCents, "Full effect from"),
+      speed: num(o.speed, "Retune speed"), pivotMs: num(o.pivotMs, "Use Auto-Dip above"), maxShiftMs: num(o.maxShiftMs, "Largest timing shift"),
+      pauseMs: num(o.pauseMs, "Pause that ends a phrase"), leaveCents: num(o.leaveCents, "Leave alone within"), maxCorrection: num(o.maxCorrection, "Largest correction"),
+      anyOctave: bool(o.anyOctave, "Any octave counts as in tune"),
+      ...(o.melody !== undefined ? { melody: str(o.melody, "The melody lane") } : {}),
+      trims,
     };
     const why = checkPitch(m);
     if (why) throw new Bad(why);
@@ -676,7 +672,16 @@ function melodyLane(v: unknown): MelodyLane {
     const n = obj(x, "A note");
     const note = { key: int(n.key, "A note's key"), start: int(n.start, "A note's start"), length: int(n.length, "A note's length") };
     if (note.key < 0 || note.key > 127 || note.start < 0 || note.length <= 0) throw new Bad("A melody note is out of range.");
-    return note;
+    // The Pitch guide's fine pitch and glides (owner's notes, 2026-12-19).
+    const fine = n.fine === undefined ? undefined : num(n.fine, "A note's fine pitch");
+    if (fine !== undefined && !(fine >= -50 && fine <= 50)) throw new Bad("A note's fine pitch goes from −50 to +50 ¢.");
+    let glide: MelodyGlide | undefined;
+    if (n.glide !== undefined) {
+      const g = obj(n.glide, "A glide");
+      glide = { offset: int(g.offset, "A glide's start"), length: int(g.length, "A glide's length"), x1: num(g.x1, "A glide's curve"), y1: num(g.y1, "A glide's curve"), x2: num(g.x2, "A glide's curve"), y2: num(g.y2, "A glide's curve") };
+      if (glide.length <= 0 || !(glide.x1 >= 0 && glide.x1 <= 1 && glide.x2 >= 0 && glide.x2 <= 1)) throw new Bad("A glide is out of range.");
+    }
+    return { ...note, ...(fine !== undefined && fine !== 0 ? { fine } : {}), ...(glide ? { glide } : {}) };
   });
   const name = str(o.name, "A melody lane's label");
   if (name.trim() === "") throw new Bad("A melody lane has no label.");

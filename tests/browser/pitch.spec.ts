@@ -1,11 +1,11 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { BAR1, timeX } from "./support/deck.ts";
 import { monoWav } from "./support/wav.ts";
 
-// Pitch after the owner's pitch graph artifact (owner's notes, 2026-12-10; docs/spec/modules/
-// pitch.md), with real pointer and key events: chords placed from the strip, a curve drawn with
-// clicks and a double-click, its points dragged and removed, red stretches named from the menu,
-// the keyboard's way through the same, and keys that stay inside the window. Each change is one
-// named step.
+// The Pitch guide (owner's Pitch guide, 2026-12-19; docs/spec/modules/pitch.md), with real
+// pointer and key events: the melody lane takes fine pitch and glides as the guide's roll does,
+// and the guide's window follows it with Auto-Dip, Auto-Wow or Pivot, says what it did in the
+// guide's words and tunes a note by ear for this clip only. Each change is one named step.
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -18,7 +18,7 @@ function voiceWav(): Buffer {
     for (let i = Math.round(a * RATE); i < Math.round(b * RATE); i++) {
       let v = 0;
       for (let h = 1; h <= 5; h++) v += Math.sin((2 * Math.PI * f * h * i) / RATE) / h;
-      x[i] = 0.2 * v;
+      x[i] = 0.2 * v * Math.min(1, (i - a * RATE) / 960, (b * RATE - i) / 960);
     }
   };
   note(0.5, 1.3, 220 * 2 ** (30 / 1200));
@@ -26,277 +26,177 @@ function voiceWav(): Buffer {
   return monoWav(x, RATE);
 }
 
-interface PitchState { source: string; curves: { at: number; m: number }[][]; marks: { from: number; to: number; note: number }[]; grid: string; method: string; formant: number }
-type W = { mdSession: { project: { chords?: { start: number; length: number; symbol: string }[]; tracks: { clips: { id: string; start: number; effects: ({ kind: string } & Partial<PitchState>)[] }[] }[] }; history: { undoLabel: string | null }; view: { selectedClips: string[]; playhead: number }; setView(v: unknown): void } };
+/** A format-0 MIDI file at 120 bpm (480 ticks a beat): A3 from 0.5 s to 1.3 s, C4 from 1.6 s to
+ *  2.4 s, the melody the voice should follow. */
+function lineMidi(): Buffer {
+  const chunk = (tag: string, body: number[]) => [...tag].map((c) => c.charCodeAt(0)).concat([(body.length >>> 24) & 255, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255], body);
+  const t: number[] = [0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20];
+  t.push(0x83, 0x60, 0x90, 57, 90, 0x86, 0x00, 0x80, 57, 0); // 480 ticks in, 768 long
+  t.push(0x82, 0x20, 0x90, 60, 90, 0x86, 0x00, 0x80, 60, 0); // 288 ticks later, 768 long
+  t.push(0, 0xff, 0x2f, 0);
+  return Buffer.from([...chunk("MThd", [0, 0, 0, 1, 0x01, 0xe0]), ...chunk("MTrk", t)]);
+}
+
+interface Note { key: number; start: number; length: number; fine?: number; glide?: { offset: number; length: number; x1: number; y1: number; x2: number; y2: number } }
+interface Guide { mode: string; maxShiftMs: number; trims: { at: number; key: number; cents: number }[] }
+type W = { mdSession: { project: { melodies?: { id: string; name: string; notes: Note[] }[]; tracks: { clips: { id: string; start: number; effects: ({ kind: string } & Partial<Guide>)[] }[] }[] }; history: { undoLabel: string | null }; view: { lane?: string | null; selectedClips: string[] }; setView(v: unknown): void } };
 
 const state = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as W).mdSession;
   const c = s.project.tracks[0]?.clips[0];
-  const m = c?.effects.find((x) => x.kind === "pitch");
-  return { id: c?.id ?? "", start: c?.start ?? -1, clips: s.project.tracks[0]?.clips.length ?? 0, undo: s.history.undoLabel, chords: (s.project.chords ?? []).map((b) => [b.start - (c?.start ?? 0), b.symbol] as const), m: m as unknown as PitchState | undefined, selected: s.view.selectedClips, playhead: s.view.playhead - (c?.start ?? 0) };
+  return { clip: c?.id ?? "", undo: s.history.undoLabel, melodies: s.project.melodies ?? [], lane: s.view.lane ?? null, m: c?.effects.find((x) => x.kind === "pitch") as Guide | undefined };
 });
 
-async function open(page: Page) {
+async function load(page: Page) {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Voice.wav", mimeType: "audio/wav", buffer: voiceWav() }]);
-  await expect.poll(async () => (await state(page)).id).not.toBe("");
-  const { id } = await state(page);
+  await expect.poll(async () => (await state(page)).clip).not.toBe("");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Line.mid", mimeType: "audio/midi", buffer: lineMidi() }]);
+  await expect.poll(async () => (await state(page)).undo).toBe("Melody lane · Line");
+  await expect(page.getByTestId("opening")).toHaveCount(0, { timeout: 8000 });
+  const s = await state(page);
+  expect(s.melodies[0]!.notes.map((n) => [n.key, n.start - BAR1, n.length])).toEqual([[57, 24_000, 38_400], [60, 76_800, 38_400]]);
+  return s.melodies[0]!.id;
+}
+
+test("the melody lane takes fine pitch and glides, each one named step", async ({ page }) => {
+  const id = await load(page);
+  const body = page.getByTestId(`melody-lane-body-${id}`);
+  await expect(body).toHaveAccessibleName(/^Line: 2 notes from A3 to C4\./);
+  await body.focus();
+  // . picks the first note; ⌥↑ moves it a cent, ⇧↑ ten: fine pitch, named on the note.
+  await page.keyboard.press(".");
+  await expect(body).toHaveAttribute("data-picked", "0");
+  await page.keyboard.press("Alt+ArrowUp");
+  expect((await state(page)).undo).toBe("Move melody note A3 → A3 +1¢ · Line");
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Shift+ArrowUp");
+  let n = (await state(page)).melodies[0]!.notes;
+  expect([n[0]!.key, n[0]!.fine]).toEqual([57, 21]);
+  await expect(body).toHaveAccessibleName(/Picked: A3 \+21¢/);
+  // Past +50 ¢ the pitch carries into the next key: three more ⇧↑ make A♯3 −29¢.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowUp");
+  n = (await state(page)).melodies[0]!.notes;
+  expect([n[0]!.key, n[0]!.fine]).toEqual([58, -49]);
+  await page.keyboard.press("ArrowDown");
+  n = (await state(page)).melodies[0]!.notes;
+  expect([n[0]!.key, n[0]!.fine]).toEqual([57, -49]);
+  expect((await state(page)).undo).toBe("Move melody note A♯3 −49¢ → A3 −49¢ · Line");
+  // → moves it 10 ms later.
+  await page.keyboard.press("ArrowRight");
+  n = (await state(page)).melodies[0]!.notes;
+  expect(n[0]!.start - BAR1).toBe(24_480);
+  await page.keyboard.press("ArrowLeft");
+  // A + between the two notes adds the guide's glide, centred on the gap, 0.2 s wide.
+  await page.getByTestId("melody-glide-add-0").click();
+  let s = await state(page);
+  expect(s.undo).toBe("Add glide A3 −49¢ → C4 · Line");
+  expect(s.melodies[0]!.notes[0]!.glide).toEqual({ offset: -12_000, length: 9_600, x1: 0.45, y1: 0, x2: 0.55, y2: 1 });
+  await expect(body).toHaveAttribute("data-glide", "0");
+  // Its first handle drags to bend it: one step.
+  const box = (await body.boundingBox())!;
+  const g = s.melodies[0]!.notes[0]!.glide!;
+  const t0 = s.melodies[0]!.notes[1]!.start + g.offset;
+  // The roll shows A3 to C4 with room: keys 52 to 65, a row each.
+  const rh = (box.height - 6) / 14;
+  const yC = (c: number) => 3 + (65 - c / 100) * rh + rh / 2;
+  const ca = 5700 - 49;
+  const hx = box.x + (await timeX(page, t0 + g.x1 * g.length));
+  const hy = box.y + yC(ca + (6000 - ca) * g.y1);
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  await page.mouse.move(hx + 20, hy - rh, { steps: 5 });
+  await page.mouse.up();
+  s = await state(page);
+  expect(s.undo).toBe("Bend glide A3 −49¢ → C4 · Line");
+  const bent = s.melodies[0]!.notes[0]!.glide!;
+  expect(bent.x1).toBeGreaterThan(0.45);
+  expect(bent.y1).toBeGreaterThan(0);
+  // Delete takes the picked glide away; ⌘Z brings it back.
+  await body.focus();
+  await page.keyboard.press("Delete");
+  expect((await state(page)).undo).toBe("Remove glide from A3 −49¢ · Line");
+  expect((await state(page)).melodies[0]!.notes[0]!.glide).toBeUndefined();
+  await page.keyboard.press("Control+z");
+  expect((await state(page)).melodies[0]!.notes[0]!.glide).toEqual(bent);
+  // A double-click on empty roll draws a note of half a second.
+  await page.mouse.dblclick(box.x + (await timeX(page, BAR1 + 3 * RATE)), box.y + yC(6200));
+  s = await state(page);
+  expect(s.undo).toBe("Add melody note D4 · Line");
+  expect(s.melodies[0]!.notes.at(-1)).toMatchObject({ key: 62, length: RATE / 2 });
+  // Where the pointer was, to the pixel.
+  expect(Math.abs(s.melodies[0]!.notes.at(-1)!.start - (BAR1 + 3 * RATE))).toBeLessThan(400);
+  await page.screenshot({ path: "test-results/pitch-melody-lane.png" });
+});
+
+test("the Pitch guide follows the melody lane: modes, its words, Tune by ear and refusals", async ({ page }) => {
+  await load(page);
+  const { clip } = await state(page);
   await page.evaluate((x) => {
     const s = (window as unknown as W).mdSession;
-    s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null });
-  }, id);
+    s.setView({ ...s.view, selectedClips: [x], tier: 1, area: null, lane: null });
+  }, clip);
   await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-add-pitch").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Add Pitch · Voice");
   const win = page.getByRole("dialog", { name: "Pitch, clip Voice" });
   await expect(win).toBeVisible();
-  const graph = win.getByTestId("pitch-graph");
-  await expect(graph).not.toHaveAttribute("data-view", "", { timeout: 20_000 });
-  return { win, graph };
-}
-
-/** Screen places on the graph for a time (s, from the source's start) and a MIDI pitch, read from
- *  the view the graph reports and the artifact's margins. */
-async function geo(graph: Locator) {
-  const bb = (await graph.boundingBox())!;
-  const [t0, t1, m0, m1] = (await graph.getAttribute("data-view"))!.split(" ").map(Number) as [number, number, number, number];
-  return {
-    X: (s: number) => bb.x + 48 + ((s * RATE - t0) / (t1 - t0)) * (bb.width - 56),
-    Y: (m: number) => bb.y + 40 + ((m1 - m) / (m1 - m0)) * (bb.height - 48),
-    strip: bb.y + 12,
-    ruler: bb.y + 32,
-    view: [t0, t1, m0, m1] as const,
-  };
-}
-
-test("chords from the strip, a curve drawn with clicks, dragged, trimmed and cleared, each one named step", async ({ page }) => {
-  const { win, graph } = await open(page);
-  await expect(win.getByTestId("pitch-said")).toHaveText("Pitch analysed. Add chords, draw curves, then Render.");
-  // A new Pitch follows its curves only, on the harmonic engine. Its settings sit on one row.
-  await expect(win.getByTestId("pitch-source")).toHaveValue("curves");
-  await expect(win.getByTestId("pitch-method")).toHaveValue("harmonic");
-  expect((await win.locator('[data-guide="pitch-controls"]').boundingBox())!.height).toBeLessThan(40);
-  let g = await geo(graph);
-  // The view opens half a second before the first sung note, 14 semitones either side of the
-  // sung pitch's median (the second note's, C4 −20¢, here).
-  expect(g.view[0]).toBe(0);
-  expect(g.view[3] - g.view[2]).toBeCloseTo(28, 3);
-  expect(Math.abs((g.view[2] + g.view[3]) / 2 - 59.8)).toBeLessThan(0.1);
-  expect(await graph.getAttribute("data-red")).toBe("0");
-
-  // The strip: C on the nearest beat (100 bpm: 0.6 s), then F from 1.2 s.
-  await page.mouse.click(g.X(0.5), g.strip);
-  await expect.poll(async () => (await state(page)).undo).toBe("Place chord C");
-  await win.getByTestId("pitch-chord-root").selectOption("5");
-  await page.mouse.click(g.X(1.3), g.strip);
-  await expect.poll(async () => (await state(page)).chords).toEqual([[28_800, "C"], [57_600, "F"]]);
-  // A3 is off the C chord: its stretch turns red, and the readout says so in words. Reading it
-  // moves nothing: the graph stays where it was.
-  await expect.poll(async () => Number(await graph.getAttribute("data-red"))).toBeGreaterThan(10);
-  const box = await graph.boundingBox();
-  await page.mouse.move(g.X(0.9), g.Y(57.3));
-  await expect(win.getByTestId("pitch-read")).toHaveText(/^0\.90 s · A3 \+\d+¢ · \d+¢ from G in C, off chord$/);
-  expect(await graph.boundingBox()).toEqual(box);
-  // Right-click on the strip takes F off again.
-  await page.mouse.click(g.X(1.5), g.strip, { button: "right" });
-  await expect.poll(async () => (await state(page)).undo).toBe("Remove chord F");
-
-  // A curve: the first click snaps to the sung pitch wherever it lands, the next two points sit
-  // where clicked, and a double-click finishes it on the sung pitch.
-  g = await geo(graph);
-  await page.mouse.click(g.X(0.6), g.Y(60));
-  await expect(graph).toHaveAttribute("data-drawing", "1");
-  await page.mouse.click(g.X(0.8), g.Y(57));
-  await page.mouse.click(g.X(1.0), g.Y(57));
-  await page.mouse.dblclick(g.X(1.15), g.Y(59));
-  await expect.poll(async () => (await state(page)).undo).toBe("Draw pitch curve · Voice");
-  await expect(graph).toHaveAttribute("data-drawing", "0");
-  await expect(win.getByTestId("pitch-said")).toHaveText("Curve added. Draw more, or press Render.");
+  const roll = win.getByTestId("pitch-roll");
+  await expect(roll).toHaveAttribute("data-ready", "1", { timeout: 20_000 });
+  // A new guide is Pivot: each phrase gets the gentlest fix, said in the guide's words.
+  await expect(win.getByTestId("pitch-mode-pivot")).toHaveAttribute("aria-checked", "true");
+  await expect(win.getByTestId("pitch-said")).toHaveText(/^2 phrases: (\d with Auto-Wow)?(, )?(\d with Auto-Dip)?\./);
+  await expect(win.getByRole("slider", { name: "Use Auto-Dip above" })).toBeVisible();
+  // Auto-Wow is one step; its sliders and words follow.
+  await win.getByTestId("pitch-mode-wow").click();
+  await expect.poll(async () => (await state(page)).undo).toBe("Pitch guide Auto-Wow · Voice");
+  await expect(win.getByTestId("pitch-what")).toContainText("Each phrase plays slightly faster or slower");
+  await expect(win.getByRole("slider", { name: "Use Auto-Dip above" })).toHaveCount(0);
+  await expect(win.getByRole("slider", { name: "Retune speed" })).toBeVisible();
+  await expect(win.getByTestId("pitch-said")).toHaveText(/(Timing moves by up to \d+ ms inside a phrase|Timing barely changes)\. Every phrase starts on time\./, { timeout: 20_000 });
+  // The arrows choose a mode from the keyboard.
+  await win.getByTestId("pitch-mode-wow").press("ArrowLeft");
+  await expect.poll(async () => (await state(page)).m?.mode).toBe("dip");
+  await expect(win.getByRole("slider", { name: "Retune speed" })).toHaveCount(0);
+  await win.getByTestId("pitch-mode-dip").press("ArrowRight");
+  await expect.poll(async () => (await state(page)).m?.mode).toBe("wow");
+  // A click on the A3 block in the roll picks it; the line beside Tune by ear says how it was sung.
+  await expect(roll).toHaveAttribute("data-ready", "1", { timeout: 20_000 });
+  const [from, to, lo, hi] = (await roll.getAttribute("data-range"))!.split(" ").map(Number) as [number, number, number, number];
+  const bb = (await roll.boundingBox())!;
+  const X = (t: number) => bb.x + 44 + ((t - from) / (to - from)) * (bb.width - 50);
+  const Y = (c: number) => bb.y + 18 + ((hi - c) / (hi - lo)) * (bb.height - 24);
+  await page.mouse.click(X(BAR1 + 0.9 * RATE), Y(5700));
+  await expect(roll).toHaveAttribute("data-picked", `${BAR1 + 24_000}:57`);
+  await expect(win.getByTestId("pitch-trim-stat")).toHaveText(/^Sung (2[5-9]|3[0-5]) ¢ sharp\. After correction: \d+ ¢ sharp\./, { timeout: 20_000 });
+  // ] tunes it by ear a cent up, ⇧] five: each one step, kept by its note for this clip only.
+  await roll.focus();
+  await page.keyboard.press("]");
+  expect((await state(page)).undo).toBe("Tune by ear A3 +1 ¢ · Voice");
+  await page.keyboard.press("Shift+BracketRight");
   let s = await state(page);
-  expect(s.m!.curves).toHaveLength(1);
-  const c = s.m!.curves[0]!;
-  expect(c).toHaveLength(4);
-  expect(Math.abs(c[0]!.m - 57.3)).toBeLessThan(0.05);
-  expect(Math.abs(c[3]!.m - 57.3)).toBeLessThan(0.05);
-  expect(Math.abs(c[1]!.m - 57)).toBeLessThan(0.1);
-  expect(Math.abs(c[1]!.at - 0.8 * RATE)).toBeLessThan(0.01 * RATE);
-  await expect(win.getByTestId("pitch-state")).toHaveText("Rendered and up to date.", { timeout: 20_000 });
-  await expect(graph).toHaveAccessibleName(/ 1 curve, 0 named stretches, /);
-
-  // A drag moves an inner point; one step on release.
-  await page.mouse.move(g.X(0.8), g.Y(c[1]!.m));
-  await page.mouse.down();
-  await page.mouse.move(g.X(0.8), g.Y(c[1]!.m) - 20, { steps: 4 });
-  await page.mouse.move(g.X(0.8), g.Y(c[1]!.m) - 40, { steps: 4 });
-  await page.mouse.up();
-  await expect.poll(async () => (await state(page)).undo).toBe("Move curve point · Voice");
-  s = await state(page);
-  expect(s.m!.curves[0]![1]!.m).toBeGreaterThan(c[1]!.m + 0.5);
-  expect(s.m!.curves[0]![1]!.at).toBe(c[1]!.at);
-
-  // Right-click removes an inner point; ⌘Z brings it back.
-  await page.mouse.click(g.X(1.0), g.Y(c[2]!.m), { button: "right" });
-  await expect.poll(async () => (await state(page)).undo).toBe("Remove curve point · Voice");
-  expect((await state(page)).m!.curves[0]).toHaveLength(3);
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await state(page)).m!.curves[0]!.length).toBe(4);
-  // The first and last points hold the curve to the sung pitch: right-click on one takes the
-  // whole curve, and moves no other point.
-  await page.mouse.click(g.X(c[3]!.at / RATE), g.Y(c[3]!.m), { button: "right" });
-  await expect.poll(async () => (await state(page)).undo).toBe("Remove pitch curve · Voice");
-  expect((await state(page)).m!.curves).toEqual([]);
-  await expect(win.getByTestId("pitch-said")).toHaveText("Curve 1 removed. ⌘Z brings it back.");
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await state(page)).m!.curves[0]!.length).toBe(4);
-  expect((await state(page)).m!.curves[0]![2]).toEqual(c[2]);
-
-  // A drag on empty graph pans and changes nothing in the project.
-  const u = (await state(page)).undo;
-  const v0 = await graph.getAttribute("data-view");
-  await page.mouse.move(g.X(2.0), g.Y(50));
-  await page.mouse.down();
-  await page.mouse.move(g.X(2.0) - 60, g.Y(50) + 30, { steps: 5 });
-  await page.mouse.up();
-  expect(await graph.getAttribute("data-view")).not.toBe(v0);
-  expect((await state(page)).undo).toBe(u);
-  expect((await state(page)).m!.curves).toHaveLength(1);
-
-  await page.screenshot({ path: "test-results/pitch-graph.png" });
-
-  // Clear curves: one step, then a refusal in words when there is nothing to clear.
-  await win.getByTestId("pitch-clear").click();
-  await expect.poll(async () => (await state(page)).undo).toBe("Clear pitch curves · Voice");
-  expect((await state(page)).m!.curves).toEqual([]);
-  await win.getByTestId("pitch-clear").click();
-  await expect(page.getByTestId("status")).toHaveText("There are no curves to clear.");
-});
-
-test("a red stretch names its note from the menu, by pointer and by keys", async ({ page }) => {
-  const { win, graph } = await open(page);
-  const g = await geo(graph);
-  await page.mouse.click(g.X(0.5), g.strip);
-  await expect.poll(async () => Number(await graph.getAttribute("data-red"))).toBeGreaterThan(10);
-  const red0 = Number(await graph.getAttribute("data-red"));
-  // Click on the red trace: the menu offers two semitones either side, ★ on the chord's tones.
-  await page.mouse.click(g.X(1.0), g.Y(57.3));
-  const pop = win.getByTestId("pitch-pop");
-  await expect(pop).toBeVisible();
-  await expect(pop.getByRole("menuitem")).toHaveText(["B3", "A♯3", "A3", "G♯3", "G3 ★"]);
-  await expect(pop.getByRole("menuitem", { name: "G3, a chord tone" })).toBeVisible();
-  // The focus starts on the note as sung; Esc closes the menu and keeps the window.
-  await expect(pop.getByRole("menuitem").nth(2)).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(pop).toHaveCount(0);
-  await expect(win).toBeVisible();
-  // A press anywhere else closes the menu too.
-  await page.mouse.click(g.X(1.0), g.Y(57.3));
-  await expect(pop).toBeVisible();
-  await win.getByTestId("pitch-said").click();
-  await expect(pop).toHaveCount(0);
-  // Named A3 (not in C), the stretch is measured against the nearest semitone: no longer red.
-  await page.mouse.click(g.X(1.0), g.Y(57.3));
-  await page.keyboard.press("Enter");
-  await expect.poll(async () => (await state(page)).undo).toBe("Name stretch note · Voice");
-  const m = (await state(page)).m!;
-  expect(m.marks).toHaveLength(1);
-  expect(m.marks[0]!.note).toBe(57);
-  await expect.poll(async () => Number(await graph.getAttribute("data-red"))).toBeLessThan(red0);
-  // The grid and named stretches only recolour: the render stays.
-  await expect(win.getByTestId("pitch-state")).toHaveText(/^Rendered and up to date\./);
-  await win.getByTestId("pitch-grid").selectOption("ji");
-  await expect.poll(async () => (await state(page)).undo).toBe("Pitch grid · Voice");
-  await expect(win.getByTestId("pitch-state")).toHaveText(/^Rendered and up to date\./);
-});
-
-test("the keyboard draws, picks and moves points, and keys stay inside the window", async ({ page }) => {
-  const { win, graph } = await open(page);
-  let g = await geo(graph);
-  // The ruler moves the playhead to 0.7 s.
-  await page.mouse.click(g.X(0.7), g.ruler);
-  await graph.focus();
-  const before = await state(page);
-  // P starts a curve at the playhead, ⇧→ moves the playhead to the next beat (1.2 s at 100 bpm),
-  // P adds a point, Enter keeps it.
-  await page.keyboard.press("p");
-  await expect(graph).toHaveAttribute("data-drawing", "1");
-  await page.keyboard.press("Shift+ArrowRight");
-  await expect.poll(async () => (await state(page)).playhead).toBe(1.2 * RATE);
-  await page.keyboard.press("p");
-  await expect(graph).toHaveAttribute("data-drawing", "2");
-  await page.keyboard.press("Enter");
-  await expect.poll(async () => (await state(page)).undo).toBe("Draw pitch curve · Voice");
-  let c = (await state(page)).m!.curves[0]!;
-  expect(c).toHaveLength(2);
-  expect(Math.abs(c[0]!.m - 57.3)).toBeLessThan(0.05);
-  expect(c[1]!.at).toBe(1.2 * RATE);
-  // From a beat, ⇧→ and ⇧← step one beat each way, never two.
-  await page.keyboard.press("Shift+ArrowRight");
-  await expect.poll(async () => (await state(page)).playhead).toBe(1.8 * RATE);
-  await page.keyboard.press("Shift+ArrowLeft");
-  await expect.poll(async () => (await state(page)).playhead).toBe(1.2 * RATE);
-  // C places the chosen chord on the beat nearest the playhead.
-  await page.keyboard.press("c");
-  await expect.poll(async () => (await state(page)).undo).toBe("Place chord C");
-  expect((await state(page)).chords).toEqual([[1.2 * RATE, "C"]]);
-  // Full stop picks the first point, and says which in words; an end point keeps to the sung pitch.
+  expect(s.undo).toBe("Tune by ear A3 +6 ¢ · Voice");
+  expect(s.m?.trims).toEqual([{ at: BAR1 + 24_000, key: 57, cents: 6 }]);
+  expect(s.melodies[0]!.notes[0]!.fine).toBeUndefined();
+  await expect(win.getByTestId("pitch-trim-value")).toHaveText("+6 ¢");
+  // , steps to the other note: it has no trim; Reset says so and changes nothing.
   await page.keyboard.press(".");
-  await expect(win.getByTestId("pitch-said")).toHaveText(/^Curve 1, point 1 of 2: A3 \+\d+¢ at 0\.\d\d s\.$/);
-  await page.keyboard.press("ArrowUp");
-  await expect(page.getByTestId("status")).toHaveText(/^The first and last points stay on the sung pitch\./);
-  // ← → move it in time, one step each.
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => (await state(page)).undo).toBe("Move curve point · Voice");
-  expect((await state(page)).m!.curves[0]![0]!.at).toBe(c[0]!.at + 480);
-  // Delete on an end point takes its curve with it.
-  await page.keyboard.press("Delete");
-  await expect.poll(async () => (await state(page)).undo).toBe("Remove pitch curve · Voice");
-  expect((await state(page)).m!.curves).toEqual([]);
-
-  // Esc stops a curve being drawn, then closes nothing more until pressed again.
-  await page.keyboard.press("p");
-  await expect(graph).toHaveAttribute("data-drawing", "1");
-  await page.keyboard.press("Backspace");
-  await expect(graph).toHaveAttribute("data-drawing", "0");
-  await page.keyboard.press("p");
-  await page.keyboard.press("Escape");
-  await expect(graph).toHaveAttribute("data-drawing", "0");
-  await expect(win).toBeVisible();
-
-  // Keys inside the graph never reach the Deck: Delete, Backspace, the arrows, letters.
-  for (const k of ["Delete", "Backspace", "ArrowUp", "ArrowLeft", "q", "m", "r", "Shift+ArrowUp"]) await page.keyboard.press(k);
-  const after = await state(page);
-  expect(after.clips).toBe(before.clips);
-  expect(after.start).toBe(before.start);
-  expect(after.selected).toEqual(before.selected);
-  // + and − zoom, 0 returns to the opening view.
-  g = await geo(graph);
-  await page.keyboard.press("+");
-  const zoomed = await geo(graph);
-  expect(zoomed.view[1] - zoomed.view[0]).toBeLessThan(g.view[1] - g.view[0]);
-  await page.keyboard.press("0");
-  await expect(graph).toHaveAttribute("data-view", (await geo(graph)).view.map((x, i) => (i < 2 ? String(Math.round(x)) : x.toFixed(3))).join(" "));
-
-  // Tab reaches the settings; the graph and the controls are named for screen readers.
-  await expect(graph).toHaveAccessibleName(/^Pitch graph of Voice, .* Click to draw a curve on the sung pitch/);
-  await expect(graph).toHaveAttribute("role", "application");
-  await expect(win.getByRole("combobox", { name: "Target" })).toBeVisible();
-  await expect(win.getByRole("slider", { name: "Formants follow pitch" })).toBeVisible();
-  // Esc with nothing to stop closes the window.
-  await graph.focus();
-  await page.keyboard.press("Escape");
-  await expect(win).toHaveCount(0);
-});
-
-test("Chromatic shows the automatic targets with Strength and Natural feel, and an older Pitch keeps PSOLA", async ({ page }) => {
-  const { win } = await open(page);
-  await expect(win.getByLabel("Strength in %")).toHaveCount(0);
-  await win.getByTestId("pitch-source").selectOption("chromatic");
-  await expect.poll(async () => (await state(page)).undo).toBe("Pitch target source · Voice");
-  await expect(win.getByLabel("Strength in %")).toBeVisible();
-  await expect(win.getByLabel("Natural feel in %")).toBeVisible();
-  await win.getByTestId("pitch-source").selectOption("chords");
-  await expect.poll(async () => (await state(page)).m!.source).toBe("chords");
-  await win.getByTestId("pitch-method").selectOption("psola");
-  await expect.poll(async () => (await state(page)).m!.method).toBe("psola");
-  await expect(win.getByTestId("pitch-state")).toHaveText(/Rendered and up to date\./, { timeout: 20_000 });
+  await expect(roll).toHaveAttribute("data-picked", `${BAR1 + 76_800}:60`);
+  await win.getByTestId("pitch-trim-reset").click();
+  await expect(page.getByTestId("status")).toContainText("These notes are not tuned by ear.");
+  expect((await state(page)).undo).toBe("Tune by ear A3 +6 ¢ · Voice");
+  // Fine tuning: a value out of range is refused in words and changes nothing.
+  await win.getByTestId("pitch-fine").locator("summary").click();
+  const shift = win.getByLabel("Largest timing shift in ms");
+  await shift.fill("999");
+  await shift.press("Enter");
+  await expect(page.getByTestId("status")).toContainText("Largest timing shift goes from 10 to 150 ms.");
+  s = await state(page);
+  expect(s.m?.maxShiftMs).toBe(50);
+  await shift.fill("80");
+  await shift.press("Tab");
+  await expect.poll(async () => (await state(page)).m?.maxShiftMs).toBe(80);
+  expect((await state(page)).undo).toBe("Largest timing shift · Voice");
+  await expect(win.getByTestId("pitch-state")).toHaveText("Rendered and up to date.", { timeout: 20_000 });
+  await win.screenshot({ path: "test-results/pitch-guide-window.png" });
 });

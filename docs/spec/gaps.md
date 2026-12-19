@@ -1371,3 +1371,24 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - The mix's own waveform in the sync window: the song's bars and beats are drawn where the file sits.
   - Emptying Deleted from inside the app.
 - **Proof.** `tests/browser/library-folders.spec.ts` (3 tests, real pointer and key events); `tests/browser/library-keys.spec.ts` (2 tests, keyboard alone: the places, picks announced, Delete refused, done and refused in Deleted, Enter placing and putting back, nothing reaching the Deck, unique channel names; the sync window's zoom keys, a click as the hit, a typed hit then the arrows, ⌥← in the same step, the Mix slider's keys with Space and Esc); `packages/project/src/folders.test.ts` (9 tests: folders, leaving and moving, the hit and the place, sliding takes, removal refusals, ⌥ entries and skipping, the file and format 38, places typed, unique channel names); `apps/web/src/workspace/workspace.test.ts` (3 tests: lengths from the WAV header); `tests/browser/library.spec.ts` updated (Show in library opens the channel's folder).
+
+### Revision 5 (owner's notes, 2026-12-19)
+- **Readings where the sources are silent.**
+  - A group's pan or binaural overrides its strips' only when the group is panned off centre, or has a lane or a place of its own; a centred group leaves its strips as they are.
+  - Saturation's latency on a group or an aux is not made up. On an aux, live modules come after the Reverb.
+  - Play-from starts at the last pause by default (the toolbar button switches to the last click).
+  - The Deck's scroll reaches 30 s past the last clip, and at least two minutes, with no clips too.
+  - In tier 2 and above, a set's fade applies to every member at the set's edges.
+  - PAN+: a stereo source in Mono shows its Left and Right gains with Mid and Side. A Binaural choice on an older mixed blend sets the whole of it. Crossfeed in the listening setups applies only in the Stereo format and not while holding mono.
+  - Monitoring runs in Web Audio, with JS maths: it is listening only and never a render, so its figures are estimates and it is not deterministic.
+  - MXF analyses a 16384-sample window centred on the join. Chord takes that need a slide past the cap keep the lead in phase but show a low match; the level test is then 0.75 instead of 0.85.
+  - ENGINE_VERSION stays 1: MXF's cache key moved to v6 and the Pitch guide's key holds its melody notes, so old caches are not reused. A golden hash for the Pitch guide and MXF waits on the owner (tests/golden/ needs the owner's approval).
+- **The Pitch guide (owner's Pitch guide HTML and PDF).**
+  - It replaces the pitch graph. A Pitch saved before it opens as a new guide with the defaults: its curves, named stretches and targets have no meaning there. The chord-lane targets (Chords) are gone with it.
+  - The melody lane is the guide's reference melody. Several melody lanes: the guide follows the one picked in its window, else the first.
+  - The melody lane edits as the guide's roll: pick, drag, arrows, Delete, double-click to draw, + to glide, two handles to bend. A drawn note is half a second (shorter when the next note is closer), placed at the pointer without the magnet. A note's length is not dragged yet; a glide's start and end are not dragged (they follow the guide's centring when added and are clamped when notes move).
+  - Fine pitch carries over into the next key past ±50 ¢ (C4 +60¢ is C♯4 −40¢).
+  - Pivot counts the delay carried into a phrase, so a phrase after a long retuned one can be dipped.
+  - Tune by ear: each [ or ] press is its own step (the guide merges presses within 1.5 s).
+  - Not built: "Keep the timing exactly" (the spectral engine) and the formant control; MIDI pitch bend into fine pitch; the melody bank (save and load melodies); the guide's Listen loop on a picked note; the guide's alignment of melody to audio (the lane sits on the song's time).
+- **Proof.** `crates/modules/src/pitch_guide.rs` tests (6); `packages/graph/src/clipfx.test.ts` ("the Pitch guide", 6); `packages/project/src/file.test.ts` and `musical.test.ts` (fine pitch, glides, moves); `tests/browser/pitch.spec.ts` (2 tests, real pointer and key events).
