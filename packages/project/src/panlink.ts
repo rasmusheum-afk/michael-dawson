@@ -120,19 +120,25 @@ export function movePosition(p: Project, t: Track, dial: PositionDial, change: (
   return trackOf(t, s, stereo);
 }
 
+/** Mid/side as a linked spread gives it: the widest spread, 120°, is an even mid/side balance,
+ *  never the side alone (owner's list, 2026-12-19), and no spread is the mid alone. A mid/side
+ *  past even keeps the spread at 120°. */
+export const spreadOfMs = (ms: number) => clamp(120 * (1 + ms), 0, 120);
+export const msOfSpread = (spread: number) => clamp(spread / 120 - 1, -1, 0);
+
 /** Move one of a stereo channel's width dials (the artifact's `widSet`): mid/side and spread follow
- *  each other (spread 60° × (1 + mid/side)) when Link ties them, unless `alone`. */
+ *  each other (spreadOfMs, msOfSpread) when Link ties them, unless `alone`. */
 export function moveWidth(p: Project, t: Track, dial: "ms" | "spread", value: number, alone = false): Track {
   const pp = t.panPlus;
   if (!pp) return t;
-  const widOf = (c: PanPlus) => (dial === "ms" ? c.ms : c.spread / 60 - 1);
+  const widOf = (c: PanPlus) => (dial === "ms" ? c.ms : msOfSpread(c.spread));
   const old = widOf(pp);
   let c: PanPlus = dial === "ms" ? { ...pp, ms: value } : { ...pp, spread: value };
   const mode = alone ? 0 : linkMode(p, t, "wid");
   const delta = widOf(c) - old;
   if (mode !== 0 && delta !== 0) {
-    if (dial === "ms") c = { ...c, spread: clamp(60 * (1 + (mode === 2 ? c.spread / 60 - 1 + delta : c.ms)), 0, 120) };
-    else c = { ...c, ms: clamp(mode === 2 ? c.ms + delta : c.spread / 60 - 1, -1, 1) };
+    if (dial === "ms") c = { ...c, spread: spreadOfMs(mode === 2 ? msOfSpread(c.spread) + delta : c.ms) };
+    else c = { ...c, ms: clamp(mode === 2 ? c.ms + delta : msOfSpread(c.spread), -1, 1) };
   }
   return { ...t, panPlus: c };
 }

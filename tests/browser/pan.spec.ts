@@ -135,7 +135,7 @@ test("PAN+ matches Mono to Stereo's loudness and keeps the measure through a for
 // The reviews' findings (owner's PAN+ artifact): the window measures as soon as it opens, the
 // binaural render is what plays once it is ready (its ear correlation reads out), the In-the-head
 // slider takes the pointer, and closing the window lets go of Hold for mono.
-test("PAN+'s window measures on opening, plays its binaural render, takes the In-the-head slider by pointer and lets go of Hold for mono on closing", async ({ page }) => {
+test("PAN+'s window measures on opening, plays its binaural render, chooses Mono or Binaural in its cell and lets go of Hold for mono on closing", async ({ page }) => {
   type H = { mdSession: { heard: { outFormat?: string }; project: { tracks: { panPlus?: { t: number } }[] } } };
   const heard = () => page.evaluate(() => (window as unknown as H).mdSession.heard.outFormat ?? "stereo");
   await page.goto("/");
@@ -158,15 +158,20 @@ test("PAN+'s window measures on opening, plays its binaural render, takes the In
   await expect(page.getByTestId("status")).not.toContainText("Stand-in");
   await page.keyboard.press("Space");
 
-  const t0 = await page.evaluate(() => (window as unknown as H).mdSession.project.tracks[0]!.panPlus!.t);
-  const range = win.getByLabel("In the head");
-  await range.scrollIntoViewIfNeeded();
-  const r = (await range.boundingBox())!;
-  await page.mouse.click(r.x + r.width * 0.15, r.y + r.height / 2);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel)).toBe("Binaural amount · Pan+ · Vox");
-  const t1 = await page.evaluate(() => (window as unknown as H).mdSession.project.tracks[0]!.panPlus!.t);
-  expect(t1).not.toBe(t0);
-  expect(t1).toBeLessThan(0.3);
+  // The format matrix (owner's list, 2026-12-19): a mono source in Binaural chooses Mono or
+  // Binaural, one step; Mono closes the binaural panel.
+  await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-binaural");
+  await win.getByRole("radio", { name: "Mono" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel)).toBe("Mono · Pan+ · Vox");
+  expect(await page.evaluate(() => (window as unknown as H).mdSession.project.tracks[0]!.panPlus!.t)).toBe(0);
+  await expect(win.getByTestId("pan-scene")).toHaveCount(0);
+  await win.getByRole("radio", { name: "Binaural" }).click();
+  await expect(win.getByTestId("pan-scene")).toBeVisible();
+  // In Mono a mono source has nothing to set.
+  await win.getByRole("tab", { name: "Mono" }).click();
+  await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-mono");
+  await expect(win.getByTestId("pan-mono")).toBeVisible();
+  await win.getByRole("tab", { name: "Binaural" }).click();
 
   await win.getByRole("tab", { name: "Binaural" }).focus();
   await page.keyboard.down("m");
@@ -190,7 +195,8 @@ test("PAN+'s stand-in is named once, waits for the next Play in words, and a for
   await page.getByRole("button", { name: /^Pan\+/ }).first().click();
   const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
   await expect(win.locator(".md-pp-status")).toHaveText("Ready", { timeout: 20_000 });
-  const scene = win.getByTestId("pan-scene");
+  // The scene is in the Binaural cell only (owner's list, 2026-12-19): Space works from the timeline as well.
+  const scene = win.locator(".md-pp-tl");
   await scene.focus();
   await page.keyboard.press("Space");
   await expect.poll(() => page.evaluate(() => (window as unknown as St).mdSession.playing)).toBe(true);

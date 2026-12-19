@@ -332,6 +332,15 @@
 .md-pp-lk .md-pp-btn[data-s="2"] { border-style: dashed; }
 .md-pp-lab { font-size: 12px; color: var(--md-text-2); }
 .md-pp-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.9fr); gap: 12px; align-items: start; }
+/* The format matrix (owner's list, 2026-12-19): six cells, this channel's row live, its cell open below. */
+.md-pp-matrix { border-collapse: separate; border-spacing: 4px; margin: 4px 0 10px; font-size: 12px; }
+.md-pp-matrix th { color: var(--md-text-3); font-weight: 500; text-align: left; padding: 0 6px; }
+.md-pp-mcell { min-width: 150px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--md-line); background: transparent; color: var(--md-text-2); font: inherit; text-align: left; cursor: pointer; }
+.md-pp-mcell:disabled { opacity: 0.45; cursor: default; border-style: dashed; }
+.md-pp-mcell.md-pp-here { border-color: var(--c, var(--md-blue)); color: var(--md-text); background: color-mix(in srgb, var(--c, var(--md-blue)) 18%, transparent); font-weight: 600; }
+.md-pp-cell { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.md-pp-cell > .md-pp-bin, .md-pp-cell > .md-pp-choice { grid-column: 1 / -1; }
+.md-pp-choice { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .md-pp-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 10px; padding: 12px; box-sizing: border-box; }
 .md-pp-card.md-pp-inactive { opacity: 0.62; }
 .md-pp-fh { display: flex; align-items: center; gap: 8px; }

@@ -7,14 +7,14 @@
 // and a line of keys. A strip with the older panner keeps its older window (PanOlder.tsx).
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
 import {
-  balOf, formatOf, FADER, FADER_MIN_DB, isStereoChannel, panPlusMixOf, placeOf, projectLength, resetPosition, setFaderDb, setFormat, setPanPlusLink, setPanPlusMix, PAIR_SPREAD,
+  balOf, formatOf, setPanPlus, FADER, FADER_MIN_DB, isStereoChannel, panPlusMixOf, placeOf, projectLength, resetPosition, setFaderDb, setFormat, setPanPlusLink, setPanPlusMix, PAIR_SPREAD,
   type Edit, type LinkMode, type OutFormat, type Project, type Track,
 } from "@md/project";
 import { foldWindow, type BounceFigures, type PanOverview } from "@md/graph";
 import { automated } from "./automated.ts";
 import { PanKnob } from "./PanKnob.tsx";
 import { paintPolar, paintTimeline } from "./panPaint.ts";
-import { BinauralCard, MonoCard, resting, StereoCard, type PanCtx } from "./PanCards.tsx";
+import { BinauralCard, MonoCard, resting, StereoCard, StereoInMono, type PanCtx } from "./PanCards.tsx";
 import { OlderPanBody } from "./PanOlder.tsx";
 import { angFmt, binW, clamp, dB, fmtT, lossDb, lufs, pct, posFmt, sgn, useCanvas, FORMAT_NAME } from "./panKit.ts";
 import type { PanView } from "./Desk.tsx";
@@ -101,11 +101,6 @@ function PanPage(p: WinProps) {
       onCommit: (v, alone) => p.onEdit(`${name} · Pan+ · ${t.name}`, (x) => make(x, v, alone)),
     }),
   };
-  const bw = binW(stereo, pp.t, pp.blend);
-  const act = { mono: format === "mono" || (format === "binaural" && stereo && bw.m > 0.02), stereo: format === "stereo" || (format === "binaural" && bw.p > 0.02), bin: format === "binaural" && bw.b > 0.02 };
-  const note = (k: keyof typeof act) =>
-    act[k] ? (format === "binaural" && k !== "bin" ? "Blended into Binaural" : "Heard now") : k === "bin" && format !== "binaural" ? `Not in ${FORMAT_NAME[format]}` : format === "binaural" ? "Blend is zero" : `Not in ${FORMAT_NAME[format]}`;
-
   // ⌘ held: Link is passed over for the dial that moves (its button says so).
   const [alone, setAlone] = useState(false);
   const holdKey = useRef(false);
@@ -203,10 +198,9 @@ function PanPage(p: WinProps) {
             <button className="md-pp-btn" title="Reset: linked, level, ahead at the default distance, no recorded pass playing" onClick={() => p.onEdit(`Reset · Pan+ · ${t.name}`, (x) => resetPosition(x, t.id))}>Reset</button>
           </div>
         </div>
-        <div className="md-pp-cards">
-          <MonoCard c={ctx} active={act.mono} note={note("mono")} />
-          <StereoCard c={ctx} active={act.stereo} note={note("stereo")} />
-          <BinauralCard c={ctx} active={act.bin} note={note("bin")} zero={format === "binaural" && bw.b < 0.02} />
+        <Matrix c={ctx} format={format} setFmt={setFmt} />
+        <div className="md-pp-cards md-pp-cell" data-testid="pan-cell" data-cell={`${stereo ? "stereo" : "mono"}-${format}`}>
+          <Cell c={ctx} format={format} />
         </div>
       </section>
       <Bridge p={p} view={view} format={format} width={mix.width} sectors={sectors} inHead={inHead} />
@@ -483,5 +477,94 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
         </p>
       </div>
     </section>
+  );
+}
+
+// ---- The format matrix (owner's list, 2026-12-19) ----
+// A channel's source (mono or stereo) in the project's format (mono, stereo or binaural) is one of
+// six cells. The matrix names all six; the cell this channel is in now opens below it with only
+// the settings that count there.
+
+const CELL_WORDS: Record<"mono" | "stereo", Record<OutFormat, string>> = {
+  mono: { mono: "Level only", stereo: "Pan", binaural: "Mono or binaural" },
+  stereo: { mono: "What the mono bounce keeps", stereo: "Balance and width", binaural: "Keep stereo or binaural" },
+};
+
+function Matrix({ c, format, setFmt }: { c: PanCtx; format: OutFormat; setFmt(f: OutFormat): void }) {
+  const row = c.stereo ? "stereo" : "mono";
+  return (
+    <table className="md-pp-matrix" data-guide="pan-matrix" data-testid="pan-matrix" aria-label={`Source and format: ${c.tq.name} is a ${row} source in the ${FORMAT_NAME[format]} format`}>
+      <thead>
+        <tr>
+          <th scope="col"><span className="md-sr">Source</span></th>
+          {FORMATS.map((f) => <th key={f.key} scope="col">in {f.name}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {(["mono", "stereo"] as const).map((r) => (
+          <tr key={r} className={r === row ? "md-pp-mrow" : "md-pp-mother"}>
+            <th scope="row">{r === "mono" ? "Mono source" : "Stereo source"}</th>
+            {FORMATS.map((f) => {
+              const here = r === row && f.key === format;
+              return (
+                <td key={f.key}>
+                  <button
+                    className={`md-pp-mcell${here ? " md-pp-here" : ""}`}
+                    aria-current={here ? "true" : undefined}
+                    disabled={r !== row}
+                    title={r !== row ? `${c.tq.name} is a ${row} source, so this cell is for other channels.` : here ? "The cell this channel is in now." : `Switch the project to ${f.name} (key ${FORMATS.indexOf(f) + 1}).`}
+                    onClick={() => setFmt(f.key)}
+                  >
+                    {here && <span aria-hidden="true">● </span>}{CELL_WORDS[r][f.key]}
+                  </button>
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The cell's choice in Binaural: a mono source stays mono (in the middle of the head) or is
+ *  placed binaurally; a stereo source keeps its stereo or is placed binaurally. One step. */
+function BinChoice({ c }: { c: PanCtx }) {
+  const { p, t, pp, stereo } = c;
+  const bin = stereo ? pp.blend.b >= Math.max(pp.blend.s, pp.blend.m) && pp.blend.b > 0 : pp.t >= 0.5;
+  const mixed = stereo ? [pp.blend.m, pp.blend.s, pp.blend.b].filter((x) => x > 0.01).length > 1 : pp.t > 0.01 && pp.t < 0.99;
+  const other = stereo ? "Keep stereo" : "Mono";
+  const pick = (toBin: boolean) => {
+    if (toBin === bin && !mixed) return;
+    const patch = stereo ? { blend: toBin ? { m: 0, s: 0, b: 1 } : { m: 0, s: 1, b: 0 } } : { t: toBin ? 1 : 0 };
+    p.onEdit(`${toBin ? "Binaural" : other} · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, patch));
+  };
+  return (
+    <div className="md-pp-choice" data-guide="pan-choice">
+      <div className="md-pp-seg" role="radiogroup" aria-label={`In Binaural, ${t.name} is`}>
+        <button role="radio" aria-checked={!bin} onClick={() => pick(false)}>{other}</button>
+        <button role="radio" aria-checked={bin} onClick={() => pick(true)}>Binaural</button>
+      </div>
+      <span className="md-pp-cnote">
+        {stereo
+          ? bin ? "Placed around the head: angle, height, distance, spread and the ears' filtering." : "Plays as the stereo mix does, left and right in the two ears."
+          : bin ? "Placed around the head: angle, height, distance and the ears' filtering." : "Stays in the middle of the head, as in a mono bounce: no placement."}
+        {mixed ? " This channel had a blend from an older version; choosing sets it whole." : ""}
+      </span>
+    </div>
+  );
+}
+
+function Cell({ c, format }: { c: PanCtx; format: OutFormat }) {
+  const { stereo, pp } = c;
+  const heard = "Heard now";
+  if (format === "mono") return stereo ? <StereoInMono c={c} /> : <MonoCard c={c} active note={heard} />;
+  if (format === "stereo") return <StereoCard c={c} active note={heard} />;
+  const bin = stereo ? pp.blend.b >= Math.max(pp.blend.s, pp.blend.m) && pp.blend.b > 0 : pp.t >= 0.5;
+  return (
+    <>
+      <BinChoice c={c} />
+      {bin ? <BinauralCard c={c} active note={heard} zero={false} /> : stereo ? <StereoCard c={c} active note="Kept as stereo in Binaural" /> : null}
+    </>
   );
 }

@@ -10,7 +10,7 @@
 import { bump, done, PANPLUS_DEFAULT, refuse, type Edit, type LinkMode, type OutFormat, type PanPlus, type PanPlusMix, type Place, type PlacePoint, type Position, type Project, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { lanePoints, PAN } from "./lanes.ts";
-import { azOfP, balGains, balOf, isStereoChannel, linkMode, movePosition, moveWidth, panPlusMixOf, panPlusPosition, pOfAz, syncRange, type PositionDial } from "./panlink.ts";
+import { azOfP, balGains, balOf, isStereoChannel, linkMode, movePosition, moveWidth, panPlusMixOf, panPlusPosition, pOfAz, spreadOfMs, syncRange, type PositionDial } from "./panlink.ts";
 
 export const PLACE_RANGES = { az: [-180, 180], el: [-40, 90], dist: [0.3, 10] } as const;
 /** The demo's default distance (p. 71). */
@@ -231,7 +231,7 @@ export function setPanPlusLink(p: Project, stripId: string, which: "pos" | "wid"
       const pos = stereo ? balOf(pp) : t.pan;
       const place = panPlusPosition(t).place;
       const c = next.panPlus!;
-      next = { ...next, panPlus: stereo ? { ...c, fold: pos, spread: Math.min(120, Math.max(0, 60 * (1 + c.ms))) } : c, position: { ...panPlusPosition(t), place: { ...place, az: azOfP(pos, range, place.az) } } };
+      next = { ...next, panPlus: stereo ? { ...c, fold: pos, spread: spreadOfMs(c.ms) } : c, position: { ...panPlusPosition(t), place: { ...place, az: azOfP(pos, range, place.az) } } };
     }
     return next;
   });
@@ -391,4 +391,33 @@ export function heardPans(p: Project): Project {
   }
   heardMemo.set(p, out);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The binaural position on the Automation page (owner's list, 2026-12-19: "Binaural automation
+// must show on the Automation page"). The position lane's playing pass, its points edited there.
+
+/** Give a channel a binaural position lane to draw in: a pass with one point at its resting
+ *  place at the start, playing. One step. */
+export function addMotionLane(p: Project, stripId: string): Edit {
+  const t = p.tracks.find((x) => x.id === stripId);
+  if (t && !t.panPlus) return refuse(`${t.name} still has the older panner: open its PAN+ first.`);
+  return withPosition(p, stripId, (pos, tr) => (pos.passes.length > 0 ? `${tr.name} already has a binaural position lane.` : { ...pos, passes: [[{ ...placeOf(tr), at: samples(0) }]], active: 0 }));
+}
+
+/** Replace the points of the playing pass (with none playing, the newest pass plays). A lane
+ *  keeps at least one point; points are sorted, one per sample. One step. */
+export function setMotionPoints(p: Project, stripId: string, points: readonly PlacePoint[]): Edit {
+  if (points.length === 0) return refuse("A binaural position lane keeps at least one point: choose None in PAN+'s Pass to rest in place.");
+  for (const q of points) {
+    if (!Number.isSafeInteger(q.at) || q.at < 0) return refuse("A point must sit at a whole sample from zero.");
+    const why = checkPlace(q);
+    if (why) return refuse(why);
+  }
+  const sorted = [...points].sort((a, b) => a.at - b.at).filter((q, i, a) => i === a.length - 1 || a[i + 1]!.at !== q.at);
+  return withPosition(p, stripId, (pos) => {
+    if (pos.passes.length === 0) return { ...pos, passes: [sorted], active: 0 };
+    const i = pos.active >= 0 ? pos.active : pos.passes.length - 1;
+    return { ...pos, passes: pos.passes.map((x, j) => (j === i ? sorted : x)), active: i };
+  });
 }

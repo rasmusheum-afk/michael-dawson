@@ -216,3 +216,37 @@ test("the Compressor's transfer curve has input along the bottom, and its thresh
   const after = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { modules: { threshold?: number }[] }[] } } }).mdSession.project.tracks[0]!.modules.find((m) => m.threshold !== undefined)!.threshold!);
   expect(after).toBeGreaterThan(before);
 });
+
+test("PAN+: the source and format matrix opens one cell, and the binaural position is a lane in Automation", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(2, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Pan\+/ }).first().click();
+  const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
+  const matrix = win.getByTestId("pan-matrix");
+  await expect(matrix.getByRole("button", { name: /Level only/ })).toBeEnabled();
+  await expect(matrix.getByRole("button", { name: /What the mono bounce keeps/ })).toBeDisabled();
+  await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-stereo");
+  await matrix.getByRole("button", { name: /Mono or binaural/ }).click();
+  await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-binaural");
+  await expect(win.getByRole("radio", { name: "Binaural" })).toHaveAttribute("aria-checked", "true");
+  // No triangle any more.
+  await expect(win.locator(".md-pp-tri")).toHaveCount(0);
+  await win.getByRole("button", { name: /^Close/ }).click();
+
+  await page.getByRole("tab", { name: "Automation" }).click();
+  await page.getByTestId("lane-add").selectOption({ label: "Binaural position · Tone" });
+  const lane = page.getByTestId("binaural-lane");
+  await expect(lane).toBeVisible();
+  await expect(page.getByTestId("binaural-value")).toContainText("ahead");
+  const cv = lane.locator("canvas");
+  const b = (await cv.boundingBox())!;
+  // A click a quarter of the way down is 90° right.
+  await page.mouse.click(b.x + b.width * 0.5, b.y + 6 + (96 - 12) * 0.25);
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Add point · Binaural position · Tone");
+  const az = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { position?: { passes: { az: number }[][] } }[] } } }).mdSession.project.tracks[0]!.position!.passes[0]!.map((q) => q.az));
+  expect(az).toHaveLength(2);
+  expect(az[1]).toBe(90);
+});

@@ -11,7 +11,7 @@ import {
 } from "@md/project";
 import { automated } from "./automated.ts";
 import { PanKnob, type KnobProps } from "./PanKnob.tsx";
-import { distR, paintCurve, paintElev, paintFold, paintGonio, paintScene, paintTri, rDist, sceneHandles, spot, triCorners, DIST_MAX, DIST_MIN, type SceneChannel } from "./panPaint.ts";
+import { distR, paintCurve, paintElev, paintFold, paintGonio, paintScene, rDist, sceneHandles, spot, DIST_MAX, DIST_MIN, type SceneChannel } from "./panPaint.ts";
 import { angFmt, chain, clamp, foldW, pct, posFmt, sgn, useCanvas, wrap180, FORMAT_NAME } from "./panKit.ts";
 import type { WinProps } from "./windows.tsx";
 import type { PanView } from "./Desk.tsx";
@@ -110,6 +110,29 @@ export function MonoCard({ c, active, note }: { c: PanCtx; active: boolean; note
         <p className="md-pp-cnote" data-testid="pan-mono">A mono source has no position in a mono bounce: only its level counts.</p>
       )}
     </section>
+  );
+}
+
+/** A stereo source in the Mono format (owner's list, 2026-12-19): what the mono bounce keeps. The
+ *  fold leans the sum to the left or the right channel, the left and right gains and the mid/side
+ *  balance shape what goes into it (the side cancels in an even fold), and Keep level lifts what
+ *  cancels. */
+export function StereoInMono({ c }: { c: PanCtx }) {
+  const { tq, pp } = c;
+  const gain = (v: number) => `${sgn(v, 1)} dB`;
+  return (
+    <>
+      <MonoCard c={c} active note="Heard now" />
+      <section className="md-pp-card" data-f="mono" data-guide="pan-mono-keep" aria-label="What goes into the mono bounce">
+        <div className="md-pp-fh"><h3>Left / right and mid / side</h3></div>
+        <p className="md-pp-sub">What the mono bounce keeps of this pair: the left and right gains before the fold, and the mid/side balance. In an even fold the side cancels, so more side is quieter in mono.</p>
+        <div className="md-pp-knobs">
+          <PanKnob label="Left gain" tag="M" value={pp.gl} min={-24} max={6} step={0.5} def={0} fmt={gain} {...c.dial("Left gain", (x, v, alone) => setPanPlusPosition(x, tq.id, "gl", v, alone))} />
+          <PanKnob label="Right gain" tag="M" value={pp.gr} min={-24} max={6} step={0.5} def={0} fmt={gain} {...c.dial("Right gain", (x, v, alone) => setPanPlusPosition(x, tq.id, "gr", v, alone))} />
+          <PanKnob label="Mid / Side" tag="M" value={pp.ms} min={-1} max={1} step={0.01} bi def={0} fmt={(v) => (Math.abs(v) < 0.03 ? "Even" : `${v < 0 ? "Mid" : "Side"} ${Math.round(Math.abs(v) * 100)}%`)} {...c.dial("Mid / Side", (x, v, alone) => setPanPlusWidth(x, tq.id, "ms", v, alone))} />
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -379,73 +402,6 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
   }, [meta, c.hue]);
   const iacc = view?.iacc ?? null;
 
-  // ---- the blend ----
-  const bl = pp.blend;
-  const bn = bl.m + bl.s + bl.b || 1;
-  const blend = { m: bl.m / bn, s: bl.s / bn, b: bl.b / bn };
-  const tri = useCanvas((g, w, h, v) => {
-    if (stereo) paintTri(g, w, h, v, { ...blend, colour: v(c.hue) });
-  }, [stereo, blend.m, blend.s, blend.b, c.hue]);
-  const triDrag = useRef<{ m: number; s: number; b: number } | null>(null);
-  const triAt = (e: RPointerEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const P = triCorners(r.width, r.height);
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
-    const [ax, ay] = P.m;
-    const [bx, by] = P.s;
-    const [cx, cy] = P.b;
-    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-    const m0 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
-    const s0 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
-    const m = Math.max(0, m0);
-    const s = Math.max(0, s0);
-    const b = Math.max(0, 1 - m0 - s0);
-    const n = m + s + b || 1;
-    return { m: round2(m / n), s: round2(s / n), b: round2(b / n) };
-  };
-  const triShow = (x: { m: number; s: number; b: number }) => {
-    triDrag.current = x;
-    const r = setPanPlus(p.project, t.id, { blend: x });
-    if (r.ok) c.show(r.project);
-  };
-  const triKey = (e: KeyboardEvent<HTMLCanvasElement>) => {
-    const k = 0.05;
-    let dm = 0;
-    let ds = 0;
-    let db = 0;
-    if (e.key === "ArrowRight") [db, ds] = [k, -k];
-    else if (e.key === "ArrowLeft") [ds, db] = [k, -k];
-    else if (e.key === "ArrowUp") [dm, ds, db] = [k, -k / 2, -k / 2];
-    else if (e.key === "ArrowDown") [dm, ds, db] = [-k, k / 2, k / 2];
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-    const m = Math.max(0, blend.m + dm);
-    const s = Math.max(0, blend.s + ds);
-    const b = Math.max(0, blend.b + db);
-    const n = m + s + b || 1;
-    const x = { m: round2(m / n), s: round2(s / n), b: round2(b / n) };
-    p.onEdit(`Blend · Pan+ · ${t.name}`, (y) => setPanPlus(y, t.id, { blend: x }));
-  };
-  const triWords = `Mono ${pct(blend.m)} · Stereo ${pct(blend.s)} · Binaural ${pct(blend.b)}`;
-  // The amount in the head (a mono channel): heard at once, one step when the hand lets go or
-  // 300 ms after the last key.
-  const [liveT, setLiveT] = useState<number | null>(null);
-  const tTimer = useRef<number | null>(null);
-  const tDown = useRef(false);
-  const tCommit = (v: number) => {
-    if (tTimer.current !== null) window.clearTimeout(tTimer.current);
-    tTimer.current = null;
-    setLiveT(null);
-    c.show(null);
-    // Compared with the amount as committed: the preview already shows `v`.
-    if (v !== t.panPlus?.t) p.onEdit(`Binaural amount · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, { t: v }));
-  };
-  useEffect(() => () => {
-    if (tTimer.current !== null) window.clearTimeout(tTimer.current);
-  }, []);
-
   const state = view?.state ?? null;
   const dragging = drag.current !== null && !drag.current.recording;
   const set = (name: string, patch: (v: number) => Partial<PanPlus>) => c.dial(name, (x, v) => setPanPlus(x, tq.id, patch(v)));
@@ -518,69 +474,6 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
               </>
             )}
           </p>
-          <div className="md-pp-blend" data-guide="pan-blend">
-            {!stereo ? (
-              <div className="md-pp-blm">
-                <label htmlFor={`${id}-t`} className="md-pp-cnote">In the head</label>
-                <input
-                  id={`${id}-t`}
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={liveT ?? pp.t}
-                  aria-valuetext={`${pct(liveT ?? pp.t)} binaural`}
-                  onPointerDown={() => (tDown.current = true)}
-                  onPointerUp={(e) => {
-                    tDown.current = false;
-                    tCommit(Number(e.currentTarget.value));
-                  }}
-                  onChange={(e) => {
-                    const v = Number(e.currentTarget.value);
-                    setLiveT(v);
-                    const r = setPanPlus(p.project, t.id, { t: v });
-                    if (r.ok) c.show(r.project);
-                    if (tDown.current) return;
-                    if (tTimer.current !== null) window.clearTimeout(tTimer.current);
-                    tTimer.current = window.setTimeout(() => tCommit(v), 300);
-                  }}
-                />
-                <span className="md-pp-cnote">Binaural</span>
-              </div>
-            ) : (
-              <div className="md-pp-bls">
-                <canvas
-                  ref={tri}
-                  className="md-pp-cv md-pp-tri"
-                  tabIndex={0}
-                  role="application"
-                  data-pp-ctl=""
-                  aria-label={`Blend of mono, stereo and binaural elements: ${triWords}. Arrow keys move the puck.`}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    e.currentTarget.focus({ preventScroll: true });
-                    triShow(triAt(e));
-                    e.preventDefault();
-                  }}
-                  onPointerMove={(e) => triDrag.current && triShow(triAt(e))}
-                  onPointerUp={() => {
-                    const x = triDrag.current;
-                    triDrag.current = null;
-                    if (!x) return;
-                    c.show(null);
-                    p.onEdit(`Blend · Pan+ · ${t.name}`, (y) => setPanPlus(y, t.id, { blend: x }));
-                  }}
-                  onPointerCancel={() => {
-                    triDrag.current = null;
-                    c.show(null);
-                  }}
-                  onKeyDown={triKey}
-                />
-                <p className="md-pp-ro" aria-hidden="true">{triWords}</p>
-              </div>
-            )}
-          </div>
         </div>
       </div>
       <div className="md-pp-knobs" data-guide="pan-bin-dials">

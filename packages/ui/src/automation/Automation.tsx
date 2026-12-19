@@ -6,7 +6,7 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addLane, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addLane, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 import type { RiderView } from "../desk/Desk.tsx";
@@ -151,8 +151,13 @@ export function Automation(props: AutomationProps) {
   // Every control that has no lane yet: each strip's fader and pan, and each channel's sends.
   const addable = strips.flatMap((s) => {
     const refs: LaneRef[] = [FADER, PAN, ...(p.tracks.includes(s) ? s.sends.map((x) => ({ target: "send" as const, aux: x.aux })) : [])];
-    return refs.filter((r) => !laneOf(s, r)).map((r) => ({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` }));
+    const lanes = refs.filter((r) => !laneOf(s, r)).map((r) => ({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` }));
+    // A channel's binaural position (PAN+'s Motion) is a lane too.
+    if (p.tracks.includes(s) && s.panPlus && positionOf(s).passes.length === 0) lanes.push({ key: `${s.id}:binaural`, text: `Binaural position · ${s.name}` });
+    return lanes;
   });
+  const fl = filter.trim().toLowerCase();
+  const binRows = p.tracks.filter((t) => t.panPlus && positionOf(t).passes.length > 0 && (!fl || `binaural position · ${t.name}`.toLowerCase().includes(fl)));
 
   const choose = (id: string, add: boolean) => {
     setChosen((cur) => {
@@ -205,6 +210,12 @@ export function Automation(props: AutomationProps) {
               const key = e.currentTarget.value;
               setAdding("");
               if (!key) return;
+              if (key.endsWith(":binaural")) {
+                const id = key.slice(0, -":binaural".length);
+                const why = props.onEdit(`Add lane · Binaural position · ${strips.find((x) => x.id === id)?.name ?? ""}`, (q) => addMotionLane(q, id));
+                if (why) props.onSay(why, true);
+                return;
+              }
               const { strip: id, ref } = parseLaneKey(key);
               const s = strips.find((x) => x.id === id);
               const why = props.onEdit(`Add lane · ${laneName(p, ref)} · ${s?.name ?? ""}`, (q) => addLane(q, id, ref));
@@ -219,7 +230,7 @@ export function Automation(props: AutomationProps) {
       </div>
       <Ruler project={p} view={view} width={width} onView={props.onView} />
       <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
-        {rows.length === 0 && rides.length === 0 ? (
+        {rows.length === 0 && rides.length === 0 && binRows.length === 0 ? (
           <p className="md-hint" style={{ padding: 16 }} data-testid="lanes-empty">
             {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader or a pan in the Desk, or add a lane above."}
           </p>
@@ -237,6 +248,7 @@ export function Automation(props: AutomationProps) {
             ...strips.flatMap((st) => [
               ...rows.filter((r) => r.strip.id === st.id && r.lane.set === undefined).map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} chosen={chosen.has(r.lane.id)} onChoose={choose} />),
               ...(rides.includes(st.id) ? [<RideRow key={`ride-${st.id}`} {...props} strip={st} width={width} />] : []),
+              ...(binRows.includes(st as Track) ? [<BinauralRow key={`bin-${st.id}`} {...props} strip={st as Track} width={width} />] : []),
             ]),
           ]
         )}
@@ -792,6 +804,205 @@ function SetOverlay(props: AutomationProps & { n: number; rows: readonly Row[]; 
           const target = e.key === "ArrowLeft" ? eighthLine(p, lead - 1, "earlier") : eighthLine(p, lead + 1, "later");
           move(target - lead, "Move points");
         }}
+      />
+    </div>
+  );
+}
+
+// ---- The binaural position lane (owner's list, 2026-12-19) ----
+// PAN+'s Motion path as a lane: the angle drawn solid from −180° (bottom) to 180° (top), the height
+// dashed and the distance dotted on their own scales behind it. A click adds a point on the path
+// with the angle under the pointer, a drag moves a point (⇧ keeps time, ⌘ frees it from the
+// eighths), and the keys work as on the other lanes. Every change is one step.
+
+const AZ_Y = (az: number) => 6 + (1 - (az + 180) / 360) * (LANE_H - 12);
+const AZ_AT = (py: number) => Math.round(Math.min(180, Math.max(-180, (1 - (py - 6) / (LANE_H - 12)) * 360 - 180)));
+const EL_Y = (el: number) => 6 + (1 - (el + 40) / 130) * (LANE_H - 12);
+const DIST_Y = (d: number) => 6 + (1 - Math.log(d / 0.3) / Math.log(10 / 0.3)) * (LANE_H - 12);
+const azText = (a: number) => (Math.abs(a) < 0.5 ? "ahead" : Math.abs(a) > 179.5 ? "behind" : `${Math.round(Math.abs(a))}° ${a < 0 ? "left" : "right"}`);
+
+function BinauralRow(props: AutomationProps & { strip: Track; width: number }) {
+  const { project: p, view, strip, width } = props;
+  const c = useRef<HTMLCanvasElement>(null);
+  const pos = positionOf(strip);
+  const base: readonly PlacePoint[] = pos.active >= 0 ? (pos.passes[pos.active] ?? []) : (pos.passes[pos.passes.length - 1] ?? []);
+  const [draft, setDraft] = useState<readonly PlacePoint[] | null>(null);
+  const [pick, setPick] = useState<number | null>(null);
+  const drag = useRef<{ x: number; y: number; on: number | null; moved: boolean } | null>(null);
+  const points = draft ?? base;
+  const name = `Binaural position · ${strip.name}`;
+  const here = placeAt(base, view.playhead);
+  const hue = `var(--md-hue-${strip.hue % 8})`;
+  useEffect(() => setPick(null), [p]);
+
+  useEffect(() => {
+    const cv = c.current;
+    const g = cv && setup(cv, width, LANE_H);
+    if (!g) return;
+    const css = getComputedStyle(cv!);
+    const v = (n: string) => css.getPropertyValue(n).trim();
+    const to = tAt(p, view, width);
+    g.strokeStyle = v("--md-line");
+    g.lineWidth = 1;
+    for (const l of gridLines(p, view.pps, view.t0, to)) {
+      if (l.kind === "sub") continue;
+      const x = Math.round(xOf(p, view, l.t)) + 0.5;
+      g.globalAlpha = l.kind === "bar" ? 0.9 : 0.4;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, LANE_H);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    g.setLineDash([3, 4]);
+    g.beginPath();
+    g.moveTo(0, AZ_Y(0) + 0.5);
+    g.lineTo(width, AZ_Y(0) + 0.5);
+    g.stroke();
+    const colour = v(`--md-hue-${strip.hue % 8}`) || v("--md-blue");
+    const line = (yOf: (q: PlacePoint) => number, dash: number[], w: number, alpha: number) => {
+      if (!points.length) return;
+      g.setLineDash(dash);
+      g.globalAlpha = alpha;
+      g.strokeStyle = colour;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(0, yOf(points[0]!));
+      for (const q of points) g.lineTo(xOf(p, view, q.at), yOf(q));
+      g.lineTo(width, yOf(points[points.length - 1]!));
+      g.stroke();
+      g.globalAlpha = 1;
+      g.setLineDash([]);
+    };
+    line((q) => DIST_Y(q.dist), [1, 3], 1.5, 0.6);
+    line((q) => EL_Y(q.el), [5, 4], 1.5, 0.6);
+    line((q) => AZ_Y(q.az), [], 2, 1);
+    points.forEach((q, i) => {
+      const x = xOf(p, view, q.at);
+      if (x < -8 || x > width + 8) return;
+      g.beginPath();
+      g.arc(x, AZ_Y(q.az), pick === i ? 5.5 : 4, 0, Math.PI * 2);
+      g.fillStyle = pick === i ? v("--md-text") : colour;
+      g.fill();
+      g.strokeStyle = v("--md-bg");
+      g.lineWidth = 1.5;
+      g.stroke();
+    });
+    const ph = xOf(p, view, view.playhead);
+    g.fillStyle = v("--md-text");
+    g.fillRect(Math.round(ph), 0, 1, LANE_H);
+  });
+
+  const commit = (label: string, next: readonly PlacePoint[]) => {
+    const why = props.onEdit(`${label} · ${name}`, (q) => setMotionPoints(q, strip.id, next));
+    if (why) props.onSay(why, true);
+  };
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = c.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const hit = (x: number, py: number) => {
+    let best: number | null = null;
+    let bd = HIT_PX;
+    base.forEach((q, i) => {
+      const d = Math.hypot(xOf(p, view, q.at) - x, AZ_Y(q.az) - py);
+      if (d <= bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    const { x, y: py } = local(e);
+    const on = hit(x, py);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.focus();
+    drag.current = { x, y: py, on, moved: false };
+    setPick(on);
+  };
+  const moved = (e: RPointerEvent<HTMLCanvasElement>): PlacePoint[] | null => {
+    const d = drag.current;
+    if (!d || d.on === null) return null;
+    const { x, y: py } = local(e);
+    const lead = base[d.on]!;
+    let at = e.shiftKey ? lead.at : Math.max(0, lead.at + tAt(p, view, x) - tAt(p, view, d.x));
+    if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) at = snapToEighth(p, at);
+    const az = AZ_AT(AZ_Y(lead.az) + py - d.y);
+    return base.map((q, i) => (i === d.on ? { ...q, at: samples(at), az } : q)).sort((a, b) => a.at - b.at);
+  };
+  const move = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const { x, y: py } = local(e);
+    if (!d.moved && Math.abs(x - d.x) < DRAG_PX && Math.abs(py - d.y) < DRAG_PX) return;
+    d.moved = true;
+    const next = moved(e);
+    if (next) setDraft(next);
+  };
+  const up = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    const { x, y: py } = local(e);
+    if (d.on === null && !d.moved) {
+      const raw = Math.max(0, tAt(p, view, x));
+      const at = samples(e.metaKey || e.ctrlKey ? raw : snapToEighth(p, raw));
+      commit("Add point", [...base, { ...placeAt(base, at), az: AZ_AT(py), at }]);
+      return;
+    }
+    if (d.moved && d.on !== null) {
+      const next = moved(e);
+      setDraft(null);
+      if (next) commit("Move point", next);
+    }
+  };
+  const key = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    const own = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if ((e.key === "Delete" || e.key === "Backspace") && pick !== null) {
+      own();
+      commit("Delete point", base.filter((_, i) => i !== pick));
+    } else if (e.key === "Enter") {
+      own();
+      const at = samples(Math.max(0, snapToEighth(p, view.playhead)));
+      commit("Add point", [...base, { ...placeAt(base, at), at }]);
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && base.length) {
+      own();
+      const step = e.key === "ArrowLeft" ? -1 : 1;
+      const from = pick ?? (step < 0 ? base.length : -1);
+      const next = Math.min(base.length - 1, Math.max(0, from + step));
+      setPick(next);
+      props.onView({ ...view, playhead: base[next]!.at });
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && pick !== null) {
+      own();
+      const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 15 : 3);
+      const keep = pick;
+      commit("Move point", base.map((q, i) => (i === pick ? { ...q, az: Math.min(180, Math.max(-180, q.az + d)) } : q)));
+      setPick(keep);
+    }
+  };
+  return (
+    <div className="md-row md-lane" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid="binaural-lane">
+      <div className="md-lane-head" style={{ width: COLUMN_W, borderLeft: `4px solid ${hue}` }} data-guide="auto-binaural">
+        <div style={{ fontWeight: 600 }}>Binaural position</div>
+        <div className="md-hint">{strip.name}{pos.active < 0 ? " · not playing (PAN+ Pass: None)" : ""}</div>
+        <div className="md-hint" style={{ fontFamily: "var(--md-mono)" }} data-testid="binaural-value">{azText(here.az)} · {Math.round(here.el)}° up · {here.dist.toFixed(1)} m</div>
+        <div className="md-hint">Solid angle · dashed height · dotted distance</div>
+      </div>
+      <canvas
+        ref={c}
+        style={{ width, height: LANE_H }}
+        tabIndex={0}
+        role="application"
+        aria-label={`${name}: ${points.length} point${points.length === 1 ? "" : "s"}; at the playhead ${azText(here.az)}, ${Math.round(here.el)} degrees up, ${here.dist.toFixed(1)} metres. Click adds a point, drag moves one; arrows pick and turn points, Return adds one at the playhead, Delete removes.`}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onKeyDown={key}
       />
     </div>
   );

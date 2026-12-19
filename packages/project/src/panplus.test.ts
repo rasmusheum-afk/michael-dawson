@@ -1,7 +1,7 @@
 // PAN+'s position edits and Motion thinning (docs/spec/modules/pan-plus.md; pp. 71–72).
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, createProject, PANPLUS_DEFAULT, PANPLUS_MIX_DEFAULT, parseProjectFile, placeClip, projectFile, samples, type Edit, type PlacePoint, type Project, type Track } from "./index.ts";
-import { checkPanPlus, formatOf, keepMotion, mergeMotion, MOTION_TOLERANCE, pathOf, placeAt, placeOf, positionOf, resetPosition, setFormat, setMotionPass, setPanPlus, setPanPlusLink, setPanPlusMix, setPanPlusPosition, setPanPlusWidth, setPlace, setPlaceLinked, thinPath, usePanPlus } from "./panplus.ts";
+import { addMotionLane, setMotionPoints, checkPanPlus, formatOf, keepMotion, mergeMotion, MOTION_TOLERANCE, pathOf, placeAt, placeOf, positionOf, resetPosition, setFormat, setMotionPass, setPanPlus, setPanPlusLink, setPanPlusMix, setPanPlusPosition, setPanPlusWidth, setPlace, setPlaceLinked, thinPath, usePanPlus } from "./panplus.ts";
 import { azOfP, balOf, isStereoChannel, panPlusMixOf, pOfAz } from "./panlink.ts";
 import { addEffect, setPan } from "./desk.ts";
 
@@ -188,15 +188,18 @@ describe("PAN+ after the owner's artifact (format 30)", () => {
 
   it("links a stereo channel's mid/side and spread, linked or offset", () => {
     let { p, id } = panPlusChannel(true);
+    // The widest spread is an even mid/side, never the side alone (owner's list, 2026-12-19).
+    p = ok(setPanPlusWidth(p, id, "spread", 120));
+    near(tr(p).panPlus!.ms, 0);
     p = ok(setPanPlusWidth(p, id, "ms", 0.5));
-    expect(tr(p).panPlus!.spread).toBe(90);
+    expect(tr(p).panPlus!.spread).toBe(120);
     p = ok(setPanPlusWidth(p, id, "spread", 30));
-    near(tr(p).panPlus!.ms, -0.5);
+    near(tr(p).panPlus!.ms, -0.75);
     p = ok(setPanPlusLink(p, id, "wid", 2));
     p = ok(setPanPlusWidth(p, id, "ms", -0.25));
-    near(tr(p).panPlus!.spread, 30 + 60 * 0.25);
+    near(tr(p).panPlus!.spread, 90);
     p = ok(setPanPlusWidth(p, id, "ms", 0, true));
-    near(tr(p).panPlus!.spread, 45);
+    near(tr(p).panPlus!.spread, 90);
   });
 
   it("moves every linked angle ahead to its pan when the pan range changes", () => {
@@ -269,5 +272,20 @@ describe("PAN+ after the owner's artifact (format 30)", () => {
     const bad = JSON.parse(JSON.stringify(projectFile("PAN+", 1, "", 0, p)));
     bad.project.tracks[0].panPlus.gl = 9;
     expect(parseProjectFile(JSON.stringify(bad)).ok).toBe(false);
+  });
+});
+
+describe("the binaural position lane on the Automation page (owner's list, 2026-12-19)", () => {
+  it("adds a lane at the resting place and edits its points as one step each", () => {
+    let { p, id } = panPlusChannel();
+    p = ok(addMotionLane(p, id));
+    expect(positionOf(tr(p)).passes[0]).toHaveLength(1);
+    expect(positionOf(tr(p)).active).toBe(0);
+    expect(addMotionLane(p, id).ok).toBe(false);
+    p = ok(setMotionPoints(p, id, [{ at: samples(48_000), az: 90, el: 0, dist: 1.2 }, { at: samples(0), az: -30, el: 10, dist: 2 }]));
+    expect(positionOf(tr(p)).passes[0]!.map((q) => q.at)).toEqual([0, 48_000]);
+    const r = setMotionPoints(p, id, [{ at: samples(0), az: 200, el: 0, dist: 1 }]);
+    expect(r.ok).toBe(false);
+    expect(setMotionPoints(p, id, []).ok).toBe(false);
   });
 });
