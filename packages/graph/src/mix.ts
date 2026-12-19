@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { heardPans, MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains, type HeardFormat, type Rendering } from "./chains.ts";
 import { binauralParams, binauralPath, type BinauralAudio } from "./binaural.ts";
 import type { HeardGains } from "./formatgains.ts";
@@ -223,7 +223,9 @@ function peakOf(engine: Engine, b: EngineBuffer, gain: number): number {
 }
 
 /** Render the stereo mix over [from, from + length). */
-export function renderMix(engine: Engine, project: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number, options: MixOptions = {}): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
+export function renderMix(engine: Engine, given: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number, options: MixOptions = {}): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
+  // A panned group bus places its channels (owner's list, 2026-12-19).
+  const project = heardPans(given);
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(length) || from < 0 || length < 0) {
     throw new RangeError(`The range must be whole samples from zero, got ${from} + ${length}.`);
   }

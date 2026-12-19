@@ -83,7 +83,7 @@ describe("group buses", () => {
     expect(engine.hash(renderMix(engine, soloed, sources, 0, N).l)).toBe(engine.hash(kickOnly.l));
   });
 
-  it("a group runs its own live modules, and offers only EQ and Compressor", () => {
+  it("a group runs its own live modules, and offers EQ, Compressor and Saturation", () => {
     const { p, ids } = twoChannels();
     const g = addGroup(p);
     const gid = g.ok ? g.id! : "";
@@ -91,7 +91,7 @@ describe("group buses", () => {
     expect(addModule(q, gid, "comp").ok).toBe(true);
     expect(addModule(q, gid, "reverb").ok).toBe(false);
     // Saturation is late by its oversampling, which a group does not make up yet.
-    expect(addModule(q, gid, "sat").ok).toBe(false);
+    expect(addModule(q, gid, "sat").ok).toBe(true); // owner's list, 2026-12-19
   });
 
   it("a group runs the Compressor on time, without its lookahead: fully dry, the group is its sum bit for bit", () => {
@@ -152,13 +152,15 @@ describe("group buses", () => {
     expect(engine.hash(d(routed).l)).toBe(engine.hash(d(straight).l));
   });
 
-  it("in Binaural a group adds no pan: its channels are already placed around the head", () => {
+  it("in Binaural a group adds no pan of its own: a panned group gives its channels its place (owner's list, 2026-12-19)", () => {
     const { p, sources, ids } = twoChannels();
     const g = addGroup(p);
     const gid = g.ok ? g.id! : "";
     const q = ok(setFormat(ok(setOutput(ok(g), ids[0]!, gid)), "binaural"));
     const left = { ...q, groups: q.groups!.map((x) => ({ ...x, pan: -1 })) };
-    expect(engine.hash(renderMix(engine, left, sources, 0, N).l)).toBe(engine.hash(renderMix(engine, q, sources, 0, N).l));
+    const placed = { ...q, tracks: q.tracks.map((t) => (t.id === ids[0] ? { ...t, pan: 0, position: { linked: false, place: { az: -90, el: 0, dist: 1.2 }, passes: [], active: -1 } } : t)) };
+    expect(engine.hash(renderMix(engine, left, sources, 0, N).l)).toBe(engine.hash(renderMix(engine, placed, sources, 0, N).l));
+    expect(engine.hash(renderMix(engine, left, sources, 0, N).l)).not.toBe(engine.hash(renderMix(engine, q, sources, 0, N).l));
   });
 
   it("removing a group sends its channels to the master; the file keeps the routing", () => {
@@ -172,5 +174,34 @@ describe("group buses", () => {
     expect(gone.groups).toEqual([]);
     expect(gone.tracks[0]!.out).toBeUndefined();
     expect(setOutput(q, ids[0]!, "nope").ok).toBe(false);
+  });
+});
+
+describe("group pan over strip pan (owner's list, 2026-12-19)", () => {
+  const panned = (q: Project, id: string, pan: number): Project => ({
+    ...q,
+    tracks: q.tracks.map((t) => (t.id === id ? { ...t, pan } : t)),
+    groups: (q.groups ?? []).map((g) => (g.id === id ? { ...g, pan } : g)),
+  });
+  it("a panned group places its channels: their own pans no longer count", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    let q = ok(setOutput(ok(g), ids[0]!, gid));
+    q = ok(setOutput(q, ids[1]!, gid));
+    const groupLeft = panned(q, gid, -1);
+    const a = renderMix(engine, panned(panned(groupLeft, ids[0]!, 1), ids[1]!, 0.5), sources, 0, N);
+    const b = renderMix(engine, groupLeft, sources, 0, N);
+    expect(engine.hash(a.l)).toBe(engine.hash(b.l));
+    expect(engine.hash(a.r)).toBe(engine.hash(b.r));
+  });
+  it("a group left in the centre keeps its channels' own pans", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    const q = ok(setOutput(ok(g), ids[0]!, gid));
+    const a = renderMix(engine, panned(q, ids[0]!, 1), sources, 0, N);
+    const b = renderMix(engine, q, sources, 0, N);
+    expect(engine.hash(a.l)).not.toBe(engine.hash(b.l));
   });
 });

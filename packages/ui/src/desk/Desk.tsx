@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as R
 import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
-  addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, setFaderDb, setModuleBypass, setUtility,
+  addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, moveStrip, setHue, HUE_NAMES, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
@@ -589,8 +589,8 @@ const TILE_NAME: Record<"U" | Module["kind"] | "pan" | "send", string> = { U: "U
 const MAIN: readonly Module["kind"][] = ["eq", "comp", "rider"];
 const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "reverb"];
 function whereElse(kind: Module["kind"], aux: boolean, group: boolean): { note: string; why: string } {
-  if (group) return kind === "sat" ? { note: "channels", why: "Saturation is not on group buses yet: its oversampling makes it late, and a group does not make that up yet. Put it on the channels." } : kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : kind === "reverb" ? { note: "aux", why: "Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
-  if (aux) return kind === "eq" || kind === "comp" || kind === "rider" || kind === "sat" ? { note: "channels", why: `In this version an aux holds Reverb only: put ${MODULE_NAMES[kind]} on a channel.` } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
+  if (group) return kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : kind === "reverb" ? { note: "aux", why: "Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
+  if (aux) return kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
   return kind === "reverb" ? { note: "aux", why: "In this version Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
 }
 
@@ -729,6 +729,9 @@ interface StripProps extends DeskProps {
   readonly faderPreview: number | null;
   setFaderPreview(db: number | null): void;
 }
+
+/** The drag type of a strip being moved on the Desk. */
+const STRIP_DRAG = "application/x-md-strip";
 
 function Strip(p: StripProps) {
   const t = p.track;
@@ -886,6 +889,8 @@ function Strip(p: StripProps) {
     );
   };
 
+  const [huesOpen, setHuesOpen] = useState(false);
+  const [dropAt, setDropAt] = useState<"before" | "after" | null>(null);
   const commitName = (v: string) => {
     setRenaming(false);
     if (v.trim() !== t.name) p.onEdit(`Rename · ${t.name}`, (q) => renameChannel(q, t.id, v));
@@ -897,13 +902,75 @@ function Strip(p: StripProps) {
       role="listitem"
       aria-label={`${kindName} ${p.label}, ${t.name}`}
       data-strip={t.id}
-      style={{ ["--hue" as string]: `var(--md-hue-${t.hue})` }}
+      style={{ ["--hue" as string]: `var(--md-hue-${t.hue})`, ...(dropAt ? { boxShadow: dropAt === "before" ? "-4px 0 0 var(--md-text)" : "4px 0 0 var(--md-text)" } : {}) }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(STRIP_DRAG)) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        setDropAt(e.clientX < r.left + r.width / 2 ? "before" : "after");
+      }}
+      onDragLeave={() => setDropAt(null)}
+      onDrop={(e) => {
+        const id = e.dataTransfer.getData(STRIP_DRAG);
+        const side = dropAt;
+        setDropAt(null);
+        if (!id || id === t.id) return;
+        e.preventDefault();
+        const list = p.aux ? p.project.auxes : p.group ? groupsOf(p.project) : p.project.tracks;
+        const from = list.findIndex((x) => x.id === id);
+        const here = list.findIndex((x) => x.id === t.id);
+        if (from < 0 || here < 0) return p.onRefuse?.(p.aux ? "Only an aux moves among the auxes." : p.group ? "Only a group bus moves among the groups." : "Only a channel moves among the channels.");
+        let to = here + (side === "after" ? 1 : 0);
+        if (from < to) to -= 1;
+        const name = list[from]!.name;
+        p.onEdit(`Move strip · ${name}`, (q) => moveStrip(q, id, to));
+      }}
+      onKeyDown={(e) => {
+        // ⌥ ← → moves the selected strip among its kind, from the keyboard.
+        if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.target !== e.currentTarget) return;
+        e.preventDefault();
+        const list = p.aux ? p.project.auxes : p.group ? groupsOf(p.project) : p.project.tracks;
+        const here = list.findIndex((x) => x.id === t.id);
+        const to = here + (e.key === "ArrowRight" ? 1 : -1);
+        if (to < 0 || to >= list.length) return p.onRefuse?.(`${t.name} is already at the ${to < 0 ? "start" : "end"}.`);
+        p.onEdit(`Move strip · ${t.name}`, (q) => moveStrip(q, t.id, to));
+      }}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
       // Moving the focus into a strip selects it too, so ↑ ↓, 0, M, S and U work on what has it.
       onFocus={() => p.selected !== t.id && p.onSelect(t.id)}
     >
-      <div className="md-head">
-        <span>{p.label}</span>
+      <div className="md-head" draggable data-guide="strip-drag" title="Drag to move this strip (⌥ ← → with the strip focused)" onDragStart={(e) => { e.dataTransfer.setData(STRIP_DRAG, t.id); e.dataTransfer.effectAllowed = "move"; }} style={{ cursor: "grab" }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          {p.label}
+          <button
+            className="md-hue-dot"
+            data-guide="strip-colour"
+            data-testid={`hue-${t.id}`}
+            aria-label={`Colour of ${t.name}: ${HUE_NAMES[t.hue % 8]}. Choose another`}
+            aria-expanded={huesOpen}
+            title={`Colour: ${HUE_NAMES[t.hue % 8]}`}
+            onClick={(e) => { e.stopPropagation(); setHuesOpen(!huesOpen); }}
+            style={{ width: 11, height: 11, borderRadius: 999, border: "1px solid var(--md-text-2)", background: `var(--md-hue-${t.hue % 8})`, padding: 0, cursor: "pointer" }}
+          />
+        </span>
+        {huesOpen && (
+          <div role="group" aria-label={`Colour of ${t.name}`} className="md-glass" style={{ position: "absolute", top: 24, left: 4, zIndex: 20, display: "grid", gridTemplateColumns: "repeat(4, 20px)", gap: 4, padding: 6, borderRadius: 8, background: "color-mix(in srgb, var(--md-surface-2) 86%, transparent)" }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setHuesOpen(false); } }}>
+            {HUE_NAMES.map((name, h) => (
+              <button
+                key={name}
+                aria-label={name}
+                aria-pressed={t.hue % 8 === h}
+                title={name}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHuesOpen(false);
+                  if (h !== t.hue % 8) p.onEdit(`Colour · ${t.name} · ${name}`, (q) => setHue(q, t.id, h));
+                }}
+                style={{ width: 20, height: 20, borderRadius: 5, border: t.hue % 8 === h ? "2px solid var(--md-text)" : "1px solid var(--md-line)", background: `var(--md-hue-${h})`, padding: 0, cursor: "pointer" }}
+              />
+            ))}
+          </div>
+        )}
         <button className="md-x" data-guide="remove-strip" aria-label={`Remove strip ${t.name}`} title="Remove strip" onClick={() => {
           p.onEdit(`Remove strip · ${t.name}`, (q) => removeChannel(q, t.id));
           p.onWindows(p.windows.filter((w) => w.strip !== t.id));

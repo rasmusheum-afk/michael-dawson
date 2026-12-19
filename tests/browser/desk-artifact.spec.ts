@@ -104,7 +104,9 @@ test("the add menu lists Main and Extra: a dim item says where it goes, on marks
   await page.getByRole("button", { name: "Add module to Aux 1" }).click();
   const aux = page.getByRole("menu", { name: "Add module to Aux 1" });
   await expect(aux.getByRole("menuitem", { name: "Reverb" })).toBeEnabled();
-  await expect(aux.getByRole("menuitem", { name: "EQ, goes on channels" })).toBeDisabled();
+  // EQ, Compressor and Saturation go on auxes too (owner's list, 2026-12-19); Smart-rider does not.
+  await expect(aux.getByRole("menuitem", { name: "EQ" })).toBeEnabled();
+  await expect(aux.getByRole("menuitem", { name: /^Smart-rider, goes on/ })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(aux).toBeHidden();
   await expect(page.getByRole("button", { name: "Add module to Aux 1" })).toBeFocused();

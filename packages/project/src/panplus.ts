@@ -353,3 +353,42 @@ export function keepMotion(p: Project, stripId: string, points: readonly PlacePo
 export function setMotionPass(p: Project, stripId: string, active: number): Edit {
   return withPosition(p, stripId, (pos) => (Number.isInteger(active) && active >= -1 && active < pos.passes.length ? { ...pos, active } : "That pass is not on the position lane."));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Group pan over strip pan (owner's list, 2026-12-19: "If strip sent to group, and group is given
+// panning or binaural settings, group pan or binaural overrides strip pan or binaural").
+
+/** Whether a group bus has been given a place of its own: a pan off centre, a pan lane, or a
+ *  binaural place or motion of its own. */
+export function groupPanned(g: Track): boolean {
+  if (g.pan !== 0) return true;
+  if (lanePoints(g, PAN).length > 0) return true;
+  const pos = g.position;
+  return !!pos && (!pos.linked || pos.passes.length > 0) && (pos.place.az !== 0 || pos.place.el !== 0 || pos.passes.length > 0);
+}
+
+const heardMemo = new WeakMap<Project, Project>();
+
+/** The project as it is heard: a channel that feeds a panned group bus is centred in Mono and
+ *  Stereo (the group's pan places the whole bus), and in Binaural takes the group's place and
+ *  motion (in Binaural a group adds no pan of its own). Everything else is the project itself. */
+export function heardPans(p: Project): Project {
+  const had = heardMemo.get(p);
+  if (had) return had;
+  const groups = new Map((p.groups ?? []).filter(groupPanned).map((g) => [g.id, g]));
+  let out = p;
+  if (groups.size > 0 && p.tracks.some((t) => t.out !== undefined && groups.has(t.out))) {
+    out = {
+      ...p,
+      tracks: p.tracks.map((t) => {
+        const g = t.out === undefined ? undefined : groups.get(t.out);
+        if (!g) return t;
+        const gp = positionOf(g);
+        const position: Position = { linked: false, place: placeOf(g), passes: gp.passes, active: gp.active };
+        return { ...t, pan: 0, lanes: t.lanes.filter((l) => l.target !== "pan"), position };
+      }),
+    };
+  }
+  heardMemo.set(p, out);
+  return out;
+}

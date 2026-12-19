@@ -51,14 +51,18 @@ const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", 
 
 export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
 
-/** What the + slot offers: EQ, Compressor, Smart-rider and Saturation on channels, Reverb on
- *  auxes, and EQ and Compressor on a group bus, which treat all of its channels together.
- *  Saturation waits on groups: its oversampling makes it late, and a group's lateness is not
- *  made up yet (docs/spec/gaps.md, "Group buses"). */
+/** What the + slot offers (owner's list, 2026-12-19: "Make EQ, compression and saturation
+ *  available on both strips, groups and auxiliaries"): EQ, Compressor and Saturation everywhere,
+ *  Smart-rider on channels, Reverb on auxes. On an aux the Reverb renders first and the live
+ *  modules follow it. Saturation's oversampling lateness on a group or an aux is not made up
+ *  (a few samples at Eco; docs/spec/gaps.md, "Group buses"). */
 export function modulesFor(aux: boolean, group = false): readonly Module["kind"][] {
-  if (group) return ["eq", "comp"];
-  return aux ? ["reverb"] : ["eq", "comp", "rider", "sat"];
+  if (group) return ["eq", "comp", "sat"];
+  return aux ? ["reverb", "eq", "comp", "sat"] : ["eq", "comp", "rider", "sat"];
 }
+
+/** An aux's drawn order: its rendered Reverb first, then the live modules that hear it. */
+const AUX_ORDER: readonly Module["kind"][] = ["reverb", "eq", "comp", "rider", "sat"];
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
@@ -254,6 +258,34 @@ export function renameChannel(p: Project, trackId: string, name: string): Edit {
   if (n === "") return refuse("A strip needs a name. Type at least one letter.");
   if (n.length > 40) return refuse("A strip's name can be at most 40 characters.");
   return withTrack(p, trackId, (t) => (t.name === n ? t : { ...t, name: n }));
+}
+
+/** The eight strip colours by name, so a colour is never the only cue (owner's list,
+ *  2026-12-19: "ability to set color-codes on individual channels"). */
+export const HUE_NAMES = ["Amber", "Blue", "Teal", "Violet", "Rose", "Sky", "Gold", "Green"] as const;
+
+/** Move a strip to position `to` among its own kind: channels among channels (their rows on the
+ *  Deck follow), group buses among groups, auxes among auxes (owner's list, 2026-12-19: drag and
+ *  drop on the Desk). One step. */
+export function moveStrip(p: Project, id: string, to: number): Edit {
+  const lists: ["tracks" | "auxes" | "groups", readonly Track[]][] = [["tracks", p.tracks], ["auxes", p.auxes], ["groups", groupsOf(p)]];
+  for (const [key, list] of lists) {
+    const from = list.findIndex((t) => t.id === id);
+    if (from < 0) continue;
+    if (!Number.isInteger(to) || to < 0 || to >= list.length) return refuse(`That strip can go in positions 1 to ${list.length}.`);
+    if (to === from) return refuse(`${list[from]!.name} is already there.`);
+    const next = list.slice();
+    const [t] = next.splice(from, 1);
+    next.splice(to, 0, t!);
+    return done(bump({ ...p, [key]: next }));
+  }
+  return refuse("That strip is no longer in the project.");
+}
+
+/** Give a channel, group bus or aux one of the eight colours. One step. */
+export function setHue(p: Project, trackId: string, hue: number): Edit {
+  if (!Number.isInteger(hue) || hue < 0 || hue >= HUE_NAMES.length) return refuse(`A strip's colour is one of ${HUE_NAMES.join(", ")}.`);
+  return withTrack(p, trackId, (t) => (t.hue === hue ? `${t.name} is already ${HUE_NAMES[hue]}.` : { ...t, hue }));
 }
 
 export function setFaderDb(p: Project, trackId: string, db: number): Edit {
@@ -806,14 +838,15 @@ export function addModule(p: Project, trackId: string, kind: Module["kind"]): Ed
   if (!DEFAULT_ORDER.includes(kind)) return refuse(`"${kind}" is not a module that can be added yet.`);
   const found = findStrip(p, trackId);
   if (!found) return refuse("That strip is no longer in the project.");
-  if (!modulesFor(found.aux, found.group).includes(kind)) return refuse(found.group ? (kind === "sat" ? "Saturation is not on group buses yet: its oversampling makes it late, and a group does not make that up yet. Put it on the channels." : "A group bus holds EQ and Compressor.") : found.aux ? `In this version an aux holds Reverb only.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
+  if (!modulesFor(found.aux, found.group).includes(kind)) return refuse(found.group ? `A group bus holds EQ, Compressor and Saturation; ${MODULE_NAMES[kind]} goes on its channels.` : found.aux ? `An aux holds Reverb, EQ, Compressor and Saturation; ${MODULE_NAMES[kind]} goes on a channel.` : kind === "reverb" ? `In this version Reverb goes on an aux: add one with the green + and send to it.` : `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip.`);
   const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const track = found.strip;
-  const rank = DEFAULT_ORDER.indexOf(kind);
+  const order = found.aux ? AUX_ORDER : DEFAULT_ORDER;
+  const rank = order.indexOf(kind);
   let at = 0;
   track.modules.forEach((m, i) => {
-    if (DEFAULT_ORDER.indexOf(m.kind) <= rank) at = i + 1;
+    if (order.indexOf(m.kind) <= rank) at = i + 1;
   });
   // A new EQ or Compressor on the Desk has auto-gain on (owner's notes, 2026-12-10).
   const fresh = freshModule(id, kind, seed);
@@ -857,6 +890,11 @@ export function moveModule(p: Project, trackId: string, moduleId: string, to: nu
     const modules = t.modules.slice();
     const [m] = modules.splice(from, 1);
     modules.splice(to, 0, m!);
+    // On an aux the Reverb renders over the whole song first; the live modules can only follow it.
+    if (p.auxes.some((a) => a.id === trackId)) {
+      const rv = modules.findIndex((x) => isRendered(x));
+      if (rv > 0 && modules.slice(0, rv).some((x) => !isRendered(x))) return "On an aux the Reverb renders first: EQ, Compressor and Saturation come after it.";
+    }
     return { ...t, modules };
   });
 }
@@ -1101,7 +1139,7 @@ export function copyTile(p: Project, fromId: string, key: TileKey, toId: string)
   if (key === "pan") return withTrack(p, toId, (t) => (t.pan === from.strip.pan ? "That strip is already panned the same." : { ...t, pan: from.strip.pan }));
   const m = from.strip.modules.find((x) => x.id === key.module);
   if (!m) return refuse("That module is no longer on its strip.");
-  if (!modulesFor(to.aux).includes(m.kind)) return refuse(to.aux ? "In this version an aux holds Reverb only." : "In this version Reverb goes on an aux, not on a channel.");
+  if (!modulesFor(to.aux, to.group).includes(m.kind)) return refuse(to.aux ? `An aux holds Reverb, EQ, Compressor and Saturation; ${MODULE_NAMES[m.kind]} goes on a channel.` : to.group ? `A group bus holds EQ, Compressor and Saturation; ${MODULE_NAMES[m.kind]} goes on its channels.` : "In this version Reverb goes on an aux, not on a channel.");
   const same = to.strip.modules.find((x) => x.kind === m.kind);
   if (same) {
     const { id: _id, ...settings } = m;

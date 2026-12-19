@@ -7,7 +7,7 @@
 // applied to the render at playback and never re-render it. Until a channel's render is ready it
 // plays a stand-in (time and level differences with head shadow), and the status line says so.
 import { BINAURAL_DEFAULTS, type BinauralParams, type Engine } from "@md/engine-wasm";
-import { formatOf, lanePoints, linkMode, PAN, panPlusMixOf, pathOf, placeAt, placeOf, positionOf, projectLength, resolveTrack, samples, type PlacePoint, type Project, type Track } from "@md/project";
+import { formatOf, heardPans, lanePoints, linkMode, PAN, panPlusMixOf, pathOf, placeAt, placeOf, positionOf, projectLength, resolveTrack, samples, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderChannel, freeTrack, type SourceAudio } from "./mix.ts";
@@ -17,9 +17,15 @@ export interface BinauralAudio {
   readonly r: Float32Array<ArrayBuffer>;
 }
 
+/** A channel as it is heard: in Binaural a panned group bus gives it its place. */
+function heardTrack(p: Project, t: Track): Track {
+  return heardPans(p).tracks.find((x) => x.id === t.id) ?? t;
+}
+
 /** What a channel's binaural render reads: its pieces and processed clips, Utility and its live
  *  modules, and its path. Null outside the Binaural format. */
-export function binauralKey(p: Project, t: Track, engineVersion: number): string | null {
+export function binauralKey(p: Project, given: Track, engineVersion: number): string | null {
+  const t = heardTrack(p, given);
   if (formatOf(p) !== "binaural") return null;
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
   const pieces = resolveTrack(t, p.rate).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
@@ -42,7 +48,8 @@ export function binauralParams(_p: Project, t: Track): BinauralParams {
 /** The path a channel's binaural render and stand-in follow: `pathOf`, except that a PAN+
  *  channel's pan lane is mapped to its angle by the engine's maths (Link, linked or offset, within
  *  the pan range), so the render is the same on every machine. */
-export function binauralPath(engine: Engine, p: Project, t: Track): readonly PlacePoint[] {
+export function binauralPath(engine: Engine, p: Project, given: Track): readonly PlacePoint[] {
+  const t = heardTrack(p, given);
   if (!t.panPlus) return pathOf(t);
   const pos = positionOf(t);
   const pass = pos.active >= 0 ? pos.passes[pos.active] : undefined;
@@ -59,7 +66,8 @@ export function binauralPath(engine: Engine, p: Project, t: Track): readonly Pla
 
 /** A channel's binaural render over the whole song and on past it by the room's tail: its chain's
  *  output placed (a stereo channel as two virtual speakers, its spread apart). */
-export function renderBinaural(engine: Engine, p: Project, t: Track, sources: ReadonlyMap<string, SourceAudio>): BinauralAudio {
+export function renderBinaural(engine: Engine, p: Project, given: Track, sources: ReadonlyMap<string, SourceAudio>): BinauralAudio {
+  const t = heardTrack(p, given);
   // The song's length and this channel's own processed-clip tails, both read by the key, so one
   // key always names one length.
   const total = Math.max(projectLength(p), fxEnd({ ...p, tracks: [t] }, sources));

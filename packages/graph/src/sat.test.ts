@@ -140,11 +140,11 @@ describe("Saturation in the project", () => {
     expect(back.ok && back.value.project.tracks[0]!.modules[0]).toEqual(w.p.tracks[0]!.modules[0]);
   });
 
-  it("an aux does not take Saturation in this version", () => {
+  it("an aux takes Saturation after its Reverb (owner's list, 2026-12-19)", () => {
     const { p } = setup(48_000);
     const a = addAux(p);
     const q = ok(a);
     const r = addModule(q, a.ok ? a.id! : "", "sat");
-    expect(r.ok).toBe(false);
+    expect(r.ok).toBe(true);
   });
 });

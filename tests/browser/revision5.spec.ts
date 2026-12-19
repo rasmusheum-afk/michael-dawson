@@ -148,3 +148,34 @@ test("an empty timeline zooms out and in and scrolls; many channels scroll in th
   await page.mouse.wheel(0, 1500);
   await expect.poll(() => chans.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });
+
+test("the Desk: a strip's colour, a strip dragged to another place, and Saturation on a group and an aux", async ({ page }) => {
+  await fresh(page);
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 8000 });
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "New channel" }).click();
+  const names = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { name: string; hue: number }[] } } }).mdSession.project.tracks.map((t) => `${t.name}:${t.hue}`));
+  const first = (await names())[0]!.split(":")[0]!;
+  // Colour: the dot by the strip's number opens eight named colours.
+  const strip1 = page.getByRole("listitem", { name: new RegExp(`^Channel 1, ${first}`) });
+  await strip1.getByRole("button", { name: /^Colour of/ }).click();
+  await page.getByRole("group", { name: `Colour of ${first}` }).getByRole("button", { name: "Rose" }).click();
+  expect((await names())[0]).toBe(`${first}:4`);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel)).toBe(`Colour · ${first} · Rose`);
+  // Drag the first strip's head past the third.
+  const head1 = strip1.locator(".md-head");
+  const strip3 = page.getByRole("listitem", { name: /^Channel 3,/ });
+  const b3 = (await strip3.boundingBox())!;
+  await head1.dragTo(strip3, { targetPosition: { x: b3.width - 10, y: 200 } });
+  await expect.poll(async () => (await names()).map((n) => n.split(":")[0])[2]).toBe(first);
+  // A group bus and an aux both offer Saturation.
+  await page.getByRole("button", { name: "New group bus" }).click();
+  await page.getByRole("button", { name: /^Add module to Group/ }).click();
+  await expect(page.getByRole("menuitem", { name: /Saturation/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New aux" }).click();
+  await page.getByRole("button", { name: /^Add module to Aux/ }).click();
+  await expect(page.getByRole("menuitem", { name: /^EQ/ })).toBeEnabled();
+  await expect(page.getByRole("menuitem", { name: /Compressor/ })).toBeEnabled();
+  await expect(page.getByRole("menuitem", { name: /Saturation/ })).toBeEnabled();
+});

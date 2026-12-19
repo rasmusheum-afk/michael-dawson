@@ -94,9 +94,9 @@ describe("copying a tile's settings to another strip", () => {
     p = step(copyTile(p, a.id!, "utility", b.id!)).project;
     p = step(copyTile(p, a.id!, "pan", b.id!)).project;
     expect([p.tracks[1]!.utility.db, p.tracks[1]!.pan]).toEqual([-4, -0.5]);
-    // An EQ cannot go on an aux in this version.
+    // An EQ goes on an aux too (owner's list, 2026-12-19).
     const x = step(addAux(p));
-    expect(copyTile(x.project, a.id!, { module: eq.id! }, x.id!).ok).toBe(false);
+    expect(copyTile(x.project, a.id!, { module: eq.id! }, x.id!).ok).toBe(true);
     expect(copyTile(p, a.id!, "pan", a.id!)).toEqual({ ok: false, reason: "Drop it on another strip to copy it there." });
   });
 });
