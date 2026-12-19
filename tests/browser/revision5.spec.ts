@@ -299,6 +299,11 @@ test("editing upgrades: ⌥→ nudges a grid step and ⌥⌘← 1 ms, Trim end h
   expect(c.start + c.length).toBe(BAR1 + 4 * R);
   expect(c.sourceStart).toBe(0);
   expect(await sess(page, (s) => s.history.undoLabel)).toBe("Trim end · Gtr");
+  // . before , is refused; Esc takes the refusal down (and drops the clip's selection).
+  await page.keyboard.press("Period");
+  await expect(page.getByTestId("status")).toHaveText(/^Press , where the area starts first/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("status")).toHaveText("");
   // , and . mark an area on the selected channel.
   await page.getByTestId("channel-0").getByText("Gtr", { exact: true }).click();
   await page.evaluate((at) => { const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession; s.setView({ ...s.view, playhead: at }); }, BAR1 + R);

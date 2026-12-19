@@ -35,7 +35,7 @@ describe("the context strip (p. 22)", () => {
     // Inside the selected clips, Split at playhead joins them (owner's notes, 2026-12-10).
     const inside = { ...v, playhead: 24_000 as never };
     expect(ids(ctxChips(ctxTarget(p, inside), p, inside, null))).toEqual(["fx", "split", "snap", "quantize", "sync", "normalize", "set"]);
-    expect(ids(ctxChips(ctxTarget(p, { ...inside, selectedClips: [c[0]!] }), p, inside, null))).toEqual(["fx", "split", "snap", "quantize", "sync", "normalize", "in-library", "all-uses"]);
+    expect(ids(ctxChips(ctxTarget(p, { ...inside, selectedClips: [c[0]!] }), p, inside, null))).toEqual(["fx", "split", "trim-start", "trim-end", "snap", "quantize", "sync", "normalize", "in-library", "all-uses"]);
   });
   it("offers the set's name and Break set in its tier, and a jump from another tier", () => {
     const { p: base, ids: c } = setup();

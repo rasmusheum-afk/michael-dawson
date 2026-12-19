@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-12 (owner's revision list of 2026-12-10, part two: Pitch, the Compressor, Smart-rider's Leveler and Bloom after their artifacts; PAN+'s sound, its mix per format and its window after its artifact; the EQ's sound and window after the Graph EQ artifact; Saturation's window after the Saturator demo; Chorus's sound and window after the Quad Chorus artifact; Reverb's sound and window after the Quad Reverb artifact; the Spectral Attenuator's sound and window after the High-End Tamer artifact; the Noise editor's measures, pictures and window after the Spectrogram Noise Editor artifact; the Master EQ's sound and window after the Master EQ artifact; the Maximizer's sound and window after the Maximizer artifact; Master Metrics' measures and window after the Metrics artifact). Session of 2026-12-12: the Maximizer's window, Master Metrics, the Desk after its artifact, the lanes above the channels and the Library rework.
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-19 (revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -498,6 +498,19 @@ Read at the start of every session; update at the end. Keep it short.
   Metrics), the Desk, the lanes and the Library. Unit 853, cargo 48 + 7 + 259, e2e 237 of 237;
   the packaged build served by its own script opens cross-origin isolated with no page errors.
   Build: `builds/michael-dawson-revision-4.zip` (64ecc8c).
+- Revision 5 (owner's list of 2026-12-19): every item on the list (id reuse after undo, fades and
+  trims in the smart tool, click-to-play and where Space starts, Projects, scrolling, the K marker,
+  EQ, Comp and Sat on every strip, strip colours and order, group pan, the Compressor's axes,
+  PAN+ as a matrix, binaural spread and its lane); the monitoring buttons after the monitoring PDF;
+  MXF after the MXF PDF; the Pitch guide replacing Pitch (Dip, Wow and Pivot on clips and sets,
+  takes, fine pitch and glides in the melody lane, tune by ear); H opening the Guide at the
+  pointer and Help and FAQ (⇧H, 45 articles, search); the Nielsen review's fixes (refusals clear,
+  one floating panel at a time, About in Settings, named Deck and Desk buttons, import as one step,
+  Remove away from ×); nudge, trim to the playhead, mark by ear and the return point. Unit 858+,
+  cargo green, e2e 247 of 247 (three load flakes pass alone). dsp-reviewer on the Pitch guide and
+  MXF (fixes in; ENGINE_VERSION left to the owner); browser-verifier on the review fixes and
+  editing upgrades (its one failure, a refusal staying when another channel is picked, is fixed).
+  Build: `builds/michael-dawson-revision-5.zip`.
 
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -516,6 +529,10 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The fifth build (`builds/michael-dawson-revision-5.zip`) and its checks in docs/to-try.md.
+- A golden hash for the Pitch guide and MXF, and whether to raise ENGINE_VERSION to 2
+  (tests/golden/ needs the owner's approval; gaps.md, Revision 5).
+- The rest of the editing research's upgrades, in its order (gaps.md, Revision 5).
 - The fourth build (`builds/michael-dawson-revision-4.zip`) and its checks in docs/to-try.md,
   from the Library down to Pitch.
 - The Library check in docs/to-try.md, and its readings in gaps.md ("The Library's channel

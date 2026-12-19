@@ -3981,6 +3981,8 @@ export class Session {
       this.seam = null;
       if (this.status.refusal) this.status = { text: "", refusal: false, n: this.status.n + 1, ms: 1 };
     }
+    // Picking another channel is a new selection too: an earlier refusal no longer applies.
+    if (before.selectedTrack !== this.view.selectedTrack && this.status.refusal) this.status = { text: "", refusal: false, n: this.status.n + 1, ms: 1 };
     this.#changed();
   }
 
