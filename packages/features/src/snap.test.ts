@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, createProject, findClip, makeSet, moveClips, placeClip, setAnchor, type Edit, type Project } from "@md/project";
-import { anchorOf, planSnap, type Analysis } from "./snap.ts";
+import { anchorOf, hitIn, planSnap, type Analysis } from "./snap.ts";
 import { applyQuantize, planQuantize } from "./quantize.ts";
 
 const RATE = 48_000;
@@ -111,5 +111,19 @@ describe("Quantize without stretching (p. 26)", () => {
     const q = ok(applyQuantize(p, new Map([[clip, planQuantize(p, findClip(p, clip)!.clip, 1, a)]])));
     expect(q.sets.find((s) => s.tier === 2)!.ids).toHaveLength(3);
     expect(q.sets.find((s) => s.tier === 3)!.name).toBe("Bass");
+  });
+});
+
+describe("a highlight past the clip (owner's list, 2026-12-19)", () => {
+  it("is trimmed to the audio inside it, not refused", () => {
+    const { p } = setup(10_000);
+    const a = fake([{ at: 2_000, rise: 20 }]);
+    // From before the clip's start into it: the hit at 12 000 on the timeline is found.
+    expect(hitIn(p, a, { row: 0, from: 0, to: 20_000 })).toMatchObject({ ok: true, hit: 12_000 });
+    // Over the whole clip and past both ends.
+    expect(hitIn(p, a, { row: 0, from: 0, to: 10_000 + 4 * RATE + 5_000 })).toMatchObject({ ok: true, hit: 12_000 });
+    // Nothing under it at all: refused in words.
+    const r = hitIn(p, a, { row: 0, from: 0, to: 9_000 });
+    expect(r.ok).toBe(false);
   });
 });

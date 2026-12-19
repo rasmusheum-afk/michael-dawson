@@ -39,8 +39,19 @@ export type SnapPlan =
  *  timeline. */
 export function hitIn(p: Project, a: Analysis, area: { readonly row: number; readonly from: number; readonly to: number }, what = "choose its hit, or select clips to snap"): { readonly ok: true; readonly clip: Clip; readonly at: number; readonly hit: number } | { readonly ok: false; readonly reason: string } {
   const track = p.tracks[area.row];
-  const c = track?.clips.find((x) => x.start <= area.from && x.start + x.length >= area.to && !(x.start === area.from && x.start + x.length === area.to));
-  if (!c) return { ok: false, reason: `Highlight part of one clip to ${what}.` };
+  // A highlight that reaches past a clip is trimmed to the audio inside it (owner's list,
+  // 2026-12-19: no refusal; the clip it covers most is the one meant).
+  let c: Clip | undefined;
+  let most = 0;
+  for (const x of track?.clips ?? []) {
+    const o = Math.min(area.to, x.start + x.length) - Math.max(area.from, x.start);
+    if (o > most) {
+      most = o;
+      c = x;
+    }
+  }
+  if (!c) return { ok: false, reason: `Highlight part of a clip to ${what}: there is no audio in the highlighted stretch.` };
+  area = { ...area, from: Math.max(area.from, c.start), to: Math.min(area.to, c.start + c.length) };
   const slack = ms(p.rate, 10);
   const from = Math.max(c.sourceStart, c.sourceStart + (area.from - c.start) - slack);
   const to = Math.min(c.sourceStart + c.length, c.sourceStart + (area.to - c.start) + slack);

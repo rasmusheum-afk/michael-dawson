@@ -3895,6 +3895,14 @@ export class Session {
     this.#checkMetrics();
     if (this.project !== this.#watched) {
       this.#watched = this.project;
+      // K's marker belongs to the grid it was shown on (owner's list, 2026-12-19: "1.1 already
+      // falls on that hit" stayed up after the timeline was reset). Any change to the project
+      // takes it down, with its refusal.
+      if (this.tempoK && this.#kProject !== this.project) {
+        const why = this.tempoK.why;
+        this.tempoK = null;
+        if (why && this.status.refusal && this.status.text === why) this.status = { text: "", refusal: false, n: this.status.n + 1 };
+      }
       this.#scheduleAutosave();
       // A file deleted with a step follows the step through undo and redo.
       if (this.#trashed.size) void this.#reconcileTrash();
@@ -5689,6 +5697,7 @@ export class Session {
   /** K's pending node: the hit, the grid position it will hold and ⌘K's counted note. View state
    *  until it is set; drawn as a marker on the ruler. */
   tempoK: TempoK | null = null;
+  #kProject: Project | null = null;
 
   /** The hit K works on, as Snap finds it (p. 25): the strongest transient in a highlight on one
    *  clip, or the first selected clip's anchor. */
@@ -5697,7 +5706,12 @@ export class Session {
     const v = this.view;
     if (v.area && v.area.first === v.area.last) {
       const h = hitIn(p, this.analysis, { row: v.area.first, from: v.area.from, to: v.area.to }, "choose the hit K pins a beat to");
-      return h.ok ? { hit: h.hit } : { reason: h.reason };
+      if (!h.ok) return { reason: h.reason };
+      // The highlight shrinks to the audio inside it (owner's list, 2026-12-19).
+      const from = Math.max(v.area.from, h.clip.start);
+      const to = Math.min(v.area.to, h.clip.start + h.clip.length);
+      if (from !== v.area.from || to !== v.area.to) this.view = { ...v, area: { ...v.area, from, to } };
+      return { hit: h.hit };
     }
     const lead = v.selectedClips.map((id) => findClip(p, id)?.clip).filter((c): c is Clip => !!c).sort((a, b) => a.start - b.start)[0];
     if (!lead) return { reason: "Highlight a hit in a clip (a note's start), then press K to pin a beat of the grid to it." };
@@ -5736,6 +5750,7 @@ export class Session {
       why = r.ok ? null : r.reason;
     }
     this.tempoK = { hit, pos: at, counted, why };
+    this.#kProject = p;
     if (why) this.say(why, true);
     else {
       const ms = Math.round(((hit - beatTime(p, posBeat(p, at))) / p.rate) * 1000);
