@@ -93,6 +93,10 @@ test("Every control in every room and panel is named for screen readers and reac
     await check(`${panel} panel`);
     await page.getByRole("button", { name: panel, exact: true }).click();
   }
+  // Help and FAQ is modal: Esc closes it.
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await check("Help and FAQ");
+  await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Desk" }).click();
   await check("Desk");
   // Every module the + slot adds on a channel, with its window open.

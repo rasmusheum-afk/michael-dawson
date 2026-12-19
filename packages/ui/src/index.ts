@@ -23,5 +23,6 @@ export { BIG_SHARE, frameFor, useFill, useMovable, type Frame } from "./desk/mov
 export { ExportPanel, type ExportPanelProps, type ExportPanelState } from "./export/ExportPanel.tsx";
 export * from "./guide/entries.ts";
 export * from "./guide/resolve.ts";
-export { GuideCard, ShortcutSheet, TourCard } from "./guide/Guide.tsx";
+export { cardPlace, FaqWindow, GuideCard, ShortcutSheet, TourCard } from "./guide/Guide.tsx";
+export * from "./guide/faq.ts";
 export { alpha, readPalette, type Palette } from "./deck/paint.ts";

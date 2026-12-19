@@ -10,7 +10,7 @@ import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, cardAtTop, Deck, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -54,13 +54,15 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
   const deckBox = useRef<HTMLDivElement>(null);
   /** The Guide's name of the element under the pointer, for the notes card. */
   const pointer = useRef("");
+  /** The Guide card's entry now, so ⇧H opens Help and FAQ on its article. */
+  const helpKey = useRef<string | null>(null);
   // "Autosaved 12 s ago" counts on by itself.
   const [, tick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => s.saveState === "autosaved" && tick((n) => n + 1), 5_000);
     return () => clearInterval(id);
   }, [s]);
-  const [help, setHelp] = useState<{ help: Help | null; top: boolean }>({ help: null, top: false });
+  const [help, setHelp] = useState<{ help: Help | null; anchor: { x: number | null; y: number } | null }>({ help: null, anchor: null });
   /** Shows the card for what was last pointed at or focused, as the Guide opens. */
   const helpNow = useRef<() => void>(() => undefined);
   useEffect(() => {
@@ -78,18 +80,19 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if ("clip" in z && typeof z.clip === "string" && anyClip(s.project, z.clip)?.magic) return "magic-crossfade";
         return `zone:${z.kind}`;
       });
-    const show = (h: Help | null, y: number) => {
-      const top = cardAtTop(y, window.innerHeight);
-      const sig = `${h?.key ?? ""}|${h?.entry.name ?? ""}|${h?.label ?? ""}|${top}`;
+    // The card opens where the pointer is (owner's notes, 2026-12-19), or beside the focus.
+    const show = (h: Help | null, x: number | null, y: number) => {
+      const sig = `${h?.key ?? ""}|${h?.entry.name ?? ""}|${h?.label ?? ""}`;
       if (sig === last) return;
       last = sig;
-      setHelp({ help: h, top });
+      helpKey.current = h?.key ?? null;
+      setHelp({ help: h, anchor: { x, y } });
     };
     const onMove = (e: PointerEvent) => {
       const h = resolve(e.target as Element | null, e.clientX, e.clientY);
       pointer.current = h ? (h.label ?? h.entry.name) : "";
       if (e.target instanceof Element) at = { el: e.target, x: e.clientX, y: e.clientY };
-      if (s.guideOn) show(h, e.clientY);
+      if (s.guideOn) show(h, e.clientX, e.clientY);
     };
     // Keyboard focus triggers the card too.
     const onFocus = (e: FocusEvent) => {
@@ -98,7 +101,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       const r = el.getBoundingClientRect();
       at = { el, x: null, y: r.top + r.height / 2 };
       if (!s.guideOn) return;
-      show(resolve(el, null, null), r.top + r.height / 2);
+      show(resolve(el, null, null), null, r.top + r.height / 2);
     };
     // H shows the card for what the pointer is over (or what has the focus) at once, not only
     // once the pointer moves again.
@@ -107,7 +110,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       const el = at.x === null ? at.el : document.elementFromPoint(at.x, at.y);
       if (!el || !el.isConnected) return;
       last = "";
-      show(resolve(el, at.x, at.x === null ? null : at.y), at.y);
+      show(resolve(el, at.x, at.x === null ? null : at.y), at.x, at.y);
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("focusin", onFocus);
@@ -156,6 +159,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
       // The sheet handles its own keys; Esc closes it even when the focus has left it.
+      // Help and FAQ keeps its own keys; Esc or ⇧H closes it even when the focus has left it.
+      if (s.faqOpen) {
+        if (e.key === "Escape" || (e.code === "KeyH" && e.shiftKey && !cmd)) {
+          e.preventDefault();
+          s.toggleFaq(false);
+        }
+        return;
+      }
       if (s.sheetOpen) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -210,6 +221,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         // On Windows and Linux layouts @ is ⇧2 or AltGr-2; e.key is "@" on all of them.
         e.preventDefault();
         s.setRoom(s.room === "deck" ? "desk" : s.room === "desk" ? "automation" : "deck");
+        return;
+      }
+      if (e.code === "KeyH" && e.shiftKey && !cmd && !e.altKey) {
+        // ⇧H: Help and FAQ, on the article for the Guide card showing, if any.
+        e.preventDefault();
+        if (!e.repeat) s.toggleFaq(!s.faqOpen, s.guideOn ? (faqFor(helpKey.current)?.id ?? null) : null);
         return;
       }
       if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {
@@ -585,6 +602,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
+        <button className="md-btn" data-guide="help-button" data-testid="help-button" onClick={() => s.toggleFaq(!s.faqOpen)} aria-pressed={s.faqOpen} aria-keyshortcuts="Shift+H" title="Help and FAQ: every answer, with search (⇧H). H shows what anything is.">Help</button>
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
         <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders, their uses and takes (I)">Library</button>
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Record</button>
@@ -876,7 +894,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             </div>
           </div>
         )}
-        {s.guideOn && <GuideCard help={help.help} top={help.top} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onClose={() => s.toggleGuide(false)} />}
+        {s.guideOn && <GuideCard help={help.help} anchor={help.anchor} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onFaq={() => s.toggleFaq(true, faqFor(help.help?.key ?? null)?.id ?? null)} onClose={() => s.toggleGuide(false)} />}
+        {s.faqOpen && <FaqWindow start={s.faqStart} onClose={() => s.toggleFaq(false)} />}
         {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
         {s.sheetOpen && <ShortcutSheet onClose={() => s.toggleSheet(false)} />}
         {s.exportOpen && (

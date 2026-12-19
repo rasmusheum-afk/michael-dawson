@@ -152,3 +152,65 @@ test("a tour step is marked done by using the feature, not by a button", async (
   await page.getByRole("button", { name: "Tour" }).click();
   await expect(page.getByRole("region", { name: "Tour" }).getByTestId("tour-count")).toHaveText("1 of 2 built steps done");
 });
+
+test("H opens the card by the pointer; ⇧H opens Help and FAQ on its article, searchable from the keyboard", async ({ page }) => {
+  // The card sits by the pointer, below and to the right of it, wherever it rests.
+  const play = page.getByRole("button", { name: "Play" });
+  await play.hover();
+  await page.keyboard.press("h");
+  const card = page.getByTestId("guide-card");
+  await expect(card).toHaveAttribute("data-entry", "play");
+  const pb = (await play.boundingBox())!;
+  const cb = (await card.boundingBox())!;
+  const px = pb.x + pb.width / 2;
+  const py = pb.y + pb.height / 2;
+  expect(Math.abs(cb.x - (px + 18))).toBeLessThan(4);
+  expect(Math.abs(cb.y - (py + 18))).toBeLessThan(4);
+  // It follows the pointer as it moves.
+  await page.mouse.move(300, 400);
+  await expect.poll(async () => Math.round((await card.boundingBox())!.x)).toBe(318);
+  // On the melody lane's head the card names its article; ⇧H opens Help and FAQ there.
+  await page.getByTestId("lane-head-melody:").hover();
+  await expect(card).toHaveAttribute("data-entry", "lane-melody");
+  await expect(page.getByTestId("guide-more")).toContainText("How do I draw a melody with fine pitch and glides?");
+  await page.keyboard.press("Shift+H");
+  const faq = page.getByRole("dialog", { name: "Help and FAQ" });
+  await expect(faq).toBeVisible();
+  await expect(faq.getByTestId("faq-article").getByRole("heading", { level: 2 })).toHaveText("How do I draw a melody with fine pitch and glides?");
+  // The search field has the focus: typing finds by the words people use.
+  await expect(faq.getByTestId("faq-search")).toBeFocused();
+  await page.keyboard.type("autotune");
+  await expect(faq.getByTestId("faq-count")).toContainText("for “autotune”");
+  await expect(faq.getByTestId("faq-article").getByRole("heading", { level: 2 })).toHaveText("How do I tune a voice with the Pitch guide?");
+  // ↓ steps to the next result; a related link opens its article.
+  await page.keyboard.press("ArrowDown");
+  await expect(faq.locator(".md-faq-item.md-on")).toHaveCount(1);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("ns10");
+  await expect(faq.getByTestId("faq-article").getByRole("heading", { level: 2 })).toHaveText("What do Mix Cubes, NS10s, Bedroom, Kitchen and Stairwell do?");
+  // Controls match too: the Guide's own cards.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("crossfeed");
+  await expect(faq.getByTestId("faq-card-monitor-setups")).toBeVisible();
+  // Nothing found says what to try.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("qqqzz");
+  await expect(faq.getByTestId("faq-count")).toHaveText("Nothing matches “qqqzz”. Try fewer or other words, or press H and point at the control.");
+  // Esc clears the search, a second Esc closes; nothing in the project changed.
+  await page.keyboard.press("Escape");
+  await expect(faq.getByTestId("faq-search")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(faq).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { entries: unknown[] } } }).mdSession.history.entries.length)).toBe(1);
+  // ⇧H opens it with the Guide closed too, on the first article; the button in the Guide bar does.
+  await page.keyboard.press("h");
+  await page.keyboard.press("Shift+H");
+  await expect(faq.getByTestId("faq-article").getByRole("heading", { level: 2 })).toHaveText("Where do I start?");
+  await expect(page.getByTestId("opening")).toHaveCount(0, { timeout: 8000 });
+  await page.screenshot({ path: "test-results/guide-faq.png" });
+  // In the search field ⇧H types an H; Enter moves to the article, where ⇧H closes.
+  await page.keyboard.press("Enter");
+  await expect(faq.getByTestId("faq-article")).toBeFocused();
+  await page.keyboard.press("Shift+H");
+  await expect(faq).toHaveCount(0);
+});

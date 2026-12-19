@@ -6272,6 +6272,18 @@ export class Session {
 
   toggleSheet(open = !this.sheetOpen): void {
     this.sheetOpen = open;
+    if (open) this.faqOpen = false;
+    this.#changed();
+  }
+
+  /** Help and FAQ (⇧H; owner's notes, 2026-12-19), opened on an article or the first. View
+   *  state, never a step. */
+  faqOpen = false;
+  faqStart: string | null = null;
+  toggleFaq(open = !this.faqOpen, start: string | null = null): void {
+    this.faqOpen = open;
+    this.faqStart = start;
+    if (open) this.sheetOpen = false;
     this.#changed();
   }
 

@@ -1391,4 +1391,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - Pivot counts the delay carried into a phrase, so a phrase after a long retuned one can be dipped.
   - Tune by ear: each [ or ] press is its own step (the guide merges presses within 1.5 s).
   - Not built: "Keep the timing exactly" (the spectral engine) and the formant control; MIDI pitch bend into fine pitch; the melody bank (save and load melodies); the guide's Listen loop on a picked note; the guide's alignment of melody to audio (the lane sits on the song's time).
+- **The Guide at the pointer and Help and FAQ.**
+  - The card sits 18 px below and to the right of the pointer, flipping left or above at the window's edges; with the keyboard focus it keeps to the right edge at the control's height (the spec's "right edge" for focus).
+  - ⇧H opens Help and FAQ (the sources name no key; H is the Guide's family). In the search field ⇧H types an H. A Help button joins the top bar beside History.
+  - The articles describe the app as built and say what is not built; search matches every word, in the question, tags, answer and keys, with a short list of synonyms.
 - **Proof.** `crates/modules/src/pitch_guide.rs` tests (6); `packages/graph/src/clipfx.test.ts` ("the Pitch guide", 6); `packages/project/src/file.test.ts` and `musical.test.ts` (fine pitch, glides, moves); `tests/browser/pitch.spec.ts` (2 tests, real pointer and key events).
