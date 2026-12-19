@@ -255,6 +255,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   const hoverSet = hoverClip && v.tier > 1 ? setOf(p, hoverClip, v.tier) : null;
   const mates = new Set(hoverSet ? hoverSet.ids.filter((x) => x !== hoverClip) : []);
 
+  // Below the lanes only: channels scrolled up pass under the ruler and the lanes.
+  g.save();
+  g.beginPath();
+  g.rect(0, top, width, Math.max(0, height - top));
+  g.clip();
   // Clips, in paint order (placed last on top).
   const fadeVisible = v.pps >= 36;
   const micro = (MICRO_FADE_MS / 1000) * p.rate;
@@ -615,6 +620,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   // are in the toast); a new one glitters and sparks in purple and amber.
   paintFlashes(g, p, v, c, d);
 
+  g.restore();
   // K's marker (owner's notes, 2026-12-10): which beat, in which bar, the grid will stretch onto
   // the highlighted hit. A dashed line marks the hit; a thin line and an arrow show where that
   // beat is now. Red while it cannot be set. The flag that names the beat is the Deck's (KFlag),

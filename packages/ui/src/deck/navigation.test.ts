@@ -28,8 +28,9 @@ describe("Deck navigation (p. 17)", () => {
     expect(z.pps).toBeCloseTo(v.pps * 4, 9);
     expect(Math.abs(tAt(p, z, x) - before)).toBeLessThanOrEqual(1);
   });
-  it("never zooms out past the whole session, nor in past 900 pps", () => {
-    expect(zoomAt(p, v, 0.1, 100, W)).toBe(v);
+  it("never zooms out past the session and its tail (two minutes at least), nor in past 900 pps", () => {
+    // The 60 s song with its 30 s tail is under the two-minute floor (owner's list, 2026-12-19).
+    expect(zoomAt(p, v, 0.1, 100, W).pps).toBeCloseTo(fitPps(48_000, 120 * 48_000, W), 9);
     const deep = zoomAt(p, v, 1e6, 100, W);
     expect(deep.pps).toBe(MAX_PPS);
   });
@@ -44,7 +45,15 @@ describe("Deck navigation (p. 17)", () => {
     expect(s.t0 - z.t0).toBe(Math.round((100 / z.pps) * 48_000));
     expect(scrollPx(p, z, -1e6, W).t0).toBe(0);
     const end = scrollPx(p, z, 1e9, W);
-    expect(xOf(p, end, 60 * 48_000)).toBeCloseTo(W, 0);
+    expect(xOf(p, end, 120 * 48_000)).toBeCloseTo(W, 0);
+  });
+  it("zooms both ways and scrolls on an empty timeline (owner's list, 2026-12-19)", () => {
+    const e = createProject(48_000);
+    const v0 = { ...EMPTY_VIEW };
+    const zin = zoomAt(e, v0, 2, 100, W);
+    expect(zin.pps).toBe(120);
+    expect(zoomAt(e, v0, 0.5, 100, W).pps).toBe(30);
+    expect(scrollPx(e, v0, 200, W).t0).toBeGreaterThan(0);
   });
   it("double-click on a clip fills the view with it, length × 1.1", () => {
     const f = fillWith(p, v, 48_000, 48_000, W);

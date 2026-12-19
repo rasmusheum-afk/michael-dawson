@@ -1451,3 +1451,6 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-read { cursor: default; user-select: none; -webkit-user-select: none; }
 /* The master's M and S rest: drawn as in the artifact, they say why when pressed. */
 .md-ms .md-ms-rest { opacity: 0.5; cursor: not-allowed; }
+/* The channels' sideways scroll bar is always drawn, slim and plum (owner's list, 2026-12-19:
+   scrolling sideways with many strips). */
+.md-desk-chans { scrollbar-width: thin; scrollbar-color: var(--md-text-3) transparent; }

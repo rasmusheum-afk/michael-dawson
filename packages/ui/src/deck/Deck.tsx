@@ -4,7 +4,7 @@
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
-import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, rowsHeight, scrollRows, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
@@ -76,6 +76,8 @@ export interface DeckProps {
   readonly seam?: Seam | null;
   /** A trim or a crossfade drag was released: the room offers the seam chip if clips now overlap. */
   onSeam?(clip: string, other: string | null, by: "trim" | "crossfade"): void;
+  /** A click put the playhead here: while playing, playback jumps there. */
+  onLocate?(t: number): void;
   /** Processed clips whose cache is out of date (drawn hatched). */
   readonly fxStale?: ReadonlySet<string>;
   /** A floating card over the canvas (the Effects card). */
@@ -368,7 +370,13 @@ export function Deck(props: DeckProps) {
       const { props: q, size: z } = live.current;
       if (drag.current) return;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? z.w : 1;
-      if (e.altKey && !e.shiftKey) return; // the channels scroll as a page does
+      if (e.altKey && !e.shiftKey) {
+        // ⌥ + wheel scrolls the channels up and down (owner's list, 2026-12-19).
+        e.preventDefault();
+        const next = scrollRows(q.project, q.view, (e.deltaY || e.deltaX) * unit, z.h);
+        if (next !== q.view) q.onView(next);
+        return;
+      }
       const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
       // Over the lanes above the channels the wheel does the same as over the clips.
       const x = e.clientX - c.getBoundingClientRect().left;
@@ -621,7 +629,10 @@ export function Deck(props: DeckProps) {
 
   function click(z: Zone, x: number, shift: boolean) {
     const t = Math.max(0, tAt(committed, view, x));
-    if (z.kind === "ruler") props.onView({ ...view, playhead: t });
+    if (z.kind === "ruler") {
+      props.onView({ ...view, playhead: t });
+      props.onLocate?.(t);
+    }
     else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;
@@ -640,6 +651,7 @@ export function Deck(props: DeckProps) {
       const all = picked.every((c) => view.selectedClips.includes(c));
       const sel = clip === null ? (shift ? view.selectedClips : []) : shift ? (all ? view.selectedClips.filter((c) => !picked.includes(c)) : union(view.selectedClips, picked)) : picked;
       props.onView({ ...view, selectedClips: sel, selectedTrack: track, area: null, playhead: t });
+      props.onLocate?.(t);
     }
   }
 
@@ -707,6 +719,14 @@ export function Deck(props: DeckProps) {
             </div>
           </div>
           <LaneHeaders {...lanes} />
+          <div
+            style={{ position: "absolute", top: topH(project, shown), left: 0, right: 0, bottom: 0, overflow: "hidden" }}
+            onWheel={(e) => {
+              // A plain wheel over the channel names scrolls the channels (owner's list, 2026-12-19).
+              const next = scrollRows(project, view, e.deltaY * (e.deltaMode === 1 ? 16 : 1), size.h);
+              if (next !== view) props.onView(next);
+            }}
+          >
           {project.tracks.map((t, i) => (
             <div
               key={t.id}
@@ -723,7 +743,7 @@ export function Deck(props: DeckProps) {
                 e.stopPropagation();
                 props.onView({ ...view, selectedTrack: t.id });
               }}
-              style={{ position: "absolute", top: rowY(project, shown, i), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-lane-sel)" : "var(--md-lane)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
+              style={{ position: "absolute", top: rowY(project, shown, i) - topH(project, shown), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-lane-sel)" : "var(--md-lane)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
@@ -743,7 +763,8 @@ export function Deck(props: DeckProps) {
               })()}
             </div>
           ))}
-          <div style={{ position: "absolute", top: rowsBottom, left: 0, right: 0, bottom: 0 }} />
+          </div>
+          <div style={{ position: "absolute", top: Math.max(rowsBottom, topH(project, shown)), left: 0, right: 0, bottom: 0 }} />
         </div>
         <div ref={box} style={{ position: "relative", minWidth: 0, minHeight: 0 }}>
           <canvas
@@ -779,6 +800,30 @@ export function Deck(props: DeckProps) {
           <div ref={lanesBox}>
             <LaneBodies {...lanes} />
           </div>
+          {(() => {
+            // The channels' scroll bar (owner's list, 2026-12-19), when they do not all fit.
+            const top = topH(project, shown);
+            const room = size.h - top;
+            const total = rowsHeight(project, shown) + 40;
+            if (room <= 0 || total <= room) return null;
+            const max = total - room;
+            const y0 = Math.min(view.y0 ?? 0, max);
+            return (
+              <input
+                type="range"
+                data-testid="deck-rows-scroll"
+                data-guide="deck-rows-scroll"
+                aria-label="Scroll the channels"
+                aria-orientation="vertical"
+                min={0}
+                max={max}
+                step={1}
+                value={max - y0}
+                onChange={(e) => props.onView(scrollRows(project, view, max - Number(e.target.value) - (view.y0 ?? 0), size.h))}
+                style={{ position: "absolute", right: 1, top: top + 2, height: room - 4, width: 12, writingMode: "vertical-lr", direction: "rtl", opacity: 0.75, zIndex: 3 }}
+              />
+            );
+          })()}
           {!draft && !draftView && !props.tapping && <Strip {...props} project={committed} view={view} width={size.w} height={size.h} />}
           {props.onGrid && !props.tapping && <GridBar {...props} />}
           {props.tempoK && <KFlag project={committed} view={shown} width={size.w} k={props.tempoK} box={box} />}

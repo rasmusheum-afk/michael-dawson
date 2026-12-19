@@ -273,8 +273,10 @@ test("blocks stay on the timeline's bars when zooming and scrolling", async ({ p
   await check("after −");
   // The scroll slider, by keyboard.
   await page.getByTestId("deck-scroll").focus();
+  // End goes to the tail after the song (owner's list, 2026-12-19); Home comes back to the blocks.
   await page.keyboard.press("End");
-  await check("after scroll slider End");
+  await page.keyboard.press("Home");
+  await check("after scroll slider End and Home");
 });
 
 test("the open lane pushes the channels down and covers none of them, with several channels", async ({ page }) => {

@@ -573,12 +573,14 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn md-project" title={`${s.projectName ?? "Untitled"}${s.versionFile ? ` (${s.versionFile})` : ""}`} data-guide="project" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" data-testid="project">
           <b className="md-project-title">{s.projectName ?? "Untitled"}</b>{s.versionNumber ? ` · v${s.versionNumber}` : ""} · <span data-testid="save-state">{saveWords(s)}</span>
         </button>
+        <button className="md-btn" data-guide="projects-button" data-testid="projects-button" onClick={() => void s.toggleProjects()} aria-pressed={s.projectsOpen} aria-keyshortcuts="Meta+O" title="Projects: open, save and start projects (⌘O)">Projects</button>
         <div className="md-room-tabs" data-guide="rooms" role="tablist" aria-label="Rooms">
           {(["deck", "desk", "automation"] as const).map((r) => (
             <button key={r} role="tab" aria-selected={s.room === r} aria-controls="md-room" onClick={() => s.setRoom(r)} {...(r === "automation" ? { "aria-keyshortcuts": "A" } : {})}>{r === "deck" ? "Deck" : r === "desk" ? "Desk" : "Automation"}</button>
           ))}
         </div>
         <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
+        <button className="md-btn md-play-from" data-guide="play-from" data-testid="play-from" onClick={() => s.setPlayFrom(s.playFrom === "pause" ? "click" : "pause")} aria-label={s.playFrom === "pause" ? "Space starts from: where it last stopped" : "Space starts from: the last click"} title={s.playFrom === "pause" ? "Space plays on from where playback last stopped. Click: play from where you last clicked instead." : "Space plays from where you last clicked on the timeline. Click: play on from where playback stopped instead."} style={{ padding: "0 9px", fontSize: 11.5 }}>{s.playFrom === "pause" ? "⏸ From stop" : "⌖ From click"}</button>
         <button className="md-btn" data-guide="undo" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
@@ -717,6 +719,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           peaks={s.peaks}
           peaksVersion={s.peaksVersion}
           onView={(v) => s.setView(v)}
+          onLocate={(t) => void s.locate(t)}
           onEdit={(label, edit, select) => s.edit(label, edit, select)}
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}

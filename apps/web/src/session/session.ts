@@ -4497,10 +4497,45 @@ export class Session {
     return this.#player;
   }
 
+  /** Where Space starts (owner's list, 2026-12-19, a small toolbar button): "pause" plays on from
+   *  wherever playback last stopped (or the playhead was last put), "click" always goes back to
+   *  where the timeline was last clicked. Kept in this browser. */
+  playFrom: "pause" | "click" = (() => {
+    try {
+      return localStorage.getItem("md-play-from") === "click" ? "click" : "pause";
+    } catch {
+      return "pause";
+    }
+  })();
+  #clickAt: number | null = null;
+
+  setPlayFrom(mode: "pause" | "click"): void {
+    this.playFrom = mode;
+    try {
+      localStorage.setItem("md-play-from", mode);
+    } catch {
+      /* the setting lasts for this visit */
+    }
+    this.say(mode === "click" ? "Space now plays from where you last clicked on the timeline." : "Space now plays on from where playback last stopped.");
+    this.#changed();
+  }
+
+  /** A click on the timeline or the ruler puts the playhead there; while playing, playback jumps
+   *  there at once (owner's list, 2026-12-19). */
+  async locate(t: number): Promise<void> {
+    const at = Math.max(0, Math.round(t));
+    this.#clickAt = at;
+    if (!this.playing) return;
+    this.stop();
+    this.view = { ...this.view, playhead: at };
+    await this.togglePlay();
+  }
+
   async togglePlay(): Promise<void> {
     if (this.playing) return this.stop();
     let end = projectLength(this.project);
     for (const a of this.project.auxes) end = Math.max(end, this.auxAudio.get(a.id)?.l.length ?? 0);
+    if (this.playFrom === "click" && this.#clickAt !== null && this.#clickAt < end) this.view = { ...this.view, playhead: this.#clickAt };
     let from = this.view.playhead;
     if (end === 0) return this.say("There is nothing to play yet. Import audio first.", true);
     // Past the end, Space plays from where the playhead was last set (owner's notes, 2026-12-10).

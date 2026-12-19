@@ -39,16 +39,17 @@ test("nav: zoom limits, sideways wheel, slider when the session fits, + − 0 ke
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   const fit = await view(page);
-  // The session fits: the slider is disabled.
-  await expect(page.getByTestId("deck-scroll")).toBeDisabled();
-  // Ctrl + wheel out at fit does nothing; the view never zooms past the fit.
+  // The view may go 30 s past the session's end, two minutes at least (owner's list,
+  // 2026-12-19), so the slider works even when the session fits.
+  await expect(page.getByTestId("deck-scroll")).toBeEnabled();
+  // Ctrl + wheel out stops at the session with its tail.
   await page.mouse.move(box.x + 300, box.y + 100);
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, 2000);
   await page.keyboard.up("Control");
   console.log(`widths: session=${await page.evaluate(() => (window as unknown as W).mdSession.width)} canvas=${box.width}`);
   console.log(`zoom-out at fit: before=${fit.pps} after=${(await view(page)).pps}`);
-  expect.soft((await view(page)).pps).toBeCloseTo(fit.pps, 1);
+  expect.soft((await view(page)).pps).toBeLessThanOrEqual(fit.pps);
   // Ctrl + wheel in hard: capped at 900 pps, t0 never negative.
   await page.keyboard.down("Control");
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -500);

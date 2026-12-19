@@ -35,6 +35,9 @@ export interface DeckView {
    *  by clicking on them … Clicking elsewhere will close the expansion"): "tempo", "meter",
    *  "swing", "key", "chords" or "melody:<id>". View state. */
   readonly lane?: string | null;
+  /** How far the channels are scrolled up under the lanes, in px (owner's list, 2026-12-19:
+   *  scrolling with many channels). View state. */
+  readonly y0?: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -109,9 +112,24 @@ export function bandH(p: Project, v: DeckView, i: number): number {
 }
 
 export function rowY(p: Project, v: DeckView, i: number): number {
-  let y = topH(p, v);
+  let y = topH(p, v) - (v.y0 ?? 0);
   for (let k = 0; k < i; k++) y += rowH(p, v, k) + bandH(p, v, k);
   return y;
+}
+
+/** The channels' whole height, lanes beneath them included. */
+export function rowsHeight(p: Project, v: DeckView): number {
+  let h = 0;
+  for (let k = 0; k < p.tracks.length; k++) h += rowH(p, v, k) + bandH(p, v, k);
+  return h;
+}
+
+/** Scroll the channels by `dy` px, kept between the first channel at the top and the last one's
+ *  bottom 40 px above the canvas's bottom. */
+export function scrollRows(p: Project, v: DeckView, dy: number, height: number): DeckView {
+  const max = Math.max(0, rowsHeight(p, v) + 40 - (height - topH(p, v)));
+  const y0 = Math.round(Math.max(0, Math.min(max, (v.y0 ?? 0) + dy)));
+  return y0 === (v.y0 ?? 0) ? v : { ...v, y0 };
 }
 
 /** Which channel row is at y, or -1 above the rows, in a lanes band or below the last one. */
@@ -215,13 +233,21 @@ export const PAGE_AT = 0.94;
 /** The lowest pps: the whole session fits (p. 18). Never above the current pps, so a view
  *  already wider than the fit is not jumped. */
 function minPps(p: Project, v: DeckView, width: number): number {
-  return Math.min(v.pps, fitPps(p.rate, viewLength(p), width));
+  return Math.min(v.pps, fitPps(p.rate, navLength(p), width));
+}
+
+/** How far the view may zoom out and scroll: the session and 30 s after it, and at least two
+ *  minutes, so an empty timeline zooms both ways and scrolls (owner's list, 2026-12-19). */
+export const NAV_TAIL_S = 30;
+export const NAV_MIN_S = 120;
+export function navLength(p: Project): number {
+  return Math.max(viewLength(p) + NAV_TAIL_S * p.rate, NAV_MIN_S * p.rate);
 }
 
 /** Keeps t0 between the session's start and the point where its end meets the right edge. */
 export function clampT0(p: Project, v: DeckView, t0: number, width: number): number {
   const span = (width / v.pps) * p.rate;
-  const last = Math.max(0, viewLength(p) - span);
+  const last = Math.max(0, navLength(p) - span);
   return Math.round(Math.min(Math.max(0, t0), Math.max(last, v.t0)));
 }
 
@@ -264,7 +290,7 @@ export function followPlayhead(p: Project, v: DeckView, width: number): DeckView
 /** The scroll slider: the part of the session in view, as fractions of the scrollable range. */
 export function scrollRange(p: Project, v: DeckView, width: number): { readonly max: number; readonly span: number } {
   const span = Math.round((width / v.pps) * p.rate);
-  return { max: Math.max(0, viewLength(p) - span, v.t0), span };
+  return { max: Math.max(0, navLength(p) - span, v.t0), span };
 }
 
 /** How near, in pixels, a dragged clip's edge must come to another clip's edge to be pulled onto

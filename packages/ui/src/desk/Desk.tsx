@@ -603,6 +603,22 @@ export function Desk(props: DeskProps) {
   // so every fader keeps one baseline.
   const consoleBox = useRef<HTMLDivElement>(null);
   const chans = useRef<HTMLDivElement>(null);
+  // A plain wheel scrolls the channels sideways when they do not all fit (owner's list,
+  // 2026-12-19); a fader, knob or field that takes the wheel itself keeps it.
+  useEffect(() => {
+    const el = chans.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.defaultPrevented || el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // a sideways swipe scrolls by itself
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, select, textarea, [role='slider']")) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   useEffect(() => {
     const c = chans.current;
     const box = consoleBox.current;
