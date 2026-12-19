@@ -140,7 +140,7 @@ interface Exports {
   md_switch_len(rate: number): number;
   md_switch_weight(t: number, at: number, rate: number): number;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
-  md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
+  md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, reference: number, rate: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
   md_alloc_f64(len: number): number;
   md_free_f64(ptr: number, len: number): void;
@@ -168,6 +168,22 @@ interface Exports {
 }
 
 /** What the magic crossfade heard on either side of a join (pp. 28–29). */
+/** What a magic crossfade render found (the owner's MXF notes, "Show it" and "Verify"). */
+export interface MxfRendered {
+  /** The latter take's slide in samples: positive reads further in, so it plays earlier. */
+  readonly shift: number;
+  readonly coherence: number;
+  /** The lock region in samples from the area's start. */
+  readonly l0: number;
+  readonly l1: number;
+  /** The detune used after the re-measure's correction, in cents. */
+  readonly detune: number;
+  readonly residualCents: number;
+  readonly phaseDeg: number;
+  readonly hitCap: boolean;
+  readonly locked: boolean;
+}
+
 export interface MxfAnalysis {
   readonly shared: boolean;
   readonly cents: number;
@@ -1716,21 +1732,23 @@ export class Engine {
     }
   }
 
-  /** Magic crossfade render (p. 29) into `out` (one or two buffers of the area's length). */
-  mxfRender(a: readonly EngineBuffer[], aAt: number, b: readonly EngineBuffer[], bAt: number, r: { detune: number; cap: number; steps: { pitch: boolean; phase: boolean; blend: boolean }; join: number; gainA: number; gainB: number }, out: readonly EngineBuffer[]): { shift: number; coherence: number } {
+  /** Magic crossfade render (the owner's MXF notes, 2026-12-18) into `out` (one or two buffers of
+   *  the area's length): the lock region, the pitch paths, the slide, the fade and the re-measure.
+   *  `locked` false: a note starts wherever the lock region could go, and nothing was rendered. */
+  mxfRender(a: readonly EngineBuffer[], aAt: number, b: readonly EngineBuffer[], bAt: number, r: { detune: number; cap: number; steps: { pitch: boolean; phase: boolean; blend: boolean }; join: number; reference: number; rate: number; gainA: number; gainB: number }, out: readonly EngineBuffer[]): MxfRendered {
     const x = this.#x;
     const pa = this.#pair(a);
     const pb = this.#pair(b);
     const l = out[0]!;
     const n = out[1] ? Math.min(l.length, out[1].length) : l.length;
-    const res = x.md_alloc_f64(2);
+    const res = x.md_alloc_f64(9);
     try {
       const steps = (r.steps.pitch ? 1 : 0) | (r.steps.phase ? 2 : 0) | (r.steps.blend ? 4 : 0);
-      if (x.md_mxf_render(pa.l, pa.r, pa.n, aAt, pb.l, pb.r, pb.n, bAt, r.detune, r.cap, steps, r.join, r.gainA, r.gainB, l.ptr, out[1]?.ptr ?? 0, n, res) === 0) throw new RangeError("The magic crossfade had nothing to render.");
-      const v = new Float64Array(x.memory.buffer, res, 2);
-      return { shift: v[0]!, coherence: v[1]! };
+      if (x.md_mxf_render(pa.l, pa.r, pa.n, aAt, pb.l, pb.r, pb.n, bAt, r.detune, r.cap, steps, r.join, r.reference, r.rate, r.gainA, r.gainB, l.ptr, out[1]?.ptr ?? 0, n, res) === 0) throw new RangeError("The magic crossfade had nothing to render.");
+      const v = new Float64Array(x.memory.buffer, res, 9);
+      return { shift: v[0]!, coherence: v[1]!, l0: v[2]!, l1: v[3]!, detune: v[4]!, residualCents: v[5]!, phaseDeg: v[6]!, hitCap: v[7] === 1, locked: v[8] === 1 };
     } finally {
-      x.md_free_f64(res, 2);
+      x.md_free_f64(res, 9);
     }
   }
 

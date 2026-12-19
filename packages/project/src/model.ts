@@ -114,6 +114,14 @@ export interface MagicRecipe {
   readonly note: string;
   readonly notesA: string;
   readonly notesB: string;
+  /** What the render found after the owner's MXF notes (2026-12-18): the lock region in samples
+   *  from the area's start, the detune used after the re-measure, the pitch and phase left over,
+   *  and whether the slide reached the cap. Absent in a file from before them. */
+  readonly lock?: { readonly l0: number; readonly l1: number };
+  readonly detuneUsed?: number;
+  readonly residualCents?: number;
+  readonly phaseDeg?: number;
+  readonly hitCap?: boolean;
 }
 
 /** The source id of a magic crossfade's audio: a cache, never in the pool. */

@@ -56,7 +56,7 @@ test("⌥X joins two takes 16 cents apart into three clips that meet exactly; th
   await expect(page.getByTestId("context-strip").getByText("Magic crossfade")).toBeVisible();
   await page.keyboard.press("Alt+x");
   // The Clip Desk artifact's toast: which channel, the shared note, the glide and the signed slide.
-  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, pitch glides 1[5-7]\.\d cents over \d+ ms, phase −?\d+\.\d ms\. ⌘Z undoes\.$/);
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, each take glides [7-8]\.\d cents to meet, latter take (\d+\.\d ms (earlier|later)|not slid)\. ⌘Z undoes\.$/);
   const s = await state(page);
   expect(s.undo).toBe("Magic crossfade");
   const [a, m, b] = s.clips;
@@ -82,16 +82,18 @@ test("⌥X joins two takes 16 cents apart into three clips that meet exactly; th
   await expect(page.getByTestId("context-strip").getByText("Hide steps")).toBeVisible();
   await expect(page.getByTestId("mxf-card")).toContainText("Magic crossfade: join two takes so the seam disappears");
   await expect(page.getByTestId("mxf-where")).toHaveText(/^Area: Take 1, \d+\.\d\+? → \d+\.\d\+? \(0\.60 s\)$/);
-  await expect(page.getByTestId("mxf-line-pitch")).toContainText(/The second take is 1[5-7]\.\d cents sharp against it\. Over the 600 ms overlap/);
+  await expect(page.getByTestId("mxf-line-pitch")).toContainText(/The latter clip is 1[5-7]\.\d cents sharp against it\. Each clip moves half of that/);
   await expect(page.getByTestId("mxf-card")).toContainText("Shared notes: A2");
-  await expect(page.getByTestId("mxf-line-phase")).toContainText(/^Second take slid −?\d+\.\d\d ms so the waves of the two takes line up/);
+  await expect(page.getByTestId("mxf-line-phase")).toContainText(/^Latter clip (\d+\.\d\d ms (earlier|later)|not slid), so its waves rise and fall with the former's in the lock region/);
   await expect(page.getByTestId("mxf-note-chip")).toHaveText("✦ A2");
+  // The owner's MXF notes: the card shows what the re-measure found.
+  await expect(page.getByTestId("mxf-proof")).toContainText(/pitch left \d+\.\d\d cents \(within 0\.5\) · phase left \d+° \(within 10°\) · match \d+ %/);
   await page.getByTestId("mxf-step-blend").click();
-  await expect.poll(async () => (await state(page)).undo).toBe("Magic crossfade · crossfade off");
-  await expect(page.getByTestId("mxf-line-blend")).toContainText("hard switch");
+  await expect.poll(async () => (await state(page)).undo).toBe("Magic: fade off");
+  await expect(page.getByTestId("mxf-line-blend")).toContainText("hard cut at the join");
   await page.getByTestId("mxf-cap").fill("2");
   await page.getByTestId("mxf-cap").press("Enter");
-  await expect.poll(async () => (await state(page)).undo).toBe("Magic crossfade · phase cap 2 ms");
+  await expect.poll(async () => (await state(page)).undo).toBe("Magic: phase cap");
   await page.keyboard.press("Escape");
 
   // Three undos: the cap, the switch, the join. The takes are back as they were.
@@ -220,7 +222,7 @@ test("a trim over the neighbour asks how they should meet: Edge to edge gives wa
   await trimSecondStart(page, 1.2);
   await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toBeVisible();
   await page.getByRole("toolbar", { name: "How should they meet?" }).getByRole("button", { name: "Magic crossfade, ⌥X" }).click();
-  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, pitch glides 1[5-7]\.\d cents over 1000 ms/);
+  await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, each take glides [7-8]\.\d cents to meet/);
   const s = await state(page);
   expect(s.undo).toBe("Magic crossfade");
   [a, b] = s.clips;

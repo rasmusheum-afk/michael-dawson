@@ -1909,11 +1909,13 @@ pub unsafe extern "C" fn md_mxf_analyze(a_l: *const f32, a_r: *const f32, a_n: u
 ///
 /// # Safety
 /// The inputs as for `md_mxf_analyze`; `out_l` (and `out_r`) must point to `n` f32 samples,
-/// `res` to two f64 values.
+/// `res` to nine f64 values: shift, coherence, l0, l1, detune used, residual cents, phase error
+/// in degrees, hit the cap (1 or 0) and locked (1 or 0; 0 when a note starts everywhere the lock
+/// region could go and nothing was rendered).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: usize, a_at: f64, b_l: *const f32, b_r: *const f32, b_n: usize, b_at: f64, detune: f64, cap: f64, steps: u32, join: f64, gain_a: f64, gain_b: f64, out_l: *mut f32, out_r: *mut f32, n: usize, res: *mut f64) -> u32 {
-    if a_l.is_null() || b_l.is_null() || out_l.is_null() || res.is_null() || a_n == 0 || b_n == 0 || n < 2 || !detune.is_finite() || !(cap >= 0.0) {
+pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: usize, a_at: f64, b_l: *const f32, b_r: *const f32, b_n: usize, b_at: f64, detune: f64, cap: f64, steps: u32, join: f64, reference: f64, rate: f64, gain_a: f64, gain_b: f64, out_l: *mut f32, out_r: *mut f32, n: usize, res: *mut f64) -> u32 {
+    if a_l.is_null() || b_l.is_null() || out_l.is_null() || res.is_null() || a_n == 0 || b_n == 0 || n < 2 || !detune.is_finite() || !(cap >= 0.0) || !(rate > 0.0) || !reference.is_finite() {
         return 0;
     }
     let a = audio(a_l, a_r, a_n);
@@ -1922,11 +1924,13 @@ pub unsafe extern "C" fn md_mxf_render(a_l: *const f32, a_r: *const f32, a_n: us
     let l = std::slice::from_raw_parts_mut(out_l, n);
     let r = if out_r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(out_r, n)) };
     let got = match r {
-        Some(r) => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, (gain_a, gain_b), &mut [l, r]),
-        None => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, (gain_a, gain_b), &mut [l]),
+        Some(r) => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, reference, rate, (gain_a, gain_b), &mut [l, r]),
+        None => dsp_core::mxf::render(&a, a_at as i64, &b, b_at as i64, detune, cap as i64, steps, join as usize, reference, rate, (gain_a, gain_b), &mut [l]),
     };
-    *res = got.shift as f64;
-    *res.add(1) = got.coherence;
+    let v = [got.shift as f64, got.coherence, got.l0 as f64, got.l1 as f64, got.detune, got.residual_cents, got.phase_deg, if got.hit_cap { 1.0 } else { 0.0 }, if got.locked { 1.0 } else { 0.0 }];
+    for (i, x) in v.iter().enumerate() {
+        *res.add(i) = *x;
+    }
     1
 }
 

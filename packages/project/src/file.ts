@@ -132,6 +132,14 @@ function magic(v: unknown): MagicRecipe {
     note: str(o.note, "The shared note"),
     notesA: str(o.notesA, "The first chord"),
     notesB: str(o.notesB, "The second chord"),
+    ...(o.lock !== undefined ? { lock: (() => {
+      const l = obj(o.lock, "The lock region");
+      return { l0: int(l.l0, "The lock region's start"), l1: int(l.l1, "The lock region's end") };
+    })() } : {}),
+    ...(o.detuneUsed !== undefined ? { detuneUsed: num(o.detuneUsed, "The detune used") } : {}),
+    ...(o.residualCents !== undefined ? { residualCents: num(o.residualCents, "The pitch left over") } : {}),
+    ...(o.phaseDeg !== undefined ? { phaseDeg: num(o.phaseDeg, "The phase left over") } : {}),
+    ...(o.hitCap !== undefined ? { hitCap: bool(o.hitCap, "Hit the cap") } : {}),
   };
 }
 

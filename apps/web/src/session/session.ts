@@ -5342,7 +5342,7 @@ export class Session {
   #magicKeys = new Map<string, string>();
 
   /** Render a magic crossfade's recipe with the engine (p. 29). */
-  #renderMagic(r: MagicRecipe): { channels: Float32Array<ArrayBuffer>[]; shift: number; coherence: number } | null {
+  #renderMagic(r: MagicRecipe): { channels: Float32Array<ArrayBuffer>[]; found: Pick<MagicRecipe, "shift" | "coherence" | "lock" | "detuneUsed" | "residualCents" | "phaseDeg" | "hitCap">; locked: boolean } | null {
     const a = this.audio.get(r.a.source);
     const b = this.audio.get(r.b.source);
     if (!a || !b) return null;
@@ -5350,8 +5350,9 @@ export class Session {
     const count = Math.max(a.channels.length, b.channels.length) > 1 ? 2 : 1;
     const out = Array.from({ length: count }, () => this.engine.alloc(rd.n));
     try {
-      const got = this.engine.mxfRender(a.channels, rd.aAt, b.channels, rd.bAt, { detune: r.cents, cap: rd.cap, steps: r.steps, join: rd.join, gainA: r.a.gain, gainB: r.b.gain }, out);
-      return { channels: out.map((o) => this.engine.read(o)), ...got };
+      const got = this.engine.mxfRender(a.channels, rd.aAt, b.channels, rd.bAt, { detune: r.cents, cap: rd.cap, steps: r.steps, join: rd.join, reference: r.reference, rate: this.project.rate, gainA: r.a.gain, gainB: r.b.gain }, out);
+      const found = { shift: got.shift, coherence: got.coherence, lock: { l0: got.l0, l1: got.l1 }, detuneUsed: got.detune, residualCents: got.residualCents, phaseDeg: got.phaseDeg, hitCap: got.hitCap };
+      return { channels: out.map((o) => this.engine.read(o)), found, locked: got.locked };
     } finally {
       for (const o of out) this.engine.free(o);
     }
@@ -5514,7 +5515,12 @@ export class Session {
     }
     const got = this.#renderMagic(plan.recipe);
     if (!got) return this.say("The audio of these clips is not loaded yet. Try again in a moment.", true);
-    const recipe: MagicRecipe = { ...plan.recipe, shift: got.shift, coherence: got.coherence };
+    if (!got.locked) {
+      const why = "A note starts inside every stretch around the join where the two clips could share a pitch. Highlight a stretch where both clips hold a note.";
+      if (area) this.#flash("shake", { row: area.first, from: area.from, to: area.to }, 500);
+      return this.say(why, true, 6_000);
+    }
+    const recipe: MagicRecipe = { ...plan.recipe, ...got.found };
     let id = "";
     const r = this.history.apply(MXF_NAME, (q) => {
       const e = applyMagic(q, plan.row, recipe);
@@ -5626,10 +5632,12 @@ export class Session {
     }
     const got = this.#renderMagic(next);
     if (!got) return this.say("The audio of these clips is not loaded yet. Try again in a moment.", true);
-    const made: MagicRecipe = { ...next, shift: got.shift, coherence: got.coherence };
-    const what = change.capMs !== undefined ? `phase cap ${change.capMs} ms` : (["pitch", "phase", "blend"] as const).filter((k) => change.steps![k] !== c.magic!.steps[k]).map((k) => `${k === "blend" ? "crossfade" : k} ${change.steps![k] ? "on" : "off"}`).join(", ");
-    const label = `${MXF_NAME} · ${what}`;
-    const r = this.history.apply(label, (q) => restyleMagic(q, id, { steps: made.steps, capMs: made.capMs, shift: made.shift, coherence: made.coherence }), now());
+    if (!got.locked) return this.say("A note starts inside every stretch around the join where the two clips could share a pitch. Nothing changed.", true);
+    const made: MagicRecipe = { ...next, ...got.found };
+    // The undo names of the owner's MXF notes: "Magic: pitch off", "Magic: phase cap".
+    const what = change.capMs !== undefined ? "phase cap" : (["pitch", "phase", "blend"] as const).filter((k) => change.steps![k] !== c.magic!.steps[k]).map((k) => `${k === "blend" ? "fade" : k} ${change.steps![k] ? "on" : "off"}`).join(", ");
+    const label = `Magic: ${what}`;
+    const r = this.history.apply(label, (q) => restyleMagic(q, id, { steps: made.steps, capMs: made.capMs, ...got.found }), now());
     if (!r.ok) return this.say(r.reason, true);
     this.#storeMagic(id, made, got.channels);
     this.say(`${label}: ${magicSummary(this.project.rate, made)}. ⌘Z undoes.`);

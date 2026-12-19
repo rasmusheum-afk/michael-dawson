@@ -129,22 +129,23 @@ describe("Magic crossfade (pp. 28–30)", () => {
     const { p } = setup();
     const plan = planMagic(p, area(0.75, 1.25), ear());
     if (!plan.ok) throw new Error(plan.reason);
-    const r = { ...plan.recipe, shift: S(0.005), coherence: 0.93 };
-    expect(magicSummary(RATE, r)).toBe("shared note A2, pitch glides 16.0 cents over 500 ms, phase 5.0 ms");
-    // The phase slide keeps its sign, as in the Clip Desk artifact's toast and card.
-    expect(magicSummary(RATE, { ...r, shift: -S(0.0033) })).toBe("shared note A2, pitch glides 16.0 cents over 500 ms, phase −3.3 ms");
+    const r = { ...plan.recipe, shift: S(0.005), coherence: 0.93, lock: { l0: S(0.2), l1: S(0.28) }, residualCents: 0.2, phaseDeg: -4, hitCap: true };
+    // The owner's MXF notes: the slide with its direction, so the sign matches what is heard.
+    expect(magicSummary(RATE, r)).toBe("shared note A2, each take glides 8.0 cents to meet, latter take 5.0 ms earlier");
+    expect(magicSummary(RATE, { ...r, shift: -S(0.0033) })).toBe("shared note A2, each take glides 8.0 cents to meet, latter take 3.3 ms later");
     const lines = magicSteps(RATE, r);
-    // The artifact's own sentences (owner's notes, 2026-12-10: the information belongs in the chip).
-    expect(lines.pitch).toMatch(/^The second take is 16\.0 cents sharp against it\. Over the 500 ms overlap both takes are played a hair faster or slower along one smooth S-curve/);
-    expect(magicSteps(RATE, { ...r, cents: -9 }).pitch).toMatch(/^The second take is 9\.0 cents flat against it\./);
-    expect(lines.shared).toBe("Shared notes: A2 + A3 → A2 + C♯4");
-    expect(lines.phase).toBe("Second take slid 5.00 ms so the waves of the two takes line up and add instead of cancelling.");
-    expect(lines.blend).toMatch(/^Equal gain: the two gains always add up to one, on a raised-cosine curve over the whole overlap\./);
+    expect(lines.pitch).toMatch(/^The latter clip is 16\.0 cents sharp against it\. Each clip moves half of that: the former glides on an S-curve to \+8\.0 cents by the lock region and holds it; the latter holds −8\.0 cents/);
+    expect(lines.pitch).toContain("(80 ms)");
+    expect(magicSteps(RATE, { ...r, cents: 0.3 }).pitch).toMatch(/^The clips are in tune/);
+    expect(lines.shared).toBe("Shared notes: A2 + A3 → A2 + C♯4 · overlap 500 ms");
+    expect(lines.phase).toBe("Latter clip 5.00 ms earlier, so its waves rise and fall with the former's in the lock region.");
+    expect(lines.blend).toMatch(/^Raised cosine over the lock region only, 80 ms: the two gains always add up to one/);
+    expect(lines.proof).toBe("pitch left 0.20 cents (within 0.5) · phase left 4° (within 10°) · match 93 %");
     expect(lines.hitCap).toBe(true);
-    const off = magicSteps(RATE, { ...r, steps: { pitch: false, phase: false, blend: false } });
-    expect(off.pitch).toBe("Off: each take keeps its own pitch through the overlap; the second is 16.0 cents sharp against the first.");
-    expect(off.phase).toMatch(/^Off: the second take is not slid/);
-    expect(off.blend).toMatch(/hard switch/);
+    const off = magicSteps(RATE, { ...r, hitCap: false, steps: { pitch: false, phase: false, blend: false } });
+    expect(off.pitch).toBe("Off: each clip keeps its own pitch; the latter is 16.0 cents sharp against the former.");
+    expect(off.phase).toMatch(/^Off: a slide of 0/);
+    expect(off.blend).toMatch(/hard cut at the join/);
     expect(off.hitCap).toBe(false);
   });
 });

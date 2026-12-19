@@ -57,9 +57,10 @@ export function planMagic(p: Project, area: { readonly first: number; readonly l
   const J = Math.abs(clipEnd(A) - B.start) <= ms(p.rate, 2) ? B.start : Math.max(B.start, Math.min(clipEnd(A), E));
   const edge = ms(p.rate, 50);
   if (!(J > S + edge && J < E - edge)) return { ok: false, reason: "The join is too close to the edge of the area. Select a little more on both sides of it." };
-  // 2–4. Each side's chord, matched; the detune.
-  const centre = ms(p.rate, 200);
-  const heard = ear.analyze({ source: A.source, centre: A.sourceStart + (J - centre - A.start) }, { source: B.source, centre: B.sourceStart + (J + centre - B.start) });
+  // 2–4. Each side's chord, matched; the detune. Measured where the lock region sits, centred on
+  // the join, with each clip's spare audio (the owner's MXF notes: "Measure inside the lock
+  // region", so vibrato or a bend 0.2 s away does not count).
+  const heard = ear.analyze({ source: A.source, centre: A.sourceStart + (J - A.start) }, { source: B.source, centre: B.sourceStart + (J - B.start) });
   if (!heard) return { ok: false, reason: "The audio of these clips is not loaded yet. Try again in a moment." };
   const notesA = chordName(heard.a);
   const notesB = chordName(heard.b);
@@ -129,7 +130,7 @@ export function magicRead(rate: number, r: MagicRecipe): { aAt: number; bAt: num
 
 /** A cache key for a recipe's audio: the render depends on nothing else. */
 export function magicKey(r: MagicRecipe): string {
-  return JSON.stringify(["v5", r.a, r.b, r.from, r.to, r.join, r.cents, r.capMs, r.steps]);
+  return JSON.stringify(["v6", r.a, r.b, r.from, r.to, r.join, r.cents, r.capMs, r.steps]);
 }
 
 /** Put the magic crossfade in (p. 30, "What is put into the project"): the first clip trimmed to
@@ -184,7 +185,7 @@ export function magicCapRoom(p: Project, clipId: string, capMs: number): string 
   return r ? roomForB(p, r, capMs, 0) : "That magic crossfade is no longer in the channel.";
 }
 
-export function restyleMagic(p: Project, clipId: string, change: Partial<Pick<MagicRecipe, "steps" | "capMs" | "shift" | "coherence">>): Edit {
+export function restyleMagic(p: Project, clipId: string, change: Partial<Pick<MagicRecipe, "steps" | "capMs" | "shift" | "coherence" | "lock" | "detuneUsed" | "residualCents" | "phaseDeg" | "hitCap">>): Edit {
   const f = findClip(p, clipId);
   if (!f || !f.clip.magic) return refuse("That magic crossfade is no longer in the channel.");
   const r: MagicRecipe = { ...f.clip.magic, ...change };
@@ -207,31 +208,49 @@ function against(cents: number): string {
   return Math.abs(cents) < 0.5 ? "in tune with the first" : `${Math.abs(cents).toFixed(1)} cents ${cents > 0 ? "sharp" : "flat"} against it`;
 }
 
-/** The toast after a magic crossfade (p. 30), in the Clip Desk artifact's words: the shared note,
- *  how far the pitch glides over how long, and the phase slide (signed). */
+/** "1.3 ms earlier": the latter take's slide with its direction, so the sign matches what is
+ *  heard (a positive shift reads further into it, so it plays earlier). */
+export function slideWords(rate: number, shift: number, digits = 1): string {
+  const v = Math.abs((shift / rate) * 1000);
+  if (Number(v.toFixed(digits)) === 0) return "not slid";
+  return `${v.toFixed(digits)} ms ${shift > 0 ? "earlier" : "later"}`;
+}
+
+/** The toast after a magic crossfade (the owner's MXF notes, step 5): the shared note, the pitch
+ *  glide in cents and the slide in milliseconds with its direction. */
 export function magicSummary(rate: number, r: MagicRecipe): string {
-  const span = Math.round(((r.to - r.from) / rate) * 1000);
-  const glide = r.steps.pitch ? `pitch glides ${Math.abs(r.cents) < 0.5 ? "0" : Math.abs(r.cents).toFixed(1)} cents over ${span} ms` : "pitch left as it is";
-  const phase = r.steps.phase ? `phase ${signed((r.shift / rate) * 1000, 1)} ms` : "phase left as it is";
+  const d = r.detuneUsed ?? r.cents;
+  const glide = r.steps.pitch ? (Math.abs(d) < 0.5 ? "in tune, no glide" : `each take glides ${(Math.abs(d) / 2).toFixed(1)} cents to meet`) : "pitch left as it is";
+  const phase = r.steps.phase ? `latter take ${slideWords(rate, r.shift)}` : "phase left as it is";
   return `shared note ${r.note}, ${glide}, ${phase}`;
 }
 
-/** The steps card (p. 30, "✦ How it worked"), in the Clip Desk artifact's words: what each step
- *  did, in this join's numbers. A step switched off says plainly what is left out. */
-export function magicSteps(rate: number, r: MagicRecipe): { readonly pitch: string; readonly shared: string; readonly phase: string; readonly blend: string; readonly hitCap: boolean } {
-  const span = Math.round(((r.to - r.from) / rate) * 1000);
-  const hitCap = r.steps.phase && r.capMs > 0 && Math.abs(r.shift) >= ms(rate, r.capMs);
+/** The steps card (the owner's MXF notes, "Steps card and defaults"): what each step did, in
+ *  this join's numbers. A step switched off says plainly what is left out. */
+export function magicSteps(rate: number, r: MagicRecipe): { readonly pitch: string; readonly shared: string; readonly phase: string; readonly blend: string; readonly hitCap: boolean; readonly proof: string } {
+  const msOf = (n: number) => Math.round((n / rate) * 1000);
+  const span = msOf(r.to - r.from);
+  const lockMs = r.lock ? msOf(r.lock.l1 - r.lock.l0) : null;
+  const hitCap = r.hitCap ?? (r.steps.phase && r.capMs > 0 && Math.abs(r.shift) >= ms(rate, r.capMs));
+  const d = r.detuneUsed ?? r.cents;
+  const proof: string[] = [];
+  if (r.steps.pitch && r.residualCents !== undefined) proof.push(`pitch left ${Math.abs(r.residualCents).toFixed(2)} cents${Math.abs(r.residualCents) <= 0.5 ? " (within 0.5)" : ""}`);
+  if (r.steps.phase && r.phaseDeg !== undefined) proof.push(`phase left ${Math.round(Math.abs(r.phaseDeg))}°${Math.abs(r.phaseDeg) <= 10 ? " (within 10°)" : ""}`);
+  proof.push(`match ${(r.coherence * 100).toFixed(0)} %`);
   return {
     pitch: r.steps.pitch
-      ? `The second take is ${against(r.cents)}. Over the ${span} ms overlap both takes are played a hair faster or slower along one smooth S-curve: the first starts untouched and glides onto the second's pitch, the second starts on the first's pitch and glides to untouched. At every moment they are on the same pitch, so nothing beats and nothing jumps. Resampling bends every partial together and adds no sound of its own.`
-      : `Off: each take keeps its own pitch through the overlap; the second is ${against(r.cents).replace("against it", "against the first")}.`,
-    shared: `Shared notes: ${r.notesA || "—"} → ${r.notesB || "—"}`,
+      ? Math.abs(r.cents) < 0.5
+        ? `The clips are in tune (${Math.abs(r.cents).toFixed(1)} cents apart over a ${span} ms overlap): no glide is needed. Phase and fade still run.`
+        : `The latter clip is ${against(r.cents)}. Each clip moves half of that: the former glides on an S-curve to ${d > 0 ? "+" : "−"}${(Math.abs(d) / 2).toFixed(1)} cents by the lock region and holds it; the latter holds ${d > 0 ? "−" : "+"}${(Math.abs(d) / 2).toFixed(1)} cents through it, then glides back to its own pitch by the area's end. Inside the lock region${lockMs !== null ? ` (${lockMs} ms)` : ""} both sit on one pitch.`
+      : `Off: each clip keeps its own pitch; the latter is ${against(r.cents).replace("against it", "against the former")}.`,
+    shared: `Shared notes: ${r.notesA || "—"} → ${r.notesB || "—"} · overlap ${span} ms`,
     phase: r.steps.phase
-      ? `Second take slid ${signed((r.shift / rate) * 1000, 2)} ms so the waves of the two takes line up and add instead of cancelling.`
-      : "Off: the second take is not slid, so its waves meet the first's wherever they fall.",
+      ? `Latter clip ${slideWords(rate, r.shift, 2)}, so its waves rise and fall with the former's in the lock region.`
+      : "Off: a slide of 0, so the waves meet wherever they fall.",
     blend: r.steps.blend
-      ? "Equal gain: the two gains always add up to one, on a raised-cosine curve over the whole overlap. The first sample is the first take's own and the last is the second take's own, so the edges are inaudible. Switch it off to hear a hard switch."
-      : "Off: a hard switch at the join, so you can hear what the blend adds.",
+      ? `Raised cosine over the lock region only${lockMs !== null ? `, ${lockMs} ms` : ""}: the two gains always add up to one, so the level holds. Before it only the former plays, after it only the latter; the edges are each clip's own.`
+      : "Off: a hard cut at the join instead of the raised cosine.",
     hitCap,
+    proof: proof.join(" · "),
   };
 }

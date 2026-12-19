@@ -24,7 +24,8 @@ const id = (e: Edit): string => {
   return e.id;
 };
 
-/** A held chord with four partials per note, detuned by `cents`, starting at phase `ph`. */
+/** A held chord with four partials per note, detuned by `cents`, started `ph` radians of 110 Hz
+ *  late: one time offset for every partial, as a second take of the same chord has. */
 function take(seconds: number, hz: readonly number[], cents: number, ph: number): Float32Array {
   const n = Math.round(seconds * FS);
   const x = new Float32Array(n);
@@ -32,7 +33,7 @@ function take(seconds: number, hz: readonly number[], cents: number, ph: number)
   for (let i = 0; i < n; i++) {
     let v = 0;
     hz.forEach((f, j) => {
-      for (let h = 1; h <= 4; h++) v += Math.sin((2 * Math.PI * f * h * k * i) / FS + j + ph * h) / ((j + 1) * h * h);
+      for (let h = 1; h <= 4; h++) v += Math.sin((2 * Math.PI * f * h * k * i) / FS + j + (ph * f * h) / 110) / ((j + 1) * h * h);
     });
     x[i] = 0.25 * v;
   }
@@ -72,8 +73,8 @@ function both(hz: readonly number[], cents: number, steps: MagicSteps, capMs: nu
   const rd = magicRead(FS, r);
   const out = engine.alloc(rd.n);
   try {
-    const got = engine.mxfRender([ba], rd.aAt, [bb], rd.bAt, { detune: r.cents, cap: rd.cap, steps, join: rd.join, gainA: 1, gainB: 1 }, [out]);
-    return { theirs, M, ours: engine.read(out), r, got };
+    const got = engine.mxfRender([ba], rd.aAt, [bb], rd.bAt, { detune: r.cents, cap: rd.cap, steps, join: rd.join, reference: r.reference, rate: FS, gainA: 1, gainB: 1 }, [out]);
+    return { theirs, M, ours: engine.read(out), r, got, xa, xb, rd };
   } finally {
     for (const b of [out, ba, bb]) engine.free(b);
   }
@@ -94,38 +95,71 @@ function differenceDb(a: Float32Array, b: Float32Array): number {
 const A_CHORD = [110, 165, 220, 277.18];
 const ALL: MagicSteps = { pitch: true, phase: true, blend: true };
 
-describe("Magic crossfade against the Clip Desk artifact (owner's notes, 2026-12-10)", () => {
+// The owner's MXF notes of 2026-12-18 replace the artifact's render: a lock region inside the
+// area, half the offset on each take, the slide solved on the lead partial, the fade only in the
+// lock region and a re-measure. The analysis still agrees with the artifact's; the render is held
+// to the notes' acceptance tests instead of to the artifact's samples.
+describe("Magic crossfade after the owner's MXF notes (2026-12-18)", () => {
   for (const [label, hz, cents] of [
     ["an A chord 16 cents sharp", A_CHORD, 16],
     ["an A chord 9 cents flat", A_CHORD, -9],
     ["a low E 25 cents sharp", [82.41], 25],
   ] as const) {
-    it(`renders ${label} as the artifact does: the same detune, slide and samples`, () => {
-      const { theirs, M, ours, r, got } = both(hz, cents, ALL, 5);
+    it(`joins ${label}: offset recovered, edges kept, one pitch and phase in the lock region, a steady level`, () => {
+      const { M, ours, r, got, xa, xb, rd } = both(hz, cents, ALL, 5);
       expect(r.note).toBe(M.note);
-      expect(Math.abs(r.cents - M.delta)).toBeLessThan(0.01);
-      expect(got.shift).toBe(Math.round(theirs.delta * FS));
-      expect(Math.abs(got.coherence - theirs.coherence)).toBeLessThan(1e-4);
-      expect(differenceDb(theirs.x, ours)).toBeLessThan(-120);
+      // Offset recovery: within 0.5 cent.
+      expect(Math.abs(r.cents - cents)).toBeLessThan(0.5);
+      expect(got.locked).toBe(true);
+      // Edges: the first sample is the former's own, the last the latter's own after the slide.
+      expect(Math.abs(ours[0]! - xa[rd.aAt]!)).toBeLessThan(1e-4);
+      expect(Math.abs(ours[rd.n - 1]! - xb[rd.bAt - 1 + got.shift]!)).toBeLessThan(3e-3);
+      // Pitch and phase in the lock region.
+      expect(Math.abs(got.residualCents)).toBeLessThanOrEqual(0.5);
+      if (!got.hitCap) expect(Math.abs(got.phaseDeg)).toBeLessThanOrEqual(10);
+      expect(Math.abs(got.shift)).toBeLessThanOrEqual(Math.round(0.005 * FS));
+      // The lock region: 8 periods of the lead partial, at least 60 ms, inside the area.
+      const len = got.l1 - got.l0;
+      expect(len).toBeGreaterThanOrEqual(Math.round(0.06 * FS) - 1);
+      expect(got.l0).toBeGreaterThan(0);
+      expect(got.l1).toBeLessThan(rd.n);
+      // Level: lowest to highest RMS through the fade, in windows of two periods.
+      const w = Math.round((2 * FS) / r.reference);
+      let lo = Infinity;
+      let hi = 0;
+      for (let i = Math.max(0, got.l0 - w); i + w <= Math.min(rd.n, got.l1 + w); i += Math.round(w / 8)) {
+        let e = 0;
+        for (let k = i; k < i + w; k++) e += ours[k]! ** 2;
+        const v = Math.sqrt(e / w);
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+      // The notes' level target holds where the waves match; where a chord's notes would need a
+      // slide past the cap, the lead stays in phase, the others partly cancel, and the card shows
+      // the low match (docs/spec/gaps.md).
+      if (got.coherence >= 0.9) expect(lo / hi).toBeGreaterThanOrEqual(0.85);
+      else expect(lo / hi).toBeGreaterThanOrEqual(0.75);
+      let pin = 0;
+      for (const v of [...xa, ...xb]) pin = Math.max(pin, Math.abs(v));
+      let pout = 0;
+      for (const v of ours) pout = Math.max(pout, Math.abs(v));
+      expect(pout).toBeLessThanOrEqual(pin * 1.001);
     });
   }
 
-  it("matches the artifact with each step switched off, and where the phase slide hits a small cap", () => {
-    for (const steps of [{ ...ALL, pitch: false }, { ...ALL, phase: false }, { ...ALL, blend: false }]) {
-      const { theirs, ours, got } = both(A_CHORD, 16, steps, 5);
-      expect(got.shift).toBe(Math.round(theirs.delta * FS));
-      expect(differenceDb(theirs.x, ours)).toBeLessThan(-120);
-    }
+  it("with a small cap the slide stays within it and says it hit the cap; each step off still renders", () => {
     const capped = both(A_CHORD, 16, ALL, 0.5);
-    expect(capped.theirs.capped).toBe(true);
-    expect(Math.abs(capped.got.shift)).toBe(Math.round(0.0005 * FS));
-    expect(differenceDb(capped.theirs.x, capped.ours)).toBeLessThan(-120);
+    expect(Math.abs(capped.got.shift)).toBeLessThanOrEqual(Math.round(0.0005 * FS));
+    for (const steps of [{ ...ALL, pitch: false }, { ...ALL, phase: false }, { ...ALL, blend: false }]) {
+      const { got } = both(A_CHORD, 16, steps, 5);
+      expect(got.locked).toBe(true);
+      if (!steps.phase) expect(got.shift).toBe(0);
+    }
   });
 
   it("is not a plain crossfade: on detuned takes the pitch step changes the sound by far more than rounding", () => {
     const on = both(A_CHORD, 16, ALL, 5);
     const off = both(A_CHORD, 16, { ...ALL, pitch: false }, 5);
-    // About −9 dB here: the glide reshapes the overlap's whole waveform.
     expect(differenceDb(on.ours, off.ours)).toBeGreaterThan(-20);
   });
 });

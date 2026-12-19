@@ -133,6 +133,9 @@ export function MagicCard(props: MagicCardProps) {
           </>,
         )}
         {step("blend", "3 · Crossfade", lines.blend)}
+        <p data-testid="mxf-proof" style={{ margin: 0, padding: "6px 0", borderTop: "1px solid var(--md-line)", fontSize: 11.5, color: "var(--md-text-2)" }}>
+          <b style={{ color: "var(--md-text)" }}>Checked after the render:</b> {lines.proof}
+        </p>
       </div>
     </section>
   );
