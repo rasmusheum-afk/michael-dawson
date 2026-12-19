@@ -179,3 +179,40 @@ test("the Desk: a strip's colour, a strip dragged to another place, and Saturati
   await expect(page.getByRole("menuitem", { name: /Compressor/ })).toBeEnabled();
   await expect(page.getByRole("menuitem", { name: /Saturation/ })).toBeEnabled();
 });
+
+test("the Compressor's transfer curve has input along the bottom, and its threshold handle drags as one step", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(2, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "Add module to Tone" }).click();
+  await page.getByRole("menuitem", { name: "Compressor" }).click();
+  await page.getByRole("button", { name: "Compressor, Tone" }).click();
+  const win = page.getByRole("dialog", { name: /^Compressor, channel/ });
+  await expect(win.locator(".md-loom-cap")).toContainText("input along the bottom, output up the side");
+  const before = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { modules: { kind: string; threshold?: number }[] }[] } } }).mdSession.project.tracks[0]!.modules.find((m) => m.threshold !== undefined)!.threshold!);
+  const tf = win.getByTestId("comp-transfer");
+  const b = (await tf.boundingBox())!;
+  // The threshold handle sits on the curve at (threshold, threshold) in dB: map it to pixels.
+  const M = 26;
+  const px = (db: number) => ((db + 80) / 80) * (b.width - M - 8);
+  const hx = b.x + M + px(before);
+  // Its height carries the gain-match, so find it by hovering up the threshold's line until the
+  // pointer turns into the move cursor.
+  let hy = -1;
+  for (let y = b.y + 4; y < b.y + b.width - M; y += 4) {
+    await page.mouse.move(hx, y);
+    if ((await tf.evaluate((c) => (c as HTMLElement).style.cursor)) === "move") {
+      hy = y;
+      break;
+    }
+  }
+  expect(hy).toBeGreaterThan(0);
+  await page.mouse.down();
+  await page.mouse.move(hx + 20, hy, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Compressor threshold and ratio · Tone");
+  const after = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { modules: { threshold?: number }[] }[] } } }).mdSession.project.tracks[0]!.modules.find((m) => m.threshold !== undefined)!.threshold!);
+  expect(after).toBeGreaterThan(before);
+});

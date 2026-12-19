@@ -83,6 +83,24 @@ function patchOf(m: CompLoomSettings, k: Key, v: number): Partial<CompLoomSettin
   return { [k]: v };
 }
 
+/** The transfer curve's handles: where each sits in input and output level. */
+export interface CompHandle {
+  readonly kind: "threshold" | "knee-lo" | "knee-hi" | "gate";
+  readonly x: number;
+  readonly y: number;
+}
+
+export function compHandles(m: CompLoomSettings, makeup: number): CompHandle[] {
+  const out = (x: number) => x + mixDb(compCurveDb(x, m), m.mix) + makeup;
+  const hs: CompHandle[] = [{ kind: "threshold", x: m.threshold, y: out(m.threshold) }];
+  if (m.knee > 0.05) {
+    hs.push({ kind: "knee-lo", x: m.threshold - m.knee / 2, y: out(m.threshold - m.knee / 2) });
+    hs.push({ kind: "knee-hi", x: m.threshold + m.knee / 2, y: out(m.threshold + m.knee / 2) });
+  } else hs.push({ kind: "knee-hi", x: m.threshold + 3, y: out(m.threshold + 3) });
+  if (m.gate.range > 0) hs.push({ kind: "gate", x: m.gate.threshold, y: out(m.gate.threshold) });
+  return hs;
+}
+
 /** The compressor's and the gate's static curves (the artifact's gC and gG), for the transfer
  *  curve. Display only: the sound is made in the engine. */
 export function compCurveDb(x: number, m: CompLoomSettings): number {
@@ -117,6 +135,7 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
   const onMaster = t.id === MASTER_ID;
   const onGroup = (p.project.groups ?? []).some((g) => g.id === t.id);
   const [draft, setDraft] = useState<Partial<CompLoomSettings> | null>(null);
+  const [tfHover, setTfHover] = useState<CompHandle["kind"] | null>(null);
   const shown: CompLoomModule = draft ? { ...p.m, ...draft, gate: { ...p.m.gate, ...draft.gate } } : p.m;
   const auto = p.m.autoGain === true;
   const cv = p.compView?.(t.id, shown) ?? null;
@@ -313,12 +332,13 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
     g.lineTo(X(hi), Y(hi));
     g.stroke();
     g.setLineDash([]);
+    // Input along the bottom, output up the side (owner's list, 2026-12-19).
     g.textAlign = "center";
-    g.fillText(`Output (${unitL})`, size / 2 + 10, size - 1);
+    g.fillText(`Input (${unitL})`, size / 2 + 10, size - 1);
     g.save();
     g.translate(9, size / 2);
     g.rotate(-Math.PI / 2);
-    g.fillText(`Input (${unitL})`, 0, 0);
+    g.fillText(`Output (${unitL})`, 0, 0);
     g.restore();
     g.save();
     g.beginPath();
@@ -331,12 +351,108 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
     g.beginPath();
     for (let x = lo; x <= hi; x += 0.5) {
       const o = x + mixDb(compCurveDb(x, shown), shown.mix) + mk;
-      if (x === lo) g.moveTo(X(o), Y(x));
-      else g.lineTo(X(o), Y(x));
+      if (x === lo) g.moveTo(X(x), Y(o));
+      else g.lineTo(X(x), Y(o));
     }
     g.stroke();
     g.restore();
-  }, [curveKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The handles, as the EQ's points (owner's list, 2026-12-19: "Bezier-tool style"): the
+    // threshold on the curve (sideways for the threshold, up and down for the ratio), the knee's
+    // two ends, and the gate's threshold.
+    for (const h of compHandles(shown, mk)) {
+      const hx = X(h.x);
+      const hy = Y(h.y);
+      g.fillStyle = h.kind === "gate" ? v("--md-teal") : v("--md-text");
+      g.strokeStyle = v("--md-bg");
+      g.lineWidth = 1.5;
+      g.beginPath();
+      if (h.kind === "threshold") g.arc(hx, hy, 6, 0, Math.PI * 2);
+      else g.rect(hx - 4, hy - 4, 8, 8);
+      g.fill();
+      g.stroke();
+      if (tfHover === h.kind) {
+        g.strokeStyle = v("--md-text");
+        g.beginPath();
+        g.arc(hx, hy, 10, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
+  }, [curveKey, tfHover]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dragging a handle on the transfer curve: heard and drawn as it goes, one step on release.
+  const tfDrag = useRef<{ kind: CompHandle["kind"]; x: number; y: number; m: CompLoomSettings } | null>(null);
+  const tfMap = () => {
+    const c = tfc.current!;
+    const r = c.getBoundingClientRect();
+    const size = r.width;
+    const M = 26;
+    const toDb = (px: number) => -80 + (px / (size - M - 8)) * 80;
+    return { r, size, M, inX: (cx: number) => toDb(cx - r.left - M), inY: (cy: number) => toDb(size - M - (cy - r.top)) };
+  };
+  const handleAt = (cx: number, cy: number): CompHandle["kind"] | null => {
+    const mp = tfMap();
+    const x = mp.inX(cx);
+    const y = mp.inY(cy);
+    const per = 80 / (mp.size - mp.M - 8);
+    let best: CompHandle["kind"] | null = null;
+    let bd = 12 * per;
+    for (const h of compHandles(shown, mk)) {
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d < bd) {
+        bd = d;
+        best = h.kind;
+      }
+    }
+    return best;
+  };
+  const dragPatch = (d: NonNullable<typeof tfDrag.current>, cx: number, cy: number, fine: boolean): Partial<CompLoomSettings> => {
+    const mp = tfMap();
+    const k = fine ? 0.25 : 1;
+    const dx = (mp.inX(cx) - mp.inX(d.x)) * k;
+    const dy = (mp.inY(cy) - mp.inY(d.y)) * k;
+    const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+    if (d.kind === "threshold") {
+      const threshold = Math.round(clamp(d.m.threshold + dx, -60, 0) * 10) / 10;
+      // Up flattens less (lower ratio), down squashes more: the slope above the threshold.
+      const slope = clamp(1 / d.m.ratio + dy / Math.max(6, -threshold + 6), 1 / 20, 1);
+      return { threshold, ratio: Math.round(clamp(1 / slope, 1, 20) * 100) / 100 };
+    }
+    if (d.kind === "knee-lo") return { knee: Math.round(clamp(d.m.knee - 2 * dx, 0, 24) * 10) / 10 };
+    if (d.kind === "knee-hi") return { knee: Math.round(clamp(d.m.knee + 2 * dx, 0, 24) * 10) / 10 };
+    return { gate: { ...d.m.gate, threshold: Math.round(clamp(d.m.gate.threshold + dx, -80, -20) * 10) / 10 } };
+  };
+  const tfDown = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const kind = handleAt(e.clientX, e.clientY);
+    if (!kind || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    tfDrag.current = { kind, x: e.clientX, y: e.clientY, m: p.m };
+    e.preventDefault();
+  };
+  const tfMove = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = tfDrag.current;
+    if (!d) {
+      const k = handleAt(e.clientX, e.clientY);
+      if (k !== tfHover) setTfHover(k);
+      e.currentTarget.style.cursor = k ? (k === "threshold" ? "move" : "ew-resize") : "default";
+      return;
+    }
+    const patch = dragPatch(d, e.clientX, e.clientY, e.altKey);
+    setDraft(patch);
+    const r = setCompLoom(p.project, t.id, p.m.id, patch);
+    if (r.ok) p.onPreview(r.project);
+  };
+  const tfUp = (e: RPointerEvent<HTMLCanvasElement>) => {
+    const d = tfDrag.current;
+    tfDrag.current = null;
+    if (!d) return;
+    const patch = dragPatch(d, e.clientX, e.clientY, e.altKey);
+    p.onPreview(null);
+    setDraft(null);
+    const what = d.kind === "threshold" ? "threshold and ratio" : d.kind === "gate" ? "gate threshold" : "knee";
+    const was = d.m as unknown as Record<string, unknown>;
+    const changed = Object.entries(patch).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
+    if (changed) p.onEdit(`Compressor ${what} · ${t.name}`, (q) => setCompLoom(q, t.id, p.m.id, patch));
+  };
 
   // The playhead, moved without redrawing the lanes.
   const posMs = cv ? ((p.playhead - cv.from) * 1000) / cv.rate : 0;
@@ -549,8 +665,8 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
         </div>
       </section>
       <aside className="md-loom-side" data-guide="comp-controls">
-        <canvas ref={tfc} className="md-loom-tf" role="img" data-guide="comp-transfer" data-testid="comp-transfer" aria-label={`Transfer curve: threshold ${f(shown.threshold, 1)} ${unitL}, ratio ${shown.ratio.toFixed(1)} to 1, knee ${shown.knee.toFixed(1)} ${unitU}; gate below ${f(shown.gate.threshold, 1)} ${unitL}, range ${shown.gate.range} dB.`} />
-        <p className="md-loom-cap" data-guide="comp-transfer">Transfer curve: output on the horizontal axis, input on the vertical axis. The dashed diagonal is no processing.</p>
+        <canvas ref={tfc} className="md-loom-tf" role="img" data-guide="comp-transfer" data-testid="comp-transfer" onPointerDown={tfDown} onPointerMove={tfMove} onPointerUp={tfUp} onPointerLeave={() => !tfDrag.current && setTfHover(null)} aria-label={`Transfer curve: threshold ${f(shown.threshold, 1)} ${unitL}, ratio ${shown.ratio.toFixed(1)} to 1, knee ${shown.knee.toFixed(1)} ${unitU}; gate below ${f(shown.gate.threshold, 1)} ${unitL}, range ${shown.gate.range} dB.`} />
+        <p className="md-loom-cap" data-guide="comp-transfer">Transfer curve: input along the bottom, output up the side; the dashed diagonal is no processing. Drag the round handle sideways for the threshold and up or down for the ratio, the squares for the knee and (teal) the gate; ⌥ drags finely.</p>
         {GROUPS.map(([group, rows]) => (
           <div key={group} role="group" aria-label={group}>
             <h3>{group}</h3>
