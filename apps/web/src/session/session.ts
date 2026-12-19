@@ -9,7 +9,7 @@ const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix 
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -163,6 +163,8 @@ interface Bounce {
 
 /** How long a refusal stays on the status line, unless something else takes it down first. */
 const REFUSAL_MS = 6_000;
+
+const MAGIC_NUDGE = "A magic crossfade keeps its place: it is made from the takes around it. Nudge the takes, then make it again.";
 
 export class Session {
   /** The project a refusal was said against: a later step takes it down, its own step does not. */
@@ -6153,6 +6155,85 @@ export class Session {
     this.#prune();
     this.say(`${label}: ${v.selectedClips.length} pieces are one clip again. ⌘Z undoes.`);
     this.#changed();
+  }
+
+  /** ⌥← ⌥→ nudge (the editing research, upgrade 9): the selected clips move by one grid step,
+   *  so the first of them lands on the next eighth line that way; with ⌘ (magnet off) by 1 ms.
+   *  Each press is one step and the status line says how far. */
+  nudge(dir: 1 | -1, fine: boolean): void {
+    const p = this.project;
+    const clips = this.view.selectedClips.map((id) => anyClip(p, id)).filter((c): c is Clip => c !== null);
+    if (clips.length === 0) return this.say("Select a clip first: ⌥← and ⌥→ nudge the selected clips by one grid step, ⌥⌘ by 1 ms.", true);
+    if (clips.some((c) => c.magic)) return this.say(MAGIC_NUDGE, true);
+    const first = Math.min(...clips.map((c) => c.start));
+    const dt = fine ? dir * Math.max(1, Math.round(p.rate / 1000)) : eighthLine(p, first + dir, dir > 0 ? "later" : "earlier") - first;
+    if (dt === 0 || first + dt < 0) return this.say("Nothing can start before zero: the clip is at the start already.", true);
+    const names = [...new Set(clips.map((c) => c.name))];
+    const label = `Nudge · ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}`;
+    const r = this.history.apply(label, (q) => moveClips(q, clips.map((c) => c.id), dt, 0), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    const ms = (dt / p.rate) * 1000;
+    const by = fine ? `${dir > 0 ? "+" : "−"}1 ms` : `to ${barBeat(this.project, first + dt)} (${ms >= 0 ? "+" : "−"}${Math.abs(ms).toFixed(0)} ms, one grid step)`;
+    this.say(`${label}: ${by}. ⌥⌘ nudges 1 ms; ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  /** Trim start here, Trim end here (the editing research, upgrade 10): the selected clip's edge
+   *  goes to the playhead; the audio stays in time. One step. */
+  trimToPlayhead(side: "start" | "end"): void {
+    const p = this.project;
+    const at = this.view.playhead;
+    const c = this.view.selectedClips.length === 1 ? anyClip(p, this.view.selectedClips[0]!) : null;
+    if (!c) return this.say("Select one clip and put the playhead inside it, then Trim start here or Trim end here.", true);
+    if (at <= c.start || at >= clipEnd(c)) return this.say(`The playhead is outside ${c.name}: put it inside the clip first.`, true);
+    const label = `Trim ${side} · ${c.name}`;
+    const r = this.history.apply(label, (q) => (side === "start" ? trimStart(q, c.id, at) : trimEnd(q, c.id, at)), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    this.say(`${label}: the ${side} is at the playhead (${barBeat(this.project, at)}); the audio stays in time. ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  /** Mark an area by ear (the editing research, upgrade 4): , puts the area's start at the
+   *  playhead, . its end, while playing or not. The rows are the area's, else the selected
+   *  channel's, else the selected clip's. Selecting is not a step. */
+  #markIn: { readonly at: number; readonly row: number } | null = null;
+  markByEar(edge: "start" | "end"): void {
+    const p = this.project;
+    const v = this.view;
+    const at = this.playing && this.#context ? this.#heardAt() : v.playhead;
+    const clipRow = v.selectedClips.length ? p.tracks.findIndex((t) => t.clips.some((c) => c.id === v.selectedClips[0])) : -1;
+    const row = v.area ? v.area.first : v.selectedTrack ? p.tracks.findIndex((t) => t.id === v.selectedTrack) : clipRow;
+    if (row < 0) return this.say("Click a channel's name first: , and . mark the area on the selected channel.", true);
+    const last = v.area ? v.area.last : row;
+    if (edge === "start") {
+      if (v.area && v.area.to > at) {
+        this.setView({ ...v, area: { ...v.area, from: at }, selectedClips: [] });
+        this.#markIn = null;
+      } else {
+        this.#markIn = { at, row };
+        this.#changed();
+      }
+      return this.say(`Area starts at ${barBeat(p, at)}. Press . where it ends.`);
+    }
+    const from = this.#markIn && this.#markIn.row === row ? this.#markIn.at : v.area ? v.area.from : null;
+    if (from === null) return this.say("Press , where the area starts first, then . where it ends.", true);
+    if (at <= from) return this.say(`The end must come after the start (${barBeat(p, from)}): press . later in the song.`, true);
+    this.#markIn = null;
+    this.setView({ ...v, area: { from, to: at, first: Math.min(row, last), last: Math.max(row, last) }, selectedClips: [] });
+    this.say(`Area ${barBeat(p, from)} → ${barBeat(p, at)} (${((at - from) / p.rate).toFixed(2)} s) on ${p.tracks[row]!.name}${last !== row ? " and below" : ""}.`);
+  }
+
+  /** Where the area's start was marked with , before its end (drawn on the ruler). */
+  get markIn(): number | null {
+    return this.#markIn?.at ?? null;
+  }
+
+  /** Where Space will start, when that is not the playhead itself: the last click on the timeline
+   *  in "from click" mode (the editing research, upgrade 2). Drawn as a marker on the ruler. */
+  get returnAt(): number | null {
+    return this.playFrom === "click" ? this.#clickAt : null;
   }
 
   makeSet(): void {

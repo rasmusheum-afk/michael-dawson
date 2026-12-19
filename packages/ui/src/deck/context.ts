@@ -63,6 +63,11 @@ export function ctxChips(t: CtxTarget, p: Project, v: DeckView, armedRow: number
       return !!c && v.playhead > c.start && v.playhead < clipEnd(c);
     });
     if (inside) chips.push(["split", "Split at playhead", "", t.set && t.set.tier === v.tier ? "Cuts the set's clips in two where the playhead is. The pieces meet exactly, so it plays as before." : "Cuts the selected clip in two where the playhead is. The pieces meet exactly, so it plays as before."]);
+    // Trim start here, Trim end here (the editing research): one clip, the playhead inside it.
+    if (inside && t.ids.length === 1 && !(t.set && t.set.tier === v.tier)) {
+      chips.push(["trim-start", "Trim start here", "", "Moves the clip's start to the playhead. The audio stays in time; ⌘Z undoes."]);
+      chips.push(["trim-end", "Trim end here", "", "Moves the clip's end to the playhead. The audio stays in time; ⌘Z undoes."]);
+    }
     if (t.ids.length >= 2 && t.rows.length === 1 && new Set(t.ids.map((id) => findClip(p, id)?.clip.source)).size === 1) chips.push(["merge", "Merge", "⌘J", "Makes the selected pieces of one recording one clip again; a gap between them is filled from the recording."]);
     chips.push(["snap", "Snap", "G", "Moves the clips so the first one's hit lands on the nearest grid line. Hold G to see where first."]);
     chips.push(["quantize", "Quantize", "Q", "Moves each note onto the grid by cutting the clip into its notes; nothing is stretched."]);

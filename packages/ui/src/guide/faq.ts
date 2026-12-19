@@ -121,6 +121,21 @@ export const FAQ: readonly FaqArticle[] = [
     see: ["move-copy"],
   },
   {
+    id: "nudge-trim-mark",
+    topic: "Editing on the Deck",
+    q: "How do I nudge a clip, trim it to the playhead, or mark an area by ear?",
+    a: [
+      "⌥← and ⌥→ nudge the selected clips one grid step: the first of them lands on the next eighth line that way. Hold ⌘ as well (the magnet off) to nudge by 1 ms. Each press is one step in History, and the status line says how far it went.",
+      "Select one clip and put the playhead inside it: Trim start here and Trim end here on the context strip move that edge to the playhead. The audio stays in time, as when you drag the edge.",
+      "To mark an area you can hear but not see, click the channel's name, then press , where the area should start and . where it should end, while the song plays or not. A bracket on the ruler shows the start until you press . (the mark lands where you heard it).",
+      "In ⌖ From click, a hollow triangle on the ruler shows where Space will start playing.",
+    ],
+    keys: ["⌥← ⌥→ nudge", "⌥⌘← ⌥⌘→ 1 ms", ", start", ". end"],
+    tags: ["nudge", "shift", "move", "trim", "playhead", "mark", "in", "out", "ear", "range", "return"],
+    guide: ["context-strip", "play-from"],
+    see: ["split"],
+  },
+  {
     id: "highlight",
     topic: "Editing on the Deck",
     q: "Why does my highlight stop at the end of the audio?",

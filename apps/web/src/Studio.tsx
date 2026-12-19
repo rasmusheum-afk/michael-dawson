@@ -295,6 +295,18 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (!e.repeat) void s.togglePlay();
         return;
       }
+      // ⌥← ⌥→ nudge the selected clips one grid step; ⌥⌘ by 1 ms (the editing research).
+      if (s.room === "deck" && e.altKey && !e.shiftKey && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
+        e.preventDefault();
+        s.nudge(e.code === "ArrowRight" ? 1 : -1, cmd);
+        return;
+      }
+      // , and . mark an area by ear, while playing or not (the editing research).
+      if (s.room === "deck" && !cmd && !e.altKey && !e.shiftKey && (e.code === "Comma" || e.code === "Period") && !target?.closest('[role="dialog"]')) {
+        e.preventDefault();
+        if (!e.repeat) s.markByEar(e.code === "Comma" ? "start" : "end");
+        return;
+      }
       if (cmd) {
         // ⌘S, ⇧⌘S, ⌘O, ⌘N: the project file (pp. 2–3, 11).
         if (e.code === "KeyS") {
@@ -770,6 +782,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "magic") s.magicCrossfade();
             else if (id === "fx") s.fxKey();
             else if (id === "split") s.split();
+            else if (id === "trim-start") s.trimToPlayhead("start");
+            else if (id === "trim-end") s.trimToPlayhead("end");
             else if (id === "merge") s.merge();
             else if (id === "in-library") s.showInLibrary();
             else if (id === "all-uses") s.selectAllUses();
@@ -781,6 +795,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           seam={s.seam}
           onSeam={(clip, other, by) => s.offerSeam(clip, other, by)}
           shake={s.shake}
+          returnAt={s.returnAt}
+          markIn={s.markIn}
           fxStale={s.fxStale}
           // The FX card steps aside while its effect's window is open: Render and Discard are in
           // the window's header (one menu at a time, owner's notes, 2026-12-10).

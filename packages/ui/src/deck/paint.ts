@@ -79,6 +79,11 @@ export interface PaintInput {
   readonly nodeGhost?: { readonly hit: number; readonly pos: number; readonly refused: boolean } | null;
   /** The tempo lane's colour, read from its CSS variable with the palette. */
   readonly tempoColour?: string;
+  /** Where Space will start when that is not the playhead (the last click, in "from click"
+   *  mode): a hollow triangle on the ruler, so the shape tells it from the playhead's. */
+  readonly returnAt?: number | null;
+  /** The area's start marked with , and waiting for . (mark by ear): a bracket on the ruler. */
+  readonly markIn?: number | null;
 }
 
 /** One frame of the sparkle or the shake (Clip Desk artifact): the area, how far through it is,
@@ -660,6 +665,35 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.closePath();
       g.fillStyle = col;
       g.fill();
+    }
+  }
+
+  // The return point: hollow, under the playhead's filled triangle.
+  if (d.returnAt !== null && d.returnAt !== undefined) {
+    const rx = Math.round(xOf(p, v, d.returnAt)) + 0.5;
+    if (rx >= -6 && rx <= width + 6) {
+      g.strokeStyle = c.text2;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(rx - 5, 1);
+      g.lineTo(rx + 5, 1);
+      g.lineTo(rx, 9);
+      g.closePath();
+      g.stroke();
+    }
+  }
+  // A start marked by ear: an opening bracket across the ruler.
+  if (d.markIn !== null && d.markIn !== undefined) {
+    const mx = Math.round(xOf(p, v, d.markIn)) + 0.5;
+    if (mx >= 0 && mx <= width) {
+      g.strokeStyle = c.select;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(mx + 5, 2);
+      g.lineTo(mx, 2);
+      g.lineTo(mx, RULER_H - 2);
+      g.lineTo(mx + 5, RULER_H - 2);
+      g.stroke();
     }
   }
 

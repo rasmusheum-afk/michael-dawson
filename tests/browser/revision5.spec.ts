@@ -270,3 +270,50 @@ test("a listening setup plays through its chain and leaves the export alone", as
   expect(await page.evaluate(() => (window as unknown as { mdSession: { monitor: string } }).mdSession.monitor)).toBe("cubes");
   expect(errors).toEqual([]);
 });
+
+test("editing upgrades: ⌥→ nudges a grid step and ⌥⌘← 1 ms, Trim end here, , and . mark an area, the return point shows", async ({ page }) => {
+  await fresh(page);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Gtr.wav", mimeType: "audio/wav", buffer: sineWav(6, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Gtr");
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
+  const canvas = page.getByTestId("deck-canvas");
+  const box = (await canvas.boundingBox())!;
+  const R = 48_000;
+  const clip = () => sess(page, (s) => s.project.tracks[0]!.clips[0]!);
+  // Select the clip (its lower half grabs), then nudge.
+  await page.mouse.click(box.x + (await timeX(page, BAR1 + 2 * R)), box.y + 108 + 50);
+  await page.keyboard.press("Alt+ArrowRight");
+  const eighth = 0.3 * R; // 100 bpm
+  expect((await clip()).start).toBe(BAR1 + eighth);
+  expect(await sess(page, (s) => s.history.undoLabel)).toBe("Nudge · Gtr");
+  await expect(page.getByTestId("status")).toHaveText(/^Nudge · Gtr: to 1\.1\+? \(\+300 ms, one grid step\)/);
+  await page.keyboard.press("Alt+ControlOrMeta+ArrowLeft");
+  expect((await clip()).start).toBe(BAR1 + eighth - 48);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await clip()).start).toBe(BAR1);
+  // Trim end here: the playhead inside the selected clip.
+  await page.evaluate((at) => { const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession; s.setView({ ...s.view, playhead: at }); }, BAR1 + 4 * R);
+  await page.getByTestId("context-strip").getByRole("button", { name: "Trim end here" }).click();
+  let c = await clip();
+  expect(c.start + c.length).toBe(BAR1 + 4 * R);
+  expect(c.sourceStart).toBe(0);
+  expect(await sess(page, (s) => s.history.undoLabel)).toBe("Trim end · Gtr");
+  // , and . mark an area on the selected channel.
+  await page.getByTestId("channel-0").getByText("Gtr", { exact: true }).click();
+  await page.evaluate((at) => { const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession; s.setView({ ...s.view, playhead: at }); }, BAR1 + R);
+  await page.keyboard.press("Comma");
+  await expect(page.getByTestId("status")).toHaveText(/^Area starts at /);
+  await page.evaluate((at) => { const s = (window as unknown as { mdSession: { view: object; setView(v: unknown): void } }).mdSession; s.setView({ ...s.view, playhead: at }); }, BAR1 + 2 * R);
+  await page.keyboard.press("Period");
+  const area = await page.evaluate(() => (window as unknown as { mdSession: { view: { area: unknown } } }).mdSession.view.area);
+  expect(area).toEqual({ from: BAR1 + R, to: BAR1 + 2 * R, first: 0, last: 0 });
+  await expect(page.getByTestId("status")).toHaveText(/\(1\.00 s\) on Gtr\.$/);
+  // The return point: in From click, a ruler click shows where Space will start.
+  await page.getByTestId("play-from").click();
+  const at = BAR1 + 3 * R;
+  await page.mouse.click(box.x + (await timeX(page, at)), box.y + 10);
+  const shown = Number(await page.getByTestId("return-at").textContent());
+  expect(Math.abs(shown - at)).toBeLessThan(0.05 * R);
+  await page.screenshot({ path: "test-results/editing-upgrades.png" });
+});
