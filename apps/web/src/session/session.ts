@@ -2,7 +2,10 @@
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
 import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, hitIn, SNAP_RISE_DB, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
-import { Player, wavFile } from "@md/audio";
+import { Player, wavFile, type MonitorSetup } from "@md/audio";
+
+/** The listening setups by name, for the status line. */
+const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
@@ -3887,6 +3890,7 @@ export class Session {
   getVersion = (): number => this.version;
 
   #changed(): void {
+    this.#applyMonitor();
     this.#ensureMagic();
     const marked = this.graph.sync(this.project);
     this.#ensureFx();
@@ -4501,8 +4505,38 @@ export class Session {
       this.#context = this.recorder?.context ?? new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
       this.#player = await Player.create({ context: this.#context, workletUrl: EngineClient.workletUrl(), module: this.module, shared: self.crossOriginIsolated, channels: 2 });
     }
+    this.#applyMonitor();
     await this.#context!.resume();
     return this.#player;
+  }
+
+  /** The listening setup (owner's list, 2026-12-19, and the owner's monitoring notes): Flat, Mix
+   *  Cubes, NS10s, Bedroom, Kitchen or Stairwell. What you listen through, never part of the mix
+   *  or an export, so it is not in the project and not an undo step. Kept in this browser. */
+  monitor: MonitorSetup = (() => {
+    try {
+      const v = localStorage.getItem("md-monitor");
+      return v === "cubes" || v === "ns10" || v === "bedroom" || v === "kitchen" || v === "stairwell" ? v : "flat";
+    } catch {
+      return "flat";
+    }
+  })();
+
+  setMonitor(setup: MonitorSetup): void {
+    if (setup === this.monitor) return;
+    this.monitor = setup;
+    try {
+      localStorage.setItem("md-monitor", setup);
+    } catch {
+      /* the setting lasts for this visit */
+    }
+    this.#applyMonitor();
+    this.say(setup === "flat" ? "Listening Flat: the mix as it is." : `Listening through ${MONITOR_WORDS[setup]}. Only what you hear changes: exports stay as the mix is.`);
+    this.#changed();
+  }
+
+  #applyMonitor(): void {
+    this.#player?.setMonitor(this.monitor, formatOf(this.project) === "stereo" && !this.#panHold);
   }
 
   /** Where Space starts (owner's list, 2026-12-19, a small toolbar button): "pause" plays on from

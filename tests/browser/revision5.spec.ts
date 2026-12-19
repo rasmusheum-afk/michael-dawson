@@ -250,3 +250,23 @@ test("PAN+: the source and format matrix opens one cell, and the binaural positi
   expect(az).toHaveLength(2);
   expect(az[1]).toBe(90);
 });
+
+test("a listening setup plays through its chain and leaves the export alone", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await fresh(page);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Tone.wav", mimeType: "audio/wav", buffer: sineWav(2, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Tone");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const steps = await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
+  await page.getByTestId("setup-stairwell").click();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing)).toBe(true);
+  await page.waitForTimeout(500);
+  await page.getByTestId("setup-cubes").click();
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Space");
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe(steps);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { monitor: string } }).mdSession.monitor)).toBe("cubes");
+  expect(errors).toEqual([]);
+});

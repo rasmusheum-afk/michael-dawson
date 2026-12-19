@@ -23,10 +23,16 @@ import { besideStrip, frameFor, useMovable } from "./movable.ts";
 import { LOGO, Logo, PLUS, SETUP_LOGO, SETUP_NAMES, liveryOf, type LogoKey, type Setup } from "./logos.tsx";
 import { menuKeyDown, useDismiss, useMenuFocus, useMenuPlace } from "./menuPlace.ts";
 
-/** What you listen through (the monitoring block, p. 13). Only Flat is built: how Mix Cubes,
- *  NS10s and the three rooms sound is not specified (build prompt §11; docs/spec/gaps.md). */
-const SETUP: Setup = "flat";
-const setupWhy = (k: Setup) => `${SETUP_NAMES[k]} is not built yet: how it should sound is not specified, so only Flat plays (the mix as it is).`;
+/** What you listen through (the monitoring block, p. 13; the owner's monitoring notes,
+ *  2026-12-19): Flat, two speakers' curves and three rooms. Listening only, never exported. */
+export const SETUP_WHAT: Record<Setup, string> = {
+  flat: "the mix as it is, with no speaker or room colouring",
+  cubes: "a small full-range cube: little below 90 Hz, a forward middle; judge vocals, guitars and snare",
+  ns10: "a sealed near-field: bass down 3 dB at 70 Hz, forward low-mids and mids, a harsh top",
+  bedroom: "a dull small bedroom on headphones: crossfeed, a short dull room (0.3 s), a boom near 57 Hz and a dip near 170 Hz",
+  kitchen: "a medium kitchen on headphones: crossfeed, a bright room (0.7 s) with flutter echo",
+  stairwell: "a metal stairwell on headphones: crossfeed, a long ringing room (3 s) that smears the image",
+};
 const FORMAT_WORDS: Record<OutFormat, string> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
 /** The master's M and S rest (the Desk artifact and p. 13 draw them): why. */
 export const MASTER_MS_WHY = "The master has no mute or solo in this version: what they would do to the final sum and to Export is not specified.";
@@ -94,6 +100,9 @@ export interface MasterProps {
   onSelect?(): void;
   /** Say why something cannot be done, as a refusal (a listening setup that is not built). */
   onRefuse?(why: string): void;
+  /** The listening setup and how to change it (view state, never in the project). */
+  readonly monitor?: Setup;
+  onMonitor?(k: Setup): void;
 }
 
 const STATE_WORDS: Record<MasterState, string> = { none: "", hatched: "Out of date: playing without the master's modules", progress: "Rendering the master…", solid: "Master render ready" };
@@ -121,6 +130,7 @@ export function MasterStrip(p: MasterProps) {
   const m = masterOf(p.project);
   const mods = masterModulesFor(p.project);
   const fmt = formatOf(p.project);
+  const setup: Setup = p.monitor ?? "flat";
   const [menu, setMenu] = useState(false);
   const slot = useRef<HTMLButtonElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
@@ -227,32 +237,32 @@ export function MasterStrip(p: MasterProps) {
         <div className="md-grow" />
         {p.masterState !== "none" && <div className="md-master-state" role="status" data-testid="master-state">{STATE_WORDS[p.masterState]}</div>}
         <div className="md-mon" data-guide="monitor">
-          <div className="md-lcd" data-guide="monitor-display" data-testid="monitor-display" role="status" aria-label={`Monitoring: ${FORMAT_WORDS[fmt]}, ${SETUP_NAMES[SETUP]}`}>
+          <div className="md-lcd" data-guide="monitor-display" data-testid="monitor-display" role="status" aria-label={`Monitoring: ${FORMAT_WORDS[fmt]}, ${SETUP_NAMES[setup]}`}>
             <span>{FORMAT_WORDS[fmt]}</span>
-            <span>{SETUP_NAMES[SETUP]}</span>
+            <span>{SETUP_NAMES[setup]}</span>
           </div>
           <FormatSwitch project={p.project} {...(p.bounceStates ? { bounceStates: p.bounceStates } : {})} onEdit={p.onEdit} />
-          <div className="md-setups" role="radiogroup" aria-label="Listening setup: what you listen through, never part of the mix" data-guide="monitor-setups" onKeyDown={(e) => {
-            // The radio pattern's arrows would choose the next setup; only Flat is built, so they say why.
+          <div className="md-setups" role="radiogroup" aria-label="Listening setup: what you listen through, never part of the mix or an export" data-guide="monitor-setups" onKeyDown={(e) => {
             const list = Object.keys(SETUP_LOGO) as Setup[];
             const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
             if (!by) return;
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat) p.onRefuse?.(setupWhy(list[(list.indexOf(SETUP) + by + list.length) % list.length]!));
+            const next = list[(list.indexOf(setup) + by + list.length) % list.length]!;
+            p.onMonitor?.(next);
+            (e.currentTarget.querySelector(`[data-testid="setup-${next}"]`) as HTMLElement | null)?.focus();
           }}>
             {(Object.keys(SETUP_LOGO) as Setup[]).map((k) => (
               <button
                 key={k}
                 role="radio"
-                aria-checked={k === SETUP}
-                aria-disabled={k === SETUP ? undefined : true}
-                tabIndex={k === SETUP ? 0 : -1}
-                className={k === SETUP ? "md-on" : undefined}
+                aria-checked={k === setup}
+                tabIndex={k === setup ? 0 : -1}
+                className={k === setup ? "md-on" : undefined}
                 data-testid={`setup-${k}`}
-                aria-label={k === SETUP ? `${SETUP_NAMES[k]}: the mix as it is` : `${SETUP_NAMES[k]}, not built yet`}
-                title={k === SETUP ? `${SETUP_NAMES[k]}: no speaker or room colouring, the mix as it is` : setupWhy(k)}
-                onClick={() => { if (k !== SETUP) p.onRefuse?.(setupWhy(k)); }}
+                aria-label={`${SETUP_NAMES[k]}: ${SETUP_WHAT[k]}`}
+                title={`${SETUP_NAMES[k]}: ${SETUP_WHAT[k]}. Listening only: exports stay as the mix is.`}
+                onClick={() => p.onMonitor?.(k)}
               >
                 <Logo>{SETUP_LOGO[k]}</Logo>
               </button>

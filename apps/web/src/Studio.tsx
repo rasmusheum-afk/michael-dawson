@@ -707,6 +707,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onMetricsRef={s.onMetricsRef}
             onMetricsHear={s.onMetricsHear}
             onRefuse={(why) => s.say(why, true)}
+            monitor={s.monitor}
+            onMonitor={(k) => s.setMonitor(k)}
             onAddStrip={(kind) => s.addStrip(kind)}
           />
         ) : (

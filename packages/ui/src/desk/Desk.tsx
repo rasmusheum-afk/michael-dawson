@@ -15,7 +15,7 @@ import {
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { DESK_FADER, Slider } from "./Slider.tsx";
-import { CROSS, LOGO, Logo, PLUS, liveryOf } from "./logos.tsx";
+import { CROSS, LOGO, Logo, PLUS, liveryOf, type Setup } from "./logos.tsx";
 import { menuKeyDown, useDismiss, useMenuFocus, useMenuPlace } from "./menuPlace.ts";
 import { dbAt, fmtDb, posOf, SCALE } from "./taper.ts";
 import { ModuleWindow } from "./windows.tsx";
@@ -573,6 +573,9 @@ export interface DeskProps {
   onCopyTile?(strip: string, key: TileKey, name: string): void;
   /** Say why something cannot be done, as a refusal (a listening setup that is not built). */
   onRefuse?(why: string): void;
+  /** The listening setup (view state). */
+  readonly monitor?: Setup;
+  onMonitor?(k: Setup): void;
   /** Add a channel, group bus or aux (its + or N), one step, and select it (the Desk artifact's
    *  addStrip). Returns the new strip, or null when it was refused. */
   onAddStrip?(kind: "channel" | "group" | "aux"): string | null;
@@ -676,7 +679,7 @@ export function Desk(props: DeskProps) {
       </div>
       {props.masterState !== undefined && (
         <div className="md-desk-master" role="list" aria-label="Master">
-          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} selected={props.selected === MASTER_ID} onSelect={() => props.onSelect(MASTER_ID)} {...(props.onRefuse ? { onRefuse: props.onRefuse } : {})} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
+          <MasterStrip project={project} meters={props.meters} masterState={props.masterState} selected={props.selected === MASTER_ID} onSelect={() => props.onSelect(MASTER_ID)} {...(props.onRefuse ? { onRefuse: props.onRefuse } : {})} {...(props.monitor ? { monitor: props.monitor } : {})} {...(props.onMonitor ? { onMonitor: props.onMonitor } : {})} masterReport={props.masterReport ?? null} masterEqReport={props.masterEqReport ?? null} {...(props.bounceStates ? { bounceStates: props.bounceStates } : {})} onEdit={props.onEdit} onPreview={props.onPreview} isOpen={(k) => isOpen(MASTER_ID, k)} toggle={(k) => toggle(MASTER_ID, k)}
             playing={props.playing} playhead={props.playhead} {...(props.onTogglePlay ? { onTogglePlay: props.onTogglePlay } : {})} {...(props.onSeek ? { onSeek: props.onSeek } : {})}
             meqView={props.meqView ?? null} {...(props.onMeqRef ? { onMeqRef: props.onMeqRef } : {})} {...(props.onMeqAudition ? { onMeqAudition: props.onMeqAudition } : {})} {...(props.onMaxAudition ? { onMaxAudition: props.onMaxAudition } : {})}
             metricsView={props.metricsView ?? null} {...(props.onMetricsRef ? { onMetricsRef: props.onMetricsRef } : {})} {...(props.onMetricsHear ? { onMetricsHear: props.onMetricsHear } : {})} />

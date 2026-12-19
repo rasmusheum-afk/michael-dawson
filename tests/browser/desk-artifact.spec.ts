@@ -117,7 +117,7 @@ test("the add menu lists Main and Extra: a dim item says where it goes, on marks
   await expect(page.getByRole("menuitem", { name: "Master EQ" })).toBeFocused();
 });
 
-test("the master's monitoring block: the display reads the format and Flat; a setup that is not built says why and changes nothing", async ({ page }) => {
+test("the master's monitoring block: the display reads the format and Flat; each listening setup is heard and is never a step", async ({ page }) => {
   const display = page.getByTestId("monitor-display");
   await expect(display).toHaveAccessibleName("Monitoring: Stereo, Flat");
   await page.getByTestId("bounce-mono").click();
@@ -126,12 +126,14 @@ test("the master's monitoring block: the display reads the format and Flat; a se
   await expect(page.getByTestId("setup-flat")).toHaveAttribute("aria-checked", "true");
 
   const steps = (await seen(page)).steps;
-  // A resting control is aria-disabled, so the click is forced past Playwright's enabled check.
-  await page.getByTestId("setup-ns10").click({ force: true });
-  await expect(page.getByTestId("status")).toHaveText("NS10s is not built yet: how it should sound is not specified, so only Flat plays (the mix as it is).");
-  await page.getByTestId("setup-flat").focus();
+  // The listening setups (owner's list, 2026-12-19): each one is heard, never an undo step.
+  await page.getByTestId("setup-ns10").click();
+  await expect(page.getByTestId("status")).toHaveText("Listening through NS10s. Only what you hear changes: exports stay as the mix is.");
+  await expect(display).toHaveAccessibleName("Monitoring: Mono, NS10s");
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("status")).toHaveText("Mix Cubes is not built yet: how it should sound is not specified, so only Flat plays (the mix as it is).");
+  await expect(page.getByTestId("setup-bedroom")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("setup-bedroom")).toBeFocused();
+  await page.getByTestId("setup-flat").click();
   await expect(page.getByTestId("setup-flat")).toHaveAttribute("aria-checked", "true");
   // The master's M and S rest and say why.
   await page.getByRole("button", { name: "Mute the master, not built" }).click({ force: true });
