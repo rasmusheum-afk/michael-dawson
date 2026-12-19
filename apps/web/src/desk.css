@@ -57,7 +57,7 @@
 .md-ms .md-s[aria-pressed="true"] { background: var(--md-amber); border-color: var(--md-amber); color: #1b0d1a; }
 .md-name { margin-top: 6px; height: 28px; width: 100%; border-radius: 6px; background: var(--md-surface-2); border: 1px solid var(--md-line); padding: 0 4px; font: 500 12px var(--md-sans); color: var(--md-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; cursor: text; box-sizing: border-box; }
 .md-ghost { width: 54px; flex: none; border: 1.5px dashed var(--md-line); border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 34px; }
-.md-add { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--md-text-2); background: var(--md-surface-1); color: var(--md-text-2); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.md-add { width: 48px; border-radius: 10px; border: 1.5px solid var(--md-text-2); background: var(--md-surface-1); color: var(--md-text-2); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 5px; cursor: pointer; font: 600 10.5px var(--md-sans); white-space: nowrap; box-sizing: border-box; }
 .md-add svg { width: 16px; height: 16px; }
 .md-add:hover { background: var(--md-text-2); color: var(--md-bg); }
 .md-win { position: fixed; z-index: 30; min-width: 300px; border-radius: 12px; border: 1px solid var(--md-line); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); overflow: hidden; outline: none; }

@@ -349,43 +349,46 @@ export interface TourCardProps {
   onClose(): void;
 }
 
-/** The tour card under the transport: one step at a time, marked done by the feature itself. */
+/** The tour card under the transport: one step at a time, marked done by the feature itself.
+ *  Only the steps whose feature is built are shown, counted from 1 (Nielsen review of revision
+ *  4, H10: the tour opened at "13" of two built steps). */
 export function TourCard(p: TourCardProps) {
   const [all, setAll] = useState(false);
-  const step = TOUR.find((s) => s.n === p.current) ?? TOUR[0]!;
   const available = TOUR.filter((s) => s.available);
+  const step = available.find((s) => s.n === p.current) ?? available[0] ?? TOUR[0]!;
+  const at = available.indexOf(step) + 1;
   const finished = available.every((s) => p.done.has(s.n));
   const next = () => {
-    const later = TOUR.filter((s) => s.n > step.n && s.available);
+    const later = available.filter((s) => s.n > step.n);
     p.onStep((later[0] ?? available[0] ?? step).n);
   };
   return (
     <section className="md-tour md-glass" aria-label="Tour" data-guide="tour">
       <header>
         <b>Tour</b>
-        <span className="md-state" data-testid="tour-count">{available.filter((s) => p.done.has(s.n)).length} of {available.length} built steps done</span>
+        <span className="md-state" data-testid="tour-count">{available.filter((s) => p.done.has(s.n)).length} of {available.length} steps done</span>
         <span style={{ flex: 1 }} />
         <button className="md-btn" onClick={() => setAll(!all)} aria-pressed={all}>All steps</button>
         <button className="md-wb" aria-label="Close tour" onClick={p.onClose}>×</button>
       </header>
       {all ? (
         <ol className="md-tour-list">
-          {TOUR.map((s) => (
-            <li key={s.n} className={p.done.has(s.n) ? "md-done" : s.available ? "" : "md-later"}>
-              <button className="md-linkish" disabled={!s.available} onClick={() => { p.onStep(s.n); setAll(false); }}>
-                {s.n}. {s.step}
+          {available.map((s) => (
+            <li key={s.n} className={p.done.has(s.n) ? "md-done" : ""}>
+              <button className="md-linkish" onClick={() => { p.onStep(s.n); setAll(false); }}>
+                {s.step}
               </button>
-              <span className="md-state">{p.done.has(s.n) ? " done" : s.available ? "" : " arrives with its feature"}</span>
+              <span className="md-state">{p.done.has(s.n) ? " done" : ""}</span>
             </li>
           ))}
         </ol>
       ) : (
         <div data-testid="tour-step">
-          <p><b>{step.n}. {step.step}</b>{p.done.has(step.n) ? <span className="md-state"> · done</span> : null}</p>
+          <p><b>Step {at} of {available.length}: {step.step}</b>{p.done.has(step.n) ? <span className="md-state"> · done</span> : null}</p>
           <p className="md-guide-label">Sets up: {step.setsUp}. Teaches: {step.teaches}.</p>
-          {finished && <p role="status">Every step built so far is done.</p>}
+          {finished && <p role="status">Every step is done.</p>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="md-btn" disabled={!step.available} onClick={() => p.onSetUp(step.n)}>Set it up</button>
+            <button className="md-btn" onClick={() => p.onSetUp(step.n)}>Set it up</button>
             <button className="md-btn" onClick={next}>Skip</button>
           </div>
         </div>

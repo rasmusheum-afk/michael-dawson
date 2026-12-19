@@ -161,7 +161,12 @@ interface Bounce {
 
 /** The Audio Library panel's width on the Deck, with its margin (desk.css, .md-library). */
 
+/** How long a refusal stays on the status line, unless something else takes it down first. */
+const REFUSAL_MS = 6_000;
+
 export class Session {
+  /** The project a refusal was said against: a later step takes it down, its own step does not. */
+  #refusedOn: unknown = null;
   readonly engine: Engine;
   readonly module: WebAssembly.Module;
   history: History;
@@ -399,7 +404,13 @@ export class Session {
 
   /** One menu at a time (owner's notes, 2026-12-10): opening the Library, History, the sync
    *  window or a module window closes the others. */
-  #closeMenus(keep: "library" | "history" | "window" | "sync"): void {
+  #closeMenus(keep: "library" | "history" | "window" | "sync" | "export" | "settings" | "input" | "projects"): void {
+    // One floating panel at a time too (Nielsen review of revision 4, H3: Record opened under
+    // Export). An export that is rendering or saving stays open.
+    if (keep !== "export" && this.exportOpen && !this.exportState.job && !this.exportState.saving) this.exportOpen = false;
+    if (keep !== "settings") this.settingsOpen = false;
+    if (keep !== "input") this.inputOpen = false;
+    if (keep !== "projects") this.projectsOpen = false;
     if (keep !== "library") this.libraryOpen = false;
     if (keep !== "history") this.historyOpen = false;
     if (keep !== "window" && this.windows.length) this.setWindows([]);
@@ -1032,6 +1043,7 @@ export class Session {
 
   toggleSettings(open = !this.settingsOpen): void {
     this.settingsOpen = open;
+    if (open) this.#closeMenus("settings");
     if (open) void this.refreshCache();
     this.#changed();
   }
@@ -1126,6 +1138,7 @@ export class Session {
 
   toggleExport(): void {
     this.exportOpen = !this.exportOpen;
+    if (this.exportOpen) this.#closeMenus("export");
     if (!this.exportOpen) this.cancelExport();
     // Opening starts from the master's own format, ticked.
     else if (Object.keys(this.exportState.results).length === 0) this.exportState = { ...this.exportState, mixes: [formatOf(this.project)] };
@@ -3923,6 +3936,8 @@ export class Session {
         this.tempoK = null;
         if (why && this.status.refusal && this.status.text === why) this.status = { text: "", refusal: false, n: this.status.n + 1 };
       }
+      // A step was taken: an earlier refusal no longer applies (one said with the step stays).
+      if (this.status.refusal && this.#refusedOn !== this.project) this.status = { text: "", refusal: false, n: this.status.n + 1, ms: 1 };
       this.#scheduleAutosave();
       // A file deleted with a step follows the step through undo and redo.
       if (this.#trashed.size) void this.#reconcileTrash();
@@ -3939,6 +3954,20 @@ export class Session {
 
   say(text: string, refusal = false, ms?: number): void {
     this.status = { text, refusal, n: this.status.n + 1, ...(ms ? { ms } : {}) };
+    this.#refusedOn = this.project;
+    // A refusal stays up 6 s at most (Nielsen review of revision 4, H1: errors stayed up for
+    // good); the next action, a new selection or Esc take it down sooner.
+    if (refusal) {
+      const n = this.status.n;
+      setTimeout(() => this.status.n === n && this.clearRefusal(), REFUSAL_MS);
+    }
+    this.#changed();
+  }
+
+  /** Take a refusal off the status line (it has been read, or something else happened). */
+  clearRefusal(): void {
+    if (!this.status.refusal) return;
+    this.status = { text: "", refusal: false, n: this.status.n + 1, ms: 1 };
     this.#changed();
   }
 
@@ -3948,6 +3977,7 @@ export class Session {
     if (before.selectedClips !== this.view.selectedClips || before.area !== this.view.area) {
       if (this.fxHost) this.#followFx();
       this.seam = null;
+      if (this.status.refusal) this.status = { text: "", refusal: false, n: this.status.n + 1, ms: 1 };
     }
     this.#changed();
   }
@@ -4226,6 +4256,7 @@ export class Session {
 
   async toggleProjects(open = !this.projectsOpen): Promise<void> {
     this.projectsOpen = open;
+    if (open) this.#closeMenus("projects");
     if (open) this.projectList = await (await this.#store()).list();
     this.#changed();
   }
@@ -4243,9 +4274,11 @@ export class Session {
   }
 
   async newProject(): Promise<void> {
+    const had = this.project.tracks.length > 0 || this.history.entries.length > 1;
     await this.#saveBeforeSwitch();
     await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
-    this.say("New project. ⌘S names and saves it.");
+    // ⌘Z cannot bring the last project back, so say where it is (Nielsen review of revision 4, H3).
+    this.say(had ? "New project. The last one was saved: Projects › Reopen last session brings it back. ⌘S names and saves this one." : "New project. ⌘S names and saves it.");
   }
 
   async openProject(name: string, file: string): Promise<void> {
@@ -4463,6 +4496,15 @@ export class Session {
 
   async importFiles(list: readonly File[], takesOf?: string): Promise<void> {
     const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const target = takesOf === undefined ? null : this.project.tracks.find((t) => t.id === takesOf);
+    if (takesOf !== undefined && !target) {
+      this.say("That channel is no longer in the project.", true);
+      return;
+    }
+    // Every file is read first; then all of them come in as one step (Nielsen review of revision
+    // 4, H1: three files made three steps and only the last was named).
+    const ready: { readonly imp: Extract<Awaited<ReturnType<Workspace["import"]>>, { ok: true }>; readonly a: Extract<Awaited<ReturnType<Workspace["decode"]>>, { ok: true }>["audio"]; readonly stem: string }[] = [];
+    const refused: string[] = [];
     for (const file of list) {
       if (/\.midi?$/i.test(file.name)) {
         await this.importChords(file);
@@ -4471,45 +4513,60 @@ export class Session {
       this.say(`Reading ${file.name}…`);
       const imp = await w.import(file, this.libraryFolder);
       if (!imp.ok) {
+        refused.push(imp.reason);
         this.say(imp.reason, true);
         continue;
       }
       const dec = await w.decode(imp.file.name, this.project.rate);
       if (!dec.ok) {
+        refused.push(dec.reason);
         this.say(dec.reason, true);
         continue;
       }
-      const a = dec.audio;
-      const stem = imp.file.name.split("/").pop()!.replace(/\.[^.]+$/, "");
-      let sourceId = "";
-      const target = takesOf === undefined ? null : this.project.tracks.find((t) => t.id === takesOf);
-      if (takesOf !== undefined && !target) {
-        this.say("That channel is no longer in the project.", true);
-        return;
-      }
-      const r = this.history.apply(target ? `Import as take · ${target.name} · ${imp.file.name}` : `Import · ${imp.file.name}`, (p) => {
-        const s = addSource(p, { name: stem, fingerprint: imp.file.fingerprint, length: a.frames as never, channels: a.channels.length });
-        if (!s.ok) return s;
-        sourceId = s.id!;
-        if (target) {
-          const ti = s.project.tracks.findIndex((t) => t.id === target.id);
-          return joinFamily(s.project, ti, s.id!);
+      ready.push({ imp, a: dec.audio, stem: imp.file.name.split("/").pop()!.replace(/\.[^.]+$/, "") });
+    }
+    if (ready.length > 0) {
+      const ids: string[] = [];
+      const one = ready.length === 1 ? ready[0]!.imp.file.name : `${ready.length} files`;
+      const r = this.history.apply(target ? `Import as take · ${target.name} · ${one}` : `Import · ${one}`, (p0) => {
+        let p = p0;
+        ids.length = 0;
+        for (const { imp, a, stem } of ready) {
+          const s = addSource(p, { name: stem, fingerprint: imp.file.fingerprint, length: a.frames as never, channels: a.channels.length });
+          if (!s.ok) return s;
+          ids.push(s.id!);
+          if (target) {
+            const ti = s.project.tracks.findIndex((t) => t.id === target.id);
+            const j = joinFamily(s.project, ti, s.id!);
+            if (!j.ok) return j;
+            p = j.project;
+            continue;
+          }
+          const t = addTrack(s.project, freeTrackName(s.project, stem));
+          if (!t.ok) return t;
+          // A new channel's audio starts with the song's other audio, so stems bounced from one
+          // session stay lined up; in an empty song it starts at bar 1, after the pre-roll.
+          const anyClips = t.project.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
+          const c = placeClip(t.project, t.id!, s.id!, anyClips ? projectStart(t.project) : barOneTime(t.project));
+          if (!c.ok) return c;
+          p = c.project;
         }
-        const t = addTrack(s.project, freeTrackName(s.project, stem));
-        if (!t.ok) return t;
-        // A new channel's audio starts with the song's other audio, so stems bounced from one
-        // session stay lined up; in an empty song it starts at bar 1, after the pre-roll.
-        const anyClips = t.project.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
-        return placeClip(t.project, t.id!, s.id!, anyClips ? projectStart(t.project) : barOneTime(t.project));
+        return done(p);
       }, now());
-      if (!r.ok) {
-        this.say(r.reason, true);
-        continue;
+      if (!r.ok) this.say(r.reason, true);
+      else {
+        ready.forEach(({ imp, a }, i) => this.#loadSource(ids[i]!, imp.file.name, a.channels));
+        if (this.libraryOpen) void this.refreshLibrary();
+        const converted = ready.filter((x) => x.a.rate !== this.project.rate).length;
+        if (ready.length === 1) {
+          const { imp } = ready[0]!;
+          this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
+        } else {
+          const reused = ready.filter((x) => x.imp.reused).length;
+          const where = target ? `as takes of ${target.name}: select a stretch on it and press ↓` : `onto ${ready.length} new channels`;
+          this.say(`Imported ${ready.length} files ${where}${reused ? ` (${reused} already in the Audio Library)` : ""}${converted ? `, ${converted} converted to ${this.project.rate / 1000} kHz` : ""}${refused.length ? `. ${refused.length} could not be read: ${refused[0]}` : ""}. ⌘Z undoes.`, refused.length > 0);
+        }
       }
-      this.#loadSource(sourceId, imp.file.name, a.channels);
-      const converted = a.rate !== this.project.rate;
-      if (this.libraryOpen) void this.refreshLibrary();
-      this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
     }
     if (this.view.pps === EMPTY_VIEW.pps) this.setView({ ...this.view, pps: -1 });
     this.#changed();
@@ -6354,6 +6411,7 @@ export class Session {
 
   toggleInput(open = !this.inputOpen): void {
     this.inputOpen = open;
+    if (open) this.#closeMenus("input");
     this.#changed();
   }
 

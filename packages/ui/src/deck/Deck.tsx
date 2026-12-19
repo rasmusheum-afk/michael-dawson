@@ -745,13 +745,17 @@ export function Deck(props: DeckProps) {
               }}
               style={{ position: "absolute", top: rowY(project, shown, i) - topH(project, shown), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-lane-sel)" : "var(--md-lane)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
-              <div style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <div title={t.name} style={{ flex: "1 1 auto", minWidth: 0, fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
+                {/* Named in words, beside the name, so the mute, solo and arm row keeps its spacing
+                    (Nielsen review of revision 4, H6: a bare "A" said nothing). */}
+                {props.onToggleLanes && (
+                  <button className="md-mini" data-guide="lanes-toggle" aria-pressed={!!view.lanesShown?.includes(t.id)} aria-label={`Show lanes of ${t.name}`} title="Lanes beneath the channel (or hold A and click the channel)" onClick={(e) => { e.stopPropagation(); props.onToggleLanes!(t.id); }} style={{ flex: "none", width: "auto", height: 18, padding: "0 4px", fontSize: 10 }}>Lanes</button>
+                )}
+              </div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
                 <button className="md-mini" data-guide="mute" aria-pressed={t.mute} aria-label={`Mute ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { mute: !t.mute }); }}>M</button>
                 <button className="md-mini" data-guide="solo" aria-pressed={t.solo} aria-label={`Solo ${t.name}`} onClick={(e) => { e.stopPropagation(); props.onTrack(t.id, { solo: !t.solo }); }}>S</button>
-                {props.onToggleLanes && (
-                  <button className="md-mini" data-guide="lanes-toggle" aria-pressed={!!view.lanesShown?.includes(t.id)} aria-label={`Show lanes of ${t.name}`} title="Lanes beneath the channel (or hold A and click the channel)" onClick={(e) => { e.stopPropagation(); props.onToggleLanes!(t.id); }}>A</button>
-                )}
                 {props.onArmRecord && (
                   <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
                 )}
@@ -856,7 +860,7 @@ export function Deck(props: DeckProps) {
           <button className="md-mini" aria-label="Fit the session" aria-keyshortcuts="0" onClick={() => props.onView({ ...view, t0: 0, pps: -1 })}>Fit</button>
           <button className="md-mini" aria-label="Zoom in" aria-keyshortcuts="+" onClick={() => props.onView(zoomStep(committed, view, ZOOM_BUTTON, size.w))}>+</button>
         </div>
-        <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 11.5, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
+        <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 12, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
       </div>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>
     </div>

@@ -17,6 +17,9 @@ test("the one-file app loads with nothing blocked and shared memory on", async (
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Michael Dawson" })).toBeVisible();
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
+  // The engine's words sit in Settings › About, not in the top bar.
+  await expect(page.getByTestId("isolation")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByTestId("isolation")).toHaveText("Shared memory is on.");
   // The page names its build, the same name the local script prints, so versions can be told apart.
   const stamp = await page.locator('meta[name="md-build"]').getAttribute("content");

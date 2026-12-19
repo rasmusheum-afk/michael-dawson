@@ -2,7 +2,10 @@
 // frame. It exports the Mix as one WAV (16-bit, 24-bit or 32-bit float) or Opus, of the whole
 // project or the highlighted area. It renders offline with progress and time left, shows the
 // loudness and true peak for the range before anything is written, and only then asks where the
-// file goes. It never changes loudness.
+// file goes. It never changes loudness. It takes the focus when it opens; opening another panel
+// closes it (Nielsen review of revision 4, H3), except while it renders or saves. It stays open
+// while the project is edited, so a change can be seen dropping the renders.
+import { useEffect, useRef } from "react";
 
 type Mix = "mono" | "stereo" | "binaural";
 const MIXES: readonly { readonly id: Mix; readonly name: string; readonly hint: string }[] = [
@@ -56,8 +59,12 @@ export function ExportPanel(p: ExportPanelProps) {
   const busy = st.job !== null || st.saving;
   const left = st.job && st.job.done > 0 ? ((p.now - st.job.started) / st.job.done) * (st.job.total - st.job.done) / 1000 : null;
   const fmt = (v: number, unit: string) => (v <= -199 ? "silent" : `${v.toFixed(1)} ${unit}`);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       className="md-win md-glass md-export"
       role="dialog"
       aria-label="Export"

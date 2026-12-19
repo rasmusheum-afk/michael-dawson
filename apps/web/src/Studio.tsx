@@ -78,6 +78,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         const z = zoneAt(s.project, s.view, x - r.left, y - r.top);
         // A magic crossfade has its own card wherever the pointer is on it.
         if ("clip" in z && typeof z.clip === "string" && anyClip(s.project, z.clip)?.magic) return "magic-crossfade";
+        // An empty stretch of a channel is not a clip's upper half (Nielsen review, H10).
+        if (z.kind === "select" && z.clip === null) return "zone:empty";
         return `zone:${z.kind}`;
       });
     // The card opens where the pointer is (owner's notes, 2026-12-19), or beside the focus.
@@ -126,6 +128,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
 
   useEffect(() => {
     if (s.status.n === 0) return;
+    // A refusal taken down takes its toast with it.
+    if (!s.status.text) return setToast(null);
     setToast(s.status);
     const id = setTimeout(() => setToast(null), s.status.ms ?? 4_000);
     return () => clearTimeout(id);
@@ -158,6 +162,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       }
       const cmd = e.metaKey || e.ctrlKey;
       const v = s.view;
+      // Esc has read the refusal: it goes (and Esc goes on to do what it does here).
+      if (e.key === "Escape") s.clearRefusal();
       // The sheet handles its own keys; Esc closes it even when the focus has left it.
       // Help and FAQ keeps its own keys; Esc or ⇧H closes it even when the focus has left it.
       if (s.faqOpen) {
@@ -612,8 +618,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.pendingFolder ? (
           <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
         ) : <button className="md-btn" data-guide="workspace" style={{ maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} aria-label={s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"} onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title={`${s.workspace ? `Folder: ${s.workspace.name}. ` : ""}Choose the workspace folder where the Audio Library and projects live`}>{s.workspace ? s.workspace.kind === "private" ? "Folder: this browser" : `Folder: ${s.workspace.name}` : "Choose folder"}</button>}
-        <span data-testid="isolation" data-guide="isolation" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</span>
-        <span data-testid="build" data-guide="build" style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>Build {build}</span>
         <output data-testid="status" data-guide="status" role="status" aria-live="polite" title={s.status.text} style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
@@ -878,7 +882,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           </section>
         )}
         {s.inputOpen && <InputPanel s={s} />}
-        {s.settingsOpen && <SettingsPanel s={s} />}
+        {s.settingsOpen && <SettingsPanel s={s} build={build} isolated={isolated} />}
         {s.libraryOpen && <LibraryPanel s={s} />}
         {s.syncing && <SyncWindow s={s} />}
         {s.saveDialog && <SaveDialog s={s} />}
@@ -951,7 +955,7 @@ const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
 /** Settings: what the caches and storage hold, and Clear cache (spec: systems/engine.md). */
-function SettingsPanel({ s }: { s: Session }) {
+function SettingsPanel({ s, build, isolated }: { s: Session; build: string; isolated: boolean }) {
   const ref = usePanelFocus<HTMLDivElement>();
   const c = s.cache;
   return (
@@ -976,6 +980,12 @@ function SettingsPanel({ s }: { s: Session }) {
           <button className="md-btn" data-guide="clear-cache" onClick={() => void s.clearCache()}>Clear cache</button>
           <button className="md-btn" onClick={() => void s.refreshCache()}>Measure again</button>
         </div>
+        {/* The engine's words live here, not in the top bar (Nielsen review of revision 4, H2). */}
+        <h3 style={{ margin: "14px 0 6px", fontSize: 13 }}>About</h3>
+        <dl className="md-input-facts">
+          <dt>Build</dt><dd data-testid="build" data-guide="build">Build {build}</dd>
+          <dt>Memory</dt><dd data-testid="isolation" data-guide="isolation">{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</dd>
+        </dl>
         <h3 style={{ margin: "14px 0 6px", fontSize: 13 }}>Fonts</h3>
         <p className="md-export-note" data-testid="font-licences">Instrument Serif, Manrope and DM Mono, inlined in this file, each under the SIL Open Font License 1.1. {FONT_COPYRIGHTS.join(" ")}</p>
         <details>

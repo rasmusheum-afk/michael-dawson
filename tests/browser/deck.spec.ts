@@ -32,7 +32,9 @@ async function importTwo(page: Page) {
     { name: "Keys.wav", mimeType: "audio/wav", buffer: sineWav(3, 440) },
   ]);
   await expect(page.getByTestId("channel-1")).toContainText("Keys");
-  await expect(page.getByTestId("status")).toHaveText(/Copied into the Audio Library: Keys.wav|Already in the Audio Library: Keys.wav/);
+  // Two files are one step, named once (Nielsen review of revision 4, H1).
+  await expect(page.getByTestId("status")).toHaveText(/^Imported 2 files onto 2 new channels/);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string | null } } }).mdSession.history.undoLabel)).toBe("Import · 2 files");
 }
 
 test.beforeEach(async ({ page }) => {
@@ -311,7 +313,8 @@ test("History (Y) lists edits, switches one off without undoing later ones, and 
   const movedKeys = (await clips(page))[1]![0]!.start;
   await page.keyboard.press("y");
   const rows = page.getByTestId("history-row");
-  await expect(rows).toHaveCount(4);
+  // One import step brings both files in, then two moves.
+  await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("Move · Keys");
   await page.getByRole("switch", { name: "Switch off: Move · Bass" }).click();
   const now = await clips(page);

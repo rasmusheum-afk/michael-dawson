@@ -133,16 +133,16 @@ test("a tour step is marked done by using the feature, not by a button", async (
   await page.keyboard.press("h");
   await page.getByRole("button", { name: "Tour" }).click();
   const tour = page.getByRole("region", { name: "Tour" });
-  await expect(tour.getByTestId("tour-count")).toHaveText("0 of 2 built steps done");
+  await expect(tour.getByTestId("tour-count")).toHaveText("0 of 2 steps done");
   await tour.getByRole("button", { name: "All steps" }).click();
-  await tour.getByRole("button", { name: /^14\. Switch one edit off/ }).click();
+  await tour.getByRole("button", { name: /^Switch one edit off/ }).click();
   await tour.getByRole("button", { name: "Set it up" }).click();
   await expect(page.getByRole("dialog", { name: "History" })).toBeVisible();
-  await expect(tour.getByTestId("tour-count")).toHaveText("0 of 2 built steps done");
+  await expect(tour.getByTestId("tour-count")).toHaveText("0 of 2 steps done");
 
   await page.getByRole("button", { name: "Mute Bass" }).click();
   await page.getByRole("switch", { name: "Switch off: Mute · Bass" }).click();
-  await expect(tour.getByTestId("tour-count")).toHaveText("1 of 2 built steps done");
+  await expect(tour.getByTestId("tour-count")).toHaveText("1 of 2 steps done");
   await expect(tour.getByTestId("tour-step")).toContainText("done");
   // The mark stays after a reload.
   await page.reload();
@@ -150,7 +150,7 @@ test("a tour step is marked done by using the feature, not by a button", async (
   await page.keyboard.press("h");
   await expect(page.getByRole("toolbar", { name: "Guide" })).toBeVisible();
   await page.getByRole("button", { name: "Tour" }).click();
-  await expect(page.getByRole("region", { name: "Tour" }).getByTestId("tour-count")).toHaveText("1 of 2 built steps done");
+  await expect(page.getByRole("region", { name: "Tour" }).getByTestId("tour-count")).toHaveText("1 of 2 steps done");
 });
 
 test("H opens the card by the pointer; ⇧H opens Help and FAQ on its article, searchable from the keyboard", async ({ page }) => {

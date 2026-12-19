@@ -196,6 +196,14 @@ export function ModuleWindow(p: WinProps) {
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>{name}</b>
         <span className="md-chip">{p.label} · {t.name}</span>
+        {/* Remove sits by the name, away from × (Nielsen review of revision 4, H3: one slip removed
+            the module instead of closing the window). */}
+        {!p.fx && m && (
+          <button className="md-wb" aria-label={`Remove ${name}`} title="Remove (Delete on the tile)" onClick={() => {
+            p.onEdit(`Remove · ${name} · ${t.name}`, (q) => removeModule(q, t.id, m.id));
+            close();
+          }}>Remove</button>
+        )}
         {m?.kind === "eq" && <span className="md-wsub">Add a point, drag it. Everything else appears when a point is selected.</span>}
         <span style={{ flex: 1 }} />
         {m && t.id === "master" && <LinkButton project={p.project} id={m.id} name={name} onEdit={p.onEdit} />}
@@ -213,12 +221,7 @@ export function ModuleWindow(p: WinProps) {
             <button className="md-wb md-primary" data-testid="fx-render" title="Write the processed selection to a new file in the channel's Library folder and put it in its place. ⌘Z undoes." onClick={p.fx.onRender}>Render</button>
             <button className="md-wb" data-testid="fx-discard" title="Take the effect off without rendering" onClick={p.fx.onDiscard}>Discard</button>
           </>
-        ) : m && (
-          <button className="md-wb" aria-label={`Remove ${name}`} title="Remove (Delete on the tile)" onClick={() => {
-            p.onEdit(`Remove · ${name} · ${t.name}`, (q) => removeModule(q, t.id, m.id));
-            close();
-          }}>Remove</button>
-        )}
+        ) : null}
         <button className="md-wb" aria-label={`Close ${name}`} title="Close (Esc)" onClick={close}>×</button>
       </header>
       <div className="md-wbody">

@@ -687,7 +687,7 @@ export function Desk(props: DeskProps) {
       <div className="md-desk-chans" role="list" aria-label="Channels" ref={chans}>
         {project.tracks.map((t, i) => strip(t, String(i + 1), false))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => add("channel")}><Logo>{PLUS}</Logo></button>
+          <button className="md-add" data-guide="add-channel" aria-label="New channel" title="New channel" onClick={() => add("channel")}><Logo>{PLUS}</Logo><span>Channel</span></button>
         </div>
       </div>
       {props.masterState !== undefined && (
@@ -701,13 +701,13 @@ export function Desk(props: DeskProps) {
       <div className="md-desk-side md-desk-groups" role="list" aria-label="Group buses">
         {groupsOf(project).map((g, i) => strip(g, `G${i + 1}`, false, true))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add md-add-group" data-guide="add-group" aria-label="New group bus" title="New group bus" onClick={() => add("group")}><Logo>{PLUS}</Logo></button>
+          <button className="md-add md-add-group" data-guide="add-group" aria-label="New group bus" title="New group bus" onClick={() => add("group")}><Logo>{PLUS}</Logo><span>Group</span></button>
         </div>
       </div>
       <div className="md-desk-side" role="list" aria-label="Auxes">
         {project.auxes.map((a, i) => strip(a, `A${i + 1}`, true))}
         <div className="md-ghost" role="listitem">
-          <button className="md-add md-add-aux" data-guide="add-aux" aria-label="New aux" title="New aux" onClick={() => add("aux")}><Logo>{PLUS}</Logo></button>
+          <button className="md-add md-add-aux" data-guide="add-aux" aria-label="New aux" title="New aux" onClick={() => add("aux")}><Logo>{PLUS}</Logo><span>Aux</span></button>
         </div>
       </div>
       </div>
@@ -1012,7 +1012,7 @@ function Strip(p: StripProps) {
                         role="menuitem"
                         disabled={where !== null}
                         data-kind={k}
-                        aria-label={`${MODULE_NAMES[k]}${on ? ", already on this strip" : ""}${where ? `, goes on ${where.note === "aux" ? "an aux" : where.note}` : ""}`}
+                        aria-label={`${MODULE_NAMES[k]}${on ? ", already on this strip" : ""}${where ? `, goes on ${where.note === "aux" ? "an aux" : where.note}${where.note === "clips" ? ": select a clip on the Deck and press F" : ""}` : ""}`}
                         title={where ? where.why : on ? `${MODULE_NAMES[k]} is already on ${t.name}: this adds another.` : `Add ${MODULE_NAMES[k]} to ${t.name}`}
                         onClick={() => {
                           p.setMenu(false);
@@ -1022,7 +1022,7 @@ function Strip(p: StripProps) {
                       >
                         <span className={`md-mtile ${lv.className}`} style={lv.style}><Logo>{LOGO[k]}</Logo></span>
                         <span>{MODULE_NAMES[k]}</span>
-                        {(on || where) && <span className="md-tick" aria-hidden="true">{where ? where.note : "on"}</span>}
+                        {(on || where) && <span className="md-tick" aria-hidden="true">{where ? (where.note === "clips" ? "on clips · F on the Deck" : where.note === "aux" ? "on an aux" : "on channels") : "on"}</span>}
                       </button>
                     );
                   })}

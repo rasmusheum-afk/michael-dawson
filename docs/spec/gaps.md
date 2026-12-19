@@ -1395,4 +1395,15 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   - The card sits 18 px below and to the right of the pointer, flipping left or above at the window's edges; with the keyboard focus it keeps to the right edge at the control's height (the spec's "right edge" for focus).
   - ⇧H opens Help and FAQ (the sources name no key; H is the Guide's family). In the search field ⇧H types an H. A Help button joins the top bar beside History.
   - The articles describe the app as built and say what is not built; search matches every word, in the question, tags, answer and keys, with a short list of synonyms.
+- **The Nielsen review of revision 4 (reviews/nielsen-review-revision-4.md).**
+  - A refusal stays on the status line 6 s at most. The next step, a new selection or area, or Esc takes it down sooner. A refusal said with its own step (Sync's low confidence) stays.
+  - Export, Settings, Record, Projects, the Library, History and module windows close one another: one floating panel at a time. An export that is rendering or saving stays open. Export stays open while the project is edited, so a change visibly drops its renders.
+  - Several files imported at once are one step, named "Import · N files" (or the one file's name). A file that could not be read is named in the message and the rest still come in.
+  - The build and shared-memory notes moved from the top bar to Settings › About.
+  - The Deck's lanes button reads "Lanes", beside the channel's name; the Desk's add buttons read Channel, Group and Aux under the plus.
+  - A module window's Remove sits by its name, away from ×.
+  - An Add menu entry that cannot go on this strip says where it goes ("on clips · F on the Deck", "on an aux", "on channels").
+  - New project, when the last one had content, says where the last one is (Projects › Reopen last session).
+  - The Tour lists only the steps that are built and counts them.
+  - Not built from the review: automation of module parameters; Automation following the Deck's zoom; one FX list for clips and strips; reaching single clips with a screen reader; Record arming the selected channel by itself; a second key for @; the pre-roll label's style; the status line's truncation (the full text is in its tooltip and the toast); moving the context strip.
 - **Proof.** `crates/modules/src/pitch_guide.rs` tests (6); `packages/graph/src/clipfx.test.ts` ("the Pitch guide", 6); `packages/project/src/file.test.ts` and `musical.test.ts` (fine pitch, glides, moves); `tests/browser/pitch.spec.ts` (2 tests, real pointer and key events).

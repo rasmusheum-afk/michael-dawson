@@ -265,7 +265,7 @@ test("import as takes: refusal without a channel, drop on a name, the original a
   await head.dispatchEvent("drop", { dataTransfer: dt });
   await expect(page.getByTestId("takes-0")).toHaveText("2 takes · ↑ ↓");
   await expect(page.getByTestId("channel-1")).toHaveCount(0);
-  expect(await undoLabel(page)).toMatch(/^Import as take · Vox 1 · Vox 3\.wav$/);
+  expect(await undoLabel(page)).toMatch(/^Import as take · Vox 1 · 2 files$/); // both files are one step
   // Importing the channel's own original as a take of itself.
   await head.click();
   const chooser = page.waitForEvent("filechooser");

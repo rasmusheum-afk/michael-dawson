@@ -67,7 +67,8 @@ test("⌥X joins two takes 16 cents apart into three clips that meet exactly; th
   expect(m!.joinNext).toBe(b!.id);
   expect(m!.source).toBe(`mxf:${m!.id}`);
   expect(Math.abs(m!.magic!.cents - 16)).toBeLessThanOrEqual(0.5);
-  await page.keyboard.press("Escape");
+  // Stop the result playing (Esc races the playback's end: once it has ended Esc drops the selection).
+  await page.evaluate(() => { const s = (window as unknown as { mdSession: { playing: boolean; stop(): void } }).mdSession; if (s.playing) s.stop(); });
 
   // ✦ How it worked: the steps card, under the strip (p. 22), in the artifact's words; switching
   // Crossfade off is one step and says what it does.
