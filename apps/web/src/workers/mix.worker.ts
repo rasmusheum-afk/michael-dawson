@@ -17,6 +17,8 @@ export type MixRequest =
   | { readonly type: "source"; readonly id: string; readonly channels: readonly Float32Array[] }
   /** A cache (a processed clip's) that no longer matches its recipe: forget it. */
   | { readonly type: "drop"; readonly id: string }
+  /** Another project opened: forget every file and cache, as ids repeat from project to project. */
+  | { readonly type: "forget" }
   | { readonly type: "render"; readonly id: number; readonly aux: string; readonly key: string; readonly project: Project }
   /** Render a processed clip's cache; the worker keeps it for its own aux renders and exports. */
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
@@ -464,7 +466,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
   if (!engine) return;
   // While an export runs, changes to the caches wait for its end, and so does their measure.
-  if (exporting && (m.type === "source" || m.type === "drop" || m.type === "clear" || m.type === "stats")) {
+  if (exporting && (m.type === "source" || m.type === "forget" || m.type === "drop" || m.type === "clear" || m.type === "stats")) {
     deferred.push(m);
     return;
   }
@@ -477,6 +479,12 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     const old = sources.get(m.id);
     if (old) for (const c of old.channels) engine!.free(c);
     sources.set(m.id, { channels: m.channels.map((c) => engine!.load(c)) });
+    return;
+  }
+  if (m.type === "forget") {
+    clearCaches(engine);
+    for (const s of sources.values()) for (const c of s.channels) engine.free(c);
+    sources.clear();
     return;
   }
   if (m.type === "drop") {

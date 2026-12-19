@@ -190,3 +190,47 @@ describe("a run of take presses (p. 31)", () => {
     expect(c.ok && c.id).not.toBe(id);
   });
 });
+
+describe("ids after undo (owner's list, 2026-12-19)", () => {
+  it("never hands out an id again that an undone step had taken", () => {
+    const { p } = oneClip();
+    const h = new History(p);
+    let first = "";
+    h.apply("Add channel", (q) => {
+      const r = addTrack(q, "A");
+      if (r.ok) first = r.id!;
+      return r;
+    }, NOW);
+    h.undo();
+    let second = "";
+    h.apply("Add channel", (q) => {
+      const r = addTrack(q, "B");
+      if (r.ok) second = r.id!;
+      return r;
+    }, NOW);
+    expect(second).not.toBe(first);
+    // Undo still lands on the very project it left, so "saved" stays saved.
+    h.undo();
+    expect(h.project).toBe(p);
+  });
+
+  it("keeps the high mark through a rebuilt history", () => {
+    const { p } = oneClip();
+    const h = new History(p);
+    let first = "";
+    h.apply("Add channel", (q) => {
+      const r = addTrack(q, "A");
+      if (r.ok) first = r.id!;
+      return r;
+    }, NOW);
+    h.undo();
+    const again = History.restore(h.project, h.state());
+    let second = "";
+    again.apply("Add channel", (q) => {
+      const r = addTrack(q, "B");
+      if (r.ok) second = r.id!;
+      return r;
+    }, NOW);
+    expect(second).not.toBe(first);
+  });
+});

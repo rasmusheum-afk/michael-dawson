@@ -501,8 +501,18 @@ export class Session {
     return { ok: true, frames: dec.audio.frames, channels: dec.audio.channels, fingerprint: f.fingerprint };
   }
 
-  #loadSource(id: string, path: string, channels: readonly Float32Array[]): void {
-    if (this.audio.has(id)) return;
+  /** Which file's audio is loaded under each source id. An id names one file only within one
+   *  project and one history; audio found under it for another file is replaced, never played
+   *  (owner's list, 2026-12-19: a split clip with an effect showed an earlier clip, a take came from
+   *  another session, an upload played a deleted file). */
+  readonly #loadedFp = new Map<string, string>();
+
+  #loadSource(id: string, path: string, channels: readonly Float32Array[], fingerprint?: string): void {
+    const fp = fingerprint ?? this.project.pool.find((x) => x.id === id)?.fingerprint ?? "";
+    if (this.audio.has(id) && this.#loadedFp.get(id) === fp) return;
+    const old = this.audio.get(id);
+    if (old) for (const b of old.channels) this.engine.free(b);
+    this.#loadedFp.set(id, fp);
     this.audio.set(id, { channels: channels.map((c) => this.engine.load(c)) });
     this.#worker.postMessage({ type: "source", id, channels } satisfies MixRequest);
     this.peaks.set(id, computePeaks(channels));
@@ -823,7 +833,7 @@ export class Session {
     const base = path.split("/").pop()!;
     const src = this.project.pool.find((x) => x.fingerprint === a.fingerprint);
     let id = src?.id ?? `sync:${a.fingerprint}`;
-    if (src && !this.audio.has(src.id)) this.#loadSource(src.id, path, a.channels);
+    if (src) this.#loadSource(src.id, path, a.channels, src.fingerprint);
     if (!src && !this.audio.has(id)) {
       this.audio.set(id, { channels: a.channels.map((c) => this.engine.load(c)) });
       this.peaks.set(id, computePeaks(a.channels));
@@ -3487,12 +3497,7 @@ export class Session {
     if (!r.ok) return this.say(r.reason, true);
     for (const f of files) {
       const src = this.project.pool.find((x) => x.fingerprint === f.fingerprint);
-      if (!src || this.audio.has(src.id)) continue;
-      this.audio.set(src.id, { channels: f.audio.map((c) => this.engine.load(c)) });
-      this.#worker.postMessage({ type: "source", id: src.id, channels: f.audio } satisfies MixRequest);
-      this.peaks.set(src.id, computePeaks(f.audio));
-      this.files.set(src.id, f.path);
-      this.peaksVersion++;
+      if (src) this.#loadSource(src.id, f.path, f.audio, src.fingerprint);
     }
     // The effect windows go with the draft; the new takes are selected, ready for the next one.
     this.setWindows(this.windows.filter((w) => w.strip !== h.id));
@@ -4299,6 +4304,9 @@ export class Session {
     clearTimeout(this.#autosaveTimer);
     for (const a of this.audio.values()) for (const b of a.channels) this.engine.free(b);
     this.audio.clear();
+    this.#loadedFp.clear();
+    // The worker forgets the other project's files too: ids repeat from project to project.
+    this.#worker.postMessage({ type: "forget" } satisfies MixRequest);
     this.#impulseLoading.clear();
     this.#impulseMissing.clear();
     this.#fxFailed.clear();
@@ -4351,18 +4359,14 @@ export class Session {
     const w = this.workspace ?? (this.workspace = await Workspace.private());
     let missing = 0;
     for (const s of this.project.pool) {
-      if (this.audio.has(s.id)) continue;
+      if (this.audio.has(s.id) && this.#loadedFp.get(s.id) === s.fingerprint) continue;
       const f = await w.byFingerprint(s.fingerprint);
       const dec = f ? await w.decode(f.name, this.project.rate) : null;
       if (!f || !dec || !dec.ok) {
         missing++;
         continue;
       }
-      const ch = dec.audio.channels;
-      this.audio.set(s.id, { channels: ch.map((c) => this.engine.load(c)) });
-      this.#worker.postMessage({ type: "source", id: s.id, channels: ch } satisfies MixRequest);
-      this.peaks.set(s.id, computePeaks(ch));
-      this.files.set(s.id, f.name);
+      this.#loadSource(s.id, f.name, dec.audio.channels, s.fingerprint);
     }
     this.peaksVersion++;
     this.#scheduleRenders();
@@ -4473,13 +4477,7 @@ export class Session {
         this.say(r.reason, true);
         continue;
       }
-      if (!this.audio.has(sourceId)) {
-        this.audio.set(sourceId, { channels: a.channels.map((c) => this.engine.load(c)) });
-        this.#worker.postMessage({ type: "source", id: sourceId, channels: a.channels } satisfies MixRequest);
-        this.peaks.set(sourceId, computePeaks(a.channels));
-        this.files.set(sourceId, imp.file.name);
-        this.peaksVersion++;
-      }
+      this.#loadSource(sourceId, imp.file.name, a.channels);
       const converted = a.rate !== this.project.rate;
       if (this.libraryOpen) void this.refreshLibrary();
       this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
@@ -6399,13 +6397,7 @@ export class Session {
         return fo.ok ? { ...fo, id: clipId } : fo;
       }, now());
       if (!res.ok) return this.say(`${res.reason} The recording is kept in the Library.`, true);
-      if (!this.audio.has(sourceId)) {
-        this.audio.set(sourceId, { channels: ch.map((c) => this.engine.load(c)) });
-        this.#worker.postMessage({ type: "source", id: sourceId, channels: ch } satisfies MixRequest);
-        this.peaks.set(sourceId, computePeaks(ch));
-        this.files.set(sourceId, imp.file.name);
-        this.peaksVersion++;
-      }
+      this.#loadSource(sourceId, imp.file.name, ch);
       this.view = { ...this.view, selectedClips: [clipId], area: null };
       this.#markTour(13);
       this.say(`${stem} placed on ${t.name} at ${(start / rate).toFixed(3)} s, ${(length / rate).toFixed(2)} s long, ${this.roundTrip} samples earlier for the round trip. ⌘Z undoes.`);

@@ -67,9 +67,20 @@ export class History {
   #done: Entry[] = [];
   #undone: { entry: Entry; after: Project }[] = [];
   #count = 0;
+  /** The highest id ever handed out in this history. Undo brings back an older project with an
+   *  older `nextId`; a new edit after it must never take an id that a gone clip or file had, or
+   *  audio and renders cached under that id would play in its place (owner's list, 2026-12-19:
+   *  "a different previous audiofile is now put into a channel"). */
+  #high = 0;
 
   constructor(project: Project) {
     this.#present = project;
+    this.#high = project.nextId;
+  }
+
+  /** The present, with `nextId` raised past every id this history has handed out. */
+  #base(): Project {
+    return this.#present.nextId >= this.#high ? this.#present : { ...this.#present, nextId: this.#high };
   }
 
   /** Everything needed to rebuild this history (for .history.json). */
@@ -83,6 +94,7 @@ export class History {
     h.#count = s.count;
     h.#done = [...s.done];
     h.#undone = [...s.undone];
+    h.#high = Math.max(present.nextId, ...s.done.map((e) => e.before.nextId), ...s.undone.map((u) => u.after.nextId));
     return h;
   }
 
@@ -124,14 +136,16 @@ export class History {
     this.#done.push(entry);
     this.#undone = [];
     this.#present = next;
+    this.#high = Math.max(this.#high, next.nextId);
     return entry;
   }
 
   /** Run one action as one named step. A refusal records nothing and changes nothing. */
   apply(label: string, edit: (p: Project) => Edit, now: number): Outcome {
-    const r = edit(this.#present);
+    const base = this.#base();
+    const r = edit(base);
     if (!r.ok) return r;
-    if (r.project === this.#present) return { ok: false, reason: "Nothing changed." };
+    if (r.project === base || r.project === this.#present) return { ok: false, reason: "Nothing changed." };
     this.#record(label, r.project, now);
     return { ok: true, label };
   }
@@ -147,7 +161,8 @@ export class History {
    * it is a new step. Returns the id of the step that now stands for the run.
    */
   applyRun(label: string, edit: (p: Project) => Edit, now: number, runId: string | null): Outcome & { readonly id?: string } {
-    const r = edit(this.#present);
+    const base = this.#base();
+    const r = edit(base);
     if (!r.ok) return r;
     const last = this.#done.at(-1);
     if (runId !== null && last && last.id === runId && this.#undone.length === 0) {
@@ -160,9 +175,10 @@ export class History {
       }
       this.#done.push(entry);
       this.#present = r.project;
+      this.#high = Math.max(this.#high, r.project.nextId);
       return { ok: true, label, id: entry.id };
     }
-    if (r.project === this.#present) return { ok: false, reason: "Nothing changed." };
+    if (r.project === base || r.project === this.#present) return { ok: false, reason: "Nothing changed." };
     const entry = this.#record(label, r.project, now);
     return { ok: true, label, id: entry.id };
   }
