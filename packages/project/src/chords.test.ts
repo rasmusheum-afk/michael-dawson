@@ -158,3 +158,18 @@ describe("MIDI import", () => {
     expect(nameChord(m(60), 0)).toBeNull();
   });
 });
+
+import { nameChord as nameInKey } from "./midi.ts";
+describe("chord names read in the key (owner's list, 2026-12-19)", () => {
+  const mask = (...pcs: number[]) => pcs.reduce((m, k) => m | (1 << k), 0);
+  it("spells roots with flats in a flat key and sharps in a sharp key", () => {
+    expect(nameInKey(mask(10, 2, 5), 10, "F major")).toBe("Bb");
+    expect(nameInKey(mask(6, 10, 1), 6, "B major")).toBe("F#");
+    expect(nameInKey(mask(6, 10, 1), 6, "E♭ minor")).toBe("Gb");
+  });
+  it("settles an ambiguous stack toward the key", () => {
+    // A C E G with no clear bass: Am7 in A minor.
+    expect(nameInKey(mask(9, 0, 4, 7), 4, "A minor")).toBe("Am7/E");
+    expect(nameInKey(mask(9, 0, 4, 7), 9)).toBe("Am7");
+  });
+});

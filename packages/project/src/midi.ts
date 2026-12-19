@@ -139,7 +139,29 @@ const ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] 
 /** Name the chord that fits these pitch classes best: tones present score, tones missing and
  *  notes left over cost; the bass as root wins a tie, then the earlier shape. A bass that is not
  *  the root is written after a slash. Null for fewer than two pitch classes. */
-export function nameChord(mask: number, bass: number): string | null {
+const FLAT_ROOTS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
+const LETTER_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** A key's tonic, mode and spelling, read from a key lane name such as "E♭ major" or "F♯ minor". */
+export function keyInfo(key: string | null | undefined): { readonly tonic: number; readonly minor: boolean; readonly flats: boolean; readonly scale: number } | null {
+  const m = key ? /^([A-G])([♯#♭b]?)\s+(major|minor)$/.exec(key.trim()) : null;
+  if (!m) return null;
+  const acc = m[2] === "♯" || m[2] === "#" ? 1 : m[2] === "♭" || m[2] === "b" ? -1 : 0;
+  const tonic = (LETTER_PC[m[1]!]! + acc + 12) % 12;
+  const minor = m[3] === "minor";
+  const major = minor ? (tonic + 3) % 12 : tonic; // the relative major spells the same
+  const flats = acc < 0 || [5, 10, 3, 8, 1, 6].includes(major) && !(acc > 0);
+  let scale = 0;
+  for (const i of [0, 2, 4, 5, 7, 9, 11]) scale |= 1 << ((major + i) % 12);
+  return { tonic, minor, flats, scale };
+}
+
+/** Name the chord as above, read in a key (owner's list, 2026-12-19: "Midi notes and key informs
+ *  chord names"): a root in the key's scale wins a near tie (C6 against Am7 in A minor gives Am7),
+ *  the tonic wins over other roots, and the key spells the roots, with flats in flat keys. */
+export function nameChord(mask: number, bass: number, key?: string | null): string | null {
+  const k = keyInfo(key);
+  const roots = k?.flats ? FLAT_ROOTS : ROOTS;
   let count = 0;
   for (let k = 0; k < 12; k++) if (mask & (1 << k)) count++;
   if (count < 2) return null;
@@ -161,15 +183,16 @@ export function nameChord(mask: number, bass: number): string | null {
       }
       // A missing fifth costs little; anything else missing or extra costs a whole tone.
       const fifthMissing = !(mask & (1 << ((r + 7) % 12))) && iv.includes(7) ? 1 : 0;
-      const score = hit * 2 - (miss - fifthMissing) * 2 - fifthMissing * 0.5 - extra * 2 + (r === bass ? 0.75 : 0);
-      if (!best || score > best.score) best = { score, name: `${ROOTS[r]}${q}${r === bass ? "" : `/${ROOTS[bass]}`}` };
+      const inKey = k ? ((k.scale >> r) & 1 ? 0.5 : 0) + (r === k.tonic ? 0.3 : 0) : 0;
+      const score = hit * 2 - (miss - fifthMissing) * 2 - fifthMissing * 0.5 - extra * 2 + (r === bass ? 0.75 : 0) + inKey;
+      if (!best || score > best.score) best = { score, name: `${roots[r]}${q}${r === bass ? "" : `/${roots[bass]}`}` };
     }
   }
   return best && parseChord(best.name) ? best.name : null;
 }
 
 /** The chord blocks a MIDI file's notes make, in samples at `rate` from the song's start. */
-export function chordsFromNotes(notes: readonly MidiNote[], rate: number): Omit<ChordBlock, "id">[] {
+export function chordsFromNotes(notes: readonly MidiNote[], rate: number, keyAt?: (seconds: number) => string | null): Omit<ChordBlock, "id">[] {
   const cuts = [...new Set(notes.flatMap((n) => [n.on, n.off]))].sort((a, b) => a - b);
   const raw: { a: number; b: number; name: string | null }[] = [];
   for (let k = 0; k + 1 < cuts.length; k++) {
@@ -183,7 +206,7 @@ export function chordsFromNotes(notes: readonly MidiNote[], rate: number): Omit<
         if (n.key < bass) bass = n.key;
       }
     }
-    raw.push({ a, b, name: mask === 0 ? null : nameChord(mask, bass % 12) });
+    raw.push({ a, b, name: mask === 0 ? null : nameChord(mask, bass % 12, keyAt?.(a)) });
   }
   // Short stretches (a passing note) join the one before; equal neighbours join.
   const merged: { a: number; b: number; name: string | null }[] = [];

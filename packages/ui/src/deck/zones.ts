@@ -30,6 +30,11 @@ export const TRIM_PX = 7;
 export const FADE_TOP_PX = 24;
 export const FADE_MIN_CLIP_PX = 60;
 export const FADE_REACH_PX = 24;
+/** With no fade, this much of the fade band at the clip's edge is still the trim. */
+export const FADE_EDGE_PX = 5;
+/** Trim reaches this far either side of an edge below the fade band, at most a fifth of the clip
+ *  (owner's list, 2026-12-19: a trim that missed by a few pixels became a move). */
+export const TRIM_REACH_PX = 11;
 export const GAIN_H_PX = 22;
 export const GAIN_FROM_PX = 8;
 export const GAIN_TO_PX = 46;
@@ -44,7 +49,7 @@ export const HINTS: Record<Zone["kind"], string> = {
   "area-edge": "Drag to move the area's edge. ⌘ turns the magnet off.",
   fade: "Drag the fade's inner end for its length, its outer end in either direction, its middle to slide it.",
   gain: "Drag up or down to change the clip's gain. ⌥-click sets 0 dB.",
-  trim: "Drag to trim; the audio stays in time. ⌘ turns the magnet off.",
+  trim: "Drag to trim: the edge moves, the clip and its audio stay where they are. ⌘ turns the magnet off.",
   select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
   grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
   slip: "Drag to slide this take's audio into line; the take stays where it is. ↑ ↓ tries other takes.",
@@ -55,7 +60,7 @@ export const HINTS: Record<Zone["kind"], string> = {
 /** The fade zone names the part under the pointer (p. 39). */
 export const FADE_HINTS: Record<FadePart, string> = {
   outer: "Drag the fade's outer end: outwards grows the clip, inwards starts the fade later.",
-  inner: "Drag the fade's inner end to set its length.",
+  inner: "Drag the square inwards to make or lengthen the fade; its inner end sets the length.",
   body: "Drag the fade's ramp to slide it; its length stays.",
 };
 
@@ -163,6 +168,9 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
     };
     const part = (from: number, e: { outer: number; inner: number }): FadePart | null => {
       if (from > w / 2) return null;
+      // No fade yet (owner's list, 2026-12-19): the clip's edge stays the trim even in the fade
+      // band, and the square drawn just inside it grows a new fade.
+      if (e.inner < 1 && e.outer < 1) return from > FADE_EDGE_PX && from <= FADE_REACH_PX ? "inner" : null;
       if (Math.abs(from - e.outer) <= TRIM_PX) return "outer";
       if (from < e.outer) return null;
       const reach = Math.max(e.outer + FADE_REACH_PX, e.inner + TRIM_PX);
@@ -183,8 +191,9 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
   const tiedMagic = (id: string | null | undefined) => !!id && track.clips.some((c) => c.id === id && c.magic);
   const startTied = track.clips.some((c) => c.magic && c.joinNext === hit.id);
   const endTied = "joinNext" in hit && tiedMagic(hit.joinNext);
-  if (handles && !startTied && Math.abs(x - b.x0) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "start" };
-  if (handles && !endTied && Math.abs(x - b.x1) <= TRIM_PX) return { kind: "trim", clip: hit.id, side: "end" };
+  const reach = Math.max(TRIM_PX, Math.min(TRIM_REACH_PX, w / 5));
+  if (handles && !startTied && Math.abs(x - b.x0) <= reach && x - b.x0 <= b.x1 - x) return { kind: "trim", clip: hit.id, side: "start" };
+  if (handles && !endTied && Math.abs(x - b.x1) <= reach) return { kind: "trim", clip: hit.id, side: "end" };
 
   const mid = (b.y0 + b.y1) / 2;
   if (y < mid) return { kind: "select", clip: hit.id, row };

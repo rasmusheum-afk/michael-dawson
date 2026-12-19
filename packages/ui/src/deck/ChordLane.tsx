@@ -5,8 +5,11 @@
 // it, Enter or double-click to retype it, Delete to take it off, ← → to step between blocks. A
 // MIDI file imported with Import fills the lane. Hover a block to read its notes. Slim, the blocks
 // are only drawn. Every change is one named step.
+// The smart tool on a block (owner's list, 2026-12-19: "drag the start and end of the blocks
+// along the timeline"): its first or last 6 px drag that edge, its middle drags the whole chord,
+// on the beat unless ⌘ is held. ⌥ ← → (with a block focused) move its end by a beat.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { barAt, barBeat, chordNotes, chordsOf, editChord, parseChord, removeChord, typeChords, type Project } from "@md/project";
+import { barAt, barBeat, beatAt, beatTime, chordNotes, chordsOf, editChord, parseChord, removeChord, typeChords, type Project } from "@md/project";
 import { tAt, xOf } from "./geometry.ts";
 import type { LaneBodyProps } from "./lanes/common.ts";
 
@@ -67,6 +70,10 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
       e.preventDefault();
       e.stopPropagation();
       props.onTyping({ at: b.start, id: b.id });
+    } else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      e.stopPropagation();
+      resizeKey(b, e.key === "ArrowRight" ? 1 : -1);
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       e.stopPropagation();
@@ -76,6 +83,26 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
     } else if (e.key === "Escape") {
       setSel(null);
     }
+  };
+  // A drag on a block: which part, where it started, and the block as it would be.
+  const [drag, setDrag] = useState<{ id: string; part: "start" | "end" | "move"; x: number; start: number; length: number; moved: boolean } | null>(null);
+  const snapT = (t: number, free: boolean) => (free ? Math.round(t) : Math.round(beatTime(p, Math.round(beatAt(p, t)))));
+  const dragged = (d: NonNullable<typeof drag>, clientX: number, free: boolean, b: { start: number; length: number }) => {
+    const dt = ((clientX - d.x) / v.pps) * p.rate;
+    const minLen = Math.max(1, Math.round(beatTime(p, beatAt(p, b.start) + 1) - b.start));
+    if (d.part === "start") {
+      const end = b.start + b.length;
+      const s0 = Math.max(0, Math.min(end - minLen, snapT(b.start + dt, free)));
+      return { start: s0, length: end - s0 };
+    }
+    if (d.part === "end") return { start: b.start, length: Math.max(minLen, snapT(b.start + b.length + dt, free) - b.start) };
+    return { start: Math.max(0, snapT(b.start + dt, free)), length: b.length };
+  };
+  const resizeKey = (b: { id: string; symbol: string; start: number; length: number }, dir: 1 | -1) => {
+    const end = Math.round(beatTime(p, Math.round(beatAt(p, b.start + b.length)) + dir));
+    if (end <= b.start) return props.onSay("A chord lasts at least one beat.", true);
+    const why = props.onEdit(`Chord length · ${b.symbol}`, (q: Project) => editChord(q, b.id, { length: end - b.start }));
+    if (why) props.onSay(why, true);
   };
   const typeAt = typing ? (typing.id ? blocks.find((b) => b.id === typing.id) : null) : null;
   const inputX = typing ? Math.max(0, xOf(p, v, typeAt ? typeAt.start : barAt(p, typing.at).start)) : 0;
@@ -96,8 +123,9 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
       }}
     >
       {blocks.map((b, i) => {
-        const x0 = xOf(p, v, b.start);
-        const x1 = xOf(p, v, b.start + b.length);
+        const shown = drag && drag.id === b.id && drag.moved ? { ...b, start: drag.start, length: drag.length } : b;
+        const x0 = xOf(p, v, shown.start);
+        const x1 = xOf(p, v, shown.start + shown.length);
         if (x1 < 0 || x0 > props.width) return null;
         const c = parseChord(b.symbol);
         const words = `${b.symbol}, bar ${barBeat(p, b.start)}${c ? `: ${chordNotes(c)}` : ""}`;
@@ -117,6 +145,35 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
             className="md-chord"
             style={{ position: "absolute", left: x0 + 1, width: Math.max(10, x1 - x0 - 2), top: 14, height: h - 17, fontSize: 11.5, fontWeight: 600, textAlign: "left", padding: "0 6px", overflow: "hidden", whiteSpace: "nowrap", borderRadius: 4, border: `${sel === b.id ? 2 : 1}px solid ${sel === b.id ? "var(--md-outline)" : "var(--md-purple)"}`, borderLeftWidth: 3, borderLeftColor: "var(--md-purple)", background: `color-mix(in srgb, var(--md-purple) ${sel === b.id ? 30 : 18}%, var(--md-surface-1))`, color: "var(--md-text)", textDecoration: sel === b.id ? "underline" : "none", cursor: "pointer" }}
             onClick={() => setSel(b.id)}
+            onPointerMove={(e) => {
+              if (drag && drag.id === b.id) {
+                if (!drag.moved && Math.abs(e.clientX - drag.x) < 3) return;
+                setDrag({ ...drag, ...dragged(drag, e.clientX, e.metaKey || e.ctrlKey, b), moved: true });
+                return;
+              }
+              const rc = e.currentTarget.getBoundingClientRect();
+              const part = e.clientX - rc.left <= 6 ? "start" : rc.right - e.clientX <= 6 ? "end" : "move";
+              e.currentTarget.style.cursor = part === "move" ? "grab" : "ew-resize";
+            }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const rc = e.currentTarget.getBoundingClientRect();
+              const part = e.clientX - rc.left <= 6 ? "start" : rc.right - e.clientX <= 6 ? "end" : "move";
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag({ id: b.id, part, x: e.clientX, start: b.start, length: b.length, moved: false });
+            }}
+            onPointerUp={(e) => {
+              const d = drag;
+              setDrag(null);
+              if (!d || d.id !== b.id || !d.moved) return;
+              const n = dragged(d, e.clientX, e.metaKey || e.ctrlKey, b);
+              if (n.start === b.start && n.length === b.length) return;
+              const label = d.part === "move" ? `Move chord · ${b.symbol}` : `Chord ${d.part === "start" ? "start" : "end"} · ${b.symbol}`;
+              const why = props.onEdit(label, (q: Project) => editChord(q, b.id, n));
+              if (why) props.onSay(why, true);
+              else props.onSay(`${b.symbol} now runs from ${barBeat(p, n.start)} for ${Math.round(beatAt(p, n.start + n.length) - beatAt(p, n.start))} beats. ⌘Z undoes.`);
+            }}
+            onPointerCancel={() => setDrag(null)}
             onDoubleClick={() => props.onTyping({ at: b.start, id: b.id })}
             onKeyDown={(e) => key(e, i)}
           >{b.symbol}</button>

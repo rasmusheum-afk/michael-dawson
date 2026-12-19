@@ -3,7 +3,7 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
+import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
 import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette } from "./paint.ts";
 import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
@@ -514,8 +514,22 @@ export function Deck(props: DeckProps) {
       const len = (z.side === "in" ? c.fadeIn : c.fadeOut) ?? 0;
       const inner = z.side === "in" ? outer + len : outer - len;
       const at = Math.round((z.part === "inner" ? inner : outer) + dt);
-      d.label = `${z.side === "in" ? "Fade in" : "Fade out"} · ${c.name}`;
-      d.edit = (q) => pullFade(q, z.clip, z.side, z.part, at);
+      // In a tier above 1 a fade on one member of a set is the set's fade: every member takes
+      // the same length on that side (owner's list, 2026-12-19: fades on clips "and sets").
+      const mates = view.tier > 1 ? withMates(p, [z.clip], view.tier).filter((x) => x !== z.clip) : [];
+      d.label = `${z.side === "in" ? "Fade in" : "Fade out"} · ${mates.length ? `set of ${mates.length + 1}` : c.name}`;
+      d.edit = (q) => {
+        const r = pullFade(q, z.clip, z.side, z.part, at);
+        if (!r.ok || mates.length === 0) return r;
+        const got = anyClip(r.project, z.clip)!;
+        const len = (z.side === "in" ? got.fadeIn : got.fadeOut) ?? 0;
+        let out = r.project;
+        for (const m of mates) {
+          const e = setFade(out, m, z.side, len);
+          if (e.ok) out = e.project;
+        }
+        return { ok: true, project: out };
+      };
       const r = d.edit(p);
       if (r.ok) {
         setDraft(r.project);

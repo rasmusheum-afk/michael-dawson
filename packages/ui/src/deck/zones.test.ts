@@ -47,13 +47,22 @@ describe("smart-tool zones", () => {
     expect(zoneAt(q, v, 98, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "outer" });
     expect(zoneAt(q, v, 125, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "body" });
     expect(zoneAt(q, v, 148, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "inner" });
-    expect(zoneAt(q, v, 298, top + 10)).toEqual({ kind: "fade", clip, side: "out", part: "outer" });
+    // With no fade-out, the edge in the band is still the trim (owner's list, 2026-12-19).
+    expect(zoneAt(q, v, 298, top + 10)).toEqual({ kind: "trim", clip, side: "end" });
     // Below the fade band the clip's edge is still the trim.
     expect(zoneAt(q, v, 102, top + 40)).toEqual({ kind: "trim", clip, side: "start" });
     // Pulled inwards by 0.2 s, the outer end sits 20 px in; the edge in the band is not the fade.
     const r = ok(pullFade(q, clip, "in", "outer", 48_000 + 9_600));
     expect(zoneAt(r, v, 120, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "outer" });
     expect(zoneAt(r, v, 102, top + 10).kind).not.toBe("fade");
+  });
+  it("keeps a bare edge the trim in the fade band, the square inside it a new fade, and widens the trim (owner's list, 2026-12-19)", () => {
+    expect(zoneAt(p, v, 102, top + 10)).toEqual({ kind: "trim", clip, side: "start" });
+    expect(zoneAt(p, v, 112, top + 10)).toEqual({ kind: "fade", clip, side: "in", part: "inner" });
+    expect(zoneAt(p, v, 288, top + 10)).toEqual({ kind: "fade", clip, side: "out", part: "inner" });
+    expect(zoneAt(p, v, 110, top + 40)).toEqual({ kind: "trim", clip, side: "start" });
+    expect(zoneAt(p, v, 290, top + 40)).toEqual({ kind: "trim", clip, side: "end" });
+    expect(zoneAt(p, v, 113, top + 40).kind).toBe("grab");
   });
   it("puts the area edge first, on the channels the area covers", () => {
     const w: DeckView = { ...v, area: { from: 48_000 * 2, to: 48_000 * 2.5, first: 0, last: 0 } };

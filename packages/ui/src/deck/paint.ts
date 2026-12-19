@@ -5,7 +5,7 @@ import { posOf } from "../desk/taper.ts";
 import { beatTime, clipEnd, effectsOf, fxSourceId, meterSegments, MICRO_FADE_MS, posBeat, setOf, tempoAt, type Clip, type Module, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { bandH, LANE_BAND_H, barLabelEvery, CLIP_INSET, DEFAULT_BPM, gridLines, laneRows, timeLabel, RULER_H, rowH, rowY, topH, xOf, type DeckView } from "./geometry.ts";
-import type { Zone } from "./zones.ts";
+import { FADE_MIN_CLIP_PX, type Zone } from "./zones.ts";
 
 export interface Palette {
   readonly bg: string;
@@ -351,6 +351,26 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.fill();
       }
       const selected = v.selectedClips.includes(clip.id);
+      // Fade handles (owner's list, 2026-12-19: "no manual fading options"): on the clip under
+      // the pointer and on selected clips, a square at each fade's inner end in the fade band, and
+      // one at an outer end pulled inwards. With no fade the square sits just inside the edge.
+      if (fadeVisible && !clip.magic && (selected || hoverClip === clip.id) && x1 - x0 >= FADE_MIN_CLIP_PX) {
+        const sq = (x: number, solid: boolean) => {
+          g.fillStyle = solid ? c.text : alpha(c.bg, 0.85);
+          g.strokeStyle = c.text;
+          g.lineWidth = 1.2;
+          g.fillRect(x - 4, cy + 3, 8, 8);
+          g.strokeRect(x - 4, cy + 3, 8, 8);
+        };
+        const fi = clip.fadeIn ?? 0;
+        const fo = clip.fadeOut ?? 0;
+        const inX = fi > 0 || clip.fadeInOffset > 0 ? xOf(p, v, clip.start + clip.fadeInOffset + fi) : x0 + 12;
+        const outX = fo > 0 || clip.fadeOutOffset > 0 ? xOf(p, v, clipEnd(clip) - clip.fadeOutOffset - fo) : x1 - 12;
+        sq(Math.max(x0 + 6, inX), fi > micro);
+        sq(Math.min(x1 - 6, outX), fo > micro);
+        if (clip.fadeInOffset > 0) sq(xOf(p, v, clip.start + clip.fadeInOffset), false);
+        if (clip.fadeOutOffset > 0) sq(xOf(p, v, clipEnd(clip) - clip.fadeOutOffset), false);
+      }
       g.strokeStyle = selected ? c.text : isTake ? hue : alpha(hue, 0.6);
       g.lineWidth = selected ? 2.2 : isTake ? 1.6 : 1;
       g.stroke();
