@@ -4521,17 +4521,23 @@ export class Session {
     // The song starts on bar 1, after the pre-roll (owner's notes, 2026-12-09).
     const one = barOneTime(this.project);
     // The key lane spells and settles the names (owner's list, 2026-12-19).
-    const blocks = chordsFromNotes(r.notes, this.project.rate, (sec) => keyAt(this.project, one + Math.round(sec * this.project.rate))).map((b) => ({ ...b, start: b.start + one }));
+    const keyOf = (sec: number) => keyAt(this.project, one + Math.round(sec * this.project.rate));
+    // Owner's list, 2026-12-20: chords from stacks and arpeggios on the file's own beats, gaps
+    // where in doubt.
+    const blocks = chordsFromNotes(r.notes, this.project.rate, keyOf, r.grid).map((b) => ({ ...b, start: b.start + one }));
     if (blocks.length === 0 && r.notes.length === 0 && r.drums > 0) return this.say(`${file.name} holds only drums (MIDI channel 10), which give no chords. Nothing changed.`, true);
     // A file of single notes is a melody: it gets a melody lane of its own (owner's notes,
-    // 2026-12-10: melody "should be inputed by MIDI").
-    if (blocks.length === 0 && r.notes.length > 0) return this.#melodyTracks(null, file.name, r.tracks);
+    // 2026-12-10: melody "should be inputed by MIDI"). Arpeggios are read where notes overlap
+    // somewhere in the file (a held or pedalled part); a line where no two notes ever sound
+    // together stays a melody (docs/spec/gaps.md).
+    const stacked = chordsFromNotes(r.notes, this.project.rate).length > 0;
+    if (r.notes.length > 0 && (blocks.length === 0 || !stacked)) return this.#melodyTracks(null, file.name, r.tracks);
     if (blocks.length === 0) return this.say(`${file.name} has no chords: no stretch where two or more notes sound together. Nothing changed.`, true);
     const had = chordsOf(this.project).length;
     const e = this.history.apply(`Import chords · ${file.name}`, (p) => setChords(p, blocks), now());
     if (!e.ok) return this.say(e.reason, true);
     this.view = { ...this.view, lane: "chords" };
-    this.say(`${blocks.length} chord${blocks.length === 1 ? "" : "s"} from ${file.name}${had > 0 ? `, in place of the ${had} on the lane` : ""}. ⌘Z undoes.`);
+    this.say(`${blocks.length} chord${blocks.length === 1 ? "" : "s"} from ${file.name}${had > 0 ? `, in place of the ${had} on the lane` : ""}; stretches in doubt are left empty. ⌘Z undoes.`);
     this.#changed();
   }
 

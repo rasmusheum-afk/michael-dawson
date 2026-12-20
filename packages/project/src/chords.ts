@@ -192,19 +192,26 @@ export function barAt(p: Project, t: number): { start: number; length: number } 
 
 /** Type chords from the bar that holds `at`: symbols split by spaces or bars ("C Am | F G7"), one
  *  bar each. One step. */
-export function typeChords(p: Project, at: number, text: string): Edit {
+export function typeChords(p: Project, at: number, text: string, opts: { readonly fromBeat?: boolean } = {}): Edit {
   const words = text.split(/[\s|]+/).filter((w) => w.length > 0);
   if (words.length === 0) return refuse("Type one or more chords, such as C Am F G7.");
   for (const w of words) if (parseChord(w) === null) return refuse(`“${w}” is not a chord this lane reads. Type a root and a quality, such as Dm7, F♯maj9 or G7/B.`);
   let q = p;
-  let t = barAt(p, at).start;
+  // From the bar that holds `at`; with `fromBeat` (a click on the lane, owner's list, 2026-12-20:
+  // "snaps chords away from click"), from the beat nearest the click, the first chord running to
+  // its bar's end or to the next chord on the lane, whichever is sooner, so it masks none.
+  const t0 = opts.fromBeat ? Math.max(0, Math.round(beatTime(p, Math.round(beatAt(p, at))))) : barAt(p, at).start;
+  const nextOld = chordsOf(p).filter((b) => b.start > t0).sort((a, b) => a.start - b.start)[0];
+  let t = t0;
   const add: ChordBlock[] = [];
   for (const w of words) {
     const bar = barAt(p, t);
     const [id, r] = takeId(q, "ch");
     q = r;
-    add.push({ id, start: bar.start, length: bar.length, symbol: w.trim() });
-    t = bar.start + bar.length;
+    let end = bar.start + bar.length;
+    if (add.length === 0 && opts.fromBeat && nextOld && nextOld.start < end) end = nextOld.start;
+    add.push({ id, start: t, length: end - t, symbol: w.trim() });
+    t = end;
   }
   return done(bump({ ...q, chords: place(q, add) }), add[0]!.id);
 }

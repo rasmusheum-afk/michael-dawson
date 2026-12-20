@@ -81,7 +81,7 @@ test("type chords on the lane, retype and remove one, each one step; a MIDI file
   await page.getByTestId("import-input").setInputFiles([{ name: "Changes.mid", mimeType: "audio/midi", buffer: midi() }]);
   await expect.poll(async () => (await state(page)).chords).toEqual(["C", "Am7", "G7"]);
   expect((await state(page)).undo).toBe("Import chords · Changes.mid");
-  await expect(page.getByTestId("status")).toHaveText("3 chords from Changes.mid, in place of the 4 on the lane. ⌘Z undoes.");
+  await expect(page.getByTestId("status")).toHaveText("3 chords from Changes.mid, in place of the 4 on the lane; stretches in doubt are left empty. ⌘Z undoes.");
   expect((await state(page)).starts).toEqual([BAR1, BAR1 + 96_000, BAR1 + 192_000]);
   // Not a MIDI file: refused in words.
   await page.getByTestId("import-input").setInputFiles([{ name: "Broken.mid", mimeType: "audio/midi", buffer: Buffer.from("not midi at all") }]);

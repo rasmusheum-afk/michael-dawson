@@ -17,6 +17,8 @@ import type { LaneBodyProps } from "./lanes/common.ts";
 export interface ChordTyping {
   readonly at: number;
   readonly id: string | null;
+  /** Typed from a click on the lane: from the beat nearest the click (owner's list, 2026-12-20). */
+  readonly fromBeat?: boolean;
 }
 
 export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping | null; onTyping(t: ChordTyping | null): void }) {
@@ -53,7 +55,7 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
       const why = props.onEdit(`Chord · ${text.trim()}`, (q: Project) => editChord(q, t.id!, { symbol: text }));
       if (why) props.onSay(why, true);
     } else {
-      const why = props.onEdit(`Type chords · ${text.trim()}`, (q: Project) => typeChords(q, t.at, text));
+      const why = props.onEdit(`Type chords · ${text.trim()}`, (q: Project) => typeChords(q, t.at, text, { fromBeat: !!t.fromBeat }));
       if (why) props.onSay(why, true);
     }
   };
@@ -105,7 +107,12 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
     if (why) props.onSay(why, true);
   };
   const typeAt = typing ? (typing.id ? blocks.find((b) => b.id === typing.id) : null) : null;
-  const inputX = typing ? Math.max(0, xOf(p, v, typeAt ? typeAt.start : barAt(p, typing.at).start)) : 0;
+  const typeFrom = typing ? (typeAt ? typeAt.start : typing.fromBeat ? typing.at : barAt(p, typing.at).start) : 0;
+  const inputX = typing ? Math.max(0, xOf(p, v, typeFrom)) : 0;
+  // The field covers only the empty stretch it fills, so the chords around it stay in view; it is
+  // never narrower than 80 px.
+  const nextBlock = typing && !typeAt ? blocks.filter((b) => b.start > typeFrom).sort((a, b) => a.start - b.start)[0] : undefined;
+  const inputW = nextBlock ? Math.max(80, Math.min(210, xOf(p, v, nextBlock.start) - inputX - 2)) : 210;
   return (
     <div
       ref={laneRef}
@@ -118,7 +125,8 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
         if (!open || e.target !== e.currentTarget || e.button !== 0) return;
         const rc = e.currentTarget.getBoundingClientRect();
         setSel(null);
-        props.onTyping({ at: Math.max(0, tAt(p, v, e.clientX - rc.left)), id: null });
+        // From the beat nearest the click, as the field shows.
+        props.onTyping({ at: Math.max(0, Math.round(beatTime(p, Math.round(beatAt(p, Math.max(0, tAt(p, v, e.clientX - rc.left))))))), id: null, fromBeat: true });
         e.preventDefault();
       }}
     >
@@ -183,10 +191,10 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
         <input
           autoFocus
           data-testid="chord-input"
-          aria-label={typing.id ? "Retype the chord" : `Chords from bar ${barBeat(p, barAt(p, typing.at).start)}, one bar each`}
+          aria-label={typing.id ? "Retype the chord" : `Chords from ${barBeat(p, typeFrom)}, one bar each`}
           placeholder="C Am | F G7"
           defaultValue={typeAt ? typeAt.symbol : ""}
-          style={{ position: "absolute", left: Math.min(inputX, Math.max(0, props.width - 220)), top: 13, height: h - 16, width: 210, boxSizing: "border-box", font: "12px var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
+          style={{ position: "absolute", left: Math.min(inputX, Math.max(0, props.width - inputW - 10)), top: 13, height: h - 16, width: inputW, boxSizing: "border-box", font: "12px var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") commit(e.currentTarget.value);

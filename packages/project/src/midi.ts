@@ -31,7 +31,14 @@ export interface MidiTrack {
   readonly notes: readonly MidiTrackNote[];
 }
 
-export type MidiRead = { readonly ok: true; readonly notes: readonly MidiNote[]; /** Drum notes (channel 10), left out. */ readonly drums: number; /** Each track with notes, for a melody. */ readonly tracks: readonly MidiTrack[] } | { readonly ok: false; readonly reason: string };
+/** The file's own beat grid: the time of every quarter note in seconds, through its tempo changes,
+ *  and its beats to the bar (from its first time signature; 4 without one). */
+export interface MidiGrid {
+  readonly beats: readonly number[];
+  readonly perBar: number;
+}
+
+export type MidiRead = { readonly ok: true; readonly notes: readonly MidiNote[]; /** Drum notes (channel 10), left out. */ readonly drums: number; /** Each track with notes, for a melody. */ readonly tracks: readonly MidiTrack[]; /** The file's beats. */ readonly grid?: MidiGrid } | { readonly ok: false; readonly reason: string };
 
 /** The shortest stretch that stands as a chord of its own. */
 export const MIN_CHORD_S = 0.1;
@@ -54,6 +61,7 @@ export function readMidi(bytes: Uint8Array): MidiRead {
   type Ev = { tick: number; kind: "on" | "off" | "tempo" | "bend"; key: number; ch: number; tempo: number; order: number; tr: number; drum: boolean };
   const names: string[] = [];
   const evs: Ev[] = [];
+  let perBar = 0;
   let pos = 8 + hlen;
   let order = 0;
   let drums = 0;
@@ -85,6 +93,8 @@ export function readMidi(bytes: Uint8Array): MidiRead {
         if (s === 0xff) {
           const type = bytes[i++]!;
           const n = vlq();
+          // The first time signature: its beats, as quarter notes.
+          if (type === 0x58 && n >= 2 && perBar === 0 && i + 1 < end) perBar = Math.max(1, Math.round((bytes[i]! * 4) / 2 ** bytes[i + 1]!));
           if (type === 0x51 && n === 3) evs.push({ tick, kind: "tempo", key: 0, ch: 0, tempo: (bytes[i]! << 16) + (bytes[i + 1]! << 8) + bytes[i + 2]!, order: order++, tr, drum: false });
           // The track's name, printable characters only.
           if (type === 0x03 && names[tr] === undefined && i + n <= end) names[tr] = String.fromCharCode(...bytes.subarray(i, i + n)).replace(/[^\x20-\x7e]/g, "").trim();
@@ -160,7 +170,26 @@ export function readMidi(bytes: Uint8Array): MidiRead {
     .sort((a, b) => a[0] - b[0])
     .map(([index, l]) => ({ index, name: names[index] || `Track ${index + 1}`, notes: l.sort((a, b) => a.on - b.on || b.pitch - a.pitch) }));
   notes.sort((a, b) => a.on - b.on || a.key - b.key);
-  return { ok: true, notes, drums, tracks };
+  // The quarter notes through the tempo changes, to a beat past the last event.
+  const tempos = evs.filter((e) => e.kind === "tempo" && e.tempo > 0);
+  const beats: number[] = [];
+  {
+    let ti = 0;
+    let us = 500_000;
+    let t0 = 0;
+    let s0 = 0;
+    for (let k = 0; k <= Math.ceil(lastTick / division) + 1 && k < 200_000; k++) {
+      const tick = k * division;
+      while (ti < tempos.length && tempos[ti]!.tick <= tick) {
+        s0 += ((tempos[ti]!.tick - t0) * us) / division / 1e6;
+        t0 = tempos[ti]!.tick;
+        us = tempos[ti]!.tempo;
+        ti++;
+      }
+      beats.push(s0 + ((tick - t0) * us) / division / 1e6);
+    }
+  }
+  return { ok: true, notes, drums, tracks, grid: { beats, perBar: perBar || 4 } };
 }
 
 /** The chords tried when naming a stretch, as intervals from the root (most common first, which
@@ -241,7 +270,8 @@ export function nameChord(mask: number, bass: number, key?: string | null): stri
 }
 
 /** The chord blocks a MIDI file's notes make, in samples at `rate` from the song's start. */
-export function chordsFromNotes(notes: readonly MidiNote[], rate: number, keyAt?: (seconds: number) => string | null): Omit<ChordBlock, "id">[] {
+export function chordsFromNotes(notes: readonly MidiNote[], rate: number, keyAt?: (seconds: number) => string | null, grid?: MidiGrid): Omit<ChordBlock, "id">[] {
+  if (grid) return chordsOnGrid(notes, grid, rate, keyAt);
   const cuts = [...new Set(notes.flatMap((n) => [n.on, n.off]))].sort((a, b) => a - b);
   const raw: { a: number; b: number; name: string | null }[] = [];
   for (let k = 0; k + 1 < cuts.length; k++) {
@@ -273,6 +303,188 @@ export function chordsFromNotes(notes: readonly MidiNote[], rate: number, keyAt?
     const prev = out[out.length - 1];
     if (prev && prev.symbol === m.name && prev.start + prev.length === start) out[out.length - 1] = { ...prev, length: prev.length + length };
     else out.push({ start, length, symbol: m.name });
+  }
+  return out;
+}
+
+// ---- Chords from stacks and arpeggios on the beat grid (owner's list, 2026-12-20) ----
+// "The chord lane should import MIDI, infer chords from stacks and arpeggios: prefer triads,
+// extensions when clear, inversions for symmetrical sets, infer starts and ends from strong beats,
+// inflection and note length; in doubt leave a gap." Each beat gathers how long every pitch class
+// sounds in it (a note starting in it counts half again), so an arpeggio adds up as a held chord
+// does and a short passing note counts little. Stretches of whole beats are named by the chord
+// that explains most of what sounds; a stretch may start anywhere, but a start costs nothing on a
+// bar line, a little on a bar's middle beat and more elsewhere, so changes land on strong beats
+// unless the notes clearly change ("inflection"). Triads cost nothing, sevenths and sixths a
+// little, ninths more, so an extension is named only when its note is plainly there. A chord needs
+// its third (or its suspension) and most of the sound; otherwise the stretch is left empty.
+
+/** The shapes tried, with what naming the extra tones costs (a share of the stretch's sound). */
+const GRID_SHAPES: readonly (readonly [string, readonly number[], number])[] = [
+  ["", [0, 4, 7], 0],
+  ["m", [0, 3, 7], 0],
+  ["dim", [0, 3, 6], 0.02],
+  ["aug", [0, 4, 8], 0.02],
+  ["sus4", [0, 5, 7], 0.06],
+  ["sus2", [0, 2, 7], 0.06],
+  ["7", [0, 4, 7, 10], 0.18],
+  ["m7", [0, 3, 7, 10], 0.18],
+  ["maj7", [0, 4, 7, 11], 0.2],
+  ["m7b5", [0, 3, 6, 10], 0.2],
+  ["dim7", [0, 3, 6, 9], 0.2],
+  ["6", [0, 4, 7, 9], 0.22],
+  ["m6", [0, 3, 7, 9], 0.22],
+  ["9", [0, 4, 7, 10, 2], 0.34],
+  ["maj9", [0, 4, 7, 11, 2], 0.36],
+  ["m9", [0, 3, 7, 10, 2], 0.36],
+];
+/** Symmetrical sets: every tone could be the root, so the bass names it. */
+const SYMMETRIC = new Set(["aug", "dim7"]);
+/** The longest stretch tried, in beats. */
+const MAX_STRETCH = 16;
+/** Of the stretch's sound, how much the chord's tones must hold, and its third at least. */
+const MIN_EXPLAINED = 0.72;
+const MIN_THIRD = 0.06;
+
+interface Fit {
+  readonly name: string | null;
+  readonly score: number;
+  /** The chord's tones as a pitch-class mask, and its third (or suspension). */
+  readonly mask?: number;
+  readonly third?: number;
+}
+
+/** The chord that best explains a weighted pitch-class histogram with this bass (or none). */
+export function fitChord(w: readonly number[], bass: number, key?: string | null): Fit {
+  let total = 0;
+  for (const x of w) total += x;
+  if (total <= 0) return { name: null, score: 0 };
+  const k = keyInfo(key);
+  const roots = k?.flats ? FLAT_ROOTS : ROOTS;
+  let best: { score: number; name: string; explained: number; third: number; mask: number; thirdPc: number } | null = null;
+  for (let r = 0; r < 12; r++) {
+    if (w[r]! <= 0) continue;
+    for (const [q, iv, cost] of GRID_SHAPES) {
+      let hit = 0;
+      let missing = 0;
+      for (const i of iv) {
+        const x = w[(r + i) % 12]!;
+        hit += x;
+        // A tone not heard: the fifth costs little, the others more.
+        if (x <= 0.02 * total) missing += i === 7 ? 0.04 : 0.16;
+      }
+      const third = Math.max(w[(r + iv[1]!) % 12]!, 0) / total;
+      const rootIsBass = r === bass;
+      const inKey = k ? ((k.scale >> r) & 1 ? 0.03 : 0) + (r === k.tonic ? 0.01 : 0) : 0;
+      const score = (2 * hit - total) / total - cost - missing + (rootIsBass ? 0.08 : 0) + inKey;
+      if (!best || score > best.score) {
+        let name = `${roots[r]}${q}`;
+        const bassIn = iv.some((i) => (r + i) % 12 === bass);
+        if (SYMMETRIC.has(q) && bassIn) name = `${roots[bass]}${q}`;
+        else if (!rootIsBass && bassIn) name = `${name}/${roots[bass]}`;
+        let mask = 0;
+        for (const i of iv) mask |= 1 << ((r + i) % 12);
+        best = { score, name, explained: hit / total, third, mask, thirdPc: (r + iv[1]!) % 12 };
+      }
+    }
+  }
+  if (!best || best.explained < MIN_EXPLAINED || best.third < MIN_THIRD || !parseChord(best.name)) return { name: null, score: 0 };
+  return { name: best.name, score: best.score * total, mask: best.mask, third: best.thirdPc };
+}
+
+/** The chord blocks a MIDI file's notes make on its own beat grid, in samples at `rate` from the
+ *  song's start; stretches left in doubt hold no chord. */
+export function chordsOnGrid(notes: readonly MidiNote[], grid: MidiGrid, rate: number, keyAt?: (seconds: number) => string | null): Omit<ChordBlock, "id">[] {
+  const B = grid.beats;
+  const last = notes.reduce((m, n) => Math.max(m, n.off), 0);
+  let nb = 0;
+  while (nb + 1 < B.length && B[nb]! < last - 1e-9) nb++;
+  if (nb === 0) return [];
+  // Each beat: pitch-class weights, and its lowest notes by how long they sound.
+  const hist: number[][] = [];
+  const low: Map<number, number>[] = [];
+  for (let i = 0; i < nb; i++) {
+    const a = B[i]!;
+    const b = B[i + 1]!;
+    const len = b - a;
+    const h = new Array<number>(12).fill(0);
+    const lo = new Map<number, number>();
+    for (const n of notes) {
+      const ov = Math.min(b, n.off) - Math.max(a, n.on);
+      if (ov <= 0) continue;
+      const wgt = (ov / len) * (n.on >= a - 1e-9 && n.on < b ? 1.5 : 1);
+      h[n.key % 12]! += wgt;
+      lo.set(n.key, (lo.get(n.key) ?? 0) + ov / len);
+    }
+    hist.push(h);
+    low.push(lo);
+  }
+  const startCost = (i: number) => (i % grid.perBar === 0 ? 0 : grid.perBar % 2 === 0 && i % grid.perBar === grid.perBar / 2 ? 0.6 : 1.6);
+  const fitOf = (i: number, j: number): Fit => {
+    const w = new Array<number>(12).fill(0);
+    const lo = new Map<number, number>();
+    for (let k = i; k < j; k++) {
+      for (let c = 0; c < 12; c++) w[c]! += hist[k]![c]!;
+      for (const [key, x] of low[k]!) lo.set(key, (lo.get(key) ?? 0) + x);
+    }
+    // The bass: the lowest note sounding through a quarter of the stretch at least.
+    let bass = -1;
+    for (const key of [...lo.keys()].sort((a, b) => a - b)) {
+      if (lo.get(key)! >= 0.25 * (j - i)) {
+        bass = key % 12;
+        break;
+      }
+    }
+    const f = fitChord(w, bass, keyAt?.(B[i]!));
+    if (f.name === null) return f;
+    // Every beat must belong: most of each beat's sound in the chord's tones, and the third heard
+    // across the stretch, so a bare fifth never borrows a third from a beat that is not its own.
+    let fitting = 0;
+    let withThird = 0;
+    for (let k = i; k < j; k++) {
+      let tot = 0;
+      let inC = 0;
+      for (let c = 0; c < 12; c++) {
+        tot += hist[k]![c]!;
+        if ((f.mask! >> c) & 1) inC += hist[k]![c]!;
+      }
+      if (tot > 0 && inC >= 0.6 * tot) fitting++;
+      if (hist[k]![f.third!]! > 0) withThird++;
+    }
+    if (fitting < 0.85 * (j - i) || withThird < 0.4 * (j - i)) return { name: null, score: 0 };
+    return f;
+  };
+  // Best split of beats [0, nb): each stretch a chord or a gap.
+  const best = new Array<number>(nb + 1).fill(-Infinity);
+  const from = new Array<number>(nb + 1).fill(0);
+  const name = new Array<string | null>(nb + 1).fill(null);
+  best[0] = 0;
+  for (let j = 1; j <= nb; j++) {
+    // A one-beat gap costs nothing and names nothing.
+    best[j] = best[j - 1]!;
+    from[j] = j - 1;
+    name[j] = null;
+    for (let i = Math.max(0, j - MAX_STRETCH); i < j; i++) {
+      const f = fitOf(i, j);
+      if (f.name === null) continue;
+      const v = best[i]! + f.score - startCost(i);
+      if (v > best[j]!) {
+        best[j] = v;
+        from[j] = i;
+        name[j] = f.name;
+      }
+    }
+  }
+  const runs: { a: number; b: number; name: string | null }[] = [];
+  for (let j = nb; j > 0; j = from[j]!) runs.unshift({ a: from[j]!, b: j, name: name[j]! });
+  const out: Omit<ChordBlock, "id">[] = [];
+  for (const r of runs) {
+    if (r.name === null) continue;
+    const start = Math.round(B[r.a]! * rate);
+    const length = Math.round(B[r.b]! * rate) - start;
+    const prev = out[out.length - 1];
+    if (prev && prev.symbol === r.name && prev.start + prev.length === start) out[out.length - 1] = { ...prev, length: prev.length + length };
+    else if (length > 0) out.push({ start, length, symbol: r.name });
   }
   return out;
 }
