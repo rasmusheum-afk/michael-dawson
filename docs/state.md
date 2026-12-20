@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-20 (revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-20 (revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -519,6 +519,15 @@ Read at the start of every session; update at the end. Keep it short.
   MIDI read as the guide reads it (tracks, the lead picked, one line, pitch bend as fine pitch,
   Track to choose another). Each roll gesture is one step on the melody lane. Unit 859 + 6,
   e2e 248 (punch.spec's comping audition race fixed in the test).
+- Revision 7 (owner's list of 2026-12-20, "the bad and the ugly"): fades drawn at every zoom and
+  crossfades as an X; ⇧Space loops the highlight, clips or set, and effect windows loop only their
+  audio; a set's effects render wholesale as one longer take on the same channel; Bloom Follow
+  chords; H shows a short card per control; Smart-rider rebuilt around leveling, Balance tonal and
+  non-tonal and Tail-lift, slower by default, the curve under Detail; PAN+ without the channel
+  chips, Room and B/S letters, A-click arming position automation, per-ear Doppler in metres,
+  Back to the middle (mono); R arms and Space records with the take drawn live; melody lane box
+  pick and edge pulls; chord lane typing from the clicked beat; MIDI chords inferred from stacks
+  and arpeggios on the file's beats. Unit 888, e2e 251.
 
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
@@ -537,6 +546,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The seventh build (`builds/michael-dawson-revision-7.zip`) and its checks in docs/to-try.md;
+  whether to raise ENGINE_VERSION for the wholesale set render (gaps.md, Revision 7).
 - The fifth build (`builds/michael-dawson-revision-5.zip`) and its checks in docs/to-try.md.
 - A golden hash for the Pitch guide and MXF, and whether to raise ENGINE_VERSION to 2
   (tests/golden/ needs the owner's approval; gaps.md, Revision 5).
