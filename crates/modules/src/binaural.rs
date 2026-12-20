@@ -118,14 +118,17 @@ pub struct Params {
     pub spread: f64,
     /// The tail's seed.
     pub seed: u32,
+    /// Doppler (owner's list, 2026-12-20): a moving source's sound reaches each ear along its own
+    /// path in metres, so it plays faster as it nears that ear and slower as it leaves.
+    pub doppler: bool,
 }
 
 /// The artifact's defaults for a channel (its `chDef`, seed 11 for its first channel).
-pub const DEFAULTS: Params = Params { itd: 1.0, ild: 1.0, head: 1.0, pinna: 1.0, fb: 1.0, colour: 0.4, room: 0.2, room_size: 0.4, anchor: 0.0, cues: true, sphere: false, spread: 60.0, seed: 11 };
+pub const DEFAULTS: Params = Params { itd: 1.0, ild: 1.0, head: 1.0, pinna: 1.0, fb: 1.0, colour: 0.4, room: 0.2, room_size: 0.4, anchor: 0.0, cues: true, sphere: false, spread: 60.0, seed: 11, doppler: false };
 
 impl Params {
     /// From 13 numbers (in the order of the fields; cues and sphere as 0 or 1), each held to its
-    /// range. None when any is not finite.
+    /// range, and a 14th for Doppler (0 or 1; off when left out). None when any is not finite.
     pub fn from_values(v: &[f64]) -> Option<Params> {
         if v.len() < 13 || !v.iter().take(13).all(|x| x.is_finite()) {
             return None;
@@ -144,6 +147,7 @@ impl Params {
             sphere: v[10] != 0.0,
             spread: clamp(v[11], 0.0, 120.0),
             seed: (libm::fmod(libm::floor(libm::fabs(v[12])), 4_294_967_296.0)) as u32,
+            doppler: v.len() > 13 && v[13].is_finite() && v[13] != 0.0,
         })
     }
 }
@@ -1052,7 +1056,58 @@ impl Renderer {
 
     /// How many samples a render runs past its input: the response's length less the base delay.
     pub fn reach(&self, p: &Params) -> usize {
-        self.lh(p) - 1 - self.base as usize
+        self.lh(p) - 1 - self.base as usize + if p.doppler { self.doppler_pad() } else { 0 }
+    }
+
+    /// The most Doppler can delay a sound past its place at the path's start: the whole range of
+    /// distances, and a head either side, in samples, with the interpolation's own reach.
+    fn doppler_pad(&self) -> usize {
+        (libm::ceil((DIST_MAX - DIST_MIN + 2.0 * HEAD_RADIUS * 1.25) / C_AIR * self.rate) as usize) + 4
+    }
+
+    /// Doppler for a moving source (owner's list, 2026-12-20: "playback speed variation per ear
+    /// based on velocity, using the meter markings; height as a sphere"). The source sits on a
+    /// sphere around the head (angle, height, distance in metres) and each ear, at the head's
+    /// radius either side, hears it along its own straight path at 343 m/s, measured from the
+    /// path's first place, so the sound is late when further than it started and early when nearer:
+    /// that change is the pitch shift, faster toward an ear, slower away, and each ear's own. The
+    /// far-field time difference between the ears, already in the ear filters, is taken out, so
+    /// only the change of path (and the near-field parallax) is added. Read with a four-point
+    /// cubic between samples.
+    fn doppler(&self, path: &[Point], p: &Params, out_l: &mut [f32], out_r: &mut [f32]) {
+        let n = out_l.len().min(out_r.len());
+        if n == 0 || path.is_empty() {
+            return;
+        }
+        let a = HEAD_RADIUS * p.head;
+        let d0 = held(path[0].place).dist;
+        let k = self.rate / C_AIR;
+        let (yl, yr) = (out_l[..n].to_vec(), out_r[..n].to_vec());
+        let read = |y: &[f32], s: f64| -> f64 {
+            let i = libm::floor(s);
+            let u = s - i;
+            let i = i as i64;
+            let at = |j: i64| -> f64 { if j >= 0 && (j as usize) < y.len() { y[j as usize] as f64 } else { 0.0 } };
+            let (y0, y1, y2, y3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+            // Catmull-Rom.
+            y1 + 0.5 * u * (y2 - y0 + u * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + u * (3.0 * (y1 - y2) + y3 - y0)))
+        };
+        let mut seg = 0usize;
+        for i in 0..n {
+            let t = i as f64;
+            while seg + 1 < path.len() && path[seg + 1].at < t {
+                seg += 1;
+            }
+            let pl = held(place_at(&path[seg..], t));
+            let (az, el) = (pl.az * D2R, pl.el * D2R);
+            let (ce, se) = (libm::cos(el), libm::sin(el));
+            let (x, y, z) = (pl.dist * ce * libm::sin(az), pl.dist * ce * libm::cos(az), pl.dist * se);
+            let ff = a * ce * libm::sin(az);
+            let dl = hypot3(x + a, y, z) - ff;
+            let dr = hypot3(x - a, y, z) + ff;
+            out_l[i] = f(read(&yl, t - (dl - d0) * k)) as f32;
+            out_r[i] = f(read(&yr, t - (dr - d0) * k)) as f32;
+        }
     }
 
     /// Render one input (a mono channel) or two (a stereo channel's left and right, as two virtual
@@ -1107,6 +1162,9 @@ impl Renderer {
                 out_l[i] = (out_l[i] as f64 + l) as f32;
                 out_r[i] = (out_r[i] as f64 + l) as f32;
             }
+        }
+        if p.doppler && !still {
+            self.doppler(path, p, out_l, out_r);
         }
     }
 
@@ -2190,5 +2248,63 @@ mod tests {
         let a = standin(&x, &path, 48_000.0, &[128]);
         let b = standin(&x, &path, 48_000.0, &[2400, 7, 1000]);
         assert_eq!(a, b);
+    }
+
+    /// Zero crossings per second over a stretch, from the upward crossings' first and last.
+    fn pitch(x: &[f32], from: usize, to: usize, rate: f64) -> f64 {
+        let ups: Vec<f64> = (from..to - 1).filter(|&i| x[i] <= 0.0 && x[i + 1] > 0.0).map(|i| i as f64 + x[i] as f64 / (x[i] - x[i + 1]) as f64).collect();
+        (ups.len() - 1) as f64 / ((ups[ups.len() - 1] - ups[0]) / rate)
+    }
+
+    // Owner's list, 2026-12-20: "Doppler in binaural Motion: playback speed variation per ear
+    // based on velocity, using the meter markings; height as a sphere".
+    #[test]
+    fn doppler_lowers_a_receding_source_raises_a_nearing_one_and_each_ear_hears_its_own_owners_list_2026_12_20() {
+        let rate = 48_000.0;
+        let r = Renderer::new(rate);
+        let x = sine(1_000.0, 96_000, rate);
+        let on = Params { doppler: true, ..dry() };
+        // Straight ahead, from 1 m to 10 m in one second: 9 m/s away, so 1000 × 343 / 352 Hz.
+        let away = [Point { at: 24_000.0, place: Place { az: 0.0, el: 0.0, dist: 1.0 } }, Point { at: 72_000.0, place: Place { az: 0.0, el: 0.0, dist: 10.0 } }];
+        let (l, rr) = render(&r, &[&x], &on, &away);
+        let want = 1_000.0 * C_AIR / (C_AIR + 9.0);
+        let (fl, fr) = (pitch(&l, 36_000, 66_000, rate), pitch(&rr, 36_000, 66_000, rate));
+        assert!((fl - want).abs() < 1.0 && (fr - want).abs() < 1.0, "{fl} {fr} want {want}");
+        // Without Doppler the tone keeps its pitch.
+        let (l0, _) = render(&r, &[&x], &dry(), &away);
+        assert!((pitch(&l0, 36_000, 66_000, rate) - 1_000.0).abs() < 0.5);
+        // Nearing: higher.
+        let near = [Point { at: 24_000.0, place: Place { az: 0.0, el: 0.0, dist: 10.0 } }, Point { at: 72_000.0, place: Place { az: 0.0, el: 0.0, dist: 1.0 } }];
+        let (l, _) = render(&r, &[&x], &on, &near);
+        assert!((pitch(&l, 36_000, 66_000, rate) - 1_000.0 * C_AIR / (C_AIR - 9.0)).abs() < 1.0);
+        // Before the move the sound sits where it started: no shift.
+        assert!((pitch(&l, 2_000, 22_000, rate) - 1_000.0).abs() < 0.5);
+        // Close by, passing from the right to the left at 0.4 m: the right ear hears it leave
+        // (lower) while the left hears it come (higher).
+        let pass = [Point { at: 24_000.0, place: Place { az: 60.0, el: 0.0, dist: 0.4 } }, Point { at: 72_000.0, place: Place { az: -60.0, el: 0.0, dist: 0.4 } }];
+        let (l, rr) = render(&r, &[&x], &on, &pass);
+        let (fl, fr) = (pitch(&l, 30_000, 46_000, rate), pitch(&rr, 30_000, 46_000, rate));
+        assert!(fl > 1_000.05 && fr < 999.95, "{fl} {fr}");
+        // Height counts as a sphere: rising straight up at 1 m keeps the distance, so no shift.
+        let up = [Point { at: 24_000.0, place: Place { az: 0.0, el: 0.0, dist: 1.0 } }, Point { at: 72_000.0, place: Place { az: 0.0, el: 80.0, dist: 1.0 } }];
+        let (l, _) = render(&r, &[&x], &on, &up);
+        assert!((pitch(&l, 36_000, 66_000, rate) - 1_000.0).abs() < 0.5);
+        // A still source: as without Doppler; and the same recipe twice renders the same bits.
+        let (a, b) = (render(&r, &[&x], &on, &at(30.0, 0.0, 2.0)), render(&r, &[&x], &dry(), &at(30.0, 0.0, 2.0)).pipe_len(r.reach(&on) - r.reach(&dry())));
+        // (Only the convolution's rounding past the input differs with the longer output.)
+        let worst = (0..a.0.len()).map(|i| libm::fmax(libm::fabs((a.0[i] - b.0[i]) as f64), libm::fabs((a.1[i] - b.1[i]) as f64))).fold(0.0, libm::fmax);
+        assert!(a.0[..96_000] == b.0[..96_000] && worst < 1e-6, "still differs by {worst}");
+        assert!(render(&r, &[&x], &on, &away) == render(&r, &[&x], &on, &away));
+    }
+
+    trait PipeLen {
+        fn pipe_len(self, extra: usize) -> Self;
+    }
+    impl PipeLen for (Vec<f32>, Vec<f32>) {
+        fn pipe_len(mut self, extra: usize) -> Self {
+            self.0.resize(self.0.len() + extra, 0.0);
+            self.1.resize(self.1.len() + extra, 0.0);
+            self
+        }
     }
 }

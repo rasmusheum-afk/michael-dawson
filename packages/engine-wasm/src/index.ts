@@ -250,6 +250,8 @@ export interface BinauralParams {
   readonly spread: number;
   /** The room tail's seed. */
   readonly seed: number;
+  /** Doppler for a moving source, per ear (owner's list, 2026-12-20). Off when left out. */
+  readonly doppler?: boolean;
 }
 
 /** The artifact's defaults for a channel. */
@@ -267,9 +269,9 @@ export interface PannerSettings {
   readonly keep: number;
 }
 
-export const BINAURAL_DEFAULTS: BinauralParams = { itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, spread: 60, seed: 11 };
+export const BINAURAL_DEFAULTS: BinauralParams = { itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, spread: 60, seed: 11, doppler: false };
 
-const BINAURAL_PARAMS = 13;
+const BINAURAL_PARAMS = 14;
 
 /** Why a binaural render did not run, by the engine's code. */
 const BINAURAL_REFUSALS: Readonly<Record<number, string>> = {
@@ -280,7 +282,7 @@ const BINAURAL_REFUSALS: Readonly<Record<number, string>> = {
 };
 
 function binauralValues(p: BinauralParams): number[] {
-  return [p.itd, p.ild, p.head, p.pinna, p.fb, p.colour, p.room, p.roomSize, p.anchor, p.cues ? 1 : 0, p.sphere ? 1 : 0, p.spread, p.seed];
+  return [p.itd, p.ild, p.head, p.pinna, p.fb, p.colour, p.room, p.roomSize, p.anchor, p.cues ? 1 : 0, p.sphere ? 1 : 0, p.spread, p.seed, p.doppler ? 1 : 0];
 }
 
 /** What PAN+'s window reads for a place. */

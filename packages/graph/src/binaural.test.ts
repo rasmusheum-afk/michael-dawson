@@ -55,6 +55,9 @@ function setup(rate: number, format: OutFormat, az = 60) {
   const t = addTrack(p, "Bell");
   p = ok(t);
   const strip = t.ok ? t.id! : "";
+  // These tests were written with the artifact's room (20 %), as channels had it before
+  // revision 7 took it out of new ones.
+  p = { ...p, tracks: p.tracks.map((x) => (x.panPlus ? { ...x, panPlus: (({ doppler: _d, ...rest }) => ({ ...rest, room: 0.2 }))(x.panPlus) } : x)) };
   p = ok(placeClip(p, strip, s.ok ? s.id! : "", 0));
   // Linked to the pan where the pan reaches (±90°), so Stereo leans the same way; beyond, the
   // angle is set on its own.
@@ -207,6 +210,7 @@ describe("PAN+ on the graph", () => {
     const t = addTrack(p0, "Copy");
     let p = ok(t);
     const copy = t.ok ? t.id! : "";
+    p = { ...p, tracks: p.tracks.map((x) => (x.id === copy ? { ...x, panPlus: p.tracks[0]!.panPlus! } : x)) };
     p = ok(placeClip(p, copy, src, 0));
     p = ok(setPan(p, copy, 30 / 90));
     expect(binauralParams(p, p.tracks[1]!)).toEqual(binauralParams(p, p.tracks[0]!));
@@ -215,6 +219,20 @@ describe("PAN+ on the graph", () => {
     expect(engine.hash(b.l)).toBe(engine.hash(a.l));
     expect(engine.hash(b.r)).toBe(engine.hash(a.r));
     expect(strip).not.toBe(copy);
+  });
+
+  // Owner's list, 2026-12-20: Doppler for a moving source. A new channel has it on and reaches
+  // further (the sound can arrive later than it started); an older channel's key is unchanged.
+  it("passes Doppler to the engine for a new channel and leaves older channels' settings as they were", () => {
+    const rate = 48_000;
+    let p = createProject(rate);
+    p = ok(addTrack(p, "New"));
+    const fresh = binauralParams(p, p.tracks[0]!);
+    expect(fresh.doppler).toBe(true);
+    expect(fresh.room).toBe(0);
+    const { p: old } = setup(rate, "binaural", 30);
+    expect(binauralParams(old, old.tracks[0]!)).not.toHaveProperty("doppler");
+    expect(engine.binauralReach(rate, fresh)).toBeGreaterThan(engine.binauralReach(rate, { ...fresh, doppler: false }));
   });
 
   // The review asked for every refusal to say why and to change nothing.

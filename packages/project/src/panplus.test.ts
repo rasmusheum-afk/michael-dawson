@@ -109,7 +109,8 @@ describe("PAN+ after the owner's artifact (format 30)", () => {
   it("gives a new project and channel the artifact's settings, and an older one none", () => {
     const { p } = panPlusChannel();
     expect(p.panPlus).toEqual(PANPLUS_MIX_DEFAULT);
-    expect(tr(p).panPlus).toEqual(PANPLUS_DEFAULT);
+    // Revision 7 (owner's list, 2026-12-20): a new channel has no room and Doppler on.
+    expect(tr(p).panPlus).toEqual({ ...PANPLUS_DEFAULT, room: 0, doppler: true });
     expect(PANPLUS_MIX_DEFAULT).toEqual({ link: true, range: 60, match: true, width: 1 });
     const old = channel().p;
     expect(old.panPlus).toBeUndefined();

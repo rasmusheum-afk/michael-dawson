@@ -211,7 +211,7 @@ export function setPanPlusWidth(p: Project, stripId: string, dial: "ms" | "sprea
 
 /** The settings that move nothing else: the pan law, Keep level, the Binaural amount and blend,
  *  and the ear, head and room settings. */
-export type PanPlusSettings = Pick<PanPlus, "law" | "keep" | "t" | "blend" | "itd" | "ild" | "head" | "pinna" | "fb" | "colour" | "room" | "roomSize" | "anchor" | "cues" | "sphere">;
+export type PanPlusSettings = Pick<PanPlus, "law" | "keep" | "t" | "blend" | "itd" | "ild" | "head" | "pinna" | "fb" | "colour" | "room" | "roomSize" | "anchor" | "cues" | "sphere" | "doppler">;
 
 export function setPanPlus(p: Project, stripId: string, patch: Partial<PanPlusSettings>): Edit {
   return withPanPlus(p, stripId, (t) => ({ ...t, panPlus: { ...t.panPlus!, ...patch } }));

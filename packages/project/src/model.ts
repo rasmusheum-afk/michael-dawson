@@ -948,6 +948,9 @@ export interface PanPlus {
   readonly cues: boolean;
   /** The sphere head in place of the measured head. */
   readonly sphere: boolean;
+  /** Doppler (owner's list, 2026-12-20): a moving source plays faster as it nears each ear and
+   *  slower as it leaves. Off when left out (channels from before revision 7). */
+  readonly doppler?: boolean;
   /** Link for this channel: its position dials (pan or balance, fold, angle) and its width dials
    *  (mid/side, spread). */
   readonly link: { readonly pos: LinkMode; readonly wid: LinkMode };
@@ -1219,6 +1222,9 @@ export function createProject(rate: number, engine = 1): Project {
 
 /** PAN+'s settings for a new channel: the owner's PAN+ artifact's (`chDef`), with the bass anchor
  *  off (the artifact turns it on for its channel named Bass alone). */
+/** A new channel's PAN+ (owner's list, 2026-12-20): no room ("cut Room") and Doppler on. */
+export const PANPLUS_NEW_PATCH = { room: 0, doppler: true } as const;
+
 export const PANPLUS_DEFAULT: PanPlus = { law: 3, fold: 0, keep: false, gl: 0, gr: 0, ms: 0, t: 1, blend: { m: 0, s: 0, b: 1 }, spread: 60, itd: 1, ild: 1, head: 1, pinna: 1, fb: 1, colour: 0.4, room: 0.2, roomSize: 0.4, anchor: 0, cues: true, sphere: false, link: { pos: 1, wid: 1 } };
 
 /** PAN+'s settings for a new project: the artifact's (Link on, ±60°, Match loudness on, width 100 %). */
@@ -1266,3 +1272,5 @@ export function replaceTrack(p: Project, ti: number, track: Track): Project {
 export function clipEnd(c: Clip): Samples {
   return samples(c.start + c.length);
 }
+
+export const PANPLUS_NEW: PanPlus = { ...PANPLUS_DEFAULT, ...PANPLUS_NEW_PATCH };

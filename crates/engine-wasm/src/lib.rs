@@ -2099,13 +2099,13 @@ pub unsafe extern "C" fn md_rider_analyse(in_l: *const f32, in_r: *const f32, n:
 /// channel) or two (a stereo channel's sides, two virtual speakers) of `n` samples along a path of
 /// `count` points (four values each: sample, azimuth, height in degrees, distance in metres) into
 /// the two ears, `out_n` samples each (the input's length plus `md_binaural_reach`). `params` holds
-/// the 13 settings of `binaural::Params`. Returns `MD_OK`, or why it did not run: 2 the buffers
+/// the 13 settings of `binaural::Params` and Doppler (0 or 1). Returns `MD_OK`, or why it did not run: 2 the buffers
 /// (missing, empty, or an output overlapping an input or the other output), 3 the path (no points,
 /// or a value that is not a number), 4 the settings, 5 the rate (8 to 384 kHz).
 ///
 /// # Safety
 /// `in_l` (and `in_r` unless null) must point to `n` f32 samples, `out_l` and `out_r` to `out_n`,
-/// `params` to 13 f64 values and `path` to `4 × count`.
+/// `params` to 14 f64 values and `path` to `4 × count`.
 #[no_mangle]
 pub unsafe extern "C" fn md_binaural_render(in_l: *const f32, in_r: *const f32, n: usize, rate: f64, params: *const f64, path: *const f64, count: usize, out_l: *mut f32, out_r: *mut f32, out_n: usize) -> i32 {
     if in_l.is_null() || out_l.is_null() || out_r.is_null() || n == 0 || out_n == 0 {
@@ -2120,7 +2120,7 @@ pub unsafe extern "C" fn md_binaural_render(in_l: *const f32, in_r: *const f32, 
     if params.is_null() {
         return 4;
     }
-    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 4 };
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 14)) else { return 4 };
     if !(8_000.0..=384_000.0).contains(&rate) {
         return 5;
     }
@@ -2152,7 +2152,7 @@ pub unsafe extern "C" fn md_binaural_reach(rate: f64, params: *const f64) -> u32
     if params.is_null() || !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
-    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 0 };
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 14)) else { return 0 };
     with_renderer(rate, |r| r.reach(&p) as u32)
 }
 
@@ -2168,7 +2168,7 @@ pub unsafe extern "C" fn md_binaural_meta(rate: f64, params: *const f64, az: f64
     if params.is_null() || out.is_null() || !(8_000.0..=384_000.0).contains(&rate) || !az.is_finite() || !el.is_finite() || !dist.is_finite() {
         return 0;
     }
-    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 13)) else { return 0 };
+    let Some(p) = modules::binaural::Params::from_values(std::slice::from_raw_parts(params, 14)) else { return 0 };
     let m = with_renderer(rate, |r| r.meta(&p, modules::binaural::Place { az, el, dist }));
     let o = std::slice::from_raw_parts_mut(out, 98);
     o[0] = m.itd_us;

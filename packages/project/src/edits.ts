@@ -1,7 +1,7 @@
 // Edits on the Deck (docs/spec/rooms/deck.md; draft pp. 19–22, 34–35). Each is a pure function
 // from a project to an Edit: a new project, or a refusal that says why and changes nothing.
 // Labels name what was done and which clip ("Move · Guitar stabs"), so History reads as a list.
-import { bump, clipEnd, done, findClip, findSource, PANPLUS_DEFAULT, refuse, replaceTrack, takeId, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
+import { bump, clipEnd, done, findClip, findSource, PANPLUS_NEW, refuse, replaceTrack, takeId, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
 import { samples, type Samples } from "./samples.ts";
 import { changeTake, cutTakes, findTake } from "./comping.ts";
 import { inheritSets, makeSet } from "./sets.ts";
@@ -77,7 +77,7 @@ export function freeTrackName(p: Project, name: string): string {
 
 export function addTrack(p: Project, name: string): Edit {
   const [id, q] = takeId(p, "t");
-  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [], panPlus: PANPLUS_DEFAULT };
+  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [], panPlus: PANPLUS_NEW };
   return done(bump({ ...q, tracks: [...q.tracks, track] }), id);
 }
 

@@ -440,6 +440,7 @@ function panPlus(v: unknown): PanPlus {
     cues: bool(o.cues, "PAN+'s distance cues"),
     sphere: bool(o.sphere, "PAN+'s sphere head"),
     link: { pos: mode(link.pos, "PAN+'s position link"), wid: mode(link.wid, "PAN+'s width link") },
+    ...(o.doppler !== undefined ? { doppler: bool(o.doppler, "PAN+'s Doppler") } : {}),
   };
   const why = checkPanPlus(x);
   if (why) throw new Bad(why);

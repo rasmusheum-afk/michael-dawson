@@ -42,7 +42,7 @@ export function binauralKey(p: Project, given: Track, engineVersion: number): st
 export function binauralParams(_p: Project, t: Track): BinauralParams {
   const pp = t.panPlus;
   if (!pp) return { ...BINAURAL_DEFAULTS };
-  return { itd: pp.itd, ild: pp.ild, head: pp.head, pinna: pp.pinna, fb: pp.fb, colour: pp.colour, room: pp.room, roomSize: pp.roomSize, anchor: pp.anchor, cues: pp.cues, sphere: pp.sphere, spread: pp.spread, seed: BINAURAL_DEFAULTS.seed };
+  return { itd: pp.itd, ild: pp.ild, head: pp.head, pinna: pp.pinna, fb: pp.fb, colour: pp.colour, room: pp.room, roomSize: pp.roomSize, anchor: pp.anchor, cues: pp.cues, sphere: pp.sphere, spread: pp.spread, seed: BINAURAL_DEFAULTS.seed, ...(pp.doppler ? { doppler: true } : {}) };
 }
 
 /** The path a channel's binaural render and stand-in follow: `pathOf`, except that a PAN+
