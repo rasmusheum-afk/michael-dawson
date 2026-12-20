@@ -2,7 +2,7 @@
 // owner's notes, 2026-12-10; docs/spec/modules/smart-rider.md; draft pp. 67–69). Laid out as the
 // artifact: on the left the lanes (waveform, momentary loudness with the mean, gain), the
 // transport and the figures; on the right Leveling, the artifact's five settings. Smart-rider's
-// own parts follow them: Intensity and Range, the transient and non-tonal detectors, and the
+// own parts follow (owner's list, 2026-12-20): Speed and Tail-lift, Balance for sibilance and breaths, Amount and Range; the curve, pops and clicks and the fine dials wait under Detail. Then the
 // events to review (N and P step, Return pins a ride as it is, Delete pins it flat, ⌥-click gives
 // a pinned one back). The lanes and figures show the whole ride as the mix plays it. There is no
 // Render and no Download: the analysis runs by itself after a change and the ride plays at the
@@ -11,7 +11,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { rideNode } from "@md/graph";
 import {
-  acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_DEFAULTS, RIDER_RANGE_DB, pinnedDepth, rideSum, setEventDepth, setRider,
+  acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_BALANCE_DB, RIDER_BALANCE_RANGE, RIDER_BREATH_EXTRA_DB, RIDER_DEFAULTS, RIDER_RANGE_DB, RIDER_SPEEDS, RIDER_TAIL_LIFT_DB, RIDER_TAIL_LIFT_RANGE, pinnedDepth, rideSum, setEventDepth, setRider, shownEvents,
   type RideDetectorName, type RideEvent, type RideLevel, type RiderLeveler, type RiderModule,
 } from "@md/project";
 import { Swatch, TYPING } from "./LoomCompBody.tsx";
@@ -19,23 +19,26 @@ import { Slider } from "./Slider.tsx";
 import { NumberField, paintSetup, type WinProps } from "./windows.tsx";
 
 const DETECTORS: readonly { key: RideDetectorName; name: string; colour: string; what: string }[] = [
-  { key: "transients", name: "Transients", colour: "--md-amber", what: "Pops and clicks. Each dip leads its burst by the burst's own rise." },
-  { key: "nontonal", name: "Non-tonal", colour: "--md-teal", what: "Sibilants and breaths, measured against the tonal level around them. A fader is broadband: a dip on a sibilant dips everything sounding then; for a long “sss” a de-esser stays more surgical." },
-  { key: "tonal", name: "Leveling", colour: "--md-purple", what: "The Leveler: the channel's loudness toward its mean, lowering before raising." },
+  { key: "transients", name: "Pops and clicks", colour: "--md-amber", what: "Dips short bursts. Each dip starts ahead of its burst by the burst's own rise. Off on a new Smart-rider: the Compressor and the clip tools handle most of them." },
+  { key: "nontonal", name: "Sibilance and breaths", colour: "--md-teal", what: "Ducks “s”, “sh”, “t” and breaths a little extra, against the singing around them." },
+  { key: "tonal", name: "Leveling", colour: "--md-purple", what: "Brings loud and quiet passages of the singing or playing closer together, lowering before raising." },
 ];
 
-const GLYPH: Readonly<Record<RideEvent["kind"], string>> = { pop: "P", click: "C", sibilant: "S", breath: "B", phrase: "L" };
+const GLYPH: Readonly<Record<RideEvent["kind"], string>> = { pop: "P", click: "C", sibilant: "S", breath: "B", phrase: "L", tail: "T" };
 
 /** Tick heights per detector in the Gain lane and the ride row, so shape tells them apart too. */
 export const TICK_H: Readonly<Record<RideDetectorName, number>> = { transients: 9, nontonal: 6, tonal: 3 };
 
-/** The artifact's five settings, with its ranges, steps and words. */
-const LEVELING: readonly { readonly k: keyof RiderLeveler; readonly label: string; readonly lo: number; readonly hi: number; readonly step: number; readonly fine: number; readonly text: (v: number) => string; readonly small: string }[] = [
-  { k: "deviation", label: "Deviation reduced by", lo: 1.5, hi: 8, step: 0.5, fine: 0.1, text: (v) => `÷${Number(v.toFixed(1))}`, small: "3 means the average distance from the mean loudness ends up at one third." },
-  { k: "spacingMs", label: "Curve point spacing", lo: 2, hi: 60, step: 1, fine: 1, text: (v) => `${v} ms`, small: "Smaller values give tighter turns in the Bézier curve." },
-  { k: "tension", label: "Handle tension", lo: 0, hi: 1.5, step: 0.05, fine: 0.01, text: (v) => v.toFixed(2), small: "0 is flat between points, 1 is a classic smooth spline." },
-  { k: "lookaheadMs", label: "Look-ahead", lo: 0, hi: 50, step: 1, fine: 1, text: (v) => `${v} ms`, small: "The gain curve is moved earlier in time by this amount." },
-  { k: "windowMs", label: "Loudness window", lo: 100, hi: 400, step: 50, fine: 10, text: (v) => `${v} ms`, small: "400 ms is standard momentary LUFS. Shorter windows react faster." },
+/** The Leveler's settings, with the artifact's ranges and steps. Leveling amount stays in view;
+ *  the curve's own settings wait under Detail (owner's list, 2026-12-20: "hide Bézier settings
+ *  behind options"). */
+type LevRow = { readonly k: keyof RiderLeveler; readonly label: string; readonly lo: number; readonly hi: number; readonly step: number; readonly fine: number; readonly text: (v: number) => string; readonly small: string };
+const AMOUNT: LevRow = { k: "deviation", label: "Leveling amount", lo: 1.5, hi: 8, step: 0.5, fine: 0.1, text: (v) => `÷${Number(v.toFixed(1))}`, small: "How much closer loud and quiet passages come: ÷3 leaves a third of the difference." };
+const CURVE: readonly LevRow[] = [
+  { k: "spacingMs", label: "Curve point spacing", lo: 2, hi: 60, step: 1, fine: 1, text: (v) => `${v} ms`, small: "How often the curve may turn. Wider is slower and smoother." },
+  { k: "tension", label: "Curve smoothness", lo: 0, hi: 1.5, step: 0.05, fine: 0.01, text: (v) => v.toFixed(2), small: "0 is straight lines between points, 1 a smooth curve." },
+  { k: "lookaheadMs", label: "Look-ahead", lo: 0, hi: 50, step: 1, fine: 1, text: (v) => `${v} ms`, small: "Moves every change this much earlier, so it is in place when the sound arrives." },
+  { k: "windowMs", label: "Loudness window", lo: 100, hi: 400, step: 50, fine: 10, text: (v) => `${v} ms`, small: "How much sound each loudness reading spans. 400 ms is momentary loudness; shorter reacts faster." },
 ];
 
 const STATUS = { hatched: "Waiting to analyse: runs 250 ms after the last change.", progress: "Measuring loudness every millisecond and building the ride…", outlined: "Measuring loudness every millisecond and building the ride…", solid: "Ready." } as const;
@@ -56,7 +59,9 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
   // The lanes hold the whole song from its first sample; they show it from where the project
   // starts, as the Compressor's do.
   const startMs = view && lanesView ? Math.max(0, Math.min(n - 1, Math.round((lanesView.from * 1000) / rate))) : 0;
-  const events = v?.events ?? null;
+  // The events as the ride uses them: Balance sets the sibilants' and breaths' dips, Tail-lift the
+  // tails' lifts.
+  const events = useMemo(() => (v?.events ? shownEvents(m, v.events) : null), [v?.events, m.balanceDb, m.tailLiftDb]); // eslint-disable-line react-hooks/exhaustive-deps
   const lev = m.leveler ?? null;
   const [draft, setDraft] = useState<Partial<RiderLeveler> | null>(null);
   const shownLev: RiderLeveler | null = lev ? { ...lev, ...draft } : null;
@@ -497,52 +502,56 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
   // In the song's own time, as the events and the top bar give it.
   const secs = p.playhead / rate;
   const songSecs = n / 1000;
-  const counts = new Map((["pop", "click", "sibilant", "breath", "phrase"] as const).map((k) => [k, (events ?? []).filter((e) => e.kind === k).length]));
+  const counts = new Map((["pop", "click", "sibilant", "breath", "phrase", "tail"] as const).map((k) => [k, (events ?? []).filter((e) => e.kind === k).length]));
   // New Smart-riders find no phrases (the Leveler's curve takes their place); an older one's
-  // phrase Leveler keeps its chip.
-  const kinds = lev ? (["pop", "click", "sibilant", "breath"] as const) : (["pop", "click", "sibilant", "breath", "phrase"] as const);
+  // phrase Leveler keeps its chip. Pops and clicks show only while their detector is on.
+  const kinds: readonly RideEvent["kind"][] = [
+    ...(m.transients.on ? (["pop", "click"] as const) : []),
+    "sibilant", "breath",
+    ...(lev ? [] : (["phrase"] as const)),
+    ...(m.tailLiftDb !== undefined ? (["tail"] as const) : []),
+  ];
 
   /** One of the side column's rows: its name and value, the slider, and the artifact's words. */
-  const row = (o: { key: string; label: string; name?: string; value: number; lo: number; hi: number; step: number; fine: number; neutral: number; text: (v: number) => string; small?: string | undefined; testId: string; onPreview?: (v: number | null) => void; onCommit: (v: number) => void }) => (
+  // Each row's small words are also its own line on the H card.
+  const row = (o: { key: string; label: string; name?: string; value: number; lo: number; hi: number; step: number; fine: number; neutral: number; text: (v: number) => string; small?: string | undefined; quiet?: boolean; testId: string; onPreview?: (v: number | null) => void; onCommit: (v: number) => void }) => (
     <div className="md-loom-row" key={o.key}>
       <div className="md-loom-rl" aria-hidden="true"><span>{o.label}</span><output>{o.text(o.value)}</output></div>
-      <Slider className="md-hbar md-loom-sl" label={o.name ?? o.label} testId={o.testId} value={o.value} min={o.lo} max={o.hi} step={o.step} fine={o.fine} neutral={o.neutral} text={o.text} onPreview={o.onPreview ?? (() => undefined)} onCommit={o.onCommit}><i /></Slider>
-      {o.small && <small className="md-rider-small">{o.small}</small>}
+      <Slider className="md-hbar md-loom-sl" label={o.name ?? o.label} {...(o.small ? { tip: o.small } : {})} testId={o.testId} value={o.value} min={o.lo} max={o.hi} step={o.step} fine={o.fine} neutral={o.neutral} text={o.text} onPreview={o.onPreview ?? (() => undefined)} onCommit={o.onCommit}><i /></Slider>
+      {o.small && !o.quiet && <small className="md-rider-small">{o.small}</small>}
     </div>
   );
+  const levRow = (r: LevRow, quiet: boolean) => lev && shownLev && row({
+    key: r.k, label: r.label, value: shownLev[r.k], lo: r.lo, hi: r.hi, step: r.step, fine: r.fine, neutral: LEVELER_NEW[r.k], text: r.text, small: r.small, quiet, testId: `rider-${r.k}`,
+    // A drag shows its value; the curve is made again when it lets go (the artifact's Render).
+    onPreview: (val) => setDraft(val === null ? null : { [r.k]: val }),
+    onCommit: (val) => edit(r.label, (q) => setRider(q, t.id, m.id, { leveler: { ...lev, [r.k]: val } })),
+  });
+  const speed = lev ? (RIDER_SPEEDS.find((x) => x.spacingMs === lev.spacingMs && x.lookaheadMs === lev.lookaheadMs)?.name ?? null) : null;
+  const onOff = (d: (typeof DETECTORS)[number]) => {
+    const x = m[d.key];
+    return <button className="md-wb" aria-pressed={x.on} aria-label={d.name} aria-description={x.on ? `Switch ${d.name} off. What it found stays found.` : `Switch ${d.name} on.`} data-testid={`rider-on-${d.key}`} onClick={() => edit(`${x.on ? "Switch off" : "Switch on"} ${d.name}`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, on: !x.on } }))}>{x.on ? "On" : "Off"}</button>;
+  };
   const pct = (x: number) => `${Math.round(x)} %`;
-  const detector = (d: (typeof DETECTORS)[number], withSensitivity: boolean) => {
+  /** A detector's fine settings, under Detail: how readily it reacts and how much of its ride
+   *  carries. */
+  const fine = (d: (typeof DETECTORS)[number], withSensitivity: boolean) => {
     const x = m[d.key];
     return (
-      <div role="group" aria-label={d.name} className={x.on ? "md-rider-group" : "md-rider-group md-off"} style={{ ["--c" as string]: `var(${d.colour})` }} key={d.key} data-guide={d.key === "tonal" ? "rider-leveling" : "rider-detectors"}>
-        <div className="md-rider-gh">
-          <h3 className={d.key === "tonal" ? undefined : "md-rider-dh"}>{d.name}</h3>
-          <button className="md-wb" aria-pressed={x.on} aria-label={d.key === "tonal" ? d.name : `${d.name} detector`} data-testid={`rider-on-${d.key}`} onClick={() => edit(`${x.on ? "Switch off" : "Switch on"} ${d.name}`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, on: !x.on } }))}>{x.on ? "On" : "Off"}</button>
-        </div>
-        {d.key !== "tonal" && <small className="md-rider-small">{d.what}</small>}
-        {withSensitivity && row({ key: "sens", label: "Sensitivity", name: `${d.name} sensitivity`, value: x.sensitivity * 100, lo: 0, hi: 100, step: 1, fine: 1, neutral: RIDER_DEFAULTS[d.key].sensitivity * 100, text: pct, testId: `rider-sens-${d.key}`, onCommit: (s) => edit(`${d.name} sensitivity`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, sensitivity: s / 100 } })) })}
-        {d.key === "tonal" && lev && shownLev && LEVELING.map((r) => row({
-          key: r.k, label: r.label, value: shownLev[r.k], lo: r.lo, hi: r.hi, step: r.step, fine: r.fine, neutral: LEVELER_DEFAULTS[r.k], text: r.text, small: r.small, testId: `rider-${r.k}`,
-          // A drag shows its value; the curve is made again when it lets go (the artifact's Render).
-          onPreview: (val) => setDraft(val === null ? null : { [r.k]: val }),
-          onCommit: (val) => edit(r.label, (q) => setRider(q, t.id, m.id, { leveler: { ...lev, [r.k]: val } })),
-        }))}
-        {d.key === "tonal" && !lev && (
-          <div className="md-rider-old" data-testid="rider-old-leveler">
-            <small className="md-rider-small">This Smart-rider levels phrase by phrase, as it did before the loudness leveler. Its ride stays as it is until you switch.</small>
-            <button className="md-wb" data-testid="rider-use-leveler" onClick={() => edit("Use the loudness leveler", (q) => setRider(q, t.id, m.id, { leveler: LEVELER_DEFAULTS }))}>Use the loudness leveler</button>
-          </div>
-        )}
-        {row({ key: "trim", label: "Own intensity", name: `${d.name} own intensity`, value: x.trim * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, testId: `rider-trim-${d.key}`, small: d.key === "tonal" ? "How much of the curve the ride carries, times Intensity." : undefined, onCommit: (s) => edit(`${d.name} own intensity`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, trim: s / 100 } })) })}
+      <div role="group" aria-label={`${d.name}, fine settings`} className={x.on ? "md-rider-group" : "md-rider-group md-off"} key={d.key} data-guide="rider-detectors">
+        <h4 className="md-rider-dh" style={{ ["--c" as string]: `var(${d.colour})` }}>{d.name}</h4>
+        {withSensitivity && row({ key: "sens", label: "Sensitivity", name: `${d.name} sensitivity`, value: x.sensitivity * 100, lo: 0, hi: 100, step: 1, fine: 1, neutral: RIDER_DEFAULTS[d.key].sensitivity * 100, text: pct, quiet: true, small: "How readily it finds something. Higher finds quieter ones.", testId: `rider-sens-${d.key}`, onCommit: (s) => edit(`${d.name} sensitivity`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, sensitivity: s / 100 } })) })}
+        {row({ key: "trim", label: "Share of the ride", name: `${d.name} share of the ride`, value: x.trim * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, quiet: true, small: `How much of what ${d.name} asks for is ridden, on top of Amount. 100 % is all of it.`, testId: `rider-trim-${d.key}`, onCommit: (s) => edit(`${d.name} share of the ride`, (q) => setRider(q, t.id, m.id, { [d.key]: { ...x, trim: s / 100 } })) })}
       </div>
     );
   };
+  const [tonal, transients, nontonal] = [DETECTORS[2]!, DETECTORS[0]!, DETECTORS[1]!];
 
   return (
     <div className="md-loom md-rider" ref={root} data-testid="rider" data-guide="smart-rider">
       <section className="md-loom-main">
         <div className="md-loom-top">
-          <span data-guide="rider-about" data-testid="rider-reads">Evens out loudness with a smooth, look-ahead gain curve. Reads: after {v?.reads ?? "the clips"} · Writes: fader lane</span>
+          <span data-guide="rider-about" data-testid="rider-reads">Levels the singing or playing and ducks sibilance and breaths a little. Reads: after {v?.reads ?? "the clips"} · Writes: fader lane</span>
           <span className="md-loom-legend" role="group" aria-label="Legend: original dashed and faint, processed solid, the ride glowing in its own lane" data-guide="rider-lanes">
             <span><Swatch colour="var(--md-orange)" dash />Original</span>
             <span><Swatch colour="var(--md-teal)" wide />Processed</span>
@@ -650,21 +659,72 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
         </div>
       </section>
       <aside className="md-loom-side" data-guide="rider-controls">
-        {/* As the artifact's right column: Leveling, then what it is doing, then the figures. */}
-        {detector(DETECTORS[2]!, !lev)}
-        <p className={`md-loom-msg md-state-line md-${state}`} role="status" aria-live="polite" data-testid="rider-state" data-guide="rider-status">{status}</p>
-        <div className="md-loom-stats md-rider-stats" data-testid="rider-stats" data-guide="rider-stats">
-          {tiles.map(([a, b, c]) => (
-            <div key={a} className="md-loom-t"><span>{a}</span><b>{b}</b><i>{c}</i></div>
-          ))}
+        {/* Owner's list, 2026-12-20: Smart-rider levels tonal audio and ducks sibilance and
+            breaths a little extra; slower by default; Tail-lift; the curve's settings, pops and
+            clicks and the per-detector dials wait under Detail. */}
+        <div role="group" aria-label="Leveling" className={m.tonal.on ? "md-rider-group" : "md-rider-group md-off"} data-guide="rider-leveling">
+          <div className="md-rider-gh"><h3>Leveling</h3>{onOff(tonal)}</div>
+          <small className="md-rider-small">{tonal.what}</small>
+          {levRow(AMOUNT, false)}
+          {lev && (
+            <div className="md-loom-row">
+              <div className="md-loom-rl" aria-hidden="true"><span>Speed</span><output>{speed ?? "Own"}</output></div>
+              <span className="md-row md-rider-speed" role="radiogroup" aria-label="Leveling speed" data-guide="rider-speed">
+                {RIDER_SPEEDS.map((x) => (
+                  <button key={x.name} role="radio" className="md-wb" aria-checked={speed === x.name} data-testid={`rider-speed-${x.name.toLowerCase()}`} aria-description={x.name === "Slow" ? "Rides whole phrases and leaves words to the Compressor." : x.name === "Medium" ? "Rides phrases and longer words. A new Smart-rider starts here." : "Rides syllables, as the loudness leveler artifact did."} onClick={() => edit(`Leveling speed ${x.name}`, (q) => setRider(q, t.id, m.id, { leveler: { ...lev, spacingMs: x.spacingMs, lookaheadMs: x.lookaheadMs } }))}>{x.name}</button>
+                ))}
+              </span>
+            </div>
+          )}
+          {m.tailLiftDb !== undefined
+            ? row({ key: "tail", label: "Tail-lift", value: m.tailLiftDb, lo: RIDER_TAIL_LIFT_RANGE[0], hi: RIDER_TAIL_LIFT_RANGE[1], step: 0.5, fine: 0.1, neutral: RIDER_TAIL_LIFT_DB, text: (x) => (x === 0 ? "off" : `up to +${Number(x.toFixed(1))} dB`), small: "Lifts the fading end of a phrase, so the last word is not lost. 0 leaves tails alone.", testId: "rider-tail-lift", onCommit: (x) => edit("Tail-lift", (q) => setRider(q, t.id, m.id, { tailLiftDb: x })) })
+            : <button className="md-wb" data-testid="rider-use-tail" onClick={() => edit("Use Tail-lift", (q) => setRider(q, t.id, m.id, { tailLiftDb: RIDER_TAIL_LIFT_DB }))}>Use Tail-lift</button>}
+          {!lev && (
+            <div className="md-rider-old" data-testid="rider-old-leveler">
+              <small className="md-rider-small">This Smart-rider levels phrase by phrase, as it did before the loudness leveler. Its ride stays as it is until you switch.</small>
+              <button className="md-wb" data-testid="rider-use-leveler" onClick={() => edit("Use the loudness leveler", (q) => setRider(q, t.id, m.id, { leveler: LEVELER_NEW }))}>Use the loudness leveler</button>
+            </div>
+          )}
+        </div>
+        <div role="group" aria-label="Sibilance and breaths" className={m.nontonal.on ? "md-rider-group" : "md-rider-group md-off"} data-guide="rider-balance">
+          <div className="md-rider-gh"><h3>Sibilance and breaths</h3>{onOff(nontonal)}</div>
+          {m.balanceDb !== undefined
+            ? row({ key: "balance", label: "Balance tonal and non-tonal", value: m.balanceDb, lo: RIDER_BALANCE_RANGE[0], hi: RIDER_BALANCE_RANGE[1], step: 1, fine: 0.5, neutral: RIDER_BALANCE_DB, text: (x) => `−${Number(x.toFixed(1))} dB`, small: `How far under the singing sibilance is held; breaths go ${RIDER_BREATH_EXTRA_DB} dB further. Already quieter ones are left alone.`, testId: "rider-balance", onCommit: (x) => edit("Balance tonal and non-tonal", (q) => setRider(q, t.id, m.id, { balanceDb: x })) })
+            : (
+              <div className="md-rider-old" data-testid="rider-old-balance">
+                <small className="md-rider-small">This Smart-rider dips sibilants and breaths by a fixed amount, as it did before Balance.</small>
+                <button className="md-wb" data-testid="rider-use-balance" onClick={() => edit("Use Balance tonal and non-tonal", (q) => setRider(q, t.id, m.id, { balanceDb: RIDER_BALANCE_DB }))}>Use Balance</button>
+              </div>
+            )}
+          <small className="md-rider-small">The ride moves the whole channel: for a long “sss” a de-esser stays more precise.</small>
         </div>
         <div role="group" aria-label="Ride" data-guide="rider-ride">
           <h3>Ride</h3>
-          {row({ key: "intensity", label: "Intensity", value: m.intensity * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, testId: "rider-intensity", small: "Scales every ride, the Leveler's curve included.", onCommit: (x) => edit("Intensity", (q) => setRider(q, t.id, m.id, { intensity: x / 100 })) })}
-          {row({ key: "range", label: "Range", value: m.rangeDb, lo: RIDER_RANGE_DB[0], hi: RIDER_RANGE_DB[1], step: 0.5, fine: 0.1, neutral: m.leveler ? LEVELER_RANGE_DB : RIDER_DEFAULTS.rangeDb, text: (x) => `±${Number(x.toFixed(1))} dB`, testId: "rider-range", small: "A limit, not a target: the ride never goes further either way.", onCommit: (x) => edit("Range", (q) => setRider(q, t.id, m.id, { rangeDb: x })) })}
+          {row({ key: "intensity", label: "Amount", name: "Ride amount", value: m.intensity * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, testId: "rider-intensity", small: "Scales the whole ride. 100 % is as set above; 0 rides nothing.", onCommit: (x) => edit("Ride amount", (q) => setRider(q, t.id, m.id, { intensity: x / 100 })) })}
+          {row({ key: "range", label: "Range", value: m.rangeDb, lo: RIDER_RANGE_DB[0], hi: RIDER_RANGE_DB[1], step: 0.5, fine: 0.1, neutral: m.leveler ? LEVELER_RANGE_DB : RIDER_DEFAULTS.rangeDb, text: (x) => `±${Number(x.toFixed(1))} dB`, testId: "rider-range", small: "A limit, not a target: the ride never goes further up or down.", onCommit: (x) => edit("Range", (q) => setRider(q, t.id, m.id, { rangeDb: x })) })}
         </div>
-        {detector(DETECTORS[0]!, true)}
-        {detector(DETECTORS[1]!, true)}
+        <p className={`md-loom-msg md-state-line md-${state}`} role="status" aria-live="polite" data-testid="rider-state" data-guide="rider-status">{status}</p>
+        <details className="md-rider-detail" data-testid="rider-detail" data-guide="rider-detail">
+          <summary>Detail</summary>
+          {lev && (
+            <div role="group" aria-label="Curve" data-guide="rider-leveling">
+              <h4>Curve</h4>
+              {CURVE.map((r) => levRow(r, false))}
+            </div>
+          )}
+          <div role="group" aria-label={transients.name} className={m.transients.on ? "md-rider-group" : "md-rider-group md-off"} data-guide="rider-detectors">
+            <div className="md-rider-gh"><h4 className="md-rider-dh" style={{ ["--c" as string]: `var(${transients.colour})` }}>{transients.name}</h4>{onOff(transients)}</div>
+            <small className="md-rider-small">{transients.what}</small>
+          </div>
+          {fine(transients, true)}
+          {fine(nontonal, true)}
+          {fine(tonal, !lev)}
+          <div className="md-loom-stats md-rider-stats" data-testid="rider-stats" data-guide="rider-stats">
+            {tiles.map(([a, b, c]) => (
+              <div key={a} className="md-loom-t"><span>{a}</span><b>{b}</b><i>{c}</i></div>
+            ))}
+          </div>
+        </details>
       </aside>
     </div>
   );

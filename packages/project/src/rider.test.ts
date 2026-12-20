@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addModule, addTrack, createProject, findStrip, samples, type Project, type RiderModule } from "./index.ts";
-import { acceptEvent, dismissEvent, pinnedDepth, restorePin, rideCurve, rideStats, rideSum, setEventDepth, setRider, type RideEvent } from "./rider.ts";
+import { acceptEvent, dismissEvent, LEVELER_NEW, pinnedDepth, restorePin, RIDER_BALANCE_DB, RIDER_TAIL_LIFT_DB, rideCurve, rideStats, rideSum, setEventDepth, setRider, shownEvents, type RideEvent } from "./rider.ts";
 
 function withRider(): { p: Project; strip: string; m: RiderModule } {
   let p = createProject(48_000);
@@ -10,7 +10,9 @@ function withRider(): { p: Project; strip: string; m: RiderModule } {
   const strip = p.tracks[0]!.id;
   const r = addModule(p, strip, "rider");
   if (!r.ok) throw new Error(r.reason);
-  p = r.project;
+  // As a Smart-rider from before revision 7 holds it (pops and clicks on, no Balance, no
+  // Tail-lift), so these tests read the events' own depths.
+  p = { ...r.project, tracks: r.project.tracks.map((tr) => ({ ...tr, modules: tr.modules.map((x) => (x.kind === "rider" ? (({ balanceDb: _b, tailLiftDb: _t, ...rest }) => ({ ...rest, transients: { ...rest.transients, on: true } }))(x) : x)) })) };
   const m = findStrip(p, strip)!.strip.modules[0] as RiderModule;
   return { p, strip, m };
 }
@@ -126,5 +128,50 @@ describe("Smart-rider's ride", () => {
     // A Leveler's ride has a point every millisecond: five minutes of them are read in one go.
     const long = Array.from({ length: 300_001 }, (_, i) => ({ at: samples(i * 48), db: i === 150_000 ? -7 : i === 200_000 ? 5 : 0 }));
     expect(rideStats(long, 300_000 * 48)).toMatchObject({ cut: -7, lift: 5 });
+  });
+});
+
+describe("Smart-rider after the owner's list (2026-12-20)", () => {
+  it("starts slower, with pops and clicks off, Balance at 10 dB and Tail-lift at 2 dB", () => {
+    let p = createProject(48_000);
+    const t = addTrack(p, "Lead");
+    if (!t.ok) throw new Error(t.reason);
+    p = t.project;
+    const r = addModule(p, p.tracks[0]!.id, "rider");
+    if (!r.ok) throw new Error(r.reason);
+    const m = r.project.tracks[0]!.modules[0] as RiderModule;
+    expect(m.transients.on).toBe(false);
+    expect(m.leveler).toEqual(LEVELER_NEW);
+    expect(m.leveler!.spacingMs).toBeGreaterThan(10);
+    expect(m.balanceDb).toBe(RIDER_BALANCE_DB);
+    expect(m.tailLiftDb).toBe(RIDER_TAIL_LIFT_DB);
+  });
+
+  it("Balance turns a sibilant's level against the singing into its dip, and leaves a quiet one alone; Tail-lift caps a tail's lift", () => {
+    const { m } = withRider();
+    const b = { ...m, balanceDb: 10, tailLiftDb: 2 };
+    const loud: RideEvent = { kind: "sibilant", lead: 0, start: 100, end: 200, tail: 300, depthDb: -2 };
+    const quiet: RideEvent = { kind: "sibilant", lead: 400, start: 500, end: 600, tail: 700, depthDb: -14 };
+    const breath: RideEvent = { kind: "breath", lead: 800, start: 900, end: 1000, tail: 1100, depthDb: -12 };
+    const tail: RideEvent = { kind: "tail", lead: 1200, start: 1300, end: 1400, tail: 1500, depthDb: 5 };
+    const out = shownEvents(b, [loud, quiet, breath, tail]);
+    // 2 dB under the singing, held 10 under: an 8 dB dip. 14 under already: none. A breath 12
+    // under, held 16 under: 4 dB. A tail 5 dB short: lifted 2.
+    expect(out.map((e) => [e.kind, e.depthDb])).toEqual([["sibilant", -8], ["breath", -4], ["tail", 2]]);
+    // Shown events pass through again unchanged, so the window and the mix agree.
+    expect(shownEvents(b, out)).toEqual(out);
+    // Without Tail-lift a tail rides nothing; an older rider reads depths as they are.
+    expect(shownEvents({ ...b, tailLiftDb: 0 }, [tail])).toEqual([]);
+    expect(shownEvents(m, [loud])[0]!.depthDb).toBe(-2);
+  });
+
+  it("refuses Balance and Tail-lift out of range in words and changes nothing", () => {
+    const { p, strip, m } = withRider();
+    const a = setRider(p, strip, m.id, { balanceDb: 30 });
+    expect(a.ok).toBe(false);
+    if (!a.ok) expect(a.reason).toContain("Balance goes from 0 to 24 dB");
+    const c = setRider(p, strip, m.id, { tailLiftDb: -1 });
+    expect(c.ok).toBe(false);
+    if (!c.ok) expect(c.reason).toContain("Tail-lift goes from 0 to 6 dB");
   });
 });

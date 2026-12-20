@@ -5,7 +5,7 @@ import { addTrack } from "./edits.ts";
 import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
-import { LEVELER_DEFAULTS, LEVELER_RANGE_DB, RIDER_DEFAULTS } from "./rider.ts";
+import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
 import { QUAD_REVERB_DEFAULTS } from "./reverb.ts";
@@ -332,7 +332,9 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "eq") return { id, kind, bypass: false, bands: [] } satisfies EqModule;
   if (kind === "noise") return { id, kind, bypass: false, areas: [], ...NOISE_DEFAULTS } satisfies NoiseModule;
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
-  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_DEFAULTS } satisfies RiderModule;
+  // Owner's list, 2026-12-20: leveling and ducking sibilance and breaths are its job, slower by
+  // default, with Tail-lift; pops and clicks wait in Detail, off.
+  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, transients: { ...RIDER_DEFAULTS.transients, on: false }, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_NEW, balanceDb: RIDER_BALANCE_DB, tailLiftDb: RIDER_TAIL_LIFT_DB } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, trims: [] } satisfies PitchModule;
   // A new Bloom is the owner's Loom B (format 29); the settings before it stay for older ones.
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS, loom: BLOOM_LOOM_DEFAULTS } satisfies BloomModule;

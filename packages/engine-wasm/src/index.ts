@@ -2126,10 +2126,10 @@ export class Engine {
     const x = this.#x;
     const l = input[0]!;
     const r = input[1] ?? null;
-    const pp = x.md_alloc_f64(6);
+    const pp = x.md_alloc_f64(8);
     let cap = 1024;
     try {
-      new Float64Array(x.memory.buffer, pp, 6).set([p.transients.on ? 1 : 0, p.transients.sensitivity, p.nontonal.on ? 1 : 0, p.nontonal.sensitivity, p.tonal.on ? 1 : 0, p.tonal.sensitivity]);
+      new Float64Array(x.memory.buffer, pp, 8).set([p.transients.on ? 1 : 0, p.transients.sensitivity, p.nontonal.on ? 1 : 0, p.nontonal.sensitivity, p.tonal.on ? 1 : 0, p.tonal.sensitivity, p.relative ? 1 : 0, p.tails ? 1 : 0]);
       for (;;) {
         const out = x.md_alloc_f64(cap * 6);
         try {
@@ -2139,7 +2139,7 @@ export class Engine {
             continue;
           }
           const v = new Float64Array(x.memory.buffer, out, count * 6);
-          const kinds = ["pop", "click", "sibilant", "breath", "phrase"] as const;
+          const kinds = ["pop", "click", "sibilant", "breath", "phrase", "tail"] as const;
           const list: RiderEvent[] = [];
           // Times are whole samples from the engine; rounded once here so nothing downstream sees a fraction.
           for (let i = 0; i < count; i++) list.push({ kind: kinds[v[i * 6]!]!, lead: Math.round(v[i * 6 + 1]!), start: Math.round(v[i * 6 + 2]!), end: Math.round(v[i * 6 + 3]!), tail: Math.round(v[i * 6 + 4]!), depthDb: v[i * 6 + 5]! });
@@ -2149,7 +2149,7 @@ export class Engine {
         }
       }
     } finally {
-      x.md_free_f64(pp, 6);
+      x.md_free_f64(pp, 8);
     }
   }
 
@@ -2642,6 +2642,11 @@ export interface RiderDetectors {
   readonly transients: { readonly on: boolean; readonly sensitivity: number };
   readonly nontonal: { readonly on: boolean; readonly sensitivity: number };
   readonly tonal: { readonly on: boolean; readonly sensitivity: number };
+  /** Owner's list, 2026-12-20: sibilants and breaths reported with their level against the
+   *  singing around them (dB), so their balance is set without analysing again. */
+  readonly relative?: boolean;
+  /** Owner's list, 2026-12-20: phrase tails reported (Tail-lift), with how far under the phrase. */
+  readonly tails?: boolean;
 }
 
 /** One ride Smart-rider found: zero at `lead`, `depthDb` from `start` to `end`, zero at `tail`. */
@@ -2660,7 +2665,7 @@ export interface SendSolve {
 export const SEND_COMP_BANDS = [{ freq: 150, q: 0.7 }, { freq: 800, q: 0.7 }, { freq: 4_000, q: 0.7 }] as const;
 
 export interface RiderEvent {
-  readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase";
+  readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase" | "tail";
   readonly lead: number;
   readonly start: number;
   readonly end: number;

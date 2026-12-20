@@ -429,6 +429,13 @@ export interface RiderModule {
   /** The Leveler after the owner's loudness leveler artifact (format 28, owner's notes
    *  2026-12-10). A Smart-rider without it, from before, keeps version one's phrase Leveler. */
   readonly leveler?: RiderLeveler;
+  /** Balance tonal and non-tonal (owner's list, 2026-12-20): how far under the singing around
+   *  them, in dB, sibilants are held (breaths 6 dB further); louder ones are ducked to there.
+   *  0 to 24. Absent (older Smart-riders): the draft's thresholds. */
+  readonly balanceDb?: number;
+  /** Tail-lift (owner's list, 2026-12-20): the fading end of each phrase is lifted toward the
+   *  phrase's level by up to this many dB, 0 to 6. Absent: no tails. */
+  readonly tailLiftDb?: number;
 }
 
 /** The loudness leveler artifact's five settings (its Leveling panel). */

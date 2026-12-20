@@ -39,7 +39,7 @@ describe("Follow chords", () => {
     const id = p.tracks[0]!.clips[0]!.id;
     const loomOf = (q: Project) => (q.tracks[0]!.clips[0]!.effects[0] as { loom?: { follow?: boolean } }).loom;
     expect(loomOf(ok(addEffect(p, id, "bloom")))?.follow).toBeUndefined();
-    const withChords = ok(setChords(p, [{ id: "k1", start: 0, length: 48_000, symbol: "Am" }]));
+    const withChords = ok(setChords(p, [{ start: 0, length: 48_000, symbol: "Am" }]));
     expect(loomOf(ok(addEffect(withChords, id, "bloom")))?.follow).toBe(true);
   });
 });

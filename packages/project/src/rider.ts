@@ -11,15 +11,55 @@ import { samples } from "./samples.ts";
 /** One ride Smart-rider found, as the engine reports it (samples of the project, dB at unit
  *  strength): zero at `lead`, `depthDb` from `start` to `end`, zero again at `tail`. */
 export interface RideEvent {
-  readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase";
+  readonly kind: "pop" | "click" | "sibilant" | "breath" | "phrase" | "tail";
   readonly lead: number;
   readonly start: number;
   readonly end: number;
   readonly tail: number;
   readonly depthDb: number;
+  /** What the engine reported, when `depthDb` has been set from it by the Smart-rider's Balance
+   *  or Tail-lift (`shownEvents`). */
+  readonly raw?: number;
 }
 
-export const RIDE_KIND_NAMES: Readonly<Record<RideEvent["kind"], string>> = { pop: "Pop", click: "Click", sibilant: "Sibilant", breath: "Breath", phrase: "Phrase" };
+export const RIDE_KIND_NAMES: Readonly<Record<RideEvent["kind"], string>> = { pop: "Pop", click: "Click", sibilant: "Sibilant", breath: "Breath", phrase: "Phrase", tail: "Tail" };
+
+/** Balance tonal and non-tonal's default: sibilants held 10 dB under the singing (owner's list,
+ *  2026-12-20: duck "a little extra gain for sibilance and breaths"). */
+export const RIDER_BALANCE_DB = 10;
+export const RIDER_BALANCE_RANGE: readonly [number, number] = [0, 24];
+/** Breaths are held this much further down than sibilants. */
+export const RIDER_BREATH_EXTRA_DB = 6;
+/** Tail-lift's default and range, dB. */
+export const RIDER_TAIL_LIFT_DB = 2;
+export const RIDER_TAIL_LIFT_RANGE: readonly [number, number] = [0, 6];
+
+/** The events as the ride uses them. With Balance (owner's list, 2026-12-20) a sibilant's or a
+ *  breath's level against the singing becomes its dip: down to `balanceDb` under it (breaths 6 dB
+ *  further), none when it is already there; a phrase tail is lifted by its shortfall, up to
+ *  `tailLiftDb`. Events already set (`raw`) and those of an older Smart-rider pass as they are. */
+export function shownEvents(m: RiderModule, events: readonly RideEvent[]): RideEvent[] {
+  const out: RideEvent[] = [];
+  for (const e of events) {
+    if (e.raw !== undefined) {
+      out.push(e);
+      continue;
+    }
+    if (e.kind === "tail") {
+      const lift = Math.min(m.tailLiftDb ?? 0, e.depthDb);
+      if (lift >= 0.1) out.push({ ...e, depthDb: lift, raw: e.depthDb });
+      continue;
+    }
+    if (m.balanceDb !== undefined && (e.kind === "sibilant" || e.kind === "breath")) {
+      const over = e.depthDb + m.balanceDb + (e.kind === "breath" ? RIDER_BREATH_EXTRA_DB : 0);
+      const dip = -Math.min(12, Math.max(0, over));
+      if (dip <= -0.5) out.push({ ...e, depthDb: dip, raw: e.depthDb });
+      continue;
+    }
+    out.push(e);
+  }
+  return out;
+}
 
 /** A time as m:ss.hh, as the events list shows it. */
 export function rideClock(at: number, rate: number): string {
@@ -30,7 +70,7 @@ export function rideClock(at: number, rate: number): string {
 
 /** Which detector wrote an event (p. 68: transients, non-tonal, tonal leveling). */
 export function detectorOf(kind: RideEvent["kind"]): RideDetectorName {
-  return kind === "pop" || kind === "click" ? "transients" : kind === "phrase" ? "tonal" : "nontonal";
+  return kind === "pop" || kind === "click" ? "transients" : kind === "phrase" || kind === "tail" ? "tonal" : "nontonal";
 }
 
 export const RIDER_DEFAULTS = {
@@ -44,15 +84,27 @@ export const RIDER_DEFAULTS = {
 /** The loudness leveler artifact's defaults, for every new Smart-rider (owner's notes, 2026-12-10). */
 export const LEVELER_DEFAULTS: RiderLeveler = { deviation: 3, spacingMs: 10, tension: 1, lookaheadMs: 10, windowMs: 400 };
 
+/** A new Smart-rider's Leveler (owner's list, 2026-12-20: "by default somewhat slower, and work in
+ *  tandem with the compressor"): curve points 40 ms apart and 20 ms of look-ahead, so it rides
+ *  phrases and words, not syllables, and leaves the fast work to the Compressor. */
+export const LEVELER_NEW: RiderLeveler = { ...LEVELER_DEFAULTS, spacingMs: 40, lookaheadMs: 20 };
+
+/** Speed's three choices: curve point spacing and look-ahead. */
+export const RIDER_SPEEDS: readonly { readonly name: "Slow" | "Medium" | "Fast"; readonly spacingMs: number; readonly lookaheadMs: number }[] = [
+  { name: "Slow", spacingMs: 60, lookaheadMs: 30 },
+  { name: "Medium", spacingMs: 40, lookaheadMs: 20 },
+  { name: "Fast", spacingMs: 10, lookaheadMs: 10 },
+];
+
 /** A new Smart-rider's Range: the most the Leveler asks of any millisecond (the artifact's ±18 dB). */
 export const LEVELER_RANGE_DB = 18;
 
 /** The artifact's ranges, in its words. */
 export function checkLeveler(l: RiderLeveler): string | null {
   const whole = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
-  if (!(l.deviation >= 1.5 && l.deviation <= 8)) return "Deviation reduced by goes from ÷1.5 to ÷8.";
+  if (!(l.deviation >= 1.5 && l.deviation <= 8)) return "Leveling amount goes from ÷1.5 to ÷8.";
   if (!whole(l.spacingMs, 2, 60)) return "Curve point spacing goes from 2 to 60 ms, in whole milliseconds.";
-  if (!(l.tension >= 0 && l.tension <= 1.5)) return "Handle tension goes from 0 to 1.5.";
+  if (!(l.tension >= 0 && l.tension <= 1.5)) return "Curve smoothness goes from 0 to 1.5.";
   if (!whole(l.lookaheadMs, 0, 50)) return "Look-ahead goes from 0 to 50 ms, in whole milliseconds.";
   if (!whole(l.windowMs, 100, 400)) return "The loudness window goes from 100 to 400 ms, in whole milliseconds.";
   return null;
@@ -63,8 +115,10 @@ export const RIDER_RANGE_DB: readonly [number, number] = [1, 24];
 
 /** The same checks as the window's, so a file cannot hold what the window would refuse. */
 export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): string | null {
-  if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Intensity goes from 0 to 200 %.";
+  if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Amount goes from 0 to 200 %.";
   if (!(m.rangeDb >= RIDER_RANGE_DB[0] && m.rangeDb <= RIDER_RANGE_DB[1])) return `Range goes from ${RIDER_RANGE_DB[0]} to ${RIDER_RANGE_DB[1]} dB.`;
+  if (m.balanceDb !== undefined && !(m.balanceDb >= RIDER_BALANCE_RANGE[0] && m.balanceDb <= RIDER_BALANCE_RANGE[1])) return `Balance goes from ${RIDER_BALANCE_RANGE[0]} to ${RIDER_BALANCE_RANGE[1]} dB under the singing.`;
+  if (m.tailLiftDb !== undefined && !(m.tailLiftDb >= RIDER_TAIL_LIFT_RANGE[0] && m.tailLiftDb <= RIDER_TAIL_LIFT_RANGE[1])) return `Tail-lift goes from ${RIDER_TAIL_LIFT_RANGE[0]} to ${RIDER_TAIL_LIFT_RANGE[1]} dB.`;
   if (m.leveler) {
     const why = checkLeveler(m.leveler);
     if (why) return why;
@@ -86,7 +140,7 @@ export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): stri
   return null;
 }
 
-type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal" | "leveler">;
+type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal" | "leveler" | "balanceDb" | "tailLiftDb">;
 
 /** Change Smart-rider's dials and switches. Pinned regions stay as they are. */
 export function setRider(p: Project, stripId: string, moduleId: string, patch: Partial<RiderSettings>): Edit {
@@ -137,7 +191,7 @@ export function unpinnedRide(m: RiderModule, events: readonly RideEvent[], skip?
 /** The ride without pins before Range holds it: the events' scaled trapezoids and the Leveler's
  *  scaled curve, added. */
 export function rideSum(m: RiderModule, events: readonly RideEvent[], skip?: RideEvent, level?: RideLevel | null): LanePoint[] {
-  const live = events.filter((e) => e !== skip && scaleOf(m, e) !== 0 && e.tail > e.lead);
+  const live = shownEvents(m, events).filter((e) => e !== skip && !(skip && e.raw !== undefined && skip.raw === e.raw && skip.start === e.start && skip.kind === e.kind) && scaleOf(m, e) !== 0 && e.tail > e.lead);
   const times = [...new Set(live.flatMap((e) => [e.lead, e.start, e.end, e.tail]))].sort((a, b) => a - b);
   const ev: LanePoint[] = [];
   for (const t of times) {

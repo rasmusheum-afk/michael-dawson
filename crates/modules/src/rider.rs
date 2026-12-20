@@ -28,6 +28,8 @@ pub enum Kind {
     Sibilant = 2,
     Breath = 3,
     Phrase = 4,
+    /// The fading end of a phrase, to lift (owner's list, 2026-12-20, "Tail-lift").
+    Tail = 5,
 }
 
 /// One detector's switch and its one Sensitivity, 0 to 1 (Simple shows these, p. 69).
@@ -42,6 +44,14 @@ pub struct Params {
     pub transients: Detector,
     pub nontonal: Detector,
     pub tonal: Detector,
+    /// Owner's list, 2026-12-20 ("Balance tonal and non-tonal"): every sibilant and breath is
+    /// reported with its level against the tonal level around it (`depth_db` = level − tonal
+    /// level, in dB), so the page can set how far under the singing they sit without analysing
+    /// again. Off: the draft's thresholds and dips, as before.
+    pub relative: bool,
+    /// Owner's list, 2026-12-20 ("Tail-lift"): report each phrase's fading end, its `depth_db`
+    /// how far (dB) it sits under the phrase's own level.
+    pub tails: bool,
 }
 
 impl Params {
@@ -49,8 +59,17 @@ impl Params {
         transients: Detector { on: true, sensitivity: 0.5 },
         nontonal: Detector { on: true, sensitivity: 0.5 },
         tonal: Detector { on: true, sensitivity: 0.5 },
+        relative: false,
+        tails: false,
     };
 }
+
+/// A tail shorter than this is not lifted.
+pub const TAIL_MIN_MS: f64 = 60.0;
+/// A tail is read over at most the last this-many milliseconds of its phrase.
+pub const TAIL_MAX_MS: f64 = 800.0;
+/// A frame is in the tail once it is this far under its phrase's level (dB).
+pub const TAIL_UNDER_DB: f64 = 3.0;
 
 /// One ride: zero at `lead`, `depth_db` from `start` to `end`, zero again at `tail`. Samples of
 /// the input; `depth_db` at unit strength, negative for a cut.
@@ -147,7 +166,7 @@ pub fn analyse(l: &[f32], r: Option<&[f32]>, rate: f64, p: &Params) -> Vec<Event
     if p.transients.on {
         transients(&t_pow, &t_low, hop_t, rate, n, p.transients.sensitivity, &mut out);
     }
-    if p.nontonal.on || p.tonal.on {
+    if p.nontonal.on || p.tonal.on || p.tails {
         frames(&h_k, &h_hi, &h_all, &h_zc, hop, rate, n, p, &mut out);
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start).then((a.kind as u8).cmp(&(b.kind as u8))));
@@ -306,23 +325,30 @@ fn frames(k_pow: &[f64], hi_pow: &[f64], all_pow: &[f64], zc: &[f64], hop: usize
             let level = db(sk / count);
             let around = db(tonal_ref((first + last) / 2));
             let dur_ms = (end_of(last) - at(first)) * 1000.0 / rate;
-            let (kind, over, weight) = if sh / count >= 0.5 && (50.0..=400.0).contains(&dur_ms) {
-                (Kind::Sibilant, level - (around - thr), 1.0)
-            } else if dur_ms >= 80.0 {
-                (Kind::Breath, level - (around - thr - 14.0), 0.5)
-            } else {
+            let sib = sh / count >= 0.5 && (50.0..=400.0).contains(&dur_ms);
+            if !sib && dur_ms < 80.0 {
                 continue;
+            }
+            let (start, end) = (at(first), end_of(last));
+            if p.relative {
+                // Its level against the singing around it; the page decides how far to dip it.
+                out.push(Event { kind: if sib { Kind::Sibilant } else { Kind::Breath }, lead: (start - ramp).max(0.0), start, end, tail: end + ramp, depth_db: level - around });
+                continue;
+            }
+            let (kind, over, weight) = if sib {
+                (Kind::Sibilant, level - (around - thr), 1.0)
+            } else {
+                (Kind::Breath, level - (around - thr - 14.0), 0.5)
             };
             let depth = -clamp(over * weight, 0.0, MAX_RIDE_DB);
             if depth > -0.5 {
                 continue;
             }
-            let (start, end) = (at(first), end_of(last));
             out.push(Event { kind, lead: (start - ramp).max(0.0), start, end, tail: end + ramp, depth_db: depth });
         }
     }
 
-    if p.tonal.on {
+    if p.tonal.on || p.tails {
         // Phrases: sounding frames, joined across gaps shorter than 250 ms.
         let gap = libm::round(PHRASE_GAP_MS * rate / 1000.0 / hop as f64) as usize;
         let mut phrases: Vec<(usize, usize)> = Vec::new();
@@ -366,7 +392,39 @@ fn frames(k_pow: &[f64], hi_pow: &[f64], all_pow: &[f64], zc: &[f64], hop: usize
                 db(mean(if ungated * 0.1 > abs_gate { ungated * 0.1 } else { abs_gate }))
             })
             .collect();
-        if !phrases.is_empty() {
+        if p.tails {
+            // Tail-lift: the end of each phrase where its singing fades under the phrase's own
+            // level. Non-tonal frames at the very end (a breath, an "s") are not part of it.
+            let min_tail = libm::round(TAIL_MIN_MS * rate / 1000.0 / hop as f64) as usize;
+            let max_tail = libm::round(TAIL_MAX_MS * rate / 1000.0 / hop as f64) as usize;
+            let ramp = libm::round(50.0 * rate / 1000.0);
+            for (i, &(a, b)) in phrases.iter().enumerate() {
+                let mut e = b;
+                while e > a && (silent[e] || tonal[e] <= 0.5) {
+                    e -= 1;
+                }
+                let under = libm::pow(10.0, -TAIL_UNDER_DB / 10.0) * libm::pow(10.0, levels[i] / 10.0);
+                let floor = a.max(e.saturating_sub(max_tail));
+                let mut t0 = e + 1;
+                while t0 > floor && fk[t0 - 1] < under {
+                    t0 -= 1;
+                }
+                if t0 > e || e + 1 - t0 < min_tail {
+                    continue;
+                }
+                let mean = (t0..=e).map(|g| fk[g]).sum::<f64>() / (e + 1 - t0) as f64;
+                let deficit = levels[i] - db(mean);
+                if deficit <= 0.0 {
+                    continue;
+                }
+                let (start, end) = (at(t0), end_of(e));
+                // The lift comes in over the tail's first 50 ms (half of it at most) and goes
+                // within 30 ms of the phrase's end, so what follows is never lifted.
+                let rise = if ramp < (end - start) * 0.5 { ramp } else { (end - start) * 0.5 };
+                out.push(Event { kind: Kind::Tail, lead: start, start: start + rise, end, tail: end + libm::round(30.0 * rate / 1000.0), depth_db: clamp(deficit, 0.0, MAX_RIDE_DB) });
+            }
+        }
+        if p.tonal.on && !phrases.is_empty() {
             // The target is the whole performance's median phrase level, weighted by length.
             let mut order: Vec<usize> = (0..phrases.len()).collect();
             order.sort_by(|&a, &b| levels[a].total_cmp(&levels[b]).then(a.cmp(&b)));
@@ -530,5 +588,51 @@ mod tests {
         assert_eq!(mono.len(), 1);
         assert_eq!(wide.len(), 1, "an out-of-phase pair is not silence to the Leveler");
         assert!((mono[0].depth_db - wide[0].depth_db).abs() < 0.2, "{mono:?} {wide:?}");
+    }
+
+    #[test]
+    fn tails_are_found_where_a_phrase_fades_and_sibilants_are_measured_against_the_singing_owners_list_2026_12_20() {
+        let rate = 48_000.0;
+        // A phrase of a tone, 1.5 s, whose last 0.5 s fades by 12 dB; then silence.
+        let n = (rate * 3.0) as usize;
+        let mut v = std::vec![0f32; n];
+        for i in 0..(rate * 1.5) as usize {
+            let t = i as f64 / rate;
+            let g = if t < 1.0 { 0.3 } else { 0.3 * libm::pow(10.0, -12.0 * (t - 1.0) / 0.5 / 20.0) };
+            v[i] = (g * (libm::sin(2.0 * core::f64::consts::PI * 220.0 * t) + 0.3 * libm::sin(2.0 * core::f64::consts::PI * 440.0 * t))) as f32;
+        }
+        let p = Params { transients: Detector { on: false, sensitivity: 0.5 }, nontonal: Detector { on: false, sensitivity: 0.5 }, tonal: Detector { on: false, sensitivity: 0.5 }, relative: true, tails: true };
+        let ev = analyse(&v, None, rate, &p);
+        let tails: Vec<&Event> = ev.iter().filter(|e| e.kind == Kind::Tail).collect();
+        assert_eq!(tails.len(), 1, "{ev:?}");
+        let t = tails[0];
+        // It starts inside the fade (after 1.0 s) and ends with the phrase (1.5 s, one frame either side).
+        assert!(t.lead > rate * 1.0 && t.lead < rate * 1.4, "{t:?}");
+        assert!((t.end - rate * 1.5).abs() <= rate * 0.03, "{t:?}");
+        assert!(t.depth_db > 2.0 && t.depth_db <= MAX_RIDE_DB, "{t:?}");
+        // Without tails, none.
+        assert!(analyse(&v, None, rate, &Params { tails: false, ..p }).iter().all(|e| e.kind != Kind::Tail));
+
+        // A sung tone, then an "s" (noise above 5 kHz): in relative mode the "s" is reported with
+        // its level against the singing, never dropped, and 10 dB quieter reads 10 dB lower.
+        let sib_at = |gain: f64| {
+            let mut w = std::vec![0f32; (rate * 2.0) as usize];
+            let mut rng = Rng::new(7);
+            let (mut h1, mut h2) = (State::default(), State::default());
+            let hc = Coeffs::new(Bq { kind: Shape::HighPass, freq: 5000.0, q: core::f64::consts::FRAC_1_SQRT_2, gain_db: 0.0 }, rate);
+            for (i, o) in w.iter_mut().enumerate() {
+                let t = i as f64 / rate;
+                let tone = if !(0.8..=1.1).contains(&t) { 0.3 * libm::sin(2.0 * core::f64::consts::PI * 220.0 * t) } else { 0.0 };
+                let s = if (0.8..1.0).contains(&t) { h2.step(&hc, h1.step(&hc, rng.next_f64() * 2.0 - 1.0)) * gain } else { 0.0 };
+                *o = (tone + s) as f32;
+            }
+            let rel = Params { nontonal: Detector { on: true, sensitivity: 0.5 }, tails: false, ..p };
+            let sib: Vec<Event> = analyse(&w, None, rate, &rel).into_iter().filter(|e| e.kind == Kind::Sibilant).collect();
+            assert_eq!(sib.len(), 1, "{sib:?}");
+            sib[0].depth_db
+        };
+        let loud = sib_at(0.5);
+        let soft = sib_at(0.5 * libm::pow(10.0, -0.5));
+        assert!((loud - soft - 10.0).abs() < 1.0, "{loud} {soft}");
     }
 }

@@ -28,7 +28,9 @@ export function rideKey(p: Project, t: Track, engineVersion: number): string | n
   if (!s || !at) return null;
   // Every detector always runs; its switch, like Intensity, only scales the ride (p. 69, flag 4).
   // The Leveler's settings change its curve, so they are part of the analysis.
-  return JSON.stringify({ ...at, sens: [s.m.transients.sensitivity, s.m.nontonal.sensitivity, s.m.tonal.sensitivity], lev: s.m.leveler ?? null });
+  // Balance and Tail-lift set the dips and lifts from what the analysis reports; whether it reports
+  // levels and tails at all is part of it (owner's list, 2026-12-20).
+  return JSON.stringify({ ...at, sens: [s.m.transients.sensitivity, s.m.nontonal.sensitivity, s.m.tonal.sensitivity], lev: s.m.leveler ?? null, ...(s.m.balanceDb !== undefined ? { rel: true } : {}), ...(s.m.tailLiftDb !== undefined ? { tails: true } : {}) });
 }
 
 /** What the signal at Smart-rider's slot is made of (the analysis key without its settings). */
@@ -72,7 +74,7 @@ export function analyseRide(engine: Engine, p: Project, t: Track, sources: Reado
     const on = (d: RiderModule["transients"]) => ({ on: true, sensitivity: d.sensitivity });
     const input = tr.stereo ? [tr.l, tr.r] : [tr.l];
     const lev = s.m.leveler;
-    const events = engine.riderAnalyse(input, p.rate, { transients: on(s.m.transients), nontonal: on(s.m.nontonal), tonal: lev ? { on: false, sensitivity: s.m.tonal.sensitivity } : on(s.m.tonal) });
+    const events = engine.riderAnalyse(input, p.rate, { transients: on(s.m.transients), nontonal: on(s.m.nontonal), tonal: lev ? { on: false, sensitivity: s.m.tonal.sensitivity } : on(s.m.tonal), relative: s.m.balanceDb !== undefined, tails: s.m.tailLiftDb !== undefined });
     return { events, level: lev ? engine.leveler(input, p.rate, lev) : null };
   } finally {
     freeTrack(engine, tr);

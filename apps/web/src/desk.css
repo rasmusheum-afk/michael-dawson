@@ -244,6 +244,12 @@
 .md-rider-group.md-off .md-loom-row, .md-rider-group.md-off .md-rider-small { opacity: 0.55; }
 .md-rider-small { display: block; color: var(--md-text-3); font-size: 12px; line-height: 1.35; margin-top: 3px; }
 .md-rider-old { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+/* Owner's list, 2026-12-20: fewer dials in view; the rest under one Detail. */
+.md-rider-speed { gap: 4px; }
+.md-rider-speed [aria-checked="true"] { background: var(--md-surface-3); box-shadow: inset 0 -2px 0 var(--md-pink); font-weight: 600; }
+.md-rider-detail { margin-top: 12px; border-top: 1px solid var(--md-line); padding-top: 6px; }
+.md-rider-detail > summary { cursor: pointer; font: 600 12.5px var(--md-sans); color: var(--md-text-2); min-height: 28px; display: flex; align-items: center; }
+.md-rider-detail h4 { font: 600 12px var(--md-sans); margin: 12px 0 4px; color: var(--md-text-2); }
 /* The review sits under the figures, so the lanes keep their height and the column scrolls. */
 .md-rider .md-loom-cvw { min-height: 260px; }
 /* The figures sit in the side column under Leveling, as in the artifact (minmax 150 px tiles). */

@@ -34,6 +34,18 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   await expect(win).toBeVisible();
   await expect(win.getByTestId("rider-reads")).toContainText("Reads: after the clips · Writes: fader lane");
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done\. Ride written to the fader lane/, { timeout: 15_000 });
+  // Owner's list, 2026-12-20: a new Smart-rider levels and balances sibilance and breaths; pops and
+  // clicks, the curve's settings and the figures wait under Detail, its detector off. Found all the
+  // same: switching it on lists them without a new analysis.
+  await expect(win.getByRole("slider", { name: "Curve point spacing" })).toBeHidden();
+  await expect(win.getByTestId("rider-chip-click")).toHaveCount(0);
+  await win.getByTestId("rider-detail").locator("summary").click();
+  await expect(win.getByRole("slider", { name: "Curve point spacing" })).toBeVisible();
+  await win.getByRole("button", { name: "Pops and clicks", exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Switch on Pops and clicks · Smart-rider · Vox");
+  await expect(win.getByRole("slider", { name: "Tail-lift" })).toBeVisible();
+  await expect(win.getByRole("slider", { name: "Balance tonal and non-tonal" })).toBeVisible();
+  await expect(win.getByTestId("rider-speed-medium")).toHaveAttribute("aria-checked", "true");
   // The artifact's lanes and figures, for the whole ride: the loud phrase is cut toward the mean.
   await expect(win.getByTestId("rider-lanes")).toHaveAttribute("role", "application");
   const stats = win.getByTestId("rider-stats");
@@ -45,8 +57,9 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   // What it found besides the curve: the two clicks, and no phrases (the curve takes their place).
   await expect(win.getByTestId("rider-chip-click")).toHaveText("Clicks 2");
   await expect(win.getByTestId("rider-chip-phrase")).toHaveCount(0);
+  await win.getByTestId("rider-chip-click").click();
   await expect(win.getByRole("option")).toHaveCount(2);
-  // As in the artifact, what it is doing and the figures sit in the right column under Leveling.
+  // What it is doing sits in the right column under Leveling, the figures under Detail.
   const side = win.locator("aside");
   await expect(side.getByTestId("rider-state")).toBeVisible();
   await expect(side.getByTestId("rider-stats")).toBeVisible();
@@ -57,10 +70,10 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   // Leveling: an arrow on a setting is one step, and the curve is made again.
   const label = () => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
   const lev = () => page.evaluate(() => ((window as unknown as W).mdSession.project.tracks[0]!.modules.find((m) => m.kind === "rider") as unknown as { leveler: { deviation: number } }).leveler.deviation);
-  await win.getByRole("slider", { name: "Deviation reduced by" }).focus();
+  await win.getByRole("slider", { name: "Leveling amount" }).focus();
   await page.keyboard.press("ArrowRight");
   expect(await lev()).toBe(3.5);
-  expect(await label()).toBe("Deviation reduced by · Smart-rider · Vox");
+  expect(await label()).toBe("Leveling amount · Smart-rider · Vox");
   await expect(stats).toContainText("target ÷3.5");
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done/, { timeout: 15_000 });
   await page.keyboard.press("ControlOrMeta+z");
@@ -73,14 +86,13 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   await expect(win.getByRole("button", { name: "Leveling", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // Switching a detector off only scales its rides: nothing is analysed again.
-  await win.getByRole("button", { name: "Transients detector" }).click();
+  await win.getByRole("button", { name: "Pops and clicks", exact: true }).click();
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done/);
   await expect(win.getByRole("option")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(win.getByRole("option")).toHaveCount(2);
 
-  // The review: show the clicks, step to the first with N, Return pins it as it is.
-  await win.getByTestId("rider-chip-click").click();
+  // The review: the clicks shown, step to the first with N, Return pins it as it is.
   await win.getByTestId("rider-events").focus();
   await page.keyboard.press("n");
   await expect(win.getByRole("option", { selected: true })).toContainText("0:05.90");
@@ -211,12 +223,13 @@ test("a Smart-rider from before the loudness leveler keeps its phrase Leveler un
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done/, { timeout: 15_000 });
   await expect(win.getByTestId("rider-old-leveler")).toBeVisible();
   await expect(win.getByTestId("rider-chip-phrase")).toHaveText("Phrases 1");
+  await win.getByTestId("rider-detail").locator("summary").click();
   await expect(win.getByRole("slider", { name: "Leveling sensitivity" })).toBeVisible();
   await expect(win.getByTestId("rider-stats")).toContainText("of the whole ride");
   await win.getByTestId("rider-use-leveler").click();
   expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Use the loudness leveler · Smart-rider · Vox");
   await expect(win.getByTestId("rider-old-leveler")).toHaveCount(0);
-  await expect(win.getByRole("slider", { name: "Deviation reduced by" })).toBeVisible();
+  await expect(win.getByRole("slider", { name: "Leveling amount" })).toBeVisible();
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done/, { timeout: 15_000 });
   await expect(win.getByTestId("rider-chip-phrase")).toHaveCount(0);
   await expect(win.getByTestId("rider-stats")).toContainText("target ÷3");

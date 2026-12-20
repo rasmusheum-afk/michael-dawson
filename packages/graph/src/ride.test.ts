@@ -173,7 +173,7 @@ describe("Smart-rider's Leveler after the loudness leveler artifact (owner's not
   it("finds no phrases: the artifact's curve cuts the loud phrase and lifts the soft ones, and the mix plays it every millisecond", () => {
     const { p, strip, sources } = setup(false, false);
     const m = findStrip(p, strip)!.strip.modules[0] as RiderModule;
-    expect(m.leveler).toEqual({ deviation: 3, spacingMs: 10, tension: 1, lookaheadMs: 10, windowMs: 400 });
+    expect(m.leveler).toEqual({ deviation: 3, spacingMs: 40, tension: 1, lookaheadMs: 20, windowMs: 400 });
     const a = analyseRide(engine, p, p.tracks[0]!, sources);
     expect(a.events.some((e) => e.kind === "phrase")).toBe(false);
     const lev = a.level!;
