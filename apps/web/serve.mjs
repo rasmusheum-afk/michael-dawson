@@ -2,9 +2,10 @@
 // The local script (draft p. 2): serves the one-file app with the two isolation headers, and
 // makes it installable and offline (docs/decisions.md, "Offline installed app").
 //
-// Usage: node apps/web/serve.mjs [path/to/michael-dawson.html] [port] [--no-isolation]
+// Usage: node apps/web/serve.mjs [path/to/michael-dawson.html] [port] [--no-isolation] [--open]
 // --no-isolation leaves the two headers and the service worker out, to test the
-// message-transfer mode. Binds to 127.0.0.1 only.
+// message-transfer mode. --open opens the app in the browser once the script is serving, so it
+// never opens on an older copy. Binds to 127.0.0.1 only.
 //
 // The app stays one HTML file. The service worker, the manifest and the icon live in this
 // script as text, because the script is already part of the install (p. 2). The service
@@ -28,9 +29,10 @@ const ISOLATION = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-E
 export const SERVICE_WORKER = `// Michael Dawson's service worker, served by the local script.
 const CACHE = "md-app";
 const ISOLATION = ${JSON.stringify(ISOLATION)};
-const withIsolation = (r) => {
+const withIsolation = (r, offline = false) => {
   const h = new Headers(r.headers);
   for (const [k, v] of Object.entries(ISOLATION)) h.set(k, v);
+  if (offline) h.set("Server-Timing", "md-offline");
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
 };
 self.addEventListener("install", (e) => {
@@ -48,8 +50,9 @@ self.addEventListener("fetch", (e) => {
         return withIsolation(net);
       }
     } catch {}
+    // The kept copy is marked, so the page can say it is the offline copy and which build.
     const kept = await cache.match("/");
-    if (kept) return withIsolation(kept);
+    if (kept) return withIsolation(kept, true);
     return new Response("Michael Dawson is not installed on this computer yet. Run the local script once, then open the app.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   })());
 });
@@ -110,7 +113,7 @@ function buildOf(path) {
  * serve.mjs is stopped; anything else on the port is left alone and reported.
  */
 function stopOldScript() {
-  if (process.platform === "win32") return false;
+  if (process.platform === "win32") return stopOldScriptWindows();
   let stopped = false;
   try {
     const pids = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -t`, { stdio: ["ignore", "pipe", "ignore"] }).toString().split(/\s+/).filter(Boolean);
@@ -124,6 +127,40 @@ function stopOldScript() {
     }
   } catch {}
   return stopped;
+}
+
+/** The same on Windows: the process listening on the port, stopped only if it is Node running
+ *  serve.mjs. */
+function stopOldScriptWindows() {
+  let stopped = false;
+  try {
+    const rows = execSync("netstat -ano -p tcp", { stdio: ["ignore", "pipe", "ignore"] }).toString().split(/\r?\n/);
+    const pids = new Set();
+    for (const row of rows) {
+      const c = row.trim().split(/\s+/);
+      if (c.length >= 5 && /LISTEN/i.test(c[3]) && c[1].endsWith(`:${port}`)) pids.add(Number(c[4]));
+    }
+    for (const pid of pids) {
+      if (!pid || pid === process.pid) continue;
+      const cmd = execSync(`powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine"`, { stdio: ["ignore", "pipe", "ignore"] }).toString();
+      if (/node/i.test(cmd) && /serve\.mjs/i.test(cmd)) {
+        execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" });
+        stopped = true;
+      }
+    }
+  } catch {}
+  return stopped;
+}
+
+/** Open the app in Chrome where it can be found, else the default browser. */
+function openBrowser(url) {
+  try {
+    if (process.platform === "darwin") execSync(`open -a "Google Chrome" "${url}" || open "${url}"`, { stdio: "ignore", shell: "/bin/sh" });
+    else if (process.platform === "win32") execSync(`start "" "${url}"`, { stdio: "ignore", shell: "cmd.exe" });
+    else execSync(`xdg-open "${url}"`, { stdio: "ignore" });
+  } catch {
+    console.log(`Open ${url} in Chrome or Edge.`);
+  }
 }
 
 let retried = false;
@@ -140,7 +177,9 @@ server.on("error", (err) => {
   process.exitCode = 1;
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Serving build ${buildOf(file)}. Check that the app shows the same build under its title.`);
+server.on("listening", () => {
+  console.log(`Serving build ${buildOf(file)}. Settings › About in the app shows the same build.`);
   console.log(`Michael Dawson is at http://127.0.0.1:${port}/${isolated ? "" : " (no isolation headers)"}. Open it in Chrome or Edge, then choose Install.`);
+  if (process.argv.includes("--open")) openBrowser(`http://127.0.0.1:${port}/`);
 });
+server.listen(port, "127.0.0.1");

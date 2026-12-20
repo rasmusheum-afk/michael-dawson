@@ -37,3 +37,14 @@ test("the app offers what Chrome needs to install it", async ({ page }) => {
   expect(manifest.icons[0].src).toBe("/icon.svg?v=segno2");
   expect((await page.request.get("http://127.0.0.1:4173/icon.svg")).ok()).toBe(true);
 });
+
+test("the offline copy says it is one, and which build, so an old build is never taken for the new", async ({ page, context }) => {
+  await page.goto("http://127.0.0.1:4173/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect(page.getByTestId("opening")).toHaveCount(0, { timeout: 8000 }).catch(() => undefined);
+  await expect(page.getByTestId("status")).not.toContainText("offline copy");
+  const build = await page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name="md-build"]')!.content);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId("status")).toContainText(`This is the offline copy, build ${build}. The local script is not running`, { timeout: 10_000 });
+});
