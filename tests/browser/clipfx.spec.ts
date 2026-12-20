@@ -99,7 +99,8 @@ test("an effect on a set runs on every member with one setting", async ({ page }
   await expect(page.getByTestId("fx-card")).toContainText("Set ·");
   await page.getByTestId("fx-add-eq").click();
   await expect.poll(async () => (await state(page)).sets[0]!.effects.length).toBe(1);
-  // Both members have a cache made with the set's EQ (rendered in the background).
-  await expect.poll(async () => { const s = await state(page); return s.clips.every((c) => s.fx[c.id] === c.length); }).toBe(true);
+  // The set's EQ runs wholesale: one cache on the first member covers both halves, and the
+  // second member reads from it (rendered in the background).
+  await expect.poll(async () => { const s = await state(page); const total = s.clips.reduce((n, c) => n + c.length, 0); return s.fx[s.clips[0]!.id] === total && s.fx[s.clips[1]!.id] === 0; }).toBe(true);
   expect((await state(page)).clips.every((c) => c.effects.length === 0)).toBe(true);
 });

@@ -288,7 +288,7 @@ test("a refusal says why and changes nothing", async ({ page }) => {
 test("plays the mix from the playhead and stops", async ({ page }) => {
   await importTwo(page);
   await page.keyboard.press("Space");
-  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await page.waitForTimeout(600);
   const t = await page.evaluate(() => (window as unknown as { mdSession: { view: { playhead: number } } }).mdSession.view.playhead);
   expect(t).toBeGreaterThan(10_000);

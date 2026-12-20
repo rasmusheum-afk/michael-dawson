@@ -540,12 +540,14 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       const tw = g.measureText(label).width + 8;
       if (xb - xa >= tw + 4 || xb - xa >= 24) {
         const lx = Math.max(xa + 2, (xa + xb) / 2 - tw / 2);
-        roundRect(g, lx, cy + ch - 17, tw, 13, 6);
-        g.fillStyle = alpha(c.bg, 0.85);
+        // In the middle of the join, clear of the clip's name at the top and its gain tag below.
+        const ly = Math.round(cy + ch / 2 - 6.5);
+        roundRect(g, lx, ly, tw, 13, 6);
+        g.fillStyle = alpha(c.bg, 0.9);
         g.fill();
         g.fillStyle = c.amber;
         g.textBaseline = "middle";
-        g.fillText(label, lx + 4, cy + ch - 10.5);
+        g.fillText(label, lx + 4, ly + 6.5);
       }
     }
   });

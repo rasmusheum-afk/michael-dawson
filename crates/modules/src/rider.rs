@@ -420,7 +420,7 @@ fn frames(k_pow: &[f64], hi_pow: &[f64], all_pow: &[f64], zc: &[f64], hop: usize
                 let (start, end) = (at(t0), end_of(e));
                 // The lift comes in over the tail's first 50 ms (half of it at most) and goes
                 // within 30 ms of the phrase's end, so what follows is never lifted.
-                let rise = if ramp < (end - start) * 0.5 { ramp } else { (end - start) * 0.5 };
+                let rise = libm::floor(if ramp < (end - start) * 0.5 { ramp } else { (end - start) * 0.5 });
                 out.push(Event { kind: Kind::Tail, lead: start, start: start + rise, end, tail: end + libm::round(30.0 * rate / 1000.0), depth_db: clamp(deficit, 0.0, MAX_RIDE_DB) });
             }
         }

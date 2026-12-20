@@ -109,10 +109,10 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
   const typeAt = typing ? (typing.id ? blocks.find((b) => b.id === typing.id) : null) : null;
   const typeFrom = typing ? (typeAt ? typeAt.start : typing.fromBeat ? typing.at : barAt(p, typing.at).start) : 0;
   const inputX = typing ? Math.max(0, xOf(p, v, typeFrom)) : 0;
-  // The field covers only the empty stretch it fills, so the chords around it stay in view; it is
-  // never narrower than 80 px.
+  // The field covers only the empty stretch it fills, so the chords around it stay in view (at
+  // least 36 px, so a symbol can be typed even in a narrow gap).
   const nextBlock = typing && !typeAt ? blocks.filter((b) => b.start > typeFrom).sort((a, b) => a.start - b.start)[0] : undefined;
-  const inputW = nextBlock ? Math.max(80, Math.min(210, xOf(p, v, nextBlock.start) - inputX - 2)) : 210;
+  const inputW = nextBlock ? Math.max(36, Math.min(210, xOf(p, v, nextBlock.start) - inputX - 2)) : 210;
   return (
     <div
       ref={laneRef}
