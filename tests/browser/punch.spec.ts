@@ -123,8 +123,11 @@ test("punches a take in over the area on the armed channel as one step", async (
   await page.screenshot({ path: "test-results/punch.png" });
 
   // Without an area, ⇧R records from the playhead until Space stops it; the whole take is kept.
+  // The comping above auditions as it goes: stop that first, or its playhead runs on past the
+  // one set here (a race under load).
   await page.evaluate((at) => {
-    const s = (window as unknown as { mdSession: S & { view: object } }).mdSession;
+    const s = (window as unknown as { mdSession: S & { view: object; stop(): void } }).mdSession;
+    s.stop();
     s.setView({ ...s.view, area: null, selectedClips: [], playhead: at + 48_000 });
   }, g0);
   await page.keyboard.press("Shift+R");
