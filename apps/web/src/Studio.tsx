@@ -833,6 +833,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             noiseStats={s.noiseStats}
             noiseLook={s.noiseLook}
             pitchView={s.pitchView}
+            onMidiTrack={(i) => s.useMidiTrack(i)}
+            onImportMelody={(id, f) => void s.importMelody(id, f)}
+            onMelodyTone={(id) => s.setMelodyTone(id)}
+            onBlip={(c) => s.blip(c)}
             bloomView={s.bloomView}
             bloomLoomView={s.bloomLoomView}
             satView={s.satView}

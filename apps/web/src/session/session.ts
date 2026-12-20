@@ -9,7 +9,7 @@ const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix 
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -163,6 +163,67 @@ interface Bounce {
 
 /** How long a refusal stays on the status line, unless something else takes it down first. */
 const REFUSAL_MS = 6_000;
+
+/** The Pitch guide's reference tone (its refBuffer): the melody's pitch, glides included, from
+ *  `from` to `end` (project samples) at the context's rate, a soft triangle-like wave with a 6 ms
+ *  envelope. Listening only. */
+function melodyToneSamples(notes: readonly MelodyNote[], rate: number, from: number, end: number, sr: number): Float32Array<ArrayBuffer> {
+  const n = Math.ceil(((end - from) / rate) * sr);
+  const y = new Float32Array(n);
+  const at = (s: number): number | null => {
+    for (let i = 0; i < notes.length; i++) {
+      const a = notes[i]!;
+      const b = notes[i + 1];
+      if (a.glide && b) {
+        const g0 = b.start + a.glide.offset;
+        if (s >= g0 && s <= g0 + a.glide.length) {
+          const u = (s - g0) / Math.max(1, a.glide.length);
+          const ca = a.key + (a.fine ?? 0) / 100;
+          const cb = b.key + (b.fine ?? 0) / 100;
+          return ca + (cb - ca) * cubicEase(u, a.glide.x1, a.glide.y1, a.glide.x2, a.glide.y2);
+        }
+      }
+      if (s >= a.start && s < a.start + a.length) return a.key + (a.fine ?? 0) / 100;
+    }
+    return null;
+  };
+  const blk = Math.max(1, Math.round(sr * 0.002));
+  const ke = 1 - Math.exp(-1 / (sr * 0.006));
+  let ph = 0;
+  let env = 0;
+  let prev: number | null = null;
+  for (let i = 0; i < n; i += blk) {
+    const s = from + (i / sr) * rate;
+    const m = at(s);
+    const nx = at(s + (blk / sr) * rate);
+    const f0 = m === null ? (prev === null ? 0 : 440 * 2 ** ((prev - 69) / 12)) : 440 * 2 ** ((m - 69) / 12);
+    const f1 = nx === null ? f0 : 440 * 2 ** ((nx - 69) / 12);
+    const tgt = m === null ? 0 : 1;
+    for (let j = 0; j < blk && i + j < n; j++) {
+      const f = f0 + ((f1 - f0) * j) / blk;
+      ph += f / sr;
+      ph -= Math.floor(ph);
+      env += (tgt - env) * ke;
+      y[i + j] = (Math.sin(2 * Math.PI * ph) + 0.3 * Math.sin(4 * Math.PI * ph) + 0.12 * Math.sin(6 * Math.PI * ph)) * env * 0.16;
+    }
+    if (m !== null) prev = m;
+  }
+  return y;
+}
+
+/** A CSS-style cubic Bézier easing at x (the guide's bezEase). */
+function cubicEase(x: number, x1: number, y1: number, x2: number, y2: number): number {
+  const b = (a: number, c: number, t: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * c + t * t * t;
+  let lo = 0;
+  let hi = 1;
+  let t = x;
+  for (let i = 0; i < 32; i++) {
+    if (b(x1, x2, t) < x) lo = t;
+    else hi = t;
+    t = (lo + hi) / 2;
+  }
+  return b(y1, y2, t);
+}
 
 const MAGIC_NUDGE = "A magic crossfade keeps its place: it is made from the takes around it. Nudge the takes, then make it again.";
 
@@ -2894,7 +2955,11 @@ export class Session {
       const after = k >= 0 ? st!.after[k]! : NaN;
       return [{ at: n.start, key: n.key, start: n.start, length: n.length, cents, trim: m.trims.find((t) => t.at === n.start && t.key === n.key)?.cents ?? 0, glide: g, before, after }];
     });
-    return { from, to, rate: p.rate, lane: lane ? { id: lane.id, name: lane.name } : null, lanes, notes, stats: st };
+    const mt = this.midiTracks && lane && this.midiTracks.lane === lane.id ? this.midiTracks : null;
+    const midi = mt ? { file: mt.file, tracks: mt.tracks.map((x) => ({ name: x.name, count: melodyLine(x.notes, p.rate, 0).length })), sel: mt.sel } : null;
+    const pk = this.peaks.get(c.source);
+    const wave = pk ? { peaks: pk, zero: c.start - c.sourceStart, from: c.start, to: c.start + c.length } : null;
+    return { from, to, rate: p.rate, lane: lane ? { id: lane.id, name: lane.name } : null, lanes, melody: all, midi, wave, tone: !!lane && this.melodyTone === lane.id, notes, stats: st };
   };
   /** What Pitch found on the host's last render: its trace and notes, in source samples. */
   pitchStats = (hostId: string, moduleId: string): PitchStats | null => {
@@ -4453,7 +4518,7 @@ export class Session {
     if (blocks.length === 0 && r.notes.length === 0 && r.drums > 0) return this.say(`${file.name} holds only drums (MIDI channel 10), which give no chords. Nothing changed.`, true);
     // A file of single notes is a melody: it gets a melody lane of its own (owner's notes,
     // 2026-12-10: melody "should be inputed by MIDI").
-    if (blocks.length === 0 && r.notes.length > 0) return this.#melodyFrom(null, file.name, melodyFromMidi(r.notes, this.project.rate, one));
+    if (blocks.length === 0 && r.notes.length > 0) return this.#melodyTracks(null, file.name, r.tracks);
     if (blocks.length === 0) return this.say(`${file.name} has no chords: no stretch where two or more notes sound together. Nothing changed.`, true);
     const had = chordsOf(this.project).length;
     const e = this.history.apply(`Import chords · ${file.name}`, (p) => setChords(p, blocks), now());
@@ -4468,11 +4533,42 @@ export class Session {
   async importMelody(id: string | null, file: File): Promise<void> {
     const r = readMidi(new Uint8Array(await file.arrayBuffer()));
     if (!r.ok) return this.say(r.reason, true);
-    if (r.notes.length === 0) return this.say(`${file.name} has no notes to show${r.drums > 0 ? ": only drums (MIDI channel 10)" : ""}. Nothing changed.`, true);
-    this.#melodyFrom(id, file.name, melodyFromMidi(r.notes, this.project.rate, barOneTime(this.project)));
+    if (r.tracks.length === 0) return this.say(`${file.name} has no melody notes${r.drums > 0 ? ": drum tracks (MIDI channel 10) are skipped" : ""}. Nothing changed.`, true);
+    this.#melodyTracks(id, file.name, r.tracks);
   }
 
-  #melodyFrom(id: string | null, fileName: string, notes: readonly MelodyNote[]): void {
+  /** The MIDI file last put on a melody lane, with its tracks, so another track can be chosen
+   *  (the owner's Pitch guide: its Track list). View state; the file is not kept. */
+  midiTracks: { readonly lane: string; readonly file: string; readonly tracks: readonly MidiTrack[]; readonly sel: number } | null = null;
+
+  /** A MIDI file as one melody line (the Pitch guide's MIDI import): the track most likely to
+   *  carry the tune, the highest note of a chord, a note ending where the next begins, the pitch
+   *  bend as fine pitch. Every note can then be moved, tuned in cents and given glides. */
+  #melodyTracks(id: string | null, fileName: string, tracks: readonly MidiTrack[]): void {
+    const sel = pickMelodyTrack(tracks, this.project.rate);
+    const notes = melodyLine(tracks[sel]!.notes, this.project.rate, barOneTime(this.project));
+    if (notes.length === 0) return this.say(`${fileName} has no notes long enough for a melody (40 ms or more). Nothing changed.`, true);
+    const made = this.#melodyFrom(id, fileName, notes, tracks.length > 1 ? tracks[sel]!.name : null);
+    if (made) this.midiTracks = { lane: made, file: fileName, tracks, sel };
+    this.#changed();
+  }
+
+  /** Put another track of the last MIDI file on its melody lane, in place of its notes. One step. */
+  useMidiTrack(i: number): void {
+    const m = this.midiTracks;
+    const tr = m?.tracks[i];
+    if (!m || !tr) return this.say("Open the MIDI file again to choose another of its tracks.", true);
+    if (!melodiesOf(this.project).some((l) => l.id === m.lane)) return this.say("That melody lane is no longer in the project.", true);
+    const notes = melodyLine(tr.notes, this.project.rate, barOneTime(this.project));
+    if (notes.length === 0) return this.say(`Track "${tr.name}" has no notes long enough for a melody. Nothing changed.`, true);
+    const e = this.history.apply(`Import MIDI · ${m.file} – ${tr.name}`, (p) => setMelodyNotes(p, m.lane, notes), now());
+    if (!e.ok) return this.say(e.reason, true);
+    this.midiTracks = { ...m, sel: i };
+    this.say(`${notes.length} note${notes.length === 1 ? "" : "s"} from track "${tr.name}" of ${m.file}. ⌘Z undoes.`);
+    this.#changed();
+  }
+
+  #melodyFrom(id: string | null, fileName: string, notes: readonly MelodyNote[], track: string | null = null): string | null {
     const stem = fileName.replace(/\.[^.]+$/, "").trim().slice(0, MELODY_NAME_MAX);
     let made: string | null = null;
     const label = id ? `Import MIDI · ${fileName}` : `Melody lane · ${stem || nextMelodyName(this.project)}`;
@@ -4482,7 +4578,10 @@ export class Session {
       if (a.ok && a.id) made = a.id;
       return a;
     }, now());
-    if (!e.ok) return this.say(e.reason, true);
+    if (!e.ok) {
+      this.say(e.reason, true);
+      return null;
+    }
     const lane = id ?? made;
     const name = melodiesOf(this.project).find((m) => m.id === lane)?.name ?? stem;
     if (lane) this.view = { ...this.view, lane: `melody:${lane}` };
@@ -4494,8 +4593,10 @@ export class Session {
       const t0 = first.start < this.view.t0 || first.start > this.view.t0 + span * 0.9 ? Math.max(0, Math.round(first.start - span * 0.1)) : this.view.t0;
       this.view = { ...this.view, pps, t0 };
     }
-    this.say(`${notes.length} note${notes.length === 1 ? "" : "s"} from ${fileName} on the melody lane ${name}. ⌘Z undoes.`);
+    const fine = notes.filter((n) => n.fine).length;
+    this.say(`${notes.length} note${notes.length === 1 ? "" : "s"} from ${track ? `track "${track}" of ` : ""}${fileName} on the melody lane ${name}${fine ? `, ${fine} with fine pitch from the bend` : ""}. Drag, tune and glide them on the lane or in the Pitch guide. ⌘Z undoes.`);
     this.#changed();
+    return lane;
   }
 
   async importFiles(list: readonly File[], takesOf?: string): Promise<void> {
@@ -4587,6 +4688,64 @@ export class Session {
     return this.#player;
   }
 
+  /** The Pitch guide's Melody tone: the melody lane it follows played as a soft tone under the
+   *  audio while playing (the owner's Pitch guide). Listening only, never part of the mix or an
+   *  export, not in the project; JS maths, like the monitoring. Null when off. */
+  melodyTone: string | null = null;
+  #tone: AudioBufferSourceNode | null = null;
+  setMelodyTone(lane: string | null): void {
+    this.melodyTone = lane;
+    if (this.playing) {
+      this.#stopTone();
+      this.#startTone(this.#heardAt());
+    }
+    this.say(lane ? "Melody tone on: the melody plays as a soft tone under the audio." : "Melody tone off.");
+    this.#changed();
+  }
+  #startTone(from: number): void {
+    const ctx = this.#context;
+    const lane = this.melodyTone ? melodiesOf(this.project).find((l) => l.id === this.melodyTone) : null;
+    if (!ctx || !lane || lane.notes.length === 0) return;
+    const rate = this.project.rate;
+    const end = Math.max(...lane.notes.map((n) => n.start + n.length)) + Math.round(0.2 * rate);
+    if (end <= from) return;
+    const y = melodyToneSamples(lane.notes, rate, from, end, ctx.sampleRate);
+    const buf = ctx.createBuffer(1, y.length, ctx.sampleRate);
+    buf.copyToChannel(y, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(Math.max(ctx.currentTime, this.#playAt));
+    this.#tone = src;
+  }
+  #stopTone(): void {
+    try {
+      this.#tone?.stop();
+      this.#tone?.disconnect();
+    } catch {
+      /* already stopped */
+    }
+    this.#tone = null;
+  }
+  /** A short tone at a pitch (cents above MIDI 0), as the guide plays when a note is picked or a
+   *  key on the roll's keyboard is pressed. Listening only. */
+  blip(cents: number): void {
+    void this.#ensurePlayer().then(() => {
+      const a = this.#context!;
+      const o = a.createOscillator();
+      const g = a.createGain();
+      const t = a.currentTime;
+      o.type = "triangle";
+      o.frequency.value = 440 * 2 ** ((cents / 100 - 69) / 12);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.18, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.35);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + 0.4);
+    }).catch(() => undefined);
+  }
+
   /** The listening setup (owner's list, 2026-12-19, and the owner's monitoring notes): Flat, Mix
    *  Cubes, NS10s, Bedroom, Kitchen or Stairwell. What you listen through, never part of the mix
    *  or an export, so it is not in the project and not an undo step. Kept in this browser. */
@@ -4673,6 +4832,7 @@ export class Session {
     this.playing = true;
     this.#playFrom = from;
     this.#playAt = this.#context!.currentTime;
+    this.#startTone(from);
     this.#chains?.dispose();
     // Every chain object playback uses follows PAN+'s measure for the format; a new one glides in.
     const fresh = () => {
@@ -5050,6 +5210,7 @@ export class Session {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
+    this.#stopTone();
     this.#hand = null;
     this.#preview = null;
     const ridden = [...this.#ride].find(([, spans]) => spans.some((x) => x.length));

@@ -2,7 +2,7 @@
 // with K and ⌘K, time-signature changes, key changes, swing nodes and melody lanes. Every change
 // is one named step; a refusal says why in plain words and changes nothing.
 import { barName, barOfBeat, barStart, beatTime, GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, meterOfBar, METER_BEATS_MAX, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type MeterChange, type SwingNode, type TempoNode, type Timed } from "./grid.ts";
-import type { MidiNote } from "./midi.ts";
+import type { MidiNote, MidiTrack, MidiTrackNote } from "./midi.ts";
 import { bump, done, refuse, takeId, type Edit, type MelodyGlide, type MelodyLane, type MelodyNote, type Project } from "./model.ts";
 
 // ---------------------------------------------------------------------------------------------
@@ -468,6 +468,57 @@ export function setMelodyNotes(p: Project, id: string, notes: readonly MelodyNot
   if (why) return refuse(why);
   const sorted = [...notes].sort((a, b) => a.start - b.start || a.key - b.key);
   return done(bump({ ...p, melodies: melodiesOf(p).map((m) => (m.id === id ? { ...m, notes: sorted } : m)) }));
+}
+
+/** One melody line from a MIDI track (the owner's Pitch guide, midiToMelody): of notes starting
+ *  within 30 ms of each other the highest stays; a note ends where the next begins; a note under
+ *  40 ms is left out; the pitch bend at a note's start becomes its fine pitch (−50 to +50 ¢,
+ *  past that the next key). Times from `from` (samples), every note editable on the lane. */
+export function melodyLine(notes: readonly MidiTrackNote[], rate: number, from: number): MelodyNote[] {
+  const s = notes.slice().sort((a, b) => a.on - b.on || b.pitch - a.pitch);
+  const keep: { on: number; off: number; pitch: number }[] = [];
+  for (const n of s) {
+    const l = keep[keep.length - 1];
+    if (l && n.on - l.on < 0.03) {
+      if (n.pitch > l.pitch) keep[keep.length - 1] = { on: n.on, off: n.off, pitch: n.pitch };
+      continue;
+    }
+    keep.push({ on: n.on, off: n.off, pitch: n.pitch });
+  }
+  for (let i = 0; i < keep.length - 1; i++) if (keep[i]!.off > keep[i + 1]!.on) keep[i]!.off = keep[i + 1]!.on;
+  const out: MelodyNote[] = [];
+  for (const n of keep) {
+    if (n.off - n.on < 0.04) continue;
+    const key = Math.min(120, Math.max(12, Math.round(n.pitch)));
+    const fine = Math.min(50, Math.max(-50, Math.round((n.pitch - key) * 100)));
+    const start = from + Math.round(n.on * rate);
+    const end = from + Math.round(n.off * rate);
+    if (end <= start || start < 0) continue;
+    out.push(fine ? { key, start, length: end - start, fine } : { key, start, length: end - start });
+  }
+  return out;
+}
+
+/** The track most likely to carry the tune (the Pitch guide's pickTrack): one named for a voice
+ *  or lead with two notes or more, else the one with the most single-line notes, weighted to
+ *  the middle and upper register. −1 with no tracks. */
+export function pickMelodyTrack(tracks: readonly MidiTrack[], rate = 48_000): number {
+  if (tracks.length === 0) return -1;
+  const count = tracks.map((t) => melodyLine(t.notes, rate, 0).length);
+  const hint = tracks.findIndex((t, i) => /vocal|voice|melod|lead|sing|choir|solo/i.test(t.name) && count[i]! >= 2);
+  if (hint >= 0) return hint;
+  let best = 0;
+  let bs = -1;
+  tracks.forEach((t, i) => {
+    const mono = count[i]! / Math.max(1, t.notes.length);
+    const mean = t.notes.reduce((a, n) => a + n.pitch, 0) / Math.max(1, t.notes.length);
+    const sc = count[i]! * (0.3 + mono) * Math.min(1.4, Math.max(0.3, (mean - 36) / 36));
+    if (sc > bs) {
+      bs = sc;
+      best = i;
+    }
+  });
+  return best;
 }
 
 /** A MIDI file's notes on a melody lane: seconds by the file's own tempo, from sample `from`. */

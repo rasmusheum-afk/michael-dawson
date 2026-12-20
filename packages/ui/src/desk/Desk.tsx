@@ -11,7 +11,7 @@ import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type Cho
 import {
   masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, moveStrip, setHue, HUE_NAMES, setFaderDb, setModuleBypass, setUtility,
-  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
+  FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type MelodyNote, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { DESK_FADER, Slider } from "./Slider.tsx";
@@ -55,6 +55,15 @@ export interface PitchView {
   /** The melody lane it follows, or null when the project has none. */
   readonly lane: { readonly id: string; readonly name: string } | null;
   readonly lanes: readonly { readonly id: string; readonly name: string }[];
+  /** The followed lane's notes, all of them, in order: what the roll edits (one named step each). */
+  readonly melody: readonly MelodyNote[];
+  /** The MIDI file last put on that lane, with its tracks, to choose another (the guide's Track). */
+  readonly midi: { readonly file: string; readonly tracks: readonly { readonly name: string; readonly count: number }[]; readonly sel: number } | null;
+  /** The host's audio as peaks (min and max per 64 samples of its source), the project sample of
+   *  its source's sample 0, and the stretch it plays: the faint waveform under the roll. */
+  readonly wave: { readonly peaks: Float32Array; readonly zero: number; readonly from: number; readonly to: number } | null;
+  /** The melody tone is on for this lane. */
+  readonly tone: boolean;
   /** The melody's notes under the host, with their trims; `at` and `key` name a note for a trim. */
   readonly notes: readonly { readonly at: number; readonly key: number; readonly start: number; readonly length: number; readonly cents: number; readonly trim: number; readonly glide: { readonly start: number; readonly length: number; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly to: number } | null; /** Its gap's centre before and after the last render, cents; NaN when not sung. */ readonly before: number; readonly after: number }[];
   readonly stats: {
@@ -520,6 +529,12 @@ export interface DeskProps {
   noiseLook?(hostId: string, moduleId: string): NoiseLook | null;
   /** Pitch's traces and notes for a clip or set (its first clip); null until it has rendered. */
   pitchView?(hostId: string, moduleId: string): PitchView | null;
+  /** The Pitch guide: another track of the lane's MIDI file, a MIDI file for a lane (null: a new
+   *  lane), the melody tone for a lane (null: off), and a short tone at a pitch in cents. */
+  onMidiTrack?(i: number): void;
+  onImportMelody?(laneId: string | null, file: File): void;
+  onMelodyTone?(laneId: string | null): void;
+  onBlip?(cents: number): void;
   /** Bloom's chords, pedal and report for a clip or set (its first clip). */
   bloomView?(hostId: string, moduleId: string): BloomView | null;
   /** Bloom after Loom B: its lanes' span and axis, ring and last renders for a clip or set. */

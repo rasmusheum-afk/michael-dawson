@@ -688,32 +688,55 @@
 .md-wordmark { font: 400 20px/1 var(--md-serif) !important; letter-spacing: 0.01em; }
 .md-project-title { font: 400 16px/1 var(--md-serif); letter-spacing: 0.01em; }
 
-/* Pitch (owner's notes, 2026-12-10, after the pitch graph artifact): one row of settings, the
-   status line with the readout and the legend, then the graph taking what is left. */
-.md-big .md-pitch { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-.md-pitch-bar { margin-top: 0; gap: 8px 16px; font-size: 12.5px; }
-.md-pitch-bar label, .md-pitch-grp { display: inline-flex; align-items: center; gap: 6px; }
-.md-pitch .md-panel select { width: auto; font: 12px var(--md-sans); }
-.md-pitch-fmt { width: 110px; margin: 0 2px 0 4px; }
-.md-pitch-fv { font: 500 12px var(--md-mono); min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
-/* One line that never wraps, so the graph under it never moves while the pointer reads it. */
-.md-pitch-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 18px; min-height: 20px; }
-.md-pitch-msg { margin: 0; flex: 1 1 0; min-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--md-text-2); }
-.md-pitch-read { flex: 0 1 50ch; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 12px var(--md-mono); color: var(--md-text); font-variant-numeric: tabular-nums; }
-.md-pitch-legend { flex: none; display: inline-flex; flex-wrap: nowrap; white-space: nowrap; gap: 14px; font-size: 12px; color: var(--md-text-2); }
-.md-pitch-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
-.md-pitch .md-fill { min-height: 260px; }
-.md-pitch-pop { flex-direction: row; flex-wrap: wrap; min-width: 0; max-width: 220px; z-index: 5; }
-.md-pitch-pop .md-menu-head { flex: 1 0 100%; text-transform: none; letter-spacing: 0; font: 600 11px var(--md-sans); }
-.md-pitch-pop button { border: 1px solid var(--md-line); padding: 4px 9px; }
-.md-pitch-hint { margin: 0; }
-.md-pitch-end { font-size: 11.5px; color: var(--md-text-2); }
-.md-pitch-what { margin: 0; max-width: 90ch; }
-.md-pitch-fine summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
-.md-pitch-fine .md-pitch-bar { display: flex; flex-wrap: wrap; margin-top: 6px; }
-.md-pitch-fine .md-pitch-bar input[type="number"] { width: 9ch; }
-.md-pitch-lane { display: block; border-top: 1px solid var(--md-line); }
-.md-pitch-trim { display: flex; flex-wrap: wrap; align-items: center; min-height: 34px; }
+/* The Pitch guide, laid out as the owner's Pitch guide (2026-12-20): the stage (roll, lane, bar
+   and status) on the left, the settings panel on the right, scrolling on its own. */
+.md-big .md-pg { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 28%, 320px); gap: 14px; position: relative; }
+.md-pg-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.md-pg-rollwrap { position: relative; min-height: 220px; border-radius: 10px; overflow: hidden; }
+.md-pg-lane { display: block; border-top: 1px solid var(--md-line); border-radius: 0 0 10px 10px; flex: none; }
+.md-pg-hintc { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; font-size: 13px; color: var(--md-text-2); }
+.md-pg-hintc > div { pointer-events: auto; background: color-mix(in srgb, var(--md-bg) 82%, transparent); border: 1px solid var(--md-line); border-radius: 10px; padding: 12px 16px; line-height: 1.6; }
+.md-pg-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.md-pg-play { min-width: 60px; font-weight: 700; color: var(--md-text); }
+.md-pg-time { font: 500 12px var(--md-mono); font-variant-numeric: tabular-nums; color: var(--md-text-2); min-width: 13ch; }
+.md-pg-sp { flex: 1 1 auto; }
+.md-pg-status { margin: 0; min-height: 18px; font-size: 12.5px; color: var(--md-text-2); }
+.md-pg-panel { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; font-size: 12.5px; }
+.md-pg-panel h2 { margin: 0 0 6px; font: 600 11px var(--md-sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--md-text-2); display: flex; align-items: center; gap: 8px; }
+.md-pg-panel h3 { margin: 6px 0 4px; font: 600 12px var(--md-sans); color: var(--md-text); }
+.md-pg-panel .md-hint { margin: 4px 0 0; }
+.md-pg-modes { display: flex; }
+.md-pg-modes button { flex: 1 1 0; }
+.md-pg-field { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.md-pg-label { display: flex; justify-content: space-between; gap: 8px; color: var(--md-text); }
+.md-pg-label output { font: 500 12px var(--md-mono); color: var(--md-text-2); font-variant-numeric: tabular-nums; }
+.md-pg-range { width: 100%; }
+.md-pg-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--md-text-3); }
+.md-pg-note { font-size: 11.5px; }
+.md-pg-fine summary { cursor: pointer; font-weight: 600; }
+.md-pg-chk { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.md-pg-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.md-pg-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.md-pg-num { font: 500 12px var(--md-mono); display: inline-flex; align-items: center; gap: 4px; }
+.md-pg-num input { width: 8ch; font: inherit; }
+.md-pg-wide { width: 100%; margin-top: 6px; padding: 5px 8px; }
+.md-pg-sel { border-top: 1px solid var(--md-line); padding-top: 10px; }
+.md-pg-sel select { font: 12px var(--md-sans); }
+.md-pg-sub { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.md-pg-clear { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.md-pg-pill { text-transform: none; letter-spacing: 0; font: 600 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border-radius: 999px; padding: 2px 9px; }
+.md-pg-trim { margin-top: 8px; }
+.md-pg-bank { position: absolute; z-index: 20; top: 24px; left: 50%; transform: translateX(-50%); width: min(460px, 92%); max-height: calc(100% - 48px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--md-line); border-radius: 12px; background: color-mix(in srgb, var(--md-surface-1) 94%, transparent); backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); font-size: 12.5px; }
+.md-pg-dh { display: flex; justify-content: space-between; align-items: center; }
+.md-pg-dh h2 { margin: 0; font: 600 14px var(--md-sans); }
+.md-pg-bsave input[type="text"] { flex: 1 1 auto; font: inherit; }
+.md-pg-blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.md-pg-blist li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border: 1px solid var(--md-line); border-radius: 8px; padding: 6px 8px; }
+.md-pg-bn { display: flex; flex-direction: column; min-width: 0; }
+.md-pg-bn strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-pg-bmsg.md-err { color: var(--md-red); }
+.md-pg-dfoot { justify-content: flex-end; }
+.md-wb.md-danger { color: var(--md-red); border-color: var(--md-red); font-weight: 700; }
 
 /* The Compressor after the owner's LUFS compressor and gate artifact: lanes, transport and
    figures on the left, the transfer curve and the controls on the right. */

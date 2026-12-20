@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-19 (revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-20 (revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -511,6 +511,14 @@ Read at the start of every session; update at the end. Keep it short.
   MXF (fixes in; ENGINE_VERSION left to the owner); browser-verifier on the review fixes and
   editing upgrades (its one failure, a refusal staying when another channel is picked, is fixed).
   Build: `builds/michael-dawson-revision-5.zip`.
+- Revision 6 (owner's note of 2026-12-20: the Pitch module should be the Pitch guide itself, and
+  MIDI on the Melody lane adjustable): the guide's window ported (roll with Select and Draw, notes
+  moved by semitones or cents, resized, glides added, bent and lengthened, Fine pitch, the lane
+  under the roll, Play, Original and Processed, Melody tone, zoom, Alignment with Match melody to
+  audio and Melody starts, the selection panel, the melody bank in the guide's own file format);
+  MIDI read as the guide reads it (tracks, the lead picked, one line, pitch bend as fine pitch,
+  Track to choose another). Each roll gesture is one step on the melody lane. Unit 859 + 6,
+  e2e 248 (punch.spec's comping audition race fixed in the test).
 
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks

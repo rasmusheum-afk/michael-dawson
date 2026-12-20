@@ -13,7 +13,25 @@ export interface MidiNote {
   readonly key: number;
 }
 
-export type MidiRead = { readonly ok: true; readonly notes: readonly MidiNote[]; /** Drum notes (channel 10), left out. */ readonly drums: number } | { readonly ok: false; readonly reason: string };
+/** A note of one track for a melody (the owner's Pitch guide, its MIDI import): seconds, the
+ *  MIDI channel, and its pitch as a MIDI number with decimals, from the pitch bend at its start
+ *  (a bend range of two semitones, the MIDI default). */
+export interface MidiTrackNote {
+  readonly on: number;
+  readonly off: number;
+  readonly key: number;
+  readonly ch: number;
+  readonly pitch: number;
+}
+
+/** A track that holds notes (drum-only tracks are left out), named as in the file. */
+export interface MidiTrack {
+  readonly index: number;
+  readonly name: string;
+  readonly notes: readonly MidiTrackNote[];
+}
+
+export type MidiRead = { readonly ok: true; readonly notes: readonly MidiNote[]; /** Drum notes (channel 10), left out. */ readonly drums: number; /** Each track with notes, for a melody. */ readonly tracks: readonly MidiTrack[] } | { readonly ok: false; readonly reason: string };
 
 /** The shortest stretch that stands as a chord of its own. */
 export const MIN_CHORD_S = 0.1;
@@ -33,7 +51,8 @@ export function readMidi(bytes: Uint8Array): MidiRead {
   if (division & 0x8000) return bad("frame-based (SMPTE) timing is not read.");
   if (division === 0) return bad("its timing is zero.");
   // Every event in ticks, from every track.
-  type Ev = { tick: number; kind: "on" | "off" | "tempo"; key: number; ch: number; tempo: number; order: number };
+  type Ev = { tick: number; kind: "on" | "off" | "tempo" | "bend"; key: number; ch: number; tempo: number; order: number; tr: number; drum: boolean };
+  const names: string[] = [];
   const evs: Ev[] = [];
   let pos = 8 + hlen;
   let order = 0;
@@ -66,7 +85,9 @@ export function readMidi(bytes: Uint8Array): MidiRead {
         if (s === 0xff) {
           const type = bytes[i++]!;
           const n = vlq();
-          if (type === 0x51 && n === 3) evs.push({ tick, kind: "tempo", key: 0, ch: 0, tempo: (bytes[i]! << 16) + (bytes[i + 1]! << 8) + bytes[i + 2]!, order: order++ });
+          if (type === 0x51 && n === 3) evs.push({ tick, kind: "tempo", key: 0, ch: 0, tempo: (bytes[i]! << 16) + (bytes[i + 1]! << 8) + bytes[i + 2]!, order: order++, tr, drum: false });
+          // The track's name, printable characters only.
+          if (type === 0x03 && names[tr] === undefined && i + n <= end) names[tr] = String.fromCharCode(...bytes.subarray(i, i + n)).replace(/[^\x20-\x7e]/g, "").trim();
           i += n;
           if (type === 0x2f) break;
         } else if (s === 0xf0 || s === 0xf7) {
@@ -79,7 +100,9 @@ export function readMidi(bytes: Uint8Array): MidiRead {
           const b = hi === 0xc0 || hi === 0xd0 ? 0 : bytes[i++]!;
           // Channel 10 holds drums, which are not chords.
           if (ch === 9 && hi === 0x90 && b > 0) drums++;
-          if (ch !== 9 && (hi === 0x90 || hi === 0x80)) evs.push({ tick, kind: hi === 0x90 && b > 0 ? "on" : "off", key: a, ch, tempo: 0, order: order++ });
+          if (hi === 0x90 || hi === 0x80) evs.push({ tick, kind: hi === 0x90 && b > 0 ? "on" : "off", key: a, ch, tempo: 0, order: order++, tr, drum: ch === 9 });
+          // Pitch bend: −8192 to +8191 about the centre.
+          if (hi === 0xe0) evs.push({ tick, kind: "bend", key: (b << 7) + a - 8192, ch, tempo: 0, order: order++, tr, drum: false });
         }
       }
     } catch (e) {
@@ -92,26 +115,52 @@ export function readMidi(bytes: Uint8Array): MidiRead {
   let usPerBeat = 500_000;
   let lastTick = 0;
   let lastSec = 0;
-  const open = new Map<string, number[]>();
+  const open = new Map<string, { sec: number; bend: number }[]>();
+  const bendNow = new Map<string, number>();
   const notes: MidiNote[] = [];
+  const per = new Map<number, MidiTrackNote[]>();
+  let endSec = 0;
   for (const e of evs) {
     const sec = lastSec + ((e.tick - lastTick) * usPerBeat) / division / 1e6;
     lastTick = e.tick;
     lastSec = sec;
+    endSec = sec;
     if (e.kind === "tempo") {
       if (e.tempo > 0) usPerBeat = e.tempo;
       continue;
     }
-    const k = `${e.ch}:${e.key}`;
-    if (e.kind === "on") open.set(k, [...(open.get(k) ?? []), sec]);
+    if (e.kind === "bend") {
+      bendNow.set(`${e.tr}:${e.ch}`, e.key);
+      continue;
+    }
+    const k = `${e.tr}:${e.ch}:${e.key}`;
+    if (e.kind === "on") open.set(k, [...(open.get(k) ?? []), { sec, bend: bendNow.get(`${e.tr}:${e.ch}`) ?? 0 }]);
     else {
-      const st = open.get(k);
-      const on = st?.shift();
-      if (on !== undefined && sec > on) notes.push({ on, off: sec, key: e.key });
+      const on = open.get(k)?.shift();
+      if (on !== undefined && sec > on.sec) {
+        if (!e.drum) notes.push({ on: on.sec, off: sec, key: e.key });
+        const list = per.get(e.tr) ?? [];
+        list.push({ on: on.sec, off: sec, key: e.key, ch: e.ch, pitch: e.key + (on.bend / 8192) * 2 });
+        per.set(e.tr, list);
+      }
     }
   }
+  // A note never let go ends with the file (for a melody; the chord lane leaves it out, as before).
+  for (const [k, list] of open) {
+    const [tr, ch, key] = k.split(":").map(Number) as [number, number, number];
+    for (const on of list) {
+      if (endSec <= on.sec) continue;
+      const l = per.get(tr) ?? [];
+      l.push({ on: on.sec, off: endSec, key, ch, pitch: key + (on.bend / 8192) * 2 });
+      per.set(tr, l);
+    }
+  }
+  const tracks: MidiTrack[] = [...per.entries()]
+    .filter(([, l]) => l.length > 0 && !l.every((n) => n.ch === 9))
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, l]) => ({ index, name: names[index] || `Track ${index + 1}`, notes: l.sort((a, b) => a.on - b.on || b.pitch - a.pitch) }));
   notes.sort((a, b) => a.on - b.on || a.key - b.key);
-  return { ok: true, notes, drums };
+  return { ok: true, notes, drums, tracks };
 }
 
 /** The chords tried when naming a stretch, as intervals from the root (most common first, which

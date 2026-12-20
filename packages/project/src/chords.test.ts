@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chordNotes, chordSpans, chordsOf, editChord, parseChord, placeChord, removeChord, setChords, typeChords } from "./chords.ts";
 import { chordsFromNotes, nameChord, readMidi } from "./midi.ts";
+import { melodyLine, pickMelodyTrack } from "./musical.ts";
 import { createProject, PROJECT_FORMAT, type Edit, type Project } from "./model.ts";
 import { parseProject } from "./file.ts";
 
@@ -171,5 +172,41 @@ describe("chord names read in the key (owner's list, 2026-12-19)", () => {
     // A C E G with no clear bass: Am7 in A minor.
     expect(nameInKey(mask(9, 0, 4, 7), 4, "A minor")).toBe("Am7/E");
     expect(nameInKey(mask(9, 0, 4, 7), 9)).toBe("Am7");
+  });
+});
+
+describe("MIDI as a melody (the owner's Pitch guide)", () => {
+  // Two tracks at 120 bpm (480 ticks a beat): "Pads" with a chord, and "Lead vocal" with a
+  // line whose second note is bent up a quarter tone and overlaps the third.
+  const chunk2 = (id: string, body: number[]) => [...id].map((c) => c.charCodeAt(0)).concat([(body.length >>> 24) & 255, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255], body);
+  const name = (s: string) => [0, 0xff, 0x03, s.length, ...[...s].map((c) => c.charCodeAt(0))];
+  const file = () => {
+    const tempo = [0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xff, 0x2f, 0];
+    const pads = [...name("Pads"), 0, 0x90, 48, 90, 0, 0x90, 52, 90, 0, 0x90, 55, 90, 0x83, 0x60, 0x80, 48, 0, 0, 0x80, 52, 0, 0, 0x80, 55, 0, 0, 0xff, 0x2f, 0];
+    // Lead: C4 for a beat; then a bend of +1/4 semitone (value 8192 + 1024), D4 for a beat and a
+    // half; E4 starts after one beat of D4 (overlap); a 10 ms note is too short to keep.
+    const lead = [...name("Lead vocal"),
+      0, 0x91, 60, 90, 0x83, 0x60, 0x81, 60, 0,
+      0, 0xe1, 0, 72, 0, 0x91, 62, 90, 0x83, 0x60, 0x91, 64, 90, 0x81, 0x70, 0x81, 62, 0, 0x81, 0x70, 0x81, 64, 0,
+      0, 0x91, 65, 90, 10, 0x81, 65, 0, 0, 0xff, 0x2f, 0];
+    return new Uint8Array([...chunk2("MThd", [0, 1, 0, 3, 0x01, 0xe0]), ...chunk2("MTrk", tempo), ...chunk2("MTrk", pads), ...chunk2("MTrk", lead)]);
+  };
+
+  it("lists the tracks by name, picks the lead and makes one line with fine pitch from the bend", () => {
+    const r = readMidi(file());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.tracks.map((t) => t.name)).toEqual(["Pads", "Lead vocal"]);
+    const pick = pickMelodyTrack(r.tracks);
+    expect(r.tracks[pick]!.name).toBe("Lead vocal");
+    const line = melodyLine(r.tracks[pick]!.notes, 48_000, 0);
+    // C4 0–0.5 s; D4 +25 ¢ cut where E4 begins (0.5–1 s); E4 1–1.5 s; the 10 ms note dropped.
+    expect(line.map((n) => [n.key, n.fine ?? 0, n.start, n.length])).toEqual([
+      [60, 0, 0, 24_000],
+      [62, 25, 24_000, 24_000],
+      [64, 25, 48_000, 24_000],
+    ]);
+    // The pads' chord becomes its top note alone.
+    expect(melodyLine(r.tracks[0]!.notes, 48_000, 0).map((n) => n.key)).toEqual([55]);
   });
 });
