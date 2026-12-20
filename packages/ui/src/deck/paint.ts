@@ -2,7 +2,7 @@
 // redraw; the canvas is drawn at the device pixel ratio; paint order is fixed.
 import { laneName } from "@md/project";
 import { posOf } from "../desk/taper.ts";
-import { beatTime, clipEnd, effectsOf, fxSourceId, meterSegments, MICRO_FADE_MS, posBeat, setOf, tempoAt, type Clip, type Module, type Project } from "@md/project";
+import { beatTime, clipEnd, effectsOf, fxSourceId, meterSegments, MICRO_FADE_MS, posBeat, resolveTrack, setOf, tempoAt, type Clip, type Module, type Piece, type Project } from "@md/project";
 import { peakRange, PEAK_BLOCK } from "@md/audio";
 import { bandH, LANE_BAND_H, barLabelEvery, CLIP_INSET, DEFAULT_BPM, gridLines, laneRows, timeLabel, RULER_H, rowH, rowY, topH, xOf, type DeckView } from "./geometry.ts";
 import { FADE_MIN_CLIP_PX, type Zone } from "./zones.ts";
@@ -84,6 +84,8 @@ export interface PaintInput {
   readonly returnAt?: number | null;
   /** The area's start marked with , and waiting for . (mark by ear): a bracket on the ruler. */
   readonly markIn?: number | null;
+  /** The stretch playing in a loop (⇧Space, or Play in an effect's window): a band on the ruler. */
+  readonly loop?: { readonly from: number; readonly to: number } | null;
 }
 
 /** One frame of the sparkle or the shake (Clip Desk artifact): the area, how far through it is,
@@ -266,8 +268,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
   g.rect(0, top, width, Math.max(0, height - top));
   g.clip();
   // Clips, in paint order (placed last on top).
-  const fadeVisible = v.pps >= 36;
+  // Fades are drawn at every zoom (owner's list, 2026-12-20: "Fades not working?"): a fade too
+  // short to see at this zoom is still drawn as a line at the edge once it is 3 px wide.
+  const fadeVisible = true;
   const micro = (MICRO_FADE_MS / 1000) * p.rate;
+  const minFadePx = 3;
   p.tracks.forEach((track, i) => {
     const y = rowY(p, v, i);
     const h = rowH(p, v, i);
@@ -275,6 +280,9 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     const dim = (p.tracks.some((t) => t.solo) ? !track.solo : track.mute) ? 0.4 : 1;
     // Takes put into the channel are drawn over its clips, like clips (p. 18).
     const drawn: [Clip, boolean][] = [...track.clips.map((x): [Clip, boolean] => [x, false]), ...track.takes.map((x): [Clip, boolean] => [x, true])];
+    // How each clip plays (its fades and crossfades): the waveform is drawn at that level, so a
+    // fade is seen in the audio, not only as a line over it.
+    const pieces = resolveTrack(track, p.rate);
     for (const [clip, isTake] of drawn) {
       // A magic crossfade is drawn in purple and carries a ✦ (p. 39).
       const hue = clip.magic ? c.purple : trackHue;
@@ -299,6 +307,8 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       const peaks = fxPeaks ?? d.peaks.get(clip.source);
       const into = fxPeaks ? 0 : clip.sourceStart;
       const scale = fxPeaks ? 1 : clip.gain;
+      // A processed clip's audio already holds its fades.
+      const mine = fxPeaks ? [] : pieces.filter((x) => x.clip === clip.id);
       if (peaks) {
         const mid = cy + ch / 2;
         const half = ch / 2 - 8;
@@ -309,8 +319,9 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           const ta = v.t0 + (x / v.pps) * p.rate - clip.start + into;
           const tb = ta + p.rate / v.pps;
           const [lo, hi] = peakRange(peaks, Math.floor(ta / PEAK_BLOCK), Math.max(Math.floor(ta / PEAK_BLOCK) + 1, Math.ceil(tb / PEAK_BLOCK)));
-          const top = mid - Math.min(1, hi * scale) * half;
-          const bottom = mid - Math.max(-1, lo * scale) * half;
+          const env = mine.length ? envelopeAt(mine, v.t0 + ((x + 0.5) / v.pps) * p.rate) : 1;
+          const top = mid - Math.min(1, hi * scale * env) * half;
+          const bottom = mid - Math.max(-1, lo * scale * env) * half;
           g.fillRect(x, top, 1, Math.max(1, bottom - top));
         }
       }
@@ -324,7 +335,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         const fi = clip.fadeIn ?? 0;
         const sx = xOf(p, v, clip.start + clip.fadeInOffset);
         if (sx > x0) g.fillRect(x0, cy, sx - x0, ch);
-        if (fi > micro) {
+        if (fi > micro && (fi / p.rate) * v.pps >= minFadePx) {
           const fx = xOf(p, v, clip.start + clip.fadeInOffset + fi);
           g.beginPath();
           g.moveTo(sx, cy);
@@ -340,7 +351,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         const fo = clip.fadeOut ?? 0;
         const ex = xOf(p, v, clipEnd(clip) - clip.fadeOutOffset);
         if (ex < x1) g.fillRect(ex, cy, x1 - ex, ch);
-        if (fo > micro) {
+        if (fo > micro && (fo / p.rate) * v.pps >= minFadePx) {
           const fx = xOf(p, v, clipEnd(clip) - clip.fadeOutOffset - fo);
           g.beginPath();
           g.moveTo(ex, cy);
@@ -431,7 +442,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           g.fill();
           g.fillStyle = c.bg;
         } else g.fillStyle = clip.magic ? c.purple : c.text;
-        g.fillText(clip.magic ? `✦ ${clip.name}` : clip.name, x0 + 6 + (isTake ? 3 : 0), cy + 4, x1 - x0 - 12);
+        // The fade-in square sits just inside the start on the clip under the pointer: the name
+        // moves past it rather than under it.
+        const sqAtStart = !clip.magic && (v.selectedClips.includes(clip.id) || hoverClip === clip.id) && !(clip.fadeIn ?? 0) && clip.fadeInOffset === 0 && x1 - x0 >= FADE_MIN_CLIP_PX;
+        const lx = x0 + 6 + (isTake ? 3 : 0) + (sqAtStart ? 12 : 0);
+        g.fillText(clip.magic ? `✦ ${clip.name}` : clip.name, lx, cy + 4, x1 - lx - 6);
       } else if (clip.magic && x1 - x0 > 10) {
         g.font = "bold 10.5px system-ui, sans-serif";
         g.textBaseline = "top";
@@ -485,6 +500,50 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         g.fillText(text, x0 + 13, cy + ch - 11);
       }
       g.globalAlpha = 1;
+    }
+    // Crossfades (owner's list, 2026-12-20: "Crossfades unclear"): where two clips overlap, the
+    // overlap is tinted and both curves are drawn across it, the earlier clip fading out and the
+    // later one fading in, with the crossfade's length when there is room for it.
+    const cy = y + CLIP_INSET;
+    const ch = h - CLIP_INSET * 2;
+    for (const xf of crossfadesOf(pieces, Math.round(0.001 * p.rate))) {
+      const xa = xOf(p, v, xf.from);
+      const xb = xOf(p, v, xf.to);
+      if (xb < 0 || xa > width || xb - xa < 2) continue;
+      g.fillStyle = alpha(c.amber, 0.12);
+      g.fillRect(xa, cy, xb - xa, ch);
+      g.strokeStyle = c.amber;
+      g.lineWidth = 1.4;
+      const steps = Math.max(2, Math.min(48, Math.ceil(xb - xa)));
+      for (const rising of [false, true]) {
+        g.beginPath();
+        for (let k = 0; k <= steps; k++) {
+          const u = k / steps;
+          const cos = 0.5 - 0.5 * Math.cos(Math.PI * (rising ? u : 1 - u));
+          const level = rising && xf.root ? Math.sqrt(cos) : cos;
+          const px = xa + u * (xb - xa);
+          const py = cy + ch - level * ch;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke();
+      }
+      g.strokeStyle = alpha(c.amber, 0.7);
+      g.lineWidth = 1;
+      g.strokeRect(xa + 0.5, cy + 0.5, xb - xa - 1, ch - 1);
+      const ms = ((xf.to - xf.from) / p.rate) * 1000;
+      const label = `✕ ${ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`}`;
+      g.font = "bold 9.5px ui-monospace, monospace";
+      const tw = g.measureText(label).width + 8;
+      if (xb - xa >= tw + 4 || xb - xa >= 24) {
+        const lx = Math.max(xa + 2, (xa + xb) / 2 - tw / 2);
+        roundRect(g, lx, cy + ch - 17, tw, 13, 6);
+        g.fillStyle = alpha(c.bg, 0.85);
+        g.fill();
+        g.fillStyle = c.amber;
+        g.textBaseline = "middle";
+        g.fillText(label, lx + 4, cy + ch - 10.5);
+      }
     }
   });
 
@@ -697,6 +756,19 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     }
   }
 
+  // A loop: a band across the foot of the ruler between its ends, with a tick at each end.
+  if (d.loop) {
+    const la = xOf(p, v, d.loop.from);
+    const lb = xOf(p, v, d.loop.to);
+    if (lb >= 0 && la <= width) {
+      g.fillStyle = alpha(c.hues[3] ?? c.select, 0.35);
+      g.fillRect(la, RULER_H - 7, lb - la, 6);
+      g.fillStyle = c.text;
+      g.fillRect(la, RULER_H - 9, 2, 8);
+      g.fillRect(lb - 2, RULER_H - 9, 2, 8);
+    }
+  }
+
   // Playhead.
   const px = Math.round(xOf(p, v, v.playhead)) + 0.5;
   if (px >= 0 && px <= width) {
@@ -755,4 +827,47 @@ function paintBands(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.fillText(`${laneName(p, lane)}${pts.length ? "" : " · no points"}`, 8, y0 + 3);
     });
   }
+}
+
+/** A piece's level at timeline sample `t` from its fades: 0 outside it, the raised cosine (or its
+ *  square root for a crossfade's fade-in) inside its ramps, 1 between them. */
+function pieceLevel(x: Piece, t: number): number {
+  if (t < x.start || t >= x.start + x.length) return 0;
+  const u = t - x.start;
+  let g = 1;
+  if (x.fadeIn > 0 && u < x.fadeIn) {
+    const c = 0.5 - 0.5 * Math.cos((Math.PI * u) / x.fadeIn);
+    g = x.fadeInShape === "root" ? Math.sqrt(c) : c;
+  }
+  const w = x.start + x.length - t;
+  if (x.fadeOut > 0 && w < x.fadeOut) g *= 0.5 - 0.5 * Math.cos((Math.PI * w) / x.fadeOut);
+  return g;
+}
+
+/** How loud a clip's pieces play at timeline sample `t` (display only: the waveform's height). */
+export function envelopeAt(pieces: readonly Piece[], t: number): number {
+  let g = 0;
+  for (const x of pieces) g = Math.max(g, pieceLevel(x, t));
+  return g;
+}
+
+/** The crossfades on a channel: where a piece of one clip fades in over a piece of another that
+ *  fades out across the same samples, longer than `min` samples. */
+export function crossfadesOf(pieces: readonly Piece[], min: number): { from: number; to: number; root: boolean }[] {
+  const out: { from: number; to: number; root: boolean }[] = [];
+  const sorted = [...pieces].sort((a, b) => a.start - b.start);
+  for (let i = 0; i < sorted.length; i++) {
+    const b = sorted[i]!;
+    for (let j = 0; j < i; j++) {
+      const a = sorted[j]!;
+      if (a.clip === b.clip) continue;
+      const aEnd = a.start + a.length;
+      const to = Math.min(aEnd, b.start + b.length);
+      if (to - b.start <= min || b.start <= a.start) continue;
+      // Only a true crossfade: the later piece's fade-in and the earlier one's fade-out both span the overlap.
+      if (b.fadeIn < to - b.start || a.fadeOut < aEnd - b.start) continue;
+      out.push({ from: b.start, to, root: b.fadeInShape === "root" });
+    }
+  }
+  return out;
 }
