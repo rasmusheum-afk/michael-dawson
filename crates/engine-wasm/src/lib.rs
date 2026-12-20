@@ -3347,8 +3347,12 @@ pub unsafe extern "C" fn md_bloom_loom_tail(params: *const f64, lanes: *const f6
 /// plus `md_bloom_loom_tail`. Returns 1, 0 when an input does not read, −2 past ten minutes at
 /// 48 kHz. `report`: resonators, strings.
 #[no_mangle]
-pub unsafe extern "C" fn md_bloom_loom_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, strings: *const u8, lanes: *const f64, lanes_len: usize, origin: f64, out_l: *mut f32, out_r: *mut f32, total: usize, wet_out: *mut f32, report: *mut f64) -> i32 {
-    use modules::bloom_loom::{blend, mono_sum, render, tail, Lanes, MAX_SAMPLES, STRINGS};
+/// `follow` (owner's list, 2026-12-20, "Follow chords"), when not null, holds `follow_len` values:
+/// entries of 89, a time in samples on the lanes' axis (whole, in order) then 88 values 0 or 1, the
+/// strings on from then; the strings then follow it in place of `strings`.
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_bloom_loom_render(l: *const f32, r: *const f32, n: usize, rate: f64, params: *const f64, strings: *const u8, lanes: *const f64, lanes_len: usize, origin: f64, out_l: *mut f32, out_r: *mut f32, total: usize, wet_out: *mut f32, report: *mut f64, follow: *const f64, follow_len: usize) -> i32 {
+    use modules::bloom_loom::{blend, mono_sum, render_follow, tail, Lanes, MAX_SAMPLES, STRINGS};
     if l.is_null() || strings.is_null() || out_l.is_null() || report.is_null() || (!r.is_null() && out_r.is_null()) || !(8_000.0..=384_000.0).contains(&rate) {
         return 0;
     }
@@ -3373,8 +3377,28 @@ pub unsafe extern "C" fn md_bloom_loom_render(l: *const f32, r: *const f32, n: u
     let lv = std::slice::from_raw_parts(l, n);
     let rv = if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) };
     let mid = mono_sum(lv, rv);
+    let mut sched: Vec<(f64, [bool; STRINGS])> = Vec::new();
+    if !follow.is_null() {
+        if follow_len % (STRINGS + 1) != 0 || follow_len > (STRINGS + 1) * 100_000 {
+            return 0;
+        }
+        let fv = std::slice::from_raw_parts(follow, follow_len);
+        let mut last = f64::NEG_INFINITY;
+        for e in fv.chunks(STRINGS + 1) {
+            let at = e[0];
+            if !(at.fract() == 0.0 && at.abs() < 4.0e15 && at >= last) || e[1..].iter().any(|&b| b != 0.0 && b != 1.0) {
+                return 0;
+            }
+            last = at;
+            let mut set = [false; STRINGS];
+            for (o, &b) in set.iter_mut().zip(e[1..].iter()) {
+                *o = b == 1.0;
+            }
+            sched.push((at * 1000.0 / rate, set));
+        }
+    }
     let lanes = Lanes { dampers: &ln[0], bias: &ln[1], q: &ln[2], decay: &ln[3] };
-    let (wet, rep) = render(&mid, rate, &p, &on, &lanes, total, origin);
+    let (wet, rep) = render_follow(&mid, rate, &p, &on, &lanes, total, origin, if follow.is_null() { None } else { Some(&sched) });
     blend(lv, &wet, mix, gain_db, std::slice::from_raw_parts_mut(out_l, total));
     if let Some(rv) = rv {
         blend(rv, &wet, mix, gain_db, std::slice::from_raw_parts_mut(out_r, total));

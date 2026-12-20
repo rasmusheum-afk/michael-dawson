@@ -169,6 +169,43 @@ pub struct Report {
 /// axis, a whole number of samples (below zero where a clip's fade reaches before its source):
 /// each block reads its lanes at its own first sample from there.
 pub fn render(mid: &[f32], rate: f64, p: &Params, on: &[bool; STRINGS], lanes: &Lanes, total: usize, origin: f64) -> (Vec<f32>, Report) {
+    render_follow(mid, rate, p, on, lanes, total, origin, None)
+}
+
+/// "Follow chords" (owner's list, 2026-12-20): which strings are on changes over time. Each entry
+/// is (time in milliseconds on the lanes' axis, the strings on from then), in time order; before
+/// the first entry every string is off. A string turned off is damped as the dampers damp (no
+/// input, 80 dB down in 10 ms, cleared after five blocks), so a string two chords share rings on
+/// across the change while the others stop and the new ones begin to bloom.
+pub type Follow<'a> = &'a [(f64, [bool; STRINGS])];
+
+/// The strings on at time `t` (milliseconds) by a follow schedule.
+pub fn follow_at(follow: Follow, t: f64) -> [bool; STRINGS] {
+    let mut on = [false; STRINGS];
+    for (at, set) in follow {
+        if *at <= t {
+            on = *set;
+        } else {
+            break;
+        }
+    }
+    on
+}
+
+/// `render`, with the strings following a schedule (`follow`) in place of the fixed `on` when given.
+#[allow(clippy::too_many_arguments)]
+pub fn render_follow(mid: &[f32], rate: f64, p: &Params, on: &[bool; STRINGS], lanes: &Lanes, total: usize, origin: f64, follow: Option<Follow>) -> (Vec<f32>, Report) {
+    // With a schedule, every string it ever turns on gets its resonators.
+    let mut any = *on;
+    if let Some(f) = follow {
+        any = [false; STRINGS];
+        for (_, set) in f {
+            for (a, &b) in any.iter_mut().zip(set.iter()) {
+                *a |= b;
+            }
+        }
+    }
+    let on = &any;
     let res = resonators(on, p.harmonics, rate);
     let report = Report { resonators: res.len(), strings: on.iter().filter(|&&x| x).count() };
     let mut wet = vec![0f32; total];
@@ -197,6 +234,10 @@ pub fn render(mid: &[f32], rate: f64, p: &Params, on: &[bool; STRINGS], lanes: &
     let mut qr = Reader { lane: lanes.q, knob: p.q, damper: false, at: 0 };
     let mut decay = Reader { lane: lanes.decay, knob: p.decay, damper: false, at: 0 };
     let mut down = 0usize;
+    // Blocks each resonator has been off by the schedule (its strings all turned off).
+    let mut off_for = vec![0usize; np];
+    let mut fi = 0usize;
+    let mut live = [follow.is_none(); STRINGS];
     for b in 0..nb {
         // The block's first sample in milliseconds: 2 × b exactly at 48, 32 and 96 kHz.
         let tm = (origin + (b * cb) as f64) * 1000.0 / rate;
@@ -213,9 +254,21 @@ pub fn render(mid: &[f32], rate: f64, p: &Params, on: &[bool; STRINGS], lanes: &
         }
         let i0 = b * cb;
         let i1 = (i0 + cb).min(total);
-        let zero = dmp && down > 5;
+        let zero_all = dmp && down > 5;
         let ln_a = -6.9078 / (t60 * rate);
+        if let Some(f) = follow {
+            while fi < f.len() && f[fi].0 <= tm {
+                live = f[fi].1;
+                fi += 1;
+            }
+        }
         for (pi, r) in res.iter().enumerate() {
+            // A resonator is off when every string it belongs to is turned off by the schedule:
+            // then it is damped as the dampers damp, on its own.
+            let off = follow.is_some() && !r.strings.iter().any(|&s| live[s as usize]);
+            off_for[pi] = if off { off_for[pi] + 1 } else { 0 };
+            let dmp = dmp || off;
+            let zero = zero_all || off_for[pi] > 5;
             if zero {
                 yr[pi] = 0.0;
                 yi[pi] = 0.0;
@@ -297,6 +350,73 @@ mod tests {
             return 0.0;
         }
         libm::sqrt(x.iter().map(|&v| v as f64 * v as f64).sum::<f64>() / x.len() as f64)
+    }
+
+    #[test]
+    fn follow_chords_keeps_common_strings_ringing_and_damps_the_rest_owners_list_2026_12_20() {
+        // A major (A, C#, E) for the first second, then A minor (A, C, E). An A4 and a C#5 are
+        // played into it at the start; nothing after. A4 (string 48) is common to both chords:
+        // it rings on across the change. C#5 (string 52) is not in A minor: it is damped at once.
+        let rate = 48_000.0;
+        let n = (rate * 0.5) as usize;
+        let x: Vec<f32> = (0..n).map(|i| {
+            let t = i as f64 / rate;
+            (0.25 * libm::sin(2.0 * core::f64::consts::PI * 440.0 * t) + 0.25 * libm::sin(2.0 * core::f64::consts::PI * 554.365_261_953_744_2 * t)) as f32
+        }).collect();
+        let pcs = |mask: &[usize]| {
+            let mut on = [false; STRINGS];
+            for (k, o) in on.iter_mut().enumerate() {
+                *o = mask.contains(&((k + 9) % 12));
+            }
+            on
+        };
+        let a_major = pcs(&[9, 1, 4]);
+        let a_minor = pcs(&[9, 0, 4]);
+        let sched = [(0.0, a_major), (1000.0, a_minor)];
+        let total = (rate * 2.0) as usize;
+        let p = Params { harmonics: 1, ..DEFAULTS };
+        let (wet, rep) = render_follow(&x, rate, &p, &[false; STRINGS], &NO_LANES, total, 0.0, Some(&sched));
+        // Every A, C, C# and E string has its resonator.
+        assert_eq!(rep.strings, 8 + 8 + 7 + 7); // every A, C, C# and E string, A0 to C8
+        // How much of a frequency is in a stretch (one-bin DFT).
+        let amp = |f: f64, a: f64, b: f64| {
+            let (i0, i1) = ((a * rate) as usize, (b * rate) as usize);
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &v) in wet[i0..i1].iter().enumerate() {
+                let ph = 2.0 * core::f64::consts::PI * f * (i0 + i) as f64 / rate;
+                let w = 0.5 - 0.5 * libm::cos(2.0 * core::f64::consts::PI * i as f64 / (i1 - i0) as f64);
+                re += w * v as f64 * libm::cos(ph);
+                im += w * v as f64 * libm::sin(ph);
+            }
+            libm::sqrt(re * re + im * im) / (i1 - i0) as f64
+        };
+        // Before the change both ring.
+        assert!(amp(440.0, 0.9, 1.0) > 1e-3);
+        assert!(amp(554.365, 0.9, 1.0) > 1e-3);
+        // After it, A4 rings on as it would with A major held (within 5 %), C#5 is gone (what
+        // is left in its bin is under 0.1 % of its ring with A major held).
+        let (fixed, _) = render(&x, rate, &p, &a_major, &NO_LANES, total, 0.0);
+        let amp_fixed = |f: f64, a: f64, b: f64| {
+            let (i0, i1) = ((a * rate) as usize, (b * rate) as usize);
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &v) in fixed[i0..i1].iter().enumerate() {
+                let ph = 2.0 * core::f64::consts::PI * f * (i0 + i) as f64 / rate;
+                let w = 0.5 - 0.5 * libm::cos(2.0 * core::f64::consts::PI * i as f64 / (i1 - i0) as f64);
+                re += w * v as f64 * libm::cos(ph);
+                im += w * v as f64 * libm::sin(ph);
+            }
+            libm::sqrt(re * re + im * im) / (i1 - i0) as f64
+        };
+        let ring = amp(440.0, 1.05, 1.15) / amp_fixed(440.0, 1.05, 1.15);
+        assert!((ring - 1.0).abs() < 0.05, "A4 {ring}");
+        let gone = amp(554.365, 1.05, 1.15) / amp_fixed(554.365, 1.05, 1.15);
+        assert!(gone < 0.001, "C#5 {gone}");
+        // A schedule that never changes is the fixed strings, sample for sample.
+        let (same, _) = render_follow(&x, rate, &p, &[false; STRINGS], &NO_LANES, total, 0.0, Some(&[(0.0, a_major)]));
+        assert_eq!(fixed, same);
+        // An empty stretch of the chord lane: every string off, all dampers down.
+        let (gap, _) = render_follow(&x, rate, &p, &[false; STRINGS], &NO_LANES, total, 0.0, Some(&[(0.0, a_major), (1000.0, [false; STRINGS])]));
+        assert!(gap[(1.05 * rate) as usize..].iter().all(|&v| v.abs() < 1e-6));
     }
 
     #[test]

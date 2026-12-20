@@ -116,7 +116,7 @@ interface Exports {
   md_requantize(x: number, n: number, bits: number, seed: number, side: number): number;
   md_bloom_render(l: number, r: number, n: number, rate: number, params: number, chords: number, nChords: number, outL: number, outR: number, report: number): number;
   md_bloom_loom_tail(params: number, lanes: number, lanesLen: number, rate: number): number;
-  md_bloom_loom_render(l: number, r: number, n: number, rate: number, params: number, strings: number, lanes: number, lanesLen: number, origin: number, outL: number, outR: number, total: number, wetOut: number, report: number): number;
+  md_bloom_loom_render(l: number, r: number, n: number, rate: number, params: number, strings: number, lanes: number, lanesLen: number, origin: number, outL: number, outR: number, total: number, wetOut: number, report: number, follow: number, followLen: number): number;
   md_pitch_frames(n: number, rate: number): number;
   md_guide_hop(rate: number): number;
   md_guide_frames(n: number, rate: number): number;
@@ -1989,8 +1989,19 @@ export class Engine {
     if (out.some((o) => o.length !== total) || (wet && wet.length !== total)) throw new RangeError("Bloom's outputs are all as long as the clip and its ring.");
     const a = this.#bloomLoomArgs(p);
     const rp = x.md_alloc_f64(2);
+    // Follow chords: entries of a time (samples on the lanes' axis) and the 88 strings on from then.
+    const fl = p.follow ? p.follow.length * (BLOOM_STRINGS + 1) : 0;
+    const fp = p.follow ? x.md_alloc_f64(Math.max(1, fl)) : 0;
     try {
-      const ok = x.md_bloom_loom_render(l.ptr, r ? r.ptr : 0, l.length, rate, a.pp, a.sp, a.lp, a.ln, origin, out[0]!.ptr, out[1]?.ptr ?? 0, total, wet?.ptr ?? 0, rp);
+      if (p.follow) {
+        const fv = new Float64Array(x.memory.buffer, fp, fl);
+        p.follow.forEach((e, i) => {
+          if (e.strings.length !== BLOOM_STRINGS || /[^01]/.test(e.strings)) throw new RangeError("Bloom's strings are 88 switches, A0 to C8.");
+          fv[i * (BLOOM_STRINGS + 1)] = e.at;
+          for (let k = 0; k < BLOOM_STRINGS; k++) fv[i * (BLOOM_STRINGS + 1) + 1 + k] = e.strings[k] === "1" ? 1 : 0;
+        });
+      }
+      const ok = x.md_bloom_loom_render(l.ptr, r ? r.ptr : 0, l.length, rate, a.pp, a.sp, a.lp, a.ln, origin, out[0]!.ptr, out[1]?.ptr ?? 0, total, wet?.ptr ?? 0, rp, fp, fl);
       if (ok === -2) throw new RangeError("Bloom takes clips up to 28.8 million samples: ten minutes at 48 kHz.");
       if (ok !== 1) throw new RangeError("Bloom could not render with those settings.");
       const v = new Float64Array(x.memory.buffer, rp, 2);
@@ -1998,6 +2009,7 @@ export class Engine {
     } finally {
       a.done();
       x.md_free_f64(rp, 2);
+      if (fp) x.md_free_f64(fp, Math.max(1, fl));
     }
   }
 
@@ -3040,6 +3052,9 @@ export interface BloomLoomParams {
   readonly gainDb: number;
   readonly strings: string;
   readonly lanes: { readonly dampers: readonly BloomLoomPoint[]; readonly bias: readonly BloomLoomPoint[]; readonly q: readonly BloomLoomPoint[]; readonly decay: readonly BloomLoomPoint[] };
+  /** Follow chords (owner's list, 2026-12-20): the strings on from each time (samples on the
+   *  lanes' axis), in order, in place of `strings`; before the first entry every string is off. */
+  readonly follow?: readonly { readonly at: number; readonly strings: string }[];
 }
 
 export interface BloomLoomPoint {

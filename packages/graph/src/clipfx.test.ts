@@ -627,3 +627,69 @@ describe("the Noise editor on a set (owner's notes, 2026-12-09)", () => {
     expect(clipFxKey(faded, faded.tracks[0]!, faded.tracks[0]!.clips.find((c) => c.id === aClip.id)!, 1)).not.toBe(clipFxKey(p, tr, aClip, 1));
   });
 });
+
+describe("Bloom's Follow chords (owner's list, 2026-12-20)", () => {
+  it("rings the chord lane's notes, keeps a shared note through a change, damps the rest and every string where the lane is empty", async () => {
+    const { setChords, setBloomFollow } = await import("@md/project");
+    let p = createProject(RATE);
+    const s = addSource(p, { name: "Keys", fingerprint: "bf", length: RATE as never, channels: 1 });
+    p = ok(s);
+    const t = addTrack(p, "Keys");
+    p = ok(t);
+    // An A4 and a C#5 for half a second.
+    const c = placeClip(p, t.ok ? t.id! : "", s.ok ? s.id! : "", 0, 0, RATE / 2);
+    p = ok(c);
+    const x = new Float32Array(RATE);
+    for (let i = 0; i < RATE / 2; i++) x[i] = 0.2 * engine.sine(i, 440, RATE) + 0.2 * engine.sine(i, 554.365, RATE);
+    const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
+    // A for a second, A minor for a second, then nothing.
+    p = ok(setChords(p, [{ start: 0, length: RATE, symbol: "A" }, { start: RATE, length: RATE, symbol: "Am" }]));
+    const e = addEffect(p, c.ok ? c.id! : "", "bloom");
+    p = withHostAutoGain(ok(e), c.ok ? c.id! : "", false);
+    const clip = () => p.tracks[0]!.clips[0]!;
+    // A new Bloom follows the chords, since the lane holds some.
+    expect((clip().effects[0] as { loom?: { follow?: boolean } }).loom?.follow).toBe(true);
+    const st = new Map<string, { wet: Float32Array }>();
+    renderClipFx(engine, p, p.tracks[0]!, clip(), sources, st as never);
+    const wet = st.get(e.ok ? e.id! : "")!.wet;
+    const tone = (f: number, a: number, b: number) => {
+      let re = 0;
+      let im = 0;
+      for (let i = a; i < b; i++) {
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - a)) / (b - a));
+        re += w * wet[i]! * Math.cos((2 * Math.PI * f * i) / RATE);
+        im += w * wet[i]! * Math.sin((2 * Math.PI * f * i) / RATE);
+      }
+      return Math.hypot(re, im);
+    };
+    // Before the change both ring; after it A (common to A and Am) rings on, C# is damped.
+    // (What is left near C#5 is A2's fifth partial at 550 Hz, still ringing.)
+    expect(tone(554.365, 0.8 * RATE, RATE)).toBeGreaterThan(20 * tone(554.365, 1.05 * RATE, 1.25 * RATE));
+    // A rings on just as with A major's strings held throughout.
+    const { setBloomStrings, chordStrings, parseChord } = await import("@md/project");
+    const held = ok(setBloomStrings(ok(setBloomFollow(p, clip().id, e.ok ? e.id! : "", false)), clip().id, e.ok ? e.id! : "", chordStrings(parseChord("A")!)));
+    const st2 = new Map<string, { wet: Float32Array }>();
+    renderClipFx(engine, held, held.tracks[0]!, held.tracks[0]!.clips[0]!, sources, st2 as never);
+    const wetHeld = st2.get(e.ok ? e.id! : "")!.wet;
+    const toneOf = (y: Float32Array, f: number, a: number, b: number) => {
+      let re = 0;
+      let im = 0;
+      for (let i = a; i < b; i++) {
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - a)) / (b - a));
+        re += w * y[i]! * Math.cos((2 * Math.PI * f * i) / RATE);
+        im += w * y[i]! * Math.sin((2 * Math.PI * f * i) / RATE);
+      }
+      return Math.hypot(re, im);
+    };
+    expect(tone(440, 1.05 * RATE, 1.25 * RATE) / toneOf(wetHeld, 440, 1.05 * RATE, 1.25 * RATE)).toBeCloseTo(1, 1);
+    // After the last chord the lane is empty: every string is damped.
+    expect(peak(wet, 2 * RATE + RATE / 20, wet.length)).toBe(0);
+    // The chord lane is part of the render's key; turned off, the chords no longer matter.
+    const key = clipFxKey(p, p.tracks[0]!, clip(), 1);
+    const moved = ok(setChords(p, [{ start: 0, length: RATE, symbol: "A" }, { start: RATE, length: RATE, symbol: "C" }]));
+    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).not.toBe(key);
+    const off = ok(setBloomFollow(p, clip().id, e.ok ? e.id! : "", false));
+    const offMoved = ok(setChords(off, [{ start: 0, length: RATE, symbol: "C" }]));
+    expect(clipFxKey(off, off.tracks[0]!, off.tracks[0]!.clips[0]!, 1)).toBe(clipFxKey(offMoved, offMoved.tracks[0]!, offMoved.tracks[0]!.clips[0]!, 1));
+  });
+});

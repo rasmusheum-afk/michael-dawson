@@ -826,7 +826,9 @@ export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edi
   // On a clip the dry sound is not heard beside the reverb, as it is past an aux, so a clip's
   // reverb starts part wet (docs/spec/gaps.md).
   const fresh = freshModule(id, kind, seed);
-  const m = fresh.kind === "reverb" ? { ...fresh, mix: CLIP_REVERB_MIX, ...(fresh.quadReverb ? { quadReverb: { ...fresh.quadReverb, neg: { ...fresh.quadReverb.neg, mix: CLIP_REVERB_MIX } } } : {}) } : fresh;
+  // Follow chords is Bloom's main way of choosing its strings (owner's list, 2026-12-20): a new
+  // Bloom follows the chord lane when the lane holds chords, and keeps every string on when not.
+  const m = fresh.kind === "reverb" ? { ...fresh, mix: CLIP_REVERB_MIX, ...(fresh.quadReverb ? { quadReverb: { ...fresh.quadReverb, neg: { ...fresh.quadReverb.neg, mix: CLIP_REVERB_MIX } } } : {}) } : fresh.kind === "bloom" && fresh.loom && (p.chords ?? []).length > 0 ? { ...fresh, loom: { ...fresh.loom, follow: true } } : fresh;
   const modules = [...h.modules.slice(0, at), m, ...h.modules.slice(at)];
   return done(bump(withHostModules(q, hostId, modules)), id);
 }

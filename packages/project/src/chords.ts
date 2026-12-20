@@ -140,12 +140,12 @@ export function chordSpans(p: Project, from: number, to: number): { from: number
 
 /** Every chord block that overlaps [from, to), read: its span in project samples, root, tones
  *  and extensions. */
-export function chordsIn(p: Project, from: number, to: number): { from: number; to: number; root: number; tones: number; extensions: number }[] {
-  const out: { from: number; to: number; root: number; tones: number; extensions: number }[] = [];
+export function chordsIn(p: Project, from: number, to: number): { from: number; to: number; root: number; tones: number; extensions: number; bass: number }[] {
+  const out: { from: number; to: number; root: number; tones: number; extensions: number; bass: number }[] = [];
   for (const b of chordsOf(p)) {
     if (b.start + b.length <= from || b.start >= to) continue;
     const c = parseChord(b.symbol);
-    if (c) out.push({ from: b.start, to: b.start + b.length, root: c.root, tones: c.tones, extensions: c.extensions });
+    if (c) out.push({ from: b.start, to: b.start + b.length, root: c.root, tones: c.tones, extensions: c.extensions, bass: c.bass });
   }
   return out;
 }

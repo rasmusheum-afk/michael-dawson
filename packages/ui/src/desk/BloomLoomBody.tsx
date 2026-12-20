@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import { auxNode } from "@md/graph";
 import {
-  addBloomPoint, BLOOM_LANES, BLOOM_LANE_NAMES, BLOOM_LOOM_DEFAULTS, bloomDecay, bloomNote, bloomQ, clearBloomLanes, dampersAt, moveBloomPoint, refuse, removeBloomPoint, setBloomLoom, setBloomStrings, toggleString,
+  addBloomPoint, BLOOM_LANES, BLOOM_LANE_NAMES, BLOOM_LOOM_DEFAULTS, bloomDecay, bloomNote, bloomQ, chordStrings, chordsIn, chordsOf, clearBloomLanes, dampersAt, moveBloomPoint, refuse, removeBloomPoint, setBloomFollow, setBloomLoom, setBloomStrings, toggleString,
   type BloomLaneId, type BloomLoom, type BloomModule, type BloomPoint, type Edit, type Project,
 } from "@md/project";
 import type { NoiseAudition } from "./Desk.tsx";
@@ -455,7 +455,14 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
   // The strings: one key a string; ← → move along them (⇧ an octave), Space or Return switches.
   const [focusKey, setFocusKey] = useState(39);
   const kb = useRef<HTMLDivElement>(null);
-  const onCount = [...loom.strings].filter((x) => x === "1").length;
+  // Follow chords (owner's list, 2026-12-20): the keys show the chord at the playhead and are
+  // set by the chord lane, not by a click.
+  const follow = loom.follow === true;
+  const chordHere = follow ? chordsIn(p.project, p.playhead, p.playhead + 1)[0] ?? null : null;
+  const chordName = follow ? (chordsOf(p.project).find((b) => b.start <= p.playhead && b.start + b.length > p.playhead)?.symbol ?? null) : null;
+  const shown = follow ? (chordHere ? chordStrings(chordHere) : "0".repeat(88)) : loom.strings;
+  const noChords = follow && chordsOf(p.project).length === 0;
+  const onCount = [...shown].filter((x) => x === "1").length;
   const strings = (label: string, next: string) => next !== loom.strings && edit(label, (q) => setBloomStrings(q, t.id, m.id, next));
   const keyNav = (e: KeyboardEvent<HTMLButtonElement>, k: number) => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -569,17 +576,18 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
           <span className="md-loom-time" data-testid="bloom-time" data-guide="bloom-time" aria-label={`Playhead ${clock(secs)} of the clip's ${clock(length / rate)}`}>{clock(secs)} / {clock(length / rate)}</span>
           <p className="md-loom-hint" data-testid="bloom-hint" data-guide="bloom-lanes">Automation: click a lane to add a point, drag to move it, right-click a point to delete it. In the damper lane each click flips the dampers down or up. Without points, the knob value is used. X switches Original and Blend; hold B for the original, D for the resonance only. ? shows every key.</p>
         </div>
-        <h3 className="md-bloom-h">Strings (click a key to toggle it)</h3>
+        <h3 className="md-bloom-h">{follow ? "Strings (following the chord lane)" : "Strings (click a key to toggle it)"}</h3>
         <div className="md-bloom-kbt" data-guide="bloom-strings">
-          <button className="md-wb md-pill" data-testid="bloom-all" onClick={() => strings("All strings", "1".repeat(88))}>All</button>
-          <button className="md-wb md-pill" data-testid="bloom-none" onClick={() => strings("No strings", "0".repeat(88))}>None</button>
-          <button className="md-wb md-pill" data-testid="bloom-invert" onClick={() => strings("Invert strings", [...loom.strings].map((x) => (x === "1" ? "0" : "1")).join(""))}>Invert</button>
+          <button className="md-wb md-pill" data-testid="bloom-follow" data-guide="bloom-follow" aria-pressed={follow} onClick={() => edit(follow ? "Follow chords off" : "Follow chords", (q) => setBloomFollow(q, t.id, m.id, !follow))} title="Follow chords: the strings are the chord lane's notes, changing with each chord. Notes two chords share ring on; the others are damped; where the lane is empty every string is damped.">{follow ? "✓ Follow chords" : "Follow chords"}</button>
+          <button className="md-wb md-pill" data-testid="bloom-all" disabled={follow} onClick={() => strings("All strings", "1".repeat(88))}>All</button>
+          <button className="md-wb md-pill" data-testid="bloom-none" disabled={follow} onClick={() => strings("No strings", "0".repeat(88))}>None</button>
+          <button className="md-wb md-pill" data-testid="bloom-invert" disabled={follow} onClick={() => strings("Invert strings", [...loom.strings].map((x) => (x === "1" ? "0" : "1")).join(""))}>Invert</button>
           <button className="md-wb md-pill" data-testid="bloom-clear" onClick={() => { edit("Clear automation", (q) => clearBloomLanes(q, t.id, m.id)); setSel(null); }}>Clear automation</button>
-          <span data-testid="bloom-count">{onCount} of 88 strings active</span>
+          <span data-testid="bloom-count">{follow ? (noChords ? "The chord lane is empty: every string is damped. Type chords in the chord lane, or turn Follow chords off." : chordName ? `${chordName} at the playhead: ${onCount} strings` : "No chord at the playhead: every string damped") : `${onCount} of 88 strings active`}</span>
         </div>
         <div className="md-bloom-kb" ref={kb} role="toolbar" aria-orientation="horizontal" aria-label="Strings, A0 to C8: ← → move, ⇧ an octave, Space switches one" data-testid="bloom-keys" data-guide="bloom-strings">
           {KEYS.map((x) => {
-            const on = loom.strings[x.k] === "1";
+            const on = shown[x.k] === "1";
             return (
               <button
                 key={x.k}
@@ -593,7 +601,8 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
                 tabIndex={x.k === focusKey ? 0 : -1}
                 onFocus={() => setFocusKey(x.k)}
                 onKeyDown={(e) => keyNav(e, x.k)}
-                onClick={() => strings(`String ${bloomNote(x.k)} ${on ? "off" : "on"}`, toggleString(loom.strings, x.k))}
+                aria-disabled={follow}
+                onClick={() => (follow ? edit("Follow chords", () => refuse("Follow chords sets the strings from the chord lane. Turn it off to choose strings by hand. Nothing changed.")) : strings(`String ${bloomNote(x.k)} ${on ? "off" : "on"}`, toggleString(loom.strings, x.k)))}
               >
                 {x.label}
               </button>

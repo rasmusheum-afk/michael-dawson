@@ -549,6 +549,11 @@ export interface BloomLoom {
   readonly strings: string;
   /** Each lane's points, in time order. */
   readonly lanes: Readonly<Record<BloomLaneId, readonly BloomPoint[]>>;
+  /** Follow chords (owner's list, 2026-12-20): the strings are the chord lane's, every string of
+   *  each chord's notes, changing with the chords; a string the next chord leaves out is damped,
+   *  one it keeps rings on, and where the lane is empty every string is damped. `strings` is kept
+   *  for when it is turned off. Absent is off. */
+  readonly follow?: boolean;
 }
 
 /** Saturation (pp. 50–52): a waveshaper run live on a clip, a set or a channel. Amount, Color

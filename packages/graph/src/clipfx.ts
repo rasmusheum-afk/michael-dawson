@@ -137,7 +137,7 @@ function noiseRun(engine: Engine, rate: number, input: readonly EngineBuffer[], 
  *  Tamer artifact's 800. */
 export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { fxGroupOf, type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
+import { followSchedule, fxGroupOf, type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -189,6 +189,12 @@ export function fxPieces(p: Project, track: Track, clipId: string): Piece[] {
  *  over the whole set (owner's notes, 2026-12-09). */
 export function setOfModule(p: Project, moduleId: string): ClipSet | null {
   return p.sets.find((s) => s.effects.some((m) => m.id === moduleId)) ?? null;
+}
+
+/** Follow chords' schedule for a buffer of `n` samples starting at timeline sample `from`, on
+ *  Bloom's lanes' axis (where the buffer's first sample is `origin`). */
+export function bloomFollow(p: Project, from: number, n: number, origin: number): { at: number; strings: string }[] {
+  return followSchedule(chordsIn(p, from, from + n), from, from + n).map((e) => ({ at: origin + (e.at - from), strings: e.strings }));
 }
 
 /** Where the lanes of Bloom after the owner's Loom B artifact start, for a buffer that starts at
@@ -322,6 +328,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     ...(fx.some((m) => m.kind === "bloom" && !m.loom) ? { bl: chordsIn(p, at, bounds(pieces).end + fx.reduce((n, m) => n + (m.kind === "bloom" && !m.loom ? Math.round(m.decayS * p.rate) : 0), 0)).map((c) => [c.from - at, c.to - at, c.root, c.tones, c.extensions]) } : {}),
     // After Loom B it reads only its own settings and lanes, from where its lanes start.
     ...(fx.some((m) => m.kind === "bloom" && m.loom) ? { bo: fx.flatMap((m) => (m.kind === "bloom" && m.loom ? [bloomLaneOrigin(p, clip, m.id, at)] : [])) } : {}),
+    // Following the chords, it reads the chord lane over the clip and its ring.
+    ...(fx.some((m) => m.kind === "bloom" && m.loom?.follow) ? { bf: followSchedule(chordsIn(p, at, bounds(pieces).end + Math.round(BLOOM_RING_S * p.rate)), at, bounds(pieces).end + Math.round(BLOOM_RING_S * p.rate)).map((e) => [e.at - at, e.strings]) } : {}),
   });
 }
 
@@ -500,13 +508,15 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         // read on the clip's source samples (a set's on the timeline), and the ring runs on after.
         flush();
         const len = l.length;
-        const bp = bloomLoomParams(m.loom);
-        const total = len + engine.bloomLoomTail(bp, p.rate);
+        const origin = bloomLaneOrigin(p, clip, m.id, from);
+        const tailN = engine.bloomLoomTail(bloomLoomParams(m.loom), p.rate);
+        const bp = { ...bloomLoomParams(m.loom), ...(m.loom.follow ? { follow: bloomFollow(p, from, len + tailN, origin) } : {}) };
+        const total = len + tailN;
         const ol = engine.alloc(total);
         const or = r ? engine.alloc(total) : null;
         const wet = stats ? engine.alloc(total) : undefined;
         try {
-          const st = engine.bloomLoomRender(r ? [l, r] : [l], p.rate, bp, or ? [ol, or] : [ol], wet, bloomLaneOrigin(p, clip, m.id, from));
+          const st = engine.bloomLoomRender(r ? [l, r] : [l], p.rate, bp, or ? [ol, or] : [ol], wet, origin);
           if (stats && wet) {
             const hop = Math.max(1, Math.ceil(len / BLOOM_LOOM_COLUMNS));
             const w = engine.read(wet);

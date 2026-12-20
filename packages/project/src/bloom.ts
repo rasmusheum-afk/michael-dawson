@@ -65,6 +65,7 @@ export function checkBloomLoom(l: BloomLoom): string | null {
   if (!(l.decay >= 0 && l.decay <= 100)) return "Decay time goes from 0 to 100.";
   if (typeof l.dampers !== "boolean") return "The dampers are down or up.";
   if (typeof l.strings !== "string" || !/^[01]{88}$/.test(l.strings)) return "Bloom has 88 strings, each on or off.";
+  if (l.follow !== undefined && typeof l.follow !== "boolean") return "Follow chords is on or off.";
   for (const id of BLOOM_LANES) {
     const pts = l.lanes[id];
     if (!Array.isArray(pts)) return `The ${BLOOM_LANE_NAMES[id]} lane is missing.`;
@@ -170,4 +171,39 @@ export function clearBloomLanes(p: Project, hostId: string, moduleId: string): E
   if (typeof l === "string") return { ok: false, reason: l };
   if (BLOOM_LANES.every((id) => l.lanes[id].length === 0)) return { ok: false, reason: "No lane has points to clear." };
   return setBloomLoom(p, hostId, moduleId, { lanes: { dampers: [], bias: [], q: [], decay: [] } });
+}
+
+/** Follow chords on or off: one step. */
+export function setBloomFollow(p: Project, hostId: string, moduleId: string, on: boolean): Edit {
+  return setBloomLoom(p, hostId, moduleId, { follow: on });
+}
+
+/** The strings a chord's notes sound on: every string, A0 to C8, whose pitch class is one of the
+ *  chord's (its tones, its extensions and its bass), as 88 switches, A0 first. */
+export function chordStrings(c: { readonly tones: number; readonly extensions: number; readonly bass?: number }): string {
+  const mask = c.tones | c.extensions | (c.bass === undefined ? 0 : 1 << c.bass);
+  let out = "";
+  // A0 is pitch class 9 (C is 0).
+  for (let k = 0; k < 88; k++) out += mask & (1 << ((k + 9) % 12)) ? "1" : "0";
+  return out;
+}
+
+/** Follow chords' schedule over [from, to) on the timeline: when each set of strings comes on, as
+ *  timeline samples. It opens at `from` with the chord there, or every string off where the lane
+ *  is empty, and turns every string off where a chord ends and no other follows at once. */
+export function followSchedule(chords: readonly { readonly from: number; readonly to: number; readonly tones: number; readonly extensions: number; readonly bass?: number }[], from: number, to: number): { at: number; strings: string }[] {
+  const off = "0".repeat(88);
+  const cs = [...chords].filter((c) => c.to > from && c.from < to).sort((a, b) => a.from - b.from);
+  const out: { at: number; strings: string }[] = [];
+  const put = (at: number, strings: string) => {
+    const last = out[out.length - 1];
+    if (last && last.at === at) out[out.length - 1] = { at, strings };
+    else if (!last || last.strings !== strings) out.push({ at, strings });
+  };
+  put(from, off);
+  for (const c of cs) {
+    put(Math.max(from, c.from), chordStrings(c));
+    if (c.to < to) put(c.to, off);
+  }
+  return out;
 }
