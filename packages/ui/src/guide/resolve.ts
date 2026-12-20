@@ -10,7 +10,37 @@ export interface Help {
   readonly entry: GuideEntry;
   /** The element's own name (its screen-reader label), when it adds to the entry's name. */
   readonly label: string | null;
+  /** For one control inside a larger part (a dial in a module's panel): the part it belongs to
+   *  and that part in one line, so the card is about the control and only names its section
+   *  (owner's list, 2026-12-20: "H too general to be useful"). */
+  readonly section?: { readonly name: string; readonly brief: string };
 }
+
+/** The longest brief, in characters: about two lines of the card. */
+const BRIEF_MAX = 200;
+
+/** An entry in a line: its own short text, or its first sentence (two when the first is short). */
+export function brief(e: GuideEntry): string {
+  if (e.short) return e.short;
+  const parts = e.does.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [e.does];
+  let out = parts[0]!.trim();
+  if (out.length < 70 && parts[1]) out = `${out} ${parts[1].trim()}`;
+  // A long first sentence loses its asides, then ends at its last clause that fits; More has it all.
+  if (out.length > BRIEF_MAX) out = out.replace(/\s*\([^()]*\)/g, "");
+  if (out.length > BRIEF_MAX) {
+    const cut = Math.max(out.lastIndexOf("; ", BRIEF_MAX), out.lastIndexOf(", ", BRIEF_MAX), out.lastIndexOf(": ", BRIEF_MAX));
+    out = `${out.slice(0, cut > 60 ? cut : BRIEF_MAX).trimEnd()}…`;
+  }
+  return out;
+}
+
+/** Whether the card has more than its brief to show (⇧H opens all of it). */
+export function hasMore(e: GuideEntry): boolean {
+  return brief(e).length < e.does.trim().length || !!e.tip;
+}
+
+/** Roles of a single control, as opposed to a part of the window that holds several. */
+const CONTROLS = new Set(["button", "slider", "checkbox", "radio", "tab", "menuitem", "textbox", "listbox", "spinbutton", "switch", "option"]);
 
 const ROLE_WORDS: Record<string, string> = {
   button: "A button",
@@ -78,6 +108,13 @@ export function helpFor(el: Element | null, zoneKey?: (canvas: Element) => strin
       const entry = GUIDE[key];
       if (entry) {
         const own = labelled ? nameOf(labelled) : nameOf(e);
+        // A single control inside a part with an entry of its own (a dial in a panel): the card
+        // is about the control, in its own words (its tooltip), and names the part in one line.
+        if (labelled && labelled !== e && e.contains(labelled) && CONTROLS.has(roleOf(labelled)) && own && own !== entry.name) {
+          const tip = labelled.getAttribute("title")?.trim() || labelled.getAttribute("aria-description")?.trim() || "";
+          const does = tip && tip !== own ? tip : `${ROLE_WORDS[roleOf(labelled)] ?? "A control"} in ${entry.name}.`;
+          return { key, entry: { name: own, does }, label: null, section: { name: entry.name, brief: brief(entry) } };
+        }
         return { key, entry, label: own && own !== entry.name ? own : null };
       }
     }

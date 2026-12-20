@@ -49,6 +49,8 @@ export interface SliderProps {
   /** Resting: it shows its value but takes no change, and `why` says why (its title). */
   readonly disabled?: boolean;
   readonly why?: string;
+  /** What this one control does, in a sentence: read out after its name and shown by H. */
+  readonly tip?: string;
   /** Called when a resting slider is pressed or its keys are used, to say why it takes no change. */
   readonly onRefuse?: () => void;
   /** The Desk fader's gestures; left out, the slider has none of them. */
@@ -360,6 +362,7 @@ export function Slider(p: SliderProps) {
       aria-label={p.label}
       aria-disabled={p.disabled ? true : undefined}
       title={p.disabled ? p.why : undefined}
+      aria-description={p.tip}
       data-testid={p.testId}
       data-guide={p.guide}
       aria-orientation={p.vertical ? "vertical" : "horizontal"}

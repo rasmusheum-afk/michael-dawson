@@ -232,7 +232,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       if (e.code === "KeyH" && e.shiftKey && !cmd && !e.altKey) {
         // ⇧H: Help and FAQ, on the article for the Guide card showing, if any.
         e.preventDefault();
-        if (!e.repeat) s.toggleFaq(!s.faqOpen, s.guideOn ? (faqFor(helpKey.current)?.id ?? null) : null);
+        if (!e.repeat) s.toggleFaq(!s.faqOpen, s.guideOn ? (faqFor(helpKey.current)?.id ?? (helpKey.current ? `guide:${helpKey.current}` : null)) : null);
         return;
       }
       if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {

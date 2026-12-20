@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
 import { FAQ, FAQ_TOPICS, faqFor, searchFaq, type FaqArticle } from "./faq.ts";
-import type { Help } from "./resolve.ts";
+import { brief, hasMore, type Help } from "./resolve.ts";
 
 export interface GuideCardProps {
   readonly help: Help | null;
@@ -80,12 +80,14 @@ export function GuideCard(p: GuideCardProps) {
           <>
             <h2>{h.entry.name}</h2>
             {h.label && <p className="md-guide-label">{h.label}</p>}
-            <p>{h.entry.does}</p>
+            {/* Short by design (owner's list, 2026-12-20): one line on what it is; the whole
+                entry is one key away in Help. */}
+            <p data-testid="guide-brief">{brief(h.entry)}</p>
             {h.entry.keys && h.entry.keys.length > 0 && (
-              <ul className="md-guide-keys" aria-label="Keys">{h.entry.keys.map((k) => <li key={k}>{k}</li>)}</ul>
+              <ul className="md-guide-keys" aria-label="Keys">{h.entry.keys.slice(0, 4).map((k) => <li key={k}>{k}</li>)}</ul>
             )}
-            {h.entry.tip && <p className="md-guide-tip">{h.entry.tip}</p>}
-            {more && <p className="md-guide-more" data-testid="guide-more">More in Help: “{more.q}” <kbd>⇧H</kbd></p>}
+            {h.section && <p className="md-guide-label" data-testid="guide-section">In {h.section.name}: {h.section.brief}</p>}
+            {more ? <p className="md-guide-more" data-testid="guide-more">More in Help: “{more.q}” <kbd>⇧H</kbd></p> : hasMore(h.entry) ? <p className="md-guide-more">The full entry in Help <kbd>⇧H</kbd></p> : null}
           </>
         ) : (
           <p>Point at anything, or move the keyboard focus to it, to see what it is and what it does. <kbd>⇧H</kbd> opens Help and FAQ.</p>
@@ -129,7 +131,8 @@ function searchGuide(query: string): { key: string; entry: GuideEntry }[] {
  *  topic, and the one picked. Esc closes it and the focus goes back where it was. */
 export function FaqWindow(p: FaqWindowProps) {
   const [q, setQ] = useState("");
-  const [pick, setPick] = useState<{ kind: "faq"; id: string } | { kind: "guide"; key: string }>(() => ({ kind: "faq", id: p.start && FAQ.some((a) => a.id === p.start) ? p.start : FAQ[0]!.id }));
+  // `start` names an article, or "guide:<key>" for a Guide card's whole entry (⇧H from the card).
+  const [pick, setPick] = useState<{ kind: "faq"; id: string } | { kind: "guide"; key: string }>(() => (p.start?.startsWith("guide:") && GUIDE[p.start.slice(6)] ? { kind: "guide", key: p.start.slice(6) } : { kind: "faq", id: p.start && FAQ.some((a) => a.id === p.start) ? p.start : FAQ[0]!.id }));
   const [back] = useState<Element | null>(() => document.activeElement);
   const field = useRef<HTMLInputElement>(null);
   const pane = useRef<HTMLDivElement>(null);
