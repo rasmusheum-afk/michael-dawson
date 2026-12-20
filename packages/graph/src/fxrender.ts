@@ -2,9 +2,11 @@
 // as it plays over the selection (clips and takes, gains, fades and crossfades, no channel chain),
 // with each member heard from its processed audio as it was tried, at the one auto-gain the
 // selection has (`fxGain`). The result is what the channel will play once the render is put in
-// as a take.
+// as a take. A set's members on one channel run its effects wholesale (`fxGroupOf`): one render
+// from the first member's start to the last one's end and its tail, put in as one longer take
+// over the channel (owner's list, 2026-12-20).
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { clipEnd, findClip, findTake, fxSourceId, hostOf, resolveTrack, withHostModules, withHostOriginal, type Clip, type Module, type Project, type Track } from "@md/project";
+import { clipEnd, findClip, findTake, fxGroupOf, fxSourceId, hostOf, resolveTrack, withHostModules, withHostOriginal, type Clip, type Module, type Project, type Track } from "@md/project";
 import { freeTrack, fxGain, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderClipFx } from "./clipfx.ts";
 
@@ -83,7 +85,14 @@ export function renderFxSelection(engine: Engine, p: Project, hostId: string, so
       const others = resolveTrack(dryP.tracks.find((t) => t.id === track.id)!, p.rate).filter((x) => !own.has(x.clip));
       const plays = (t: number) => others.some((x) => x.start <= t && x.start + x.length > t);
       const resolved = resolveTrack(track, p.rate);
-      const gains = clips.map((c) => (wetSrc.has(fxSourceId(c.id)) ? fxGain(engine, p, c, wetSrc) : 1));
+      // A set's members here run its effects wholesale, in their leader's render: at its gain.
+      const gainOf = (c: Clip): number => {
+        if (wetSrc.has(fxSourceId(c.id))) return fxGain(engine, p, c, wetSrc);
+        const g = fxGroupOf(p, track, c.id);
+        const lead = g ? clips.find((x) => x.id === g.leader) : undefined;
+        return lead && wetSrc.has(fxSourceId(lead.id)) ? fxGain(engine, p, lead, wetSrc) : 1;
+      };
+      const gains = clips.map(gainOf);
       // A member's stretch runs to the end of its processed audio: a reverb's or a delay's tail
       // after the selection is rendered too, as it was heard while trying it, never cut off.
       const raw: { from: number; to: number }[] = [];

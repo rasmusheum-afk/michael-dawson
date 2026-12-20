@@ -112,11 +112,13 @@ describe("effects on a clip (the clip layer)", () => {
     const [ca, cb] = q.tracks[0]!.clips;
     expect(effectsOf(q, ca!).map((m) => m.id)).toEqual([e.ok ? e.id! : ""]);
     expect(effectsOf(q, cb!).map((m) => m.id)).toEqual([e.ok ? e.id! : ""]);
-    // One change to the set's EQ changes both members' renders.
-    const k = [clipFxKey(q, q.tracks[0]!, ca!, 1), clipFxKey(q, q.tracks[0]!, cb!, 1)];
+    // The set's members on one channel run it wholesale (owner's list, 2026-12-20): the first
+    // one's render holds both, and the second has none of its own.
+    const k = clipFxKey(q, q.tracks[0]!, ca!, 1);
+    expect(clipFxKey(q, q.tracks[0]!, cb!, 1)).toBeNull();
+    // One change to the set's EQ changes that render.
     const r = ok(setEqBands(q, s.ok ? s.id! : "", e.ok ? e.id! : "", [{ kind: "peaking", freq: 100, q: 1, gainDb: 6, on: true }]));
-    expect(clipFxKey(r, r.tracks[0]!, r.tracks[0]!.clips[0]!, 1)).not.toBe(k[0]);
-    expect(clipFxKey(r, r.tracks[0]!, r.tracks[0]!.clips[1]!, 1)).not.toBe(k[1]);
+    expect(clipFxKey(r, r.tracks[0]!, r.tracks[0]!.clips[0]!, 1)).not.toBe(k);
   });
 
   it("a clip edit marks only that clip's cache out of date", () => {
@@ -553,25 +555,26 @@ describe("Bloom after the owner's Loom B artifact on a set", () => {
     const clipA = () => tr().clips.find((c) => c.id === (a.ok ? a.id : ""))!;
     const clipB = () => tr().clips.find((c) => c.id === (b.ok ? b.id : ""))!;
     expect(bloomLaneOrigin(p, clipB(), mid, 3 * RATE)).toBe(3 * RATE);
-    const freeA = renderClipFx(engine, p, tr(), clipA(), sources)!;
-    const freeB = renderClipFx(engine, p, tr(), clipB(), sources)!;
-    // Clip A's ring is over (0.5 s + 1.51 s) before the dampers go down at 3.2 s.
-    expect(freeA[0]!.length).toBeLessThan(3 * RATE);
+    // The set runs wholesale (owner's list, 2026-12-20): clip A, first on the channel, renders
+    // both clips and the gap between them; clip B renders nothing of its own.
+    expect(renderClipFx(engine, p, tr(), clipB(), sources)).toBeNull();
+    const free = renderClipFx(engine, p, tr(), clipA(), sources)!;
+    expect(free[0]!.length).toBeGreaterThan(3 * RATE + RATE / 2);
+    // Dampers down 0.2 s into clip B, on the timeline: the ring stops there and nowhere before.
     const down = ok(addBloomPoint(p, set.id, mid, "dampers", 3 * RATE + 9_600, 0, { from: 0, to: 3 * RATE + RATE / 2 }));
     p = down;
-    expect(renderClipFx(engine, p, tr(), clipA(), sources)![0]).toEqual(freeA[0]);
     const st = new Map<string, { wet: Float32Array }>();
-    const outB = renderClipFx(engine, p, tr(), clipB(), sources, st as never)!;
-    expect(outB[0]!.subarray(0, 9_600)).toEqual(freeB[0]!.subarray(0, 9_600));
-    expect(peak(st.get(mid)!.wet, 9_600 + 6 * 96, outB[0]!.length)).toBe(0);
-    // Moving clip B moves it under the lane: the cache follows the timeline.
-    const k = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips.find((c) => c.id === clipB().id)!, 1);
+    const out = renderClipFx(engine, p, tr(), clipA(), sources, st as never)!;
+    expect(out[0]!.subarray(0, 3 * RATE + 9_600)).toEqual(free[0]!.subarray(0, 3 * RATE + 9_600));
+    expect(peak(st.get(mid)!.wet, 3 * RATE + 9_600 + 6 * 96, out[0]!.length)).toBe(0);
+    // Moving clip B moves it under the lane: the render follows the timeline.
+    const k = (x: Project) => clipFxKey(x, x.tracks[0]!, x.tracks[0]!.clips.find((c) => c.id === clipA().id)!, 1);
     const later = ok(moveClip(p, clipB().id, 3 * RATE + 4_800));
     expect(k(later)).not.toBe(k(p));
     const st2 = new Map<string, { wet: Float32Array }>();
-    renderClipFx(engine, later, later.tracks[0]!, later.tracks[0]!.clips.find((c) => c.id === clipB().id)!, sources, st2 as never);
-    expect(peak(st2.get(mid)!.wet, 4_800 - 2 * 96, 4_800)).toBeGreaterThan(1e-3);
-    expect(peak(st2.get(mid)!.wet, 4_800 + 6 * 96, st2.get(mid)!.wet.length)).toBe(0);
+    renderClipFx(engine, later, later.tracks[0]!, later.tracks[0]!.clips.find((c) => c.id === clipA().id)!, sources, st2 as never);
+    expect(peak(st2.get(mid)!.wet, 3 * RATE + 9_600 - 2 * 96, 3 * RATE + 9_600)).toBeGreaterThan(1e-3);
+    expect(peak(st2.get(mid)!.wet, 3 * RATE + 9_600 + 6 * 96, st2.get(mid)!.wet.length)).toBe(0);
   });
 });
 
@@ -612,13 +615,15 @@ describe("the Noise editor on a set (owner's notes, 2026-12-09)", () => {
       return Math.hypot(re, im);
     };
     expect(20 * Math.log10(hum(dry) / hum(out))).toBeGreaterThanOrEqual(12);
-    // Moving clip A changes clip B's cache key: B learns from A's audio.
+    // The set runs wholesale (owner's list, 2026-12-20): clip A's render holds clip B too, so
+    // moving B or fading it changes A's key, and B has no render of its own.
     const tr = p.tracks[0]!;
+    const aClip = tr.clips.find((c) => c.id === (a.ok ? a.id : ""))!;
     const bClip = tr.clips.find((c) => c.id === (b.ok ? b.id : ""))!;
-    const moved = ok(moveClip(p, a.ok ? a.id! : "", RATE / 2));
-    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips.find((c) => c.id === bClip.id)!, 1)).not.toBe(clipFxKey(p, tr, bClip, 1));
-    // So does a fade on clip A: the sample B learns from is A as it plays.
-    const faded = { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === (a.ok ? a.id : "") ? { ...c, fadeIn: (RATE / 4) as never } : c)) })) };
-    expect(clipFxKey(faded, faded.tracks[0]!, faded.tracks[0]!.clips.find((c) => c.id === bClip.id)!, 1)).not.toBe(clipFxKey(p, tr, bClip, 1));
+    expect(clipFxKey(p, tr, bClip, 1)).toBeNull();
+    const moved = ok(moveClip(p, bClip.id, 3 * RATE + RATE / 2));
+    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips.find((c) => c.id === aClip.id)!, 1)).not.toBe(clipFxKey(p, tr, aClip, 1));
+    const faded = { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === bClip.id ? { ...c, fadeIn: (RATE / 4) as never } : c)) })) };
+    expect(clipFxKey(faded, faded.tracks[0]!, faded.tracks[0]!.clips.find((c) => c.id === aClip.id)!, 1)).not.toBe(clipFxKey(p, tr, aClip, 1));
   });
 });

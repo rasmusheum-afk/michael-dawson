@@ -312,4 +312,54 @@ describe("FX rendered into the channel", () => {
       freeTrack(engine, dry);
     }
   });
+
+  it("effects on several clips run wholesale: one render from the first clip's start to the last one's tail, put in as one longer take (owner's list, 2026-12-20)", () => {
+    // Two half-second clips on one channel with a second of silence between them, made a set,
+    // with a Delay on the set.
+    let { p, clip, sources } = setup();
+    const t = p.tracks[0]!;
+    p = { ...p, tracks: [{ ...t, clips: [{ ...t.clips[0]!, length: (RATE / 2) as never }] }] };
+    const c2 = placeClip(p, t.id, p.pool[0]!.id, RATE * 3 / 2, RATE / 2, RATE / 2);
+    p = ok(c2);
+    const second = c2.ok ? c2.id! : "";
+    p = ok(makeSet(p, [clip, second], 2));
+    const setId = p.sets[0]!.id;
+    const withFx = withHostAutoGain(ok(addEffect(p, setId, "delay")), setId, false);
+    const tr = withFx.tracks[0]!;
+    // The first clip leads: its render holds both clips and the gap; the second renders nothing.
+    expect(renderClipFx(engine, withFx, tr, tr.clips[1]!, sources)).toBeNull();
+    const lead = renderClipFx(engine, withFx, tr, tr.clips[0]!, sources)!;
+    expect(lead[0]!.length).toBeGreaterThan(2 * RATE);
+    // Put in as one take covering both clips, the gap and the tail.
+    const tried = new Map(sources);
+    tried.set(fxSourceId(clip), { channels: lead.map((x) => engine.load(x)) });
+    const { made, ids } = commit(withFx, setId, new Map(sources), false);
+    expect(made[0]!.spans.length).toBe(1);
+    expect(made[0]!.spans[0]!.from).toBe(0);
+    expect(made[0]!.spans[0]!.to).toBeGreaterThan(2 * RATE);
+    expect(ids.length).toBe(1);
+    // The Delay is linear, so the wholesale render is each clip's echoes added: the second clip
+    // is heard once, inside the leader's render, never again on its own.
+    const solo = (keep: string) => {
+      const q = { ...withFx, tracks: [{ ...tr, clips: tr.clips.filter((c) => c.id === keep) }], sets: [] };
+      const host = keep;
+      const r = ok(addEffect(q, host, "delay"));
+      const w = renderClipFx(engine, withHostAutoGain(r, host, false), r.tracks[0]!, r.tracks[0]!.clips[0]!, sources)!;
+      return { w: w[0]!, at: r.tracks[0]!.clips[0]!.start };
+    };
+    const a = solo(clip);
+    const b2 = solo(second);
+    const heard = renderTrack(engine, withFx, tr, tried, 0, 3 * RATE);
+    try {
+      const got = engine.read(heard.l);
+      let worst = 0;
+      for (let i = 0; i < 3 * RATE; i++) {
+        const want = (a.w[i - a.at] ?? 0) + (b2.w[i - b2.at] ?? 0);
+        worst = Math.max(worst, Math.abs(got[i]! - want));
+      }
+      expect(worst).toBeLessThan(1e-5);
+    } finally {
+      freeTrack(engine, heard);
+    }
+  });
 });

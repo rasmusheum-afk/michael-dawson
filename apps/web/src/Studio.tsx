@@ -292,7 +292,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         const el = e.target instanceof HTMLElement ? e.target : null;
         if (el && el.closest('[role="dialog"], .md-ctx') && (el.tagName === "BUTTON" || el.tagName === "SUMMARY" || el.getAttribute("role") === "radio")) return;
         e.preventDefault();
-        if (!e.repeat) void s.togglePlay();
+        if (e.repeat) return;
+        // ⇧Space loops the highlight, the selected clips or the set (owner's list, 2026-12-20).
+        // With an effect's window open on the Deck, Space plays what it processes, in a loop.
+        if (e.shiftKey && s.room === "deck") void s.toggleLoop();
+        else if (s.room === "deck" && s.windows.length > 0) void s.toggleFxPlay();
+        else void s.togglePlay();
         return;
       }
       // ⌥← ⌥→ nudge the selected clips one grid step; ⌥⌘ by 1 ms (the editing research).
@@ -797,6 +802,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           shake={s.shake}
           returnAt={s.returnAt}
           markIn={s.markIn}
+          loop={s.loopRange}
           fxStale={s.fxStale}
           // The FX card steps aside while its effect's window is open: Render and Discard are in
           // the window's header (one menu at a time, owner's notes, 2026-12-10).
@@ -849,7 +855,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onPanHold={s.panHold}
             onNoiseSeek={s.onNoiseSeek}
             onSeek={s.onSeek}
-            onTogglePlay={() => void s.togglePlay()}
+            onTogglePlay={() => void s.toggleFxPlay()}
             {...(s.noiseAudition ? { noiseAudition: s.noiseAudition } : {})}
             onNoiseAudition={s.onNoiseAudition}
             playing={s.playing}

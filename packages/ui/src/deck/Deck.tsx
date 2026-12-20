@@ -68,6 +68,7 @@ export interface DeckProps {
   /** Where Space will start when that is not the playhead, and a start marked by ear. */
   readonly returnAt?: number | null;
   readonly markIn?: number | null;
+  readonly loop?: { readonly from: number; readonly to: number } | null;
   /** A new magic crossfade's area, glittering for 1.5 s (p. 30). */
   readonly sparkle?: Flash | null;
   /** The magic crossfade whose steps card is open, and the last refusal to mention on it. The
@@ -433,8 +434,8 @@ export function Deck(props: DeckProps) {
     const k = props.tempoK;
     const nodeGhost = k ? { hit: k.hit, pos: k.pos, refused: k.why !== null } : null;
     const tempoColour = getComputedStyle(c).getPropertyValue("--md-orange").trim() || undefined;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), nodeGhost, returnAt: props.returnAt ?? null, markIn: props.markIn ?? null, ...(tempoColour ? { tempoColour } : {}), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, props.tempoK, props.returnAt, props.markIn, frame]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), nodeGhost, returnAt: props.returnAt ?? null, markIn: props.markIn ?? null, loop: props.loop ?? null, ...(tempoColour ? { tempoColour } : {}), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, props.tempoK, props.returnAt, props.markIn, props.loop, frame]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();

@@ -137,7 +137,7 @@ function noiseRun(engine: Engine, rate: number, input: readonly EngineBuffer[], 
  *  Tamer artifact's 800. */
 export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
+import { fxGroupOf, type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -172,6 +172,17 @@ export function fxEnd(p: Project, sources: ReadonlyMap<string, SourceAudio>): nu
 /** The pieces a clip resolves into on its channel. */
 export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
   return resolveTrack(track, p.rate).filter((x) => x.clip === clipId);
+}
+
+/** The pieces a processed clip's render reads: its own, or for the leader of a set's members on
+ *  one channel all of theirs (`fxGroupOf`: the set's effects run wholesale), and none for the
+ *  other members, whose audio is in the leader's render. */
+export function fxPieces(p: Project, track: Track, clipId: string): Piece[] {
+  const g = fxGroupOf(p, track, clipId);
+  if (!g) return clipPieces(p, track, clipId);
+  if (g.leader !== clipId) return [];
+  const ids = new Set(g.ids);
+  return resolveTrack(track, p.rate).filter((x) => ids.has(x.clip));
 }
 
 /** The set whose effects hold this module, if any: its Noise editor works in timeline samples
@@ -277,7 +288,7 @@ function gridKey(p: Project, from: number, to: number): number[] | null {
 export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: number): string | null {
   const fx = effectsOf(p, clip);
   if (fx.length === 0) return null;
-  const pieces = clipPieces(p, track, clip.id);
+  const pieces = fxPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
   const at = bounds(pieces).from;
   const fp = (id: string) => p.pool.find((s) => s.id === id)?.fingerprint ?? id;
@@ -317,7 +328,7 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
 /** Where a processed clip's cache sounds on the timeline: from its first piece, for its audio and
  *  its effects' tail. Null when the clip is not heard. */
 export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip, sources?: ReadonlyMap<string, SourceAudio>): { from: number; length: number } | null {
-  const pieces = clipPieces(p, track, clip.id);
+  const pieces = fxPieces(p, track, clip.id);
   if (pieces.length === 0) return null;
   const { from, end } = bounds(pieces);
   return { from, length: end - from + fxTail(engine, effectsOf(p, clip), p.rate, p, from, sources) };
@@ -331,7 +342,7 @@ export function clipFxSpan(engine: Engine, p: Project, track: Track, clip: Clip,
  *  times the Spectral Attenuator and the Noise editor for their windows' Render time (display
  *  only: nothing rendered reads it). */
 export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Clip, sources: ReadonlyMap<string, SourceAudio>, stats?: Map<string, ClipStats>, energy?: { dry: number; wet: number }, clock?: () => number): Float32Array<ArrayBuffer>[] | null {
-  const pieces = clipPieces(p, track, clip.id);
+  const pieces = fxPieces(p, track, clip.id);
   const fx = effectsOf(p, clip);
   if (pieces.length === 0 || fx.length === 0) return null;
   const { from, end } = bounds(pieces);

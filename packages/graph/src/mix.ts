@@ -2,7 +2,7 @@
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { heardPans, MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
+import { heardPans, MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxGroupOf, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains, type HeardFormat, type Rendering } from "./chains.ts";
 import { binauralParams, binauralPath, type BinauralAudio } from "./binaural.ts";
 import type { HeardGains } from "./formatgains.ts";
@@ -72,7 +72,16 @@ export function renderTrack(engine: Engine, project: Project, track: Track, sour
   const processed = new Set<string>();
   for (const id of new Set(pieces.map((x) => x.clip))) {
     const c = byId.get(id);
-    const fx = c && effectsOf(project, c).length > 0 ? sources.get(fxSourceId(id)) : undefined;
+    if (!c || effectsOf(project, c).length === 0) continue;
+    // A set's members on this channel run its effects wholesale: the leader's render holds them
+    // all, so the others are silent once it is ready (and play as they are until then).
+    const group = fxGroupOf(project, track, id);
+    if (group && group.leader !== id) {
+      const lead = sources.get(fxSourceId(group.leader));
+      if (lead && lead.channels.length > 0) processed.add(id);
+      continue;
+    }
+    const fx = sources.get(fxSourceId(id));
     if (!fx || fx.channels.length === 0) continue;
     processed.add(id);
     let at = -1;

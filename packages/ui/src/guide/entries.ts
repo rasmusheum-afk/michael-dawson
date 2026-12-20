@@ -17,7 +17,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   "play-from": { name: "Where Space starts", does: "⏸ From stop: Space plays on from where playback last stopped. ⌖ From click: Space plays from where you last clicked on the timeline. Click to switch. A click on the timeline while it plays always starts playback there. In From click, a hollow triangle on the ruler shows where Space will start." },
   "project": { name: "Project", does: "The open project, its version and whether it is saved. Click for the list of projects and their versions.", keys: ["⌘S save", "⇧⌘S new version", "⌘O projects", "⌘N new project"], tip: "A few seconds after each change the project is autosaved; after a crash, reopening offers it back." },
   "rooms": { name: "Rooms", does: "Switches between the Deck, where clips are edited, and the Desk, where channels are mixed. The project is the same in both.", keys: ["@ switches room"] },
-  "play": { name: "Play", does: "Plays from the playhead, or stops. Playback follows every edit at once.", keys: ["Space play or stop", "Esc stops"] },
+  "play": { name: "Play", does: "Plays from the playhead, or stops. Playback follows every edit at once. ⇧Space plays the highlighted area, the selected clips or the selected set in a loop; a green band on the ruler shows the loop.", keys: ["Space play or stop", "⇧Space loop the highlight, clip or set", "Esc stops"] },
   "undo": { name: "Undo", does: "Takes back the last step. Every action is one named step, and the button names it.", keys: ["⌘Z"] },
   "redo": { name: "Redo", does: "Does the undone step again.", keys: ["⇧⌘Z", "⌘Y"] },
   "time": { name: "Playhead time", does: "Where the playhead is, in bars and beats on the fixed 100 bpm grid, and in seconds." },

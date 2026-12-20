@@ -218,7 +218,7 @@ describe("Chorus after the Quad Chorus artifact, on a clip and a set", () => {
     expect(Array.from(cache(synced, clip, sources)[0]!.subarray(20_000, 20_200))).not.toEqual(Array.from(cache(pinned, clip, sources)[0]!.subarray(20_000, 20_200)));
   });
 
-  it("on a set its lanes run along the whole set: each clip renders its own part of them", () => {
+  it("on a set its lanes run along the whole set, rendered wholesale from the first clip (owner's list, 2026-12-20)", () => {
     let { quad: p, clip, sources } = setup(48_000);
     // A second clip a second after the first, on the same channel, and the two made a set.
     const t = p.tracks[0]!;
@@ -240,16 +240,20 @@ describe("Chorus after the Quad Chorus artifact, on a clip and a set", () => {
     const lane = [{ u: 0, db: 0 }, { u: 0.5, db: 0 }, { u: 0.55, db: -24 }, { u: 1, db: -24 }];
     const flat = ok(setChorusQuad(p, sid, mid, { pow: [false, false, true, false], neg: { mix: 1 } }));
     const dip = ok(setChorusQuad(flat, sid, mid, { lanes: [lane, lane, lane, lane] as never }));
+    // The first clip's render holds the whole set; each clip's part is read where it sits.
     const level = (q: Project, id: string) => {
       const tr = q.tracks[0]!;
-      const out = renderClipFx(engine, q, tr, tr.clips.find((c) => c.id === id)!, sources)!;
+      const lead = tr.clips.find((c) => c.id === clip)!;
+      expect(renderClipFx(engine, q, tr, tr.clips.find((c) => c.id === second)!, sources)).toBeNull();
+      const out = renderClipFx(engine, q, tr, lead, sources)!;
+      const at = tr.clips.find((c) => c.id === id)!.start - span.from;
       let e = 0;
-      for (let i = 0; i < 48_000; i++) e += out[0]![i]! * out[0]![i]!;
+      for (let i = at; i < at + 36_000; i++) e += out[0]![i]! * out[0]![i]!;
       return e;
     };
     expect(level(dip, clip) / level(flat, clip)).toBeCloseTo(1, 1);
     expect(level(dip, second) / level(flat, second)).toBeLessThan(0.02);
-    // The key holds where the clip sits in the set: moving the other clip changes it.
+    // The key holds where each clip sits in the set: moving the other clip changes it.
     const key = (q: Project, id: string) => clipFxKey(q, q.tracks[0]!, q.tracks[0]!.clips.find((c) => c.id === id)!, 1);
     const moved = ok(moveClip(dip, second, 48_000 * 2 + 4_800));
     expect(key(dip, clip)).not.toBe(key(moved, clip));

@@ -8,7 +8,7 @@ import { Player, wavFile, type MonitorSetup } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
@@ -2909,7 +2909,7 @@ export class Session {
       const t = p.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
       const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
       if (!t || !c) continue;
-      const pieces = clipPieces(p, t, c.id);
+      const pieces = fxPieces(p, t, c.id);
       stereo ||= pieces.some((x) => (this.audio.get(x.source)?.channels.length ?? 1) > 1);
       const st = this.#noiseStats.get(`${id}:${moduleId}`);
       if (!st || "kind" in st || !st.pics) continue;
@@ -3048,7 +3048,7 @@ export class Session {
       return st && "kind" in st && st.kind === "bloom-loom" ? st : null;
     };
     const spanOf = (t: Track, c: Clip) => {
-      const pieces = clipPieces(this.project, t, c.id);
+      const pieces = fxPieces(this.project, t, c.id);
       if (pieces.length === 0) return null;
       let from = pieces[0]!.start;
       let end = from;
@@ -3103,7 +3103,7 @@ export class Session {
       return st && "kind" in st && st.kind === "chorus-quad" ? st : null;
     };
     const spanOf = (t: Track, c: Clip) => {
-      const pieces = clipPieces(p, t, c.id);
+      const pieces = fxPieces(p, t, c.id);
       if (pieces.length === 0) return null;
       let from = pieces[0]!.start;
       let end = from;
@@ -3215,7 +3215,7 @@ export class Session {
       const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
       const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
       if (t && c) {
-        const pieces = clipPieces(p, t, c.id);
+        const pieces = fxPieces(p, t, c.id);
         at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
         matchDb = fxAutoGain(p, c) ? 20 * Math.log10(fxMatchGain(this.engine, p, c, this.audio)) : null;
       }
@@ -3401,7 +3401,7 @@ export class Session {
     const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
     const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
     if (t && c) {
-      const pieces = clipPieces(p, t, c.id);
+      const pieces = fxPieces(p, t, c.id);
       at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
       length = pieces.length ? Math.max(...pieces.map((x) => x.start + x.length)) - at : c.length;
       stereo = pieces.some((x) => (this.audio.get(x.source)?.channels.length ?? 1) > 1);
@@ -4825,11 +4825,60 @@ export class Session {
     await this.#play(from, end);
   }
 
-  /** Play from `from` to `end` (samples); playback stops by itself at the end. */
-  async #play(from: number, end: number, before?: () => void, mix?: Project): Promise<void> {
+  /** The stretch playing in a loop (⇧Space, or Play in an effect's window), or null. */
+  loopRange: { readonly from: number; readonly to: number } | null = null;
+
+  /** ⇧Space (owner's list, 2026-12-20): play the highlighted area, the selected clips or the
+   *  selected set in a loop until stopped. Stops when playing. */
+  async toggleLoop(): Promise<void> {
+    if (this.playing) return this.stop();
+    const r = this.#selectionSpan();
+    if (!r) return this.say("Highlight an area or select a clip or a set first: ⇧Space plays it in a loop. Nothing changed.", true);
+    await this.playLoop(r, "the selection");
+  }
+
+  /** Play in an effect's window (owner's list, 2026-12-20): only the audio the effect will
+   *  process, the clip, take, set or highlighted part it holds, always in a loop. Rendering is
+   *  unchanged: it still keeps every tail. Stops when playing. */
+  async toggleFxPlay(): Promise<void> {
+    if (this.playing) return this.stop();
+    const host = this.fxHost ?? this.windows.find((w) => hostOf(this.project, w.strip))?.strip ?? null;
+    const r = host ? this.#hostSpan(host) : null;
+    if (!r) return this.togglePlay();
+    await this.playLoop(r, hostOf(this.project, host!)?.name ?? "the selection");
+  }
+
+  /** The highlighted area, else the selected clips from the first start to the last end. */
+  #selectionSpan(): { from: number; to: number } | null {
+    const v = this.view;
+    if (v.area && v.area.to > v.area.from) return { from: v.area.from, to: v.area.to };
+    let from = Infinity;
+    let to = -Infinity;
+    for (const id of v.selectedClips) {
+      const c = findClip(this.project, id)?.clip ?? findTake(this.project, id)?.take;
+      if (!c) continue;
+      from = Math.min(from, c.start);
+      to = Math.max(to, c.start + c.length);
+    }
+    return to > from ? { from, to } : null;
+  }
+
+  /** Play [from, to) over and over until stopped, from its start. */
+  async playLoop(r: { readonly from: number; readonly to: number }, what: string): Promise<void> {
+    if (r.to - r.from < Math.round(0.05 * this.project.rate)) return this.say("That stretch is too short to loop: under 50 ms. Nothing changed.", true);
+    this.view = { ...this.view, playhead: r.from };
+    this.#cue = r.from;
+    await this.#play(r.from, r.to, undefined, undefined, r);
+    this.say(`Looping ${what}: ${(r.from / this.project.rate).toFixed(2)} s to ${(r.to / this.project.rate).toFixed(2)} s. Space or Esc stops.`);
+  }
+
+  /** Play from `from` to `end` (samples); playback stops by itself at the end. With `loop`, it
+   *  plays [loop.from, loop.to) over and over instead, from `from` (its start), until stopped. */
+  async #play(from: number, end: number, before?: () => void, mix?: Project, loop?: { readonly from: number; readonly to: number }): Promise<void> {
     const player = await this.#ensurePlayer();
     before?.();
     this.playing = true;
+    this.loopRange = loop ?? null;
     this.#playFrom = from;
     this.#playAt = this.#context!.currentTime;
     this.#startTone(from);
@@ -5143,7 +5192,7 @@ export class Session {
     // speakers (the Graph EQ artifact's); a change crossfades over one block. Playback starts in
     // the mode set before it, with nothing to fade from.
     let listened: EqListen["mode"] | "out" = mix ? "out" : (this.eqListen?.mode ?? "out");
-    void player.stream((at, n) => {
+    const one = (at: number, n: number): Float32Array => {
       const out = block(at, n);
       if (!mix) refBlend(out, from + at, n, this.#refPlay(this.heard));
       played.set(formatOf(mix ?? this.heard), playedNow);
@@ -5152,11 +5201,40 @@ export class Session {
       if (now !== "out" || listened !== "out") listenTo(out, n, listened, now);
       listened = now;
       return out;
-    }, end - from);
+    };
+    // A loop plays its stretch again and again: each block is cut where the stretch ends and goes
+    // on from its start, with a 3 ms fade either side of each return so the jump never clicks.
+    const loopLen = loop ? loop.to - loop.from : 0;
+    const declick = Math.round(0.003 * this.project.rate);
+    const looped = (at: number, n: number): Float32Array => {
+      const out = new Float32Array(n * 2);
+      let done = 0;
+      while (done < n) {
+        const pos = (at + done) % loopLen;
+        const take = Math.min(n - done, loopLen - pos);
+        const part = one(pos, take);
+        const k = Math.min(declick, Math.floor(take / 2));
+        for (let i = 0; i < take; i++) {
+          let g = 1;
+          if (at + done > 0 && pos + i < k) g = (pos + i + 0.5) / k;
+          if (loopLen - (pos + i) <= k) g = Math.min(g, (loopLen - (pos + i) - 0.5) / k);
+          out[(done + i) * 2] = part[i * 2]! * g;
+          out[(done + i) * 2 + 1] = part[i * 2 + 1]! * g;
+        }
+        done += take;
+      }
+      return out;
+    };
+    void player.stream(loop ? looped : one, loop ? Number.MAX_SAFE_INTEGER : end - from);
     const tick = () => {
       if (!this.playing) return;
-      const t = this.#playFrom + Math.round((this.#context!.currentTime - this.#playAt) * this.project.rate);
-      if (t >= end) {
+      const elapsed = Math.round((this.#context!.currentTime - this.#playAt) * this.project.rate);
+      const t = loop ? loop.from + (elapsed % loopLen) : this.#playFrom + elapsed;
+      if (loop) {
+        // The meters of a loop are those of the block last rendered.
+        while (this.#meterQueue.length > 1) this.#meterQueue.shift();
+      }
+      if (!loop && t >= end) {
         this.stop();
         this.view = { ...this.view, playhead: end };
         return;
@@ -5208,6 +5286,7 @@ export class Session {
     if (!this.playing) return;
     if (this.#motion) this.#endMotion();
     this.playing = false;
+    this.loopRange = null;
     cancelAnimationFrame(this.#raf);
     this.#player?.stop();
     this.#stopTone();

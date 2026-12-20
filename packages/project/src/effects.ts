@@ -5,6 +5,7 @@
 // a clip keeps its cache and trimming it or changing an effect makes a new one.
 import { findClip, type Clip, type ClipSet, type Module, type Project, type Track } from "./model.ts";
 import { findTake } from "./comping.ts";
+import { resolveTrack } from "./resolve.ts";
 
 /** Modules a clip or set can hold in this phase (Phase 5: EQ and Reverb). */
 export const CLIP_EFFECTS: readonly Module["kind"][] = ["noise", "pitch", "eq", "spectral", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
@@ -54,6 +55,31 @@ function heard(h: { readonly effects: readonly Module[]; readonly original?: boo
 /** The set whose heard effects a clip runs, if any: auto-gain matches its clips together. */
 export function fxSetOf(p: Project, clip: Clip): ClipSet | undefined {
   return clip.magic ? undefined : p.sets.find((s) => s.ids.includes(clip.id) && heard(s));
+}
+
+/** A set's effects run wholesale on each channel (owner's list, 2026-12-20: "Applying FX to
+ *  multiple clips and takes should produce a new longer clip with the used effect wholesale"):
+ *  the set's clips and takes on one channel that run the same effects are one stretch of audio,
+ *  from the first one's start to the last one's end, gaps included, and the effects run over
+ *  that stretch once, so a reverb or a delay rings on across the gaps and into the next clip.
+ *  The member that plays first leads: its render holds the whole stretch, and the others play
+ *  nothing of their own while it is ready. Null for a clip that runs its effects alone. */
+export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly leader: string; readonly ids: readonly string[] } | null {
+  const all = [...track.clips, ...track.takes];
+  const c = all.find((x) => x.id === clipId);
+  if (!c || c.magic) return null;
+  const set = fxSetOf(p, c);
+  if (!set) return null;
+  const fx = JSON.stringify(effectsOf(p, c));
+  const mates = all.filter((x) => set.ids.includes(x.id) && !x.magic && (x.id === c.id || JSON.stringify(effectsOf(p, x)) === fx));
+  if (mates.length < 2) return null;
+  const first = new Map<string, number>();
+  for (const x of resolveTrack(track, p.rate)) if (mates.some((m) => m.id === x.clip)) first.set(x.clip, Math.min(first.get(x.clip) ?? Infinity, x.start));
+  const ids = mates.filter((m) => first.has(m.id)).map((m) => m.id);
+  if (ids.length < 2 || !ids.includes(c.id)) return null;
+  // Ties go to the member listed first in the set, so the leader never depends on paint order.
+  const leader = [...ids].sort((a, b) => first.get(a)! - first.get(b)! || set.ids.indexOf(a) - set.ids.indexOf(b))[0]!;
+  return { leader, ids };
 }
 
 /** Whether a clip's effects are matched to its own loudness: auto-gain is on for the clip and
