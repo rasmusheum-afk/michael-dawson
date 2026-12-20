@@ -53,9 +53,9 @@ export function resting(p: Project, id: string): Project {
 }
 
 function CardHead(p: { f: "M" | "S" | "B"; title: string; note: string }) {
+  // No letter square: "B" and "S" read as Bypass and Solo (owner's list, 2026-12-20).
   return (
     <div className="md-pp-fh">
-      <span className="md-pp-ft md-pp-big" data-t={p.f} aria-hidden="true">{p.f}</span>
       <h3>{p.title}</h3>
       <span className="md-pp-fnote">{p.note}</span>
     </div>
@@ -167,7 +167,7 @@ export function StereoCard({ c, active, note }: { c: PanCtx; active: boolean; no
   const gain = (v: number) => `${sgn(v, 1)} dB`;
   return (
     <section className={`md-pp-card${active ? "" : " md-pp-inactive"}`} data-f="stereo" data-guide="pan-stereo-card" aria-label={`Stereo mix, ${note}`}>
-      <CardHead f="S" title="Stereo mix" note={note} />
+      <CardHead f="S" title="Stereo bounce" note={note} />
       <p className="md-pp-sub">A pan dial for a mono source; left and right gains plus a mid/side balance for a stereo one.</p>
       <canvas ref={ref} className="md-pp-cv md-pp-h150" role="img" aria-label="Goniometer and left, right, mid and side levels" data-guide="pan-gonio" />
       <p className="md-pp-ro">{rho === null ? "" : `Correlation ${rho.toFixed(2)}${rho < 0 ? ". Out-of-phase content folds with a loss." : rho < 0.3 ? ". Wide." : ". Mostly centred."}`}</p>
@@ -305,14 +305,19 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
     const x = e.clientX - b.left;
     const y = e.clientY - b.top;
     const { cx, cy, R } = geo();
+    // Hold A and click: arm the position's automation (Motion), as A arms any control.
+    if (p.aHeld) {
+      e.preventDefault();
+      if (!motion) setMotion(true);
+      p.onAUsed?.(`Position automation armed on ${t.name}. ${view?.playing ? "Drag the puck to record its path." : "Play, then drag the puck to record its path."} It plays back as the Binaural position lane in Automation.`);
+      return;
+    }
+    // Only the puck moves here: a stereo channel's spread is on its own dial (owner's list,
+    // 2026-12-20: moving the position kept pulling the spread). The L and R marks show it.
     let best: "l" | "r" | "c" | null = null;
-    let bd = 20;
+    const bd = 20;
     for (const hd of sceneHandles(cx, cy, R, meOf(""))) {
-      const dd = Math.hypot(hd.x - x, hd.y - y);
-      if (dd < bd) {
-        bd = dd;
-        best = hd.k;
-      }
+      if (hd.k === "c" && Math.hypot(hd.x - x, hd.y - y) < bd) best = "c";
     }
     if (!best) {
       // A click on another channel's dot switches the window to it.
@@ -409,19 +414,19 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
   const id = `pp-${t.id}`;
   return (
     <section className={`md-pp-card md-pp-bin${active ? "" : " md-pp-inactive"}`} data-f="bin" data-guide="pan-bin-card" aria-label={`Binaural, ${note}`}>
-      <CardHead f="B" title="Binaural" note={note} />
+      <CardHead f="B" title="Binaural bounce" note={note} />
       <p className="md-pp-sub">Places the channel around the head with a time difference, a level difference and the filtering of an ear. Use headphones.</p>
       <div className="md-pp-bwrap">
         <div className="md-pp-scenebox">
           <canvas
             ref={scene}
-            className="md-pp-cv md-pp-scene"
+            className={`md-pp-cv md-pp-scene${motion ? " md-armed" : ""}`}
             tabIndex={0}
             role="application"
             data-pp-ctl=""
             data-guide="pan-scene"
             data-testid="pan-scene"
-            aria-label={`Binaural scene seen from above, ${t.name}: ${angFmt(here.az)}, ${here.dist.toFixed(1)} m${spread !== null ? `, spread ${spread}°` : ""}. Drag the puck to place the channel${spread !== null ? ", its L and R handles to spread it" : ""}. Left and right arrows turn it 3 degrees, with Shift 15 and Option 1; up nearer, down further; Home ahead.`}
+            aria-label={`Binaural scene seen from above, ${t.name}: ${angFmt(here.az)}, ${here.dist.toFixed(1)} m${spread !== null ? `, spread ${spread}° (set on the Spread dial)` : ""}. Drag anywhere to place the channel; hold A and click to arm its position automation. Left and right arrows turn it 3 degrees, with Shift 15 and Option 1; up nearer, down further; Home ahead.`}
             onPointerDown={sceneDown}
             onPointerMove={(e) => drag.current && sceneApply(e)}
             onPointerUp={sceneUp}
@@ -477,12 +482,28 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
         </div>
       </div>
       <div className="md-pp-knobs" data-guide="pan-bin-dials">
-        <PanKnob label="Angle" tag="B" value={here.az} min={-180} max={180} step={1} bi def={0} fmt={angFmt} {...c.dial("Angle", (x, v, alone) => setPanPlusPosition(x, tq.id, "az", v, alone), true)} />
+        <PanKnob label="Angle" tag="B" value={here.az} min={-180} max={180} step={1} bi def={0} fmt={angFmt} note={motion ? ", position automation armed" : moving ? ", automated" : ""} onPointerDownCapture={(e) => {
+          if (!p.aHeld) return;
+          e.stopPropagation();
+          e.preventDefault();
+          setMotion(true);
+          p.onAUsed?.(`Position automation armed on ${t.name}. Play, then drag the puck to record its path.`);
+        }} {...c.dial("Angle", (x, v, alone) => setPanPlusPosition(x, tq.id, "az", v, alone), true)} />
         <PanKnob label="Height" tag="B" value={here.el} min={-40} max={90} step={1} def={0} fmt={(v) => `${sgn(v, 0)}°`} {...c.dial("Height", (x, v) => setPlace(x, tq.id, { el: v }), true)} />
         <PanKnob label="Distance" tag="B" value={here.dist} min={DIST_MIN} max={DIST_MAX} log step={0.01} def={1.2} fmt={(v) => `${v.toFixed(1)} m`} {...c.dial("Distance", (x, v) => setPlace(x, tq.id, { dist: v }), true)} />
         {stereo && <PanKnob label="Spread" tag="B" value={pp.spread} min={0} max={120} step={1} def={60} fmt={(v) => `${v.toFixed(0)}°`} {...c.dial("Spread", (x, v, alone) => setPanPlusWidth(x, tq.id, "spread", v, alone))} />}
-        <PanKnob label="Room" tag="B" value={pp.room} min={0} max={1} step={0.01} def={0.2} fmt={pct} {...set("Room", (v) => ({ room: v }))} />
       </div>
+      {!stereo && (
+        <div className="md-pp-crow">
+          <button className="md-pp-btn md-pp-sm" data-testid="pan-to-mono" title="Back in the middle of the head, as in a mono bounce: no placement" onClick={() => p.onEdit(`Mono · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, { t: 0 }))}>Back to the middle (mono)</button>
+        </div>
+      )}
+      {pp.room > 0.01 && (
+        <div className="md-pp-crow" data-testid="pan-old-room">
+          <span className="md-pp-cnote">This channel has a room from an older version ({pct(pp.room)}). PAN+ no longer adds one: put a Reverb on an aux instead.</span>
+          <button className="md-pp-btn md-pp-sm" onClick={() => p.onEdit(`Take out the room · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, { room: 0 }))}>Take out the room</button>
+        </div>
+      )}
       <details className="md-pp-detail" data-guide="pan-detail">
         <summary>Detail</summary>
         <div className="md-pp-adv">
@@ -509,22 +530,23 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
             </div>
           </div>
           <div className="md-pp-advg" role="group" aria-labelledby={`${id}-spc`}>
-            <h4 id={`${id}-spc`}>Space and tone</h4>
+            <h4 id={`${id}-spc`}>Distance and tone</h4>
             <div className="md-pp-knobs">
-              <PanKnob label="Room size" tag="B" value={pp.roomSize} min={0} max={1} step={0.01} def={0.4} fmt={(v) => `${(4 + 10 * v).toFixed(0)} m`} {...set("Room size", (v) => ({ roomSize: v }))} />
+              {pp.room > 0.01 && <PanKnob label="Room size" tag="B" value={pp.roomSize} min={0} max={1} step={0.01} def={0.4} fmt={(v) => `${(4 + 10 * v).toFixed(0)} m`} {...set("Room size", (v) => ({ roomSize: v }))} />}
               <PanKnob label="Bass anchor" tag="B" value={anchor} min={40} max={400} log step={1} def={40} fmt={(v) => (v <= 41 ? "Off" : `${v.toFixed(0)} Hz`)} {...set("Bass anchor", (v) => ({ anchor: v <= 41 ? 0 : v }))} />
             </div>
             <div className="md-pp-crow">
               <button className="md-pp-btn md-pp-sm" aria-pressed={pp.cues} title="Quieter and duller with distance, louder and wider ears when close" onClick={() => p.onEdit(`Distance cues ${pp.cues ? "off" : "on"} · Pan+ · ${tq.name}`, (x) => setPanPlus(x, tq.id, { cues: !pp.cues }))}>Distance cues</button>
+              <button className="md-pp-btn md-pp-sm" aria-pressed={pp.doppler ?? false} data-testid="pan-doppler" title="While the position moves, the sound plays faster as it nears each ear and slower as it leaves, from the distances in metres" onClick={() => p.onEdit(`Doppler ${pp.doppler ? "off" : "on"} · Pan+ · ${tq.name}`, (x) => setPanPlus(x, tq.id, { doppler: !pp.doppler }))}>Doppler</button>
             </div>
           </div>
         </div>
       </details>
       <div className="md-pp-crow" data-guide="pan-motion">
-        <button className="md-pp-btn md-pp-sm" aria-pressed={motion} aria-label="Motion" data-testid="pan-motion" title="Motion: while playing, the puck follows your hand and writes a path" onClick={() => setMotion(!motion)}>
-          {motion ? <><span aria-hidden="true">● </span>Motion armed</> : "Motion"}
+        <button className="md-pp-btn md-pp-sm" aria-pressed={motion} aria-label="Motion: automate the position" data-testid="pan-motion" title="Position automation: armed, the puck follows your hand while playing and records a pass, which plays back as the Binaural position lane in Automation. Hold A and click the puck or the Angle dial to arm it too." onClick={() => setMotion(!motion)}>
+          {motion ? <><span aria-hidden="true">● </span>Automation armed</> : <><span aria-hidden="true">A </span>Automate position</>}
         </button>
-        <label className="md-pp-cnote" htmlFor={`${id}-pass`}>Pass</label>
+        <label className="md-pp-cnote" htmlFor={`${id}-pass`}>Recorded pass</label>
         <select
           id={`${id}-pass`}
           className="md-pp-select"
@@ -539,7 +561,7 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
           {pos.passes.map((x, i) => <option key={i} value={i}>Pass {i + 1} ({x.length} points)</option>)}
         </select>
       </div>
-      {motion && !view?.playing && <p className="md-pp-cnote">Play, then drag the puck to record. Letting go glides back to the path over half a second.</p>}
+      {motion && !view?.playing && <p className="md-pp-cnote">Play, then drag the puck to record. Letting go glides back to the path over half a second. The pass is the Binaural position lane in Automation{pp.doppler ? ", and with Doppler on its movement bends the pitch" : ""}.</p>}
       {state && (dragging || rec) ? (
         <p className="md-pp-cnote" role="status" data-testid="pan-state" data-state="hatched">While you move the puck the stand-in plays, a preview of the time and level differences between the ears; the binaural render follows when you let go.</p>
       ) : state ? (

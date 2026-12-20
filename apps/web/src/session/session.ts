@@ -1364,6 +1364,13 @@ export class Session {
     this.say(next.has(key) ? `${name} lane armed on ${f.strip.name}. Play and move the ${name.toLowerCase()} to ride it.${late}` : `${name} lane disarmed on ${f.strip.name}.`);
   }
 
+  /** A was held and used for something besides a lane (PAN+'s position automation, owner's list,
+   *  2026-12-20), so letting go stays in the room. */
+  useA(words: string): void {
+    this.#aUsed = true;
+    this.say(words);
+  }
+
   /** Show or hide a channel's lanes beneath it on the Deck (hold A and click it; p. 79). View
    *  state, never a step. */
   toggleLanes(trackId: string): void {

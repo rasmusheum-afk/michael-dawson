@@ -186,7 +186,8 @@ export function PanKnob(p: KnobProps) {
       {!p.mini && (
         <div className="md-pp-kl" aria-hidden="true">
           {p.label}
-          {p.tag && <> <b className="md-pp-ft" data-t={p.tag}>{p.tag}</b></>}
+          {/* The bounce a dial belongs to is in its name for screen readers; the letter squares
+              read as Solo or Bypass and are gone (owner's list, 2026-12-20). */}
         </div>
       )}
     </div>

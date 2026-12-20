@@ -702,6 +702,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             playing={s.playing}
             playhead={s.view.playhead}
             onArm={(id) => s.armFader(id)}
+            onAUsed={(words) => s.useA(words)}
             onRide={(id, db) => s.ride(id, db)}
             onSelect={(id) => s.selectStrip(id)}
             onEdit={(label, edit) => s.edit(label, edit)}

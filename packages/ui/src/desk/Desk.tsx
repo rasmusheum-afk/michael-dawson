@@ -507,6 +507,9 @@ export interface DeskProps {
   readonly playing: boolean;
   readonly playhead: number;
   onArm(laneKey: string): void;
+  /** A was held for something other than a lane (PAN+'s position automation): the tap does not
+   *  switch rooms, and the words say what it did. */
+  onAUsed?(words: string): void;
   onRide(laneKey: string, value: number | null): void;
   onSelect(trackId: string | null): void;
   onEdit(label: string, edit: (p: Project) => Edit): void;

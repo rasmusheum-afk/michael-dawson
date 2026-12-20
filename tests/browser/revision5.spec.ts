@@ -229,7 +229,7 @@ test("PAN+: the source and format matrix opens one cell, and the binaural positi
   await expect(matrix.getByRole("button", { name: /Level only/ })).toBeEnabled();
   await expect(matrix.getByRole("button", { name: /What the mono bounce keeps/ })).toBeDisabled();
   await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-stereo");
-  await matrix.getByRole("button", { name: /Mono or binaural/ }).click();
+  await matrix.getByRole("button", { name: /In the middle or around the head/ }).click();
   await expect(win.getByTestId("pan-cell")).toHaveAttribute("data-cell", "mono-binaural");
   await expect(win.getByRole("radio", { name: "Binaural" })).toHaveAttribute("aria-checked", "true");
   // No triangle any more.

@@ -7,16 +7,16 @@
 // and a line of keys. A strip with the older panner keeps its older window (PanOlder.tsx).
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
 import {
-  balOf, formatOf, setPanPlus, FADER, FADER_MIN_DB, isStereoChannel, panPlusMixOf, placeOf, projectLength, resetPosition, setFaderDb, setFormat, setPanPlusLink, setPanPlusMix, PAIR_SPREAD,
-  type Edit, type LinkMode, type OutFormat, type Project, type Track,
+  formatOf, setPanPlus, isStereoChannel, panPlusMixOf, placeOf, projectLength, resetPosition, setFormat, setPanPlusLink, setPanPlusMix, PAIR_SPREAD,
+  type LinkMode, type OutFormat, type Project,
 } from "@md/project";
 import { foldWindow, type BounceFigures, type PanOverview } from "@md/graph";
-import { automated } from "./automated.ts";
 import { PanKnob } from "./PanKnob.tsx";
 import { paintPolar, paintTimeline } from "./panPaint.ts";
 import { BinauralCard, MonoCard, resting, StereoCard, StereoInMono, type PanCtx } from "./PanCards.tsx";
 import { OlderPanBody } from "./PanOlder.tsx";
-import { angFmt, binW, clamp, dB, fmtT, lossDb, lufs, pct, posFmt, sgn, useCanvas, FORMAT_NAME } from "./panKit.ts";
+import { FORMAT_ICON } from "./MasterStrip.tsx";
+import { binW, clamp, dB, fmtT, lossDb, lufs, pct, useCanvas, FORMAT_NAME } from "./panKit.ts";
 import type { PanView } from "./Desk.tsx";
 import type { WinProps } from "./windows.tsx";
 
@@ -176,13 +176,16 @@ function PanPage(p: WinProps) {
     <div className="md-pp" ref={root} data-guide="pan-plus" style={{ ["--c" as string]: `var(${hue})` }}>
       <FormatBar p={p} view={view} format={format} match={mix.match} setFmt={setFmt} />
       <Timeline p={p} view={view} format={format} />
-      <section className="md-pp-strip" aria-label="Channels" data-guide="pan-chips">
-        {p.project.tracks.map((x) => <Chip key={x.id} p={p} x={x} sel={x.id === t.id} format={format} view={view} select={select} />)}
-      </section>
+      {/* Owner's list, 2026-12-20: the row of channel boxes under the waveform was a relic of the
+          artifact and is gone; the channel is chosen here, with [ and ], or by its dot in the
+          scene. Its level and mute stay on the Desk strip. */}
       <section className={`md-pp-panner md-pp-k-${stereo ? "s" : "m"}`} aria-label={`Panner for ${tq.name}`}>
         <div className="md-pp-ph">
-          <h2><span className="md-pp-pdot" aria-hidden="true" />{tq.name}</h2>
-          <span className="md-pp-sub">{stereo ? "stereo source" : "mono source"}</span>
+          <h2><span className="md-pp-pdot" aria-hidden="true" />
+            <select className="md-pp-chsel" aria-label="Channel shown in PAN+ ([ and ] step)" data-testid="pan-channel" data-guide="pan-chips" value={t.id} onChange={(e) => select(e.currentTarget.value)}>
+              {p.project.tracks.map((x) => <option key={x.id} value={x.id}>{x.name} ({isStereoChannel(p.project, x) ? "stereo" : "mono"})</option>)}
+            </select>
+          </h2>
           <div className="md-pp-lk" role="group" aria-label="Linking" data-guide="pan-link">
             <button className={`md-pp-btn${alone ? " md-pp-bypass" : ""}`} aria-pressed={mix.link} title="Keeps pan, balance, fold and the binaural angle moving together. Hold ⌘ while moving a dial to move it alone." onClick={toggleLink}>
               Link {mix.link ? "on" : "off"}{alone && mix.link ? <span className="md-pp-cnote"> (⌘: this dial alone)</span> : null}
@@ -198,6 +201,7 @@ function PanPage(p: WinProps) {
             <button className="md-pp-btn" title="Reset: linked, level, ahead at the default distance, no recorded pass playing" onClick={() => p.onEdit(`Reset · Pan+ · ${t.name}`, (x) => resetPosition(x, t.id))}>Reset</button>
           </div>
         </div>
+        <Where c={ctx} format={format} hold={view?.hold ?? false} link={mix.link} range={mix.range} />
         <Matrix c={ctx} format={format} setFmt={setFmt} />
         <div className="md-pp-cards md-pp-cell" data-testid="pan-cell" data-cell={`${stereo ? "stereo" : "mono"}-${format}`}>
           <Cell c={ctx} format={format} />
@@ -242,10 +246,10 @@ function FormatBar({ p, view, format, match, setFmt }: { p: WinProps; view: PanV
   return (
     <section className="md-pp-bar" aria-label="Transport and format" data-guide="pan-format">
       <button className="md-pp-btn md-pp-primary" aria-label={`${p.playing ? "Stop" : "Play"}, as Space does`} data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
-      <div ref={tabs} className="md-pp-seg" role="tablist" aria-label="Format: what you hear and what Export bounces" onKeyDown={tabKey}>
+      <div ref={tabs} className="md-pp-seg" role="tablist" aria-label="Format: what you hear and what Export bounces, the same switch as the master's" onKeyDown={tabKey}>
         {FORMATS.map((x, i) => (
-          <button key={x.key} role="tab" aria-selected={x.key === format} tabIndex={x.key === format ? 0 : -1} onClick={() => setFmt(x.key)} title={`${x.what} The format is the whole project's. Key ${i + 1}.`}>
-            <kbd aria-hidden="true">{i + 1}</kbd>{x.name}
+          <button key={x.key} role="tab" aria-selected={x.key === format} tabIndex={x.key === format ? 0 : -1} onClick={() => setFmt(x.key)} title={`${x.what} The same as the master strip's format buttons: the whole project's. Key ${i + 1}.`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{FORMAT_ICON[x.key]}</svg>{x.name}<kbd aria-hidden="true">{i + 1}</kbd>
           </button>
         ))}
       </div>
@@ -322,69 +326,6 @@ function Timeline({ p, view, format }: { p: WinProps; view: PanView | null; form
   );
 }
 
-const STEM = {
-  hatched: { k: "stale", t: "Out of date: the stand-in plays until the new binaural render is ready" },
-  progress: { k: "busy", t: "Rendering binaural…" },
-  outlined: { k: "draft", t: "A draft binaural render plays; the final is on its way" },
-  solid: { k: "fresh", t: "Binaural render is up to date" },
-} as const;
-
-function Chip({ p, x, sel, format, view, select }: { p: WinProps; x: Track; sel: boolean; format: OutFormat; view: PanView | null; select(id: string): void }) {
-  const st = isStereoChannel(p.project, x);
-  const pp = x.panPlus;
-  const where = format === "binaural"
-    ? `${angFmt(placeOf(x).az)}${st ? ` ±${Math.round((pp?.spread ?? PAIR_SPREAD) / 2)}°` : ""}`
-    : format === "mono"
-      ? st && pp ? `fold ${posFmt(pp.fold)}` : "level only"
-      : posFmt(st && pp ? balOf(pp) : x.pan);
-  const [live, setLive] = useState<number | null>(null);
-  const a = automated(p, x, FADER, live);
-  const [l, r] = p.meters.get(x.id) ?? [0, 0];
-  const u = clamp((20 * Math.log10(Math.max(l, r) + 1e-5) + 54) / 48, 0, 1);
-  const bs = format === "binaural" ? (view?.binState(x.id) ?? null) : null;
-  const level = Number.isFinite(a.value) ? a.value : FADER_MIN_DB;
-  return (
-    <div className={`md-pp-chan${sel ? " md-pp-sel" : ""}${x.mute ? " md-pp-off" : ""}`} style={{ ["--c" as string]: `var(--md-hue-${x.hue % 8})` }} role="group" aria-label={`${x.name}, ${st ? "stereo" : "mono"}, ${where}`}>
-      <button className="md-pp-cname" aria-pressed={sel} title={sel ? `${x.name} is shown` : `Show ${x.name} in PAN+`} onClick={() => select(x.id)}>
-        <i className="md-pp-cdot" aria-hidden="true" />
-        <span className="md-pp-nm">{x.name}</span>
-        <span className="md-pp-kd">{st ? "stereo" : "mono"}</span>
-      </button>
-      <div className="md-pp-meter" aria-hidden="true"><i style={{ transform: `scaleX(${u.toFixed(3)})` }} /></div>
-      <span className="md-pp-cpos">{where}</span>
-      <div className="md-pp-ms">
-        <button className="md-pp-mb" aria-pressed={x.mute} aria-label={`Mute ${x.name}`} title="Mute" onClick={() => p.onTrack(x.id, { mute: !x.mute })}>M</button>
-        <button className="md-pp-mb" aria-pressed={x.solo} aria-label={`Solo ${x.name}`} title="Solo" onClick={() => p.onTrack(x.id, { solo: !x.solo })}>S</button>
-      </div>
-      {bs && <span className={`md-pp-stem md-pp-stem-${STEM[bs].k}`} role="img" aria-label={STEM[bs].t} title={STEM[bs].t} />}
-      <PanKnob
-        label="Level"
-        mini
-        value={level}
-        min={-24}
-        max={6}
-        step={0.5}
-        bi
-        def={0}
-        fmt={(v) => (v <= FADER_MIN_DB ? "−∞ dB" : `${sgn(v, 1)} dB`)}
-        note={`, ${x.name}${a.words}`}
-        className={a.className}
-        onPointerDownCapture={a.capture}
-        onPreview={(v) => {
-          setLive(v);
-          if (a.riding) return p.onRide(a.key, v);
-          if (v === null) return p.onPreview(null);
-          const e: Edit = setFaderDb(p.project, x.id, v);
-          if (e.ok) p.onPreview(e.project);
-        }}
-        onCommit={(v) => {
-          if (!a.riding) p.onEdit(`Fader · ${x.name}`, (y) => setFaderDb(y, x.id, v));
-        }}
-      />
-    </div>
-  );
-}
-
 /** The bridge's fold line: how much the bounce loses folded to mono, overall and at its worst
  *  half second, in words as well as in colour. */
 function FoldLine({ f }: { f: BounceFigures | null }) {
@@ -416,7 +357,7 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
       <p className="md-pp-sub">One mix, three bounces. With Match loudness, Mono and Binaural play as loud as Stereo, so switching formats does not trick the ear.</p>
       <div className="md-pp-panels">
         <div className="md-pp-mp">
-          <h3><b className="md-pp-ft" data-t="M" aria-hidden="true">M</b> Mono</h3>
+          <h3>Mono bounce</h3>
           <dl>
             <dt>Loudness</dt><dd>{m ? lufs(m.lufs) : "—"}</dd>
             <dt>Peak</dt><dd>{m ? peak(m) : "—"}</dd>
@@ -425,7 +366,7 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
           <p className="md-pp-cnote">Each stereo channel uses its own fold dial. Mono sources only keep their level.</p>
         </div>
         <div className="md-pp-mp">
-          <h3><b className="md-pp-ft" data-t="S" aria-hidden="true">S</b> Stereo</h3>
+          <h3>Stereo bounce</h3>
           <dl>
             <dt>Loudness</dt><dd>{s ? lufs(s.lufs) : "—"}</dd>
             <dt>Peak</dt><dd>{s ? peak(s) : "—"}</dd>
@@ -454,7 +395,7 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
           <p className="md-pp-ro"><FoldLine f={s} /></p>
         </div>
         <div className="md-pp-mp">
-          <h3><b className="md-pp-ft" data-t="B" aria-hidden="true">B</b> Binaural</h3>
+          <h3>Binaural bounce</h3>
           <div className="md-pp-bm">
             <dl>
               <dt>Loudness</dt><dd>{b ? lufs(b.lufs) : waiting}</dd>
@@ -480,14 +421,36 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
   );
 }
 
+// ---- Where you are (owner's list, 2026-12-20) ----
+// One line that says which channel, which kind of source, which bounce the controls below edit,
+// which one is heard, and what else a change moves through Link.
+
+function Where({ c, format, hold, link, range }: { c: PanCtx; format: OutFormat; hold: boolean; link: boolean; range: number }) {
+  const { tq, pp, stereo } = c;
+  const linked = link && pp.link.pos !== 0;
+  const how = pp.link.pos === 2 ? "keeping their differences" : "to the same place";
+  const also = format === "binaural"
+    ? linked ? `Angle also moves its Stereo ${stereo ? "balance" : "pan"} (±${range}° is hard left or right)${stereo ? " and its Mono fold" : ""}, ${how}.` : "Only the Binaural bounce changes: Link is off for this channel."
+    : format === "stereo"
+      ? linked ? `${stereo ? "Balance" : "Pan"} also turns its Binaural angle${stereo ? " and its Mono fold" : ""}, ${how}.` : "Only the Stereo bounce changes: Link is off for this channel."
+      : stereo ? linked ? `Fold also moves its Stereo balance and Binaural angle, ${how}.` : "Only the Mono bounce changes: Link is off for this channel." : "A mono source has nothing to set in a mono bounce but its level.";
+  return (
+    <p className="md-pp-where" data-testid="pan-where" data-guide="pan-where">
+      <span><b>{tq.name}</b> is a <b>{stereo ? "stereo" : "mono"} source</b>.</span>
+      <span>Below you edit its <b>{FORMAT_NAME[format]} bounce</b>{hold ? <>; you hear <b>Mono</b> while held</> : <>, which is what you hear</>}.</span>
+      <span>{also}</span>
+    </p>
+  );
+}
+
 // ---- The format matrix (owner's list, 2026-12-19) ----
 // A channel's source (mono or stereo) in the project's format (mono, stereo or binaural) is one of
 // six cells. The matrix names all six; the cell this channel is in now opens below it with only
 // the settings that count there.
 
 const CELL_WORDS: Record<"mono" | "stereo", Record<OutFormat, string>> = {
-  mono: { mono: "Level only", stereo: "Pan", binaural: "Mono or binaural" },
-  stereo: { mono: "What the mono bounce keeps", stereo: "Balance and width", binaural: "Keep stereo or binaural" },
+  mono: { mono: "Level only", stereo: "Pan", binaural: "In the middle or around the head" },
+  stereo: { mono: "What the mono bounce keeps", stereo: "Balance and width", binaural: "Left and right or around the head" },
 };
 
 function Matrix({ c, format, setFmt }: { c: PanCtx; format: OutFormat; setFmt(f: OutFormat): void }) {
@@ -533,17 +496,17 @@ function BinChoice({ c }: { c: PanCtx }) {
   const { p, t, pp, stereo } = c;
   const bin = stereo ? pp.blend.b >= Math.max(pp.blend.s, pp.blend.m) && pp.blend.b > 0 : pp.t >= 0.5;
   const mixed = stereo ? [pp.blend.m, pp.blend.s, pp.blend.b].filter((x) => x > 0.01).length > 1 : pp.t > 0.01 && pp.t < 0.99;
-  const other = stereo ? "Keep stereo" : "Mono";
+  const other = stereo ? "Left and right (stereo)" : "In the middle (mono)";
   const pick = (toBin: boolean) => {
     if (toBin === bin && !mixed) return;
     const patch = stereo ? { blend: toBin ? { m: 0, s: 0, b: 1 } : { m: 0, s: 1, b: 0 } } : { t: toBin ? 1 : 0 };
-    p.onEdit(`${toBin ? "Binaural" : other} · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, patch));
+    p.onEdit(`${toBin ? "Binaural" : stereo ? "Keep stereo" : "Mono"} · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, patch));
   };
   return (
     <div className="md-pp-choice" data-guide="pan-choice">
       <div className="md-pp-seg" role="radiogroup" aria-label={`In Binaural, ${t.name} is`}>
         <button role="radio" aria-checked={!bin} onClick={() => pick(false)}>{other}</button>
-        <button role="radio" aria-checked={bin} onClick={() => pick(true)}>Binaural</button>
+        <button role="radio" aria-checked={bin} onClick={() => pick(true)}>Around the head (binaural)</button>
       </div>
       <span className="md-pp-cnote">
         {stereo

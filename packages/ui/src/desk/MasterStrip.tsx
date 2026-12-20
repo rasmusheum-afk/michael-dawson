@@ -120,7 +120,7 @@ const TILE: Record<MasterModule["kind"], { logo: LogoKey; guide: string }> = {
 /** The format switch draws its three choices (owner's notes, 2026-12-10): one speaker for Mono,
  *  two for Stereo, headphones for Binaural. Their names stay on the buttons for screen readers. */
 const SPEAKER = (x: number) => <><path d={`M${x} 9h3l4-3.5v13L${x + 3} 15h-3z`} /></>;
-const FORMAT_ICON: Record<OutFormat, ReactNode> = {
+export const FORMAT_ICON: Record<OutFormat, ReactNode> = {
   mono: <>{SPEAKER(5)}<path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 7a7 7 0 0 1 0 10" /></>,
   stereo: <><path d="M1.5 9.5h2.5l3.5-3v11l-3.5-3H1.5z" /><path d="M22.5 9.5H20l-3.5-3v11l3.5-3h2.5z" /><path d="M10.2 10.2a2.6 2.6 0 0 1 0 3.6M13.8 10.2a2.6 2.6 0 0 0 0 3.6" /></>,
   binaural: <><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4" height="6.5" rx="1.6" /><rect x="17" y="14" width="4" height="6.5" rx="1.6" /></>,

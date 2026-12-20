@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { monoWav } from "./support/wav.ts";
+import { monoWav, sineWav } from "./support/wav.ts";
 
 // Phase 6, PAN+ (docs/spec/modules/pan-plus.md; pp. 71–72): the format tabs switch the whole
 // project, the binaural render runs in the background with the stand-in named meanwhile, the
@@ -229,4 +229,55 @@ test("PAN+'s stand-in is named once, waits for the next Play in words, and a for
   await page.keyboard.press("Space");
   await expect(page.getByTestId("status")).toContainText("No stand-in plays now.", { timeout: 5_000 });
   await page.keyboard.press("Space");
+});
+
+// Owner's list, 2026-12-20: the channel boxes under the waveform are gone; the window says which
+// source and which bounce you edit; the format tabs carry the master's icons; dragging a stereo
+// channel's position never pulls its spread; A and a click on the puck arm the position's
+// automation; Room is gone and Doppler is on for a new channel.
+test("PAN+ after the owner's list: no channel boxes, where you are in words, spread only on its dial, A arms position automation, Doppler and no Room", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Pad.wav", mimeType: "audio/wav", buffer: sineWav(4, 220, 48_000, 0.4, 2) }]);
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: /^Pan\+/ }).first().click();
+  const win = page.getByRole("dialog", { name: /^Pan\+, channel/ });
+  await expect(win.locator(".md-pp-chan")).toHaveCount(0);
+  await expect(win.getByTestId("pan-channel")).toHaveValue(/.+/);
+  await win.getByRole("tab", { name: "Binaural" }).click();
+  await expect(win.getByTestId("pan-where")).toContainText("Pad is a stereo source.");
+  await expect(win.getByTestId("pan-where")).toContainText("Below you edit its Binaural bounce");
+  await expect(win.getByRole("tab", { name: "Binaural" }).locator("svg")).toHaveCount(1);
+  await expect(win.getByRole("slider", { name: /^Room/ })).toHaveCount(0);
+  await expect(win.locator(".md-pp-ft")).toHaveCount(0);
+  const pp = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { panPlus: { spread: number; room: number; doppler?: boolean } }[] } } }).mdSession.project.tracks[0]!.panPlus);
+  expect(await pp()).toMatchObject({ spread: 60, room: 0, doppler: true });
+  // A drag that starts on the L mark moves the position, not the spread.
+  const scene = win.getByTestId("pan-scene");
+  await scene.scrollIntoViewIfNeeded();
+  const b = (await scene.boundingBox())!;
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  const R = Math.min(b.width, b.height) / 2 - 16;
+  // The default distance (1.2 m) is a little past the 1 m ring; L sits 30° to the left.
+  const r = R * 0.42;
+  await page.mouse.move(cx - r * Math.sin(Math.PI / 6), cy - r * Math.cos(Math.PI / 6));
+  await page.mouse.down();
+  await page.mouse.move(cx + r, cy - 10, { steps: 6 });
+  await page.mouse.up();
+  expect((await pp()).spread).toBe(60);
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Place · Pan+ · Pad");
+  // A and a click arm the position's automation; nothing moves.
+  const before = await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
+  await page.keyboard.down("a");
+  await page.mouse.click(cx - r, cy);
+  await page.keyboard.up("a");
+  await expect(win.getByTestId("pan-motion")).toHaveAttribute("aria-pressed", "true");
+  await expect(win.getByTestId("pan-motion")).toContainText("Automation armed");
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe(before);
+  // Doppler is a switch under Detail, one step.
+  await win.locator(".md-pp-detail summary").click();
+  await win.getByTestId("pan-doppler").click();
+  expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Doppler off · Pan+ · Pad");
+  expect((await pp()).doppler).toBe(false);
 });

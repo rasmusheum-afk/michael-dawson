@@ -307,9 +307,15 @@
 .md-pp-btn.md-pp-primary { min-width: 72px; font-weight: 700; background: var(--md-text); color: var(--md-bg); border-color: var(--md-text); }
 .md-pp-seg { display: inline-flex; border: 1px solid var(--md-line); border-radius: 8px; overflow: hidden; background: var(--md-surface-1); }
 .md-pp-seg button { border: 0; background: transparent; color: var(--md-text-2); font: 500 12px var(--md-sans); padding: 4px 12px; min-height: 32px; cursor: pointer; }
-.md-pp-seg button[aria-pressed="true"], .md-pp-seg button[aria-selected="true"] { background: var(--md-text); color: var(--md-bg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.md-pp-seg button[aria-pressed="true"], .md-pp-seg button[aria-selected="true"], .md-pp-seg button[aria-checked="true"] { background: var(--md-text); color: var(--md-bg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .md-pp-seg.md-pp-segmini button { padding: 2px 8px; font-size: 11px; min-height: 24px; }
 .md-pp-seg kbd { font-size: 10px; opacity: 0.65; margin-right: 5px; }
+/* Owner's list, 2026-12-20: the format tabs carry the master's own icons, so they read as the same switch. */
+.md-pp-seg svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.md-pp-where { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; font-size: 12.5px; color: var(--md-text-2); margin: 2px 0 8px; }
+.md-pp-where b { color: var(--md-text); font-weight: 600; }
+.md-pp-chsel { font: 600 15px var(--md-sans); background: var(--md-surface-1); color: var(--md-text); border: 1px solid var(--md-line); border-radius: 8px; padding: 3px 8px; min-height: 32px; }
+.md-pp-scene.md-armed { box-shadow: 0 0 0 2px var(--md-red, #e0607e); border-radius: 8px; }
 .md-pp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 10px; }
 .md-pp-chk { display: inline-flex; align-items: center; gap: 6px; color: var(--md-text-2); cursor: pointer; }
 .md-pp-chk input { width: 16px; height: 16px; accent-color: var(--md-text); }

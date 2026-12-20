@@ -63,7 +63,7 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   const side = win.locator("aside");
   await expect(side.getByTestId("rider-state")).toBeVisible();
   await expect(side.getByTestId("rider-stats")).toBeVisible();
-  const [lv, st] = await Promise.all([side.getByRole("group", { name: "Leveling" }).boundingBox(), side.getByTestId("rider-state").boundingBox()]);
+  const [lv, st] = await Promise.all([side.getByRole("group", { name: "Leveling", exact: true }).boundingBox(), side.getByTestId("rider-state").boundingBox()]);
   expect(st!.y).toBeGreaterThan(lv!.y);
   await expect(win.getByTestId("rider-hint")).toContainText("? shows every key.");
 
