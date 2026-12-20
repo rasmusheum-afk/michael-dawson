@@ -9,6 +9,10 @@
 // semitone (⇧ 10 ¢, ⌥ 1 ¢), ← → 10 ms (⇧ 100 ms), Delete removes, double-click draws a note.
 // A + between neighbours close enough adds a glide; a picked glide shows two round handles that
 // bend it. Every change is one named step.
+//
+// Owner's list, 2026-12-20: "drag-and-highlight and drag-and-pull". A drag on empty roll draws a
+// box that picks every note it touches (⇧ adds to the pick); a drag on a note's start or end pulls
+// that edge, longer or shorter, up to its neighbours (the melody is one note at a time).
 import { useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import { fixGlides, glideBounds, glideWhyNot, melodiesOf, melodyNoteName, moveMelodyNotes, newGlide, noteCents, setMelodyNotes, type MelodyNote, type Project } from "@md/project";
 import { tAt, xOf } from "../geometry.ts";
@@ -48,7 +52,45 @@ function easeAt(x: number, x1: number, y1: number, x2: number, y2: number): numb
   return bez(y1, y2, (lo + hi) / 2);
 }
 
+/** How near a note's start or end, in pixels, a press pulls that edge. */
+const EDGE_PX = 5;
+/** The shortest a pulled note gets, in seconds. */
+const MIN_NOTE_S = 0.02;
+
+/** A note's edge pulled to `at` (a time in samples), held between its neighbours and at least
+ *  MIN_NOTE_S long; null when nothing changes. Notes stay in time order. */
+export function pullMelodyEdge(notes: readonly MelodyNote[], i: number, edge: "start" | "end", at: number, rate: number): MelodyNote[] | null {
+  const n = notes[i];
+  if (!n) return null;
+  const min = Math.round(MIN_NOTE_S * rate);
+  const prev = notes[i - 1];
+  const next = notes[i + 1];
+  const end = n.start + n.length;
+  let out: MelodyNote;
+  if (edge === "end") {
+    const hiEnd = next ? next.start : Infinity;
+    const e2 = Math.round(Math.min(hiEnd, Math.max(n.start + min, at)));
+    if (e2 === end) return null;
+    out = { ...n, length: e2 - n.start };
+  } else {
+    const loStart = prev ? prev.start + prev.length : 0;
+    const s2 = Math.round(Math.max(loStart, Math.min(end - min, at)));
+    if (s2 === n.start) return null;
+    out = { ...n, start: s2, length: end - s2 };
+  }
+  return notes.map((x, j) => (j === i ? out : x));
+}
+
+/** The notes a box touches, by index: from time a to b (samples) and pitch lo to hi (cents). */
+export function notesInBox(notes: readonly MelodyNote[], a: number, b: number, lo: number, hi: number): number[] {
+  const [t0, t1] = a <= b ? [a, b] : [b, a];
+  const [c0, c1] = lo <= hi ? [lo, hi] : [hi, lo];
+  return notes.flatMap((n, i) => (n.start <= t1 && n.start + n.length >= t0 && noteCents(n) + 50 >= c0 && noteCents(n) - 50 <= c1 ? [i] : []));
+}
+
 type Drag =
+  | { readonly kind: "box"; readonly x0: number; readonly y0: number; x1: number; y1: number; readonly base: readonly string[] }
+  | { readonly kind: "edge"; readonly i: number; readonly edge: "start" | "end"; readonly origin: Project; moved: boolean; label: string; edit: ((q: Project) => ReturnType<typeof setMelodyNotes>) | null }
   | { readonly kind: "move"; readonly x0: number; readonly y0: number; readonly origin: Project; readonly pick: readonly number[]; moved: boolean; label: string; edit: ((q: Project) => ReturnType<typeof setMelodyNotes>) | null }
   | { readonly kind: "handle"; readonly which: 1 | 2; readonly i: number; readonly origin: Project; moved: boolean; label: string; edit: ((q: Project) => ReturnType<typeof setMelodyNotes>) | null };
 
@@ -62,6 +104,8 @@ export function MelodyLane(props: LaneBodyProps) {
   const [pick, setPick] = useState<readonly string[]>([]);
   const [glide, setGlide] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** Bumped while a box is drawn, so the roll repaints it. */
+  const [boxTick, setBoxTick] = useState(0);
   const idOf = (n: MelodyNote) => `${n.start}:${n.key}`;
   const picked = notes.map((n, i) => (pick.includes(idOf(n)) ? i : -1)).filter((i) => i >= 0);
   const gi = glide ? notes.findIndex((n) => idOf(n) === glide && n.glide) : -1;
@@ -153,6 +197,16 @@ export function MelodyLane(props: LaneBodyProps) {
         }
       }
     });
+    // The box being drawn to pick notes.
+    const bx = drag.current?.kind === "box" ? drag.current : null;
+    if (bx) {
+      g.fillStyle = alpha(c.select, 0.15);
+      g.strokeStyle = c.select;
+      const x = Math.min(bx.x0, bx.x1);
+      const y = Math.min(bx.y0, bx.y1);
+      g.fillRect(x, y, Math.abs(bx.x1 - bx.x0), Math.abs(bx.y1 - bx.y0));
+      g.strokeRect(x + 0.5, y + 0.5, Math.abs(bx.x1 - bx.x0), Math.abs(bx.y1 - bx.y0));
+    }
     // The keys at the left, every C named.
     g.fillStyle = c.bg;
     g.fillRect(0, 0, KEYS_W, h);
@@ -172,7 +226,7 @@ export function MelodyLane(props: LaneBodyProps) {
       g.font = "11.5px Manrope, system-ui, sans-serif";
       g.fillText("No notes yet: Import MIDI, at the left, fills this lane from a MIDI file; or double-click to draw a note.", KEYS_W + 10, h / 2);
     }
-  }, [p, v.t0, v.pps, row.open, notes, pick, glide, h]);
+  }, [p, v.t0, v.pps, row.open, notes, pick, glide, h, boxTick]);
 
   const say = (label: string, next: readonly MelodyNote[], said?: string) => lane && act(props, `${label} · ${name}`, (q) => setMelodyNotes(q, lane.id, next), said);
   const local = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
@@ -182,6 +236,19 @@ export function MelodyLane(props: LaneBodyProps) {
   const noteAt = (x: number, y: number) => {
     const t = tAt(p, v, x);
     return notes.findIndex((n) => t >= n.start && t <= n.start + n.length && Math.abs(yC(noteCents(n)) - y) <= Math.max(4, rh / 2 + 1));
+  };
+  /** A note's start or end under the pointer, for pulling. */
+  const edgeAt = (x: number, y: number): { i: number; edge: "start" | "end" } | null => {
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i]!;
+      if (Math.abs(yC(noteCents(n)) - y) > Math.max(4, rh / 2 + 1)) continue;
+      const xs = X(n.start);
+      const xe = X(n.start + n.length);
+      if (xe - xs < 3 * EDGE_PX) continue; // too short to tell its ends from its body
+      if (Math.abs(x - xe) <= EDGE_PX) return { i, edge: "end" };
+      if (Math.abs(x - xs) <= EDGE_PX) return { i, edge: "start" };
+    }
+    return null;
   };
   const handleAt = (x: number, y: number): 1 | 2 | 0 => {
     if (gi < 0) return 0;
@@ -215,6 +282,15 @@ export function MelodyLane(props: LaneBodyProps) {
       drag.current = { kind: "handle", which: hd, i: gi, origin: p, moved: false, label: "", edit: null };
       return;
     }
+    const ed = edgeAt(x, y);
+    if (ed) {
+      e.stopPropagation();
+      setPick([idOf(notes[ed.i]!)]);
+      setGlide(null);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { kind: "edge", i: ed.i, edge: ed.edge, origin: p, moved: false, label: "", edit: null };
+      return;
+    }
     const i = noteAt(x, y);
     if (i >= 0) {
       e.stopPropagation();
@@ -233,8 +309,13 @@ export function MelodyLane(props: LaneBodyProps) {
       setPick([]);
       return;
     }
-    setPick([]);
+    // Empty roll: draw a box to pick notes (⇧ adds to the pick).
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const base = e.shiftKey ? pick : [];
+    if (!e.shiftKey) setPick([]);
     setGlide(null);
+    drag.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, base };
   }
 
   function onMove(e: RPointerEvent<HTMLDivElement>) {
@@ -243,10 +324,36 @@ export function MelodyLane(props: LaneBodyProps) {
     if (!d) {
       if (!row.open) return;
       const i = noteAt(x, y);
-      props.onHint(handleAt(x, y) ? "Drag the handle to bend the glide." : i >= 0 ? `${melodyNoteName(notes[i]!)}: drag to move it (⌥ moves the pitch by cents); ↑ ↓ a semitone, ⇧ 10 ¢, ⌥ 1 ¢.` : "Double-click to draw a note. A + between two notes adds a glide.");
+      const ed = edgeAt(x, y);
+      props.onHint(handleAt(x, y) ? "Drag the handle to bend the glide." : ed ? `Drag to pull the ${ed.edge} of ${melodyNoteName(notes[ed.i]!)}, up to its neighbours.` : i >= 0 ? `${melodyNoteName(notes[i]!)}: drag to move it (⌥ moves the pitch by cents); ↑ ↓ a semitone, ⇧ 10 ¢, ⌥ 1 ¢.` : "Drag to pick notes in a box (⇧ adds). Double-click to draw a note. A + between two notes adds a glide.");
+      return;
+    }
+    if (d.kind === "box") {
+      d.x1 = x;
+      d.y1 = y;
+      const inside = notesInBox(notes, tAt(p, v, d.x0), tAt(p, v, x), cAt(d.y0), cAt(y)).map((j) => idOf(notes[j]!));
+      setPick([...new Set([...d.base, ...inside])]);
+      setBoxTick((k) => k + 1);
+      props.onHint(`${inside.length} ${inside.length === 1 ? "note" : "notes"} in the box.`);
       return;
     }
     if (!lane) return;
+    if (d.kind === "edge") {
+      const on = melodiesOf(d.origin).find((m) => m.id === lane.id)?.notes ?? [];
+      const nn = pullMelodyEdge(on, d.i, d.edge, tAt(p, v, x), d.origin.rate);
+      if (!nn) return;
+      d.moved = true;
+      const n = nn[d.i]!;
+      d.label = `Pull ${d.edge} of melody note ${melodyNoteName(n)}`;
+      d.edit = (q) => setMelodyNotes(q, lane.id, nn);
+      const res = d.edit(d.origin);
+      if (res.ok) {
+        props.onDraft(res.project);
+        setPick([idOf(n)]);
+        props.onHint(`${d.label}: ${Math.round((n.length / d.origin.rate) * 1000)} ms long`);
+      } else props.onHint(res.reason);
+      return;
+    }
     const o = d.origin;
     const on = melodiesOf(o).find((m) => m.id === lane.id)?.notes ?? [];
     if (d.kind === "move") {
@@ -292,6 +399,11 @@ export function MelodyLane(props: LaneBodyProps) {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
+    if (d.kind === "box") {
+      setBoxTick((k) => k + 1);
+      props.onHint(null);
+      return;
+    }
     props.onDraft(null);
     if (d.moved && d.edit) {
       const why = props.onEdit(`${d.label} · ${name}`, d.edit);
