@@ -269,6 +269,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
+      if (e.code === "KeyR" && !e.shiftKey && !cmd && !e.altKey && s.room === "deck") {
+        // R arms the selected channel, or adds one when there is none; again disarms (owner's
+        // list, 2026-12-20). Armed, Space records.
+        e.preventDefault();
+        if (!e.repeat) void s.armKey();
+        return;
+      }
       if (e.code === "KeyR" && e.shiftKey && !cmd && !e.altKey && s.room === "deck") {
         // ⇧R: punch in over the area on the armed channel, or stop the punch running (pp. 31–32).
         e.preventDefault();
@@ -766,6 +773,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}
           recArmed={s.recArmed}
+          liveTake={s.liveTake}
           onArmRecord={(id) => void s.armRecord(id)}
           onTier={(n) => s.setTier(n)}
           snap={s.snapGhost}
@@ -1043,7 +1051,10 @@ function InputPanel({ s }: { s: Session }) {
       </header>
       <div className="md-wbody md-export-body">
         {!r ? (
-          <p className="md-export-note">The input opens when you arm a channel: press R on its header on the Deck.</p>
+          <>
+            <p className="md-export-note">Press R on the Deck to arm the selected channel; with no channel yet, R adds one. Armed, Space records from the playhead, or over a highlighted area on that channel, and Space again stops. The input opens when you arm.</p>
+            <button className="md-btn" data-testid="record-arm-key" onClick={() => void s.armKey()}>{s.project.tracks.length ? "Arm the selected channel (R)" : "Add a channel and arm it (R)"}</button>
+          </>
         ) : (
           <>
             <dl className="md-input-facts">

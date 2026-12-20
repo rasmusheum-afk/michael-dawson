@@ -4818,6 +4818,8 @@ export class Session {
 
   async togglePlay(): Promise<void> {
     if (this.playing) return this.stop();
+    // Armed, Space records (owner's list, 2026-12-20); a take needs no audio in the project.
+    if (this.recArmed && this.recorder && !this.punching) return this.punch();
     let end = projectLength(this.project);
     for (const a of this.project.auxes) end = Math.max(end, this.auxAudio.get(a.id)?.l.length ?? 0);
     if (this.playFrom === "click" && this.#clickAt !== null && this.#clickAt < end) this.view = { ...this.view, playhead: this.#clickAt };
@@ -6735,6 +6737,8 @@ export class Session {
   inputLevels: readonly number[] = [];
   /** True while a punch is running or being placed. */
   punching = false;
+  /** The take being recorded, as the Deck draws it live (owner's list, 2026-12-20). */
+  liveTake: { readonly track: string; readonly from: number; readonly points: readonly { readonly at: number; readonly peak: number }[] } | null = null;
   #punch: { readonly name: string; readonly from: number; readonly areaFrom: number; readonly areaTo: number; readonly track: string; readonly bar: number; readonly beat: number; readonly continuous: boolean } | null = null;
 
   static readonly #rtKey = (label: string, rate: number) => `md-round-trip:${label}:${rate}`;
@@ -6773,7 +6777,13 @@ export class Session {
         this.recorder = await RecorderClient.arm(null, {
           meter: (peaks) => {
             this.inputLevels = peaks;
-            if (this.inputOpen) this.#changed();
+            // While a take runs, its peaks are drawn on the Deck as they come in.
+            if (this.liveTake && this.playing) {
+              let m = 0;
+              for (const x of peaks) m = Math.max(m, x);
+              this.liveTake = { ...this.liveTake, points: [...this.liveTake.points, { at: this.view.playhead, peak: m }] };
+              this.#changed();
+            } else if (this.inputOpen) this.#changed();
           },
           lost: () => {
             this.say("The input disappeared. What was recorded is kept in the Library.", true);
@@ -6796,6 +6806,25 @@ export class Session {
     }
     this.recArmed = trackId;
     this.say(`${t.name} is armed. Select an area on it and press ⇧R to punch in.${this.calibration === "not calibrated" ? " Calibrate the round trip in Record first." : ""}`);
+  }
+
+  /** R (owner's list, 2026-12-20: "R arms, Space records, simple"): arm the selected channel (or
+   *  the first), or disarm the armed one. With no channel yet, one is added for the take, as its
+   *  own step, so recording never waits for an import. */
+  async armKey(): Promise<void> {
+    if (this.recArmed) return this.armRecord(this.recArmed);
+    let p = this.project;
+    let t = p.tracks.find((x) => x.id === this.view.selectedTrack) ?? p.tracks[0];
+    if (!t) {
+      const name = `Audio ${p.tracks.length + 1}`;
+      this.edit(`Add channel for recording · ${name}`, (q) => addTrack(q, name));
+      p = this.project;
+      t = p.tracks[p.tracks.length - 1];
+      if (!t) return;
+      this.view = { ...this.view, selectedTrack: t.id };
+    }
+    await this.armRecord(t.id);
+    if (this.recArmed === t.id) this.say(`${t.name} is armed. Space records from the playhead (or over a highlighted area on it); Space again stops. R disarms.${this.calibration === "not calibrated" ? " For takes in time with playback, calibrate the round trip in Record." : ""}`);
   }
 
   /** Send a click through the interface and measure how late it comes back. */
@@ -6841,7 +6870,8 @@ export class Session {
     }
     this.#punch = { name: started, from, areaFrom: at, areaTo: a ? a.to : end, track: p.tracks[ti]!.id, bar, beat: beatInBar, continuous: a === null };
     this.punching = true;
-    this.say(a ? `Recording ${takeName(n, bar, beatInBar)}. ⇧R or Esc stops early.` : `Recording ${takeName(n, bar, beatInBar)} from the playhead. Space, ⇧R or Esc stops.`);
+    this.liveTake = { track: p.tracks[ti]!.id, from: at, points: [] };
+    this.say(a ? `Recording ${takeName(n, bar, beatInBar)} over the highlighted area. Space, ⇧R or Esc stops early.` : `Recording ${takeName(n, bar, beatInBar)} from the playhead. Space, ⇧R or Esc stops.`);
     await this.#play(from, end);
   }
 
@@ -6914,6 +6944,7 @@ export class Session {
       this.say(`The take could not be placed (${err instanceof Error ? err.message : String(err)}).`, true);
     } finally {
       this.punching = false;
+      this.liveTake = null;
       this.#prune();
       this.#changed();
     }

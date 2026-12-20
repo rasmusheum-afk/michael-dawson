@@ -86,6 +86,9 @@ export interface PaintInput {
   readonly markIn?: number | null;
   /** The stretch playing in a loop (⇧Space, or Play in an effect's window): a band on the ruler. */
   readonly loop?: { readonly from: number; readonly to: number } | null;
+  /** A take being recorded (owner's list, 2026-12-20: "live waveform while recording"): its
+   *  channel, and the input's peak at each moment heard so far, drawn as it comes in. */
+  readonly liveTake?: { readonly track: string; readonly from: number; readonly points: readonly { readonly at: number; readonly peak: number }[] } | null;
 }
 
 /** One frame of the sparkle or the shake (Clip Desk artifact): the area, how far through it is,
@@ -766,6 +769,39 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       g.fillStyle = c.text;
       g.fillRect(la, RULER_H - 9, 2, 8);
       g.fillRect(lb - 2, RULER_H - 9, 2, 8);
+    }
+  }
+
+  // The take being recorded: a red clip growing from where capture began to the playhead, with
+  // the input's peaks as they arrive, and its label.
+  if (d.liveTake) {
+    const row = p.tracks.findIndex((t) => t.id === d.liveTake!.track);
+    if (row >= 0) {
+      const y = rowY(p, v, row) + CLIP_INSET;
+      const h = rowH(p, v, row) - 2 * CLIP_INSET;
+      const x0 = xOf(p, v, d.liveTake.from);
+      const x1 = Math.max(x0 + 2, xOf(p, v, Math.max(d.liveTake.from, v.playhead)));
+      if (x1 >= 0 && x0 <= width) {
+        g.fillStyle = alpha(c.red, 0.18);
+        roundRect(g, x0, y, x1 - x0, h, 6);
+        g.fill();
+        g.strokeStyle = c.red;
+        g.lineWidth = 1.5;
+        g.stroke();
+        const mid = y + h / 2;
+        g.fillStyle = c.red;
+        let last = -Infinity;
+        for (const q of d.liveTake.points) {
+          const x = xOf(p, v, q.at);
+          if (x < x0 || x > x1 || x - last < 1) continue;
+          last = x;
+          const a = Math.max(1, Math.min(1, q.peak) * (h / 2 - 3));
+          g.fillRect(x, mid - a, 1.2, 2 * a);
+        }
+        g.fillStyle = c.text;
+        g.font = `600 11px ${"system-ui"}`;
+        g.fillText("● Recording", x0 + 6, y + 13);
+      }
     }
   }
 

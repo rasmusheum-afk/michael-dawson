@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
 import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, rowsHeight, scrollRows, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
-import { paintDeck, readPalette } from "./paint.ts";
+import { paintDeck, readPalette, type PaintInput } from "./paint.ts";
 import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
@@ -35,6 +35,8 @@ export interface DeckProps {
   onTrack(trackId: string, patch: { mute?: boolean; solo?: boolean }): void;
   /** The channel armed for recording, and how to arm one (pp. 31–32). */
   readonly recArmed?: string | null;
+  /** The take being recorded, drawn live. */
+  readonly liveTake?: PaintInput["liveTake"];
   onArmRecord?(trackId: string): void;
   /** Switch the set tier (p. 33). */
   onTier?(tier: number): void;
@@ -434,8 +436,8 @@ export function Deck(props: DeckProps) {
     const k = props.tempoK;
     const nodeGhost = k ? { hit: k.hit, pos: k.pos, refused: k.why !== null } : null;
     const tempoColour = getComputedStyle(c).getPropertyValue("--md-orange").trim() || undefined;
-    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), nodeGhost, returnAt: props.returnAt ?? null, markIn: props.markIn ?? null, loop: props.loop ?? null, ...(tempoColour ? { tempoColour } : {}), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
-  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, props.tempoK, props.returnAt, props.markIn, props.loop, frame]);
+    paintDeck(g, { project, view: shown, width: size.w, height: size.h, dpr, peaks, hover, palette: readPalette(c), ghost, snap: props.snap ?? null, shake: flash(props.shake), sparkle: flash(props.sparkle), nodeGhost, returnAt: props.returnAt ?? null, markIn: props.markIn ?? null, loop: props.loop ?? null, liveTake: props.liveTake ?? null, ...(tempoColour ? { tempoColour } : {}), ...(props.fxStale ? { fxStale: props.fxStale } : {}), ...(props.anchors ? { anchors: props.anchors } : {}) });
+  }, [project, shown, size, peaks, props.peaksVersion, hover, ghost, props.snap, props.anchors, props.shake, props.sparkle, props.fxStale, props.tempoK, props.returnAt, props.markIn, props.loop, props.liveTake, frame]);
 
   function local(e: RPointerEvent): { x: number; y: number } {
     const r = canvas.current!.getBoundingClientRect();

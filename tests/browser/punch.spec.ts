@@ -143,3 +143,38 @@ test("punches a take in over the area on the armed channel as one step", async (
   expect(cont.undo).toBe("Record take");
   expect(errors).toEqual([]);
 });
+
+// Owner's list, 2026-12-20: "R arms, Space records, simple", with a live waveform, and no error
+// about importing audio first. In an empty project R adds a channel and arms it.
+test("in an empty project R adds a channel and arms it, Space records with a live waveform and Space stops", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  type L = { project: { tracks: { name: string; clips: unknown[]; takes: unknown[] }[] }; recArmed: string | null; punching: boolean; liveTake: { points: unknown[] } | null; history: { undoLabel: string | null } };
+  const s = () => page.evaluate(() => {
+    const x = (window as unknown as { mdSession: L }).mdSession;
+    return { tracks: x.project.tracks.map((t) => t.name), placed: x.project.tracks[0] ? x.project.tracks[0].clips.length + x.project.tracks[0].takes.length : 0, armed: x.recArmed, punching: x.punching, live: x.liveTake?.points.length ?? null, undo: x.history.undoLabel };
+  });
+  await page.getByTestId("deck-canvas").click({ position: { x: 600, y: 400 } });
+  await page.keyboard.press("r");
+  await expect.poll(async () => (await s()).armed).not.toBeNull();
+  expect(await s()).toMatchObject({ tracks: ["Audio 1"], undo: "Add channel for recording · Audio 1" });
+  await expect(page.getByTestId("status")).not.toContainText("Import audio");
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await s()).punching).toBe(true);
+  await expect.poll(async () => (await s()).live ?? 0).toBeGreaterThan(3);
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await s()).placed, { timeout: 10_000 }).toBe(1);
+  expect(await s()).toMatchObject({ undo: "Record take", live: null, punching: false });
+  // R again disarms; Space then plays.
+  await page.keyboard.press("r");
+  await expect.poll(async () => (await s()).armed).toBeNull();
+  expect(errors).toEqual([]);
+});
