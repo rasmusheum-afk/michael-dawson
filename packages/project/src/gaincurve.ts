@@ -73,18 +73,6 @@ export function gainCurveAt(points: readonly GainPoint[], t: number): number {
   return points[points.length - 1]!.db;
 }
 
-/** A clip's points brought into format 41 (the migration): from timeline samples to samples of
- *  its recording, where `origin` is where the recording's first sample sits. A point before the
- *  recording's start (only after a move in revision 8, and never heard) becomes the line's level
- *  there, at sample 0. */
-export function gainPointsFromTimeline(points: readonly GainPoint[], origin: number): GainPoint[] {
-  const moved = points.map((x) => ({ ...x, at: (x.at - origin) as GainPoint["at"] }));
-  if (!moved.some((x) => x.at < 0)) return moved;
-  const kept = moved.filter((x) => x.at >= 0);
-  if (kept[0]?.at === 0) return kept;
-  return [{ at: 0 as GainPoint["at"], db: Math.round(gainCurveAt(moved, 0) * 10) / 10 }, ...kept];
-}
-
 /** Replace a clip's or set's gain curve. One undo step at the caller. */
 export function setGainCurve(p: Project, hostId: string, moduleId: string, points: readonly GainPoint[]): Edit {
   const h = hostOf(p, hostId);

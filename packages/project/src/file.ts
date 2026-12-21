@@ -2,14 +2,14 @@
 // A file holds the recipe, never audio. Anything read from disk is narrowed here into the
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
-import { checkGainCurve, gainPointsFromTimeline } from "./gaincurve.ts";
+import { checkGainCurve } from "./gaincurve.ts";
 import { History, type Entry } from "./history.ts";
 import { GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type Meter, type MeterChange, type SwingNode, type TempoNode } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type GainPoint, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
@@ -197,7 +197,9 @@ function module(v: unknown): Module {
   if (kind === "gaincurve") {
     const points = arr(o.points, "A clip gain's points").map((x) => {
       const q = obj(x, "A clip gain point");
-      return { at: pos(q.at, "A clip gain point's time"), db: num(q.db, "A clip gain point's gain"), ...(q.bend !== undefined ? { bend: num(q.bend, "A clip gain point's bow") } : {}) };
+      // A clip's points are samples of its recording (format 41): one brought over from before
+      // can sit before the recording's start, where it still shapes the line into it.
+      return { at: samples(int(q.at, "A clip gain point's time")), db: num(q.db, "A clip gain point's gain"), ...(q.bend !== undefined ? { bend: num(q.bend, "A clip gain point's bow") } : {}) };
     });
     const why = checkGainCurve(points);
     if (why) throw new Bad(why);
@@ -1137,9 +1139,9 @@ function from39(o: Obj): Obj {
 
 /** Format 41 (the bug scan of revision 8): a clip's or take's clip gain points are samples of its
  *  recording, so the line moves with the clip and stays on the same audio when it is trimmed;
- *  they were timeline samples, so the line stayed behind when the clip moved. Each is brought
- *  over from where the clip sits now, so it is heard exactly as before. A set's stay on the
- *  timeline. */
+ *  they were timeline samples, so the line stayed behind when the clip moved. Each is shifted by
+ *  where the clip sits now, so it is heard exactly as before, to the sample: a point that lands
+ *  before the recording's start is kept there. A set's stay on the timeline. */
 function from40(o: Obj): Obj {
   const clip = (v: unknown): unknown => {
     const c = obj(v, "A clip");
@@ -1153,9 +1155,9 @@ function from40(o: Obj): Obj {
         if (e.kind !== "gaincurve") return m;
         const points = arr(e.points, "A clip gain's points").map((x) => {
           const q = obj(x, "A clip gain point");
-          return { ...q, at: int(q.at, "A clip gain point's time") } as unknown as GainPoint;
+          return { ...q, at: int(q.at, "A clip gain point's time") - origin };
         });
-        return { ...e, points: gainPointsFromTimeline(points, origin) };
+        return { ...e, points };
       }),
     };
   };

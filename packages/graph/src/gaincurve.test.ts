@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, bowed, checkGainCurve, createProject, gainCurveAt, gainCurveLane, parseProjectFile, placeClip, projectFile, setGainCurve, setSat, type Edit, type GainPoint, type Project } from "@md/project";
+import { addEffect, addSource, addTrack, bowed, checkGainCurve, createProject, cutClip, fxGroupOf, gainCurveAt, gainCurveLane, makeSet, moveClips, parseProjectFile, placeClip, projectFile, setGainCurve, setSat, type Edit, type GainPoint, type Project } from "@md/project";
 import { clipFxKey, renderClipFx } from "./clipfx.ts";
 import type { SourceAudio } from "./mix.ts";
 
@@ -113,32 +113,102 @@ describe("clip gain in FX", () => {
     expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).not.toBe(k1);
   });
 
-  it("a project from format 40 brings a clip's line onto its recording and sounds as it did", () => {
-    const { p, clip, sources } = setup(48_000);
+  it("a project from format 40 brings a clip's line onto its recording and sounds as it did, to the sample", () => {
+    const rate = 48_000;
+    const { p, clip, sources } = setup(rate);
     const start = 12_000;
     const a = addEffect(p, clip, "gaincurve");
     const id = a.ok ? a.id! : "";
-    // Format 40 held timeline samples: a ramp from 0.5 s to 1.5 s on the timeline.
-    const v41 = ok(setGainCurve(ok(a), clip, id, [pt(24_000 - start, 0), pt(72_000 - start, -12, 0.4)]));
-    const file = JSON.parse(JSON.stringify(projectFile("x", 1, "", 0, v41))) as { project: { format: number; tracks: { clips: { effects: { points: { at: number }[] }[] }[] }[] } };
+    // Format 40 held timeline samples. The first point sits before the recording starts (a move in
+    // revision 8 leaves one there) and bows the segment into it; the next bows the other way.
+    const timeline = [pt(0, -6, 0.6), pt(36_000, -12, -0.8), pt(72_000, 0)];
+    const file = JSON.parse(JSON.stringify(projectFile("x", 1, "", 0, ok(setGainCurve(ok(a), clip, id, timeline))))) as { project: { format: number } };
     file.project.format = 40;
-    for (const x of file.project.tracks[0]!.clips[0]!.effects[0]!.points) x.at += start;
     const back = parseProjectFile(JSON.stringify(file));
     if (!back.ok) throw new Error(back.reason);
     const q = back.value.project;
     expect(q.format).toBe(41);
-    expect(q.tracks[0]!.clips[0]!.effects[0]).toEqual(v41.tracks[0]!.clips[0]!.effects[0]);
-    expect(Array.from(render(q, clip, sources))).toEqual(Array.from(render(v41, clip, sources)));
-    // A point left before the recording's start (a clip moved in revision 8) becomes the line's
-    // level at the recording's first sample, so what is heard does not change.
-    file.project.tracks[0]!.clips[0]!.effects[0]!.points[0]!.at = 0;
-    file.project.tracks[0]!.clips[0]!.effects[0]!.points[1]!.at = 36_000;
-    const early = parseProjectFile(JSON.stringify(file));
-    if (!early.ok) throw new Error(early.reason);
-    const pts = (early.value.project.tracks[0]!.clips[0]!.effects[0] as { points: readonly GainPoint[] }).points;
-    expect(pts[0]!.at).toBe(0);
-    expect(pts[0]!.db).toBeCloseTo(gainCurveAt([pt(-start, 0), pt(36_000 - start, -12, 0.4)], 0), 1);
-    expect(pts[1]!.at).toBe(36_000 - start);
+    const m = q.tracks[0]!.clips[0]!.effects[0] as { points: readonly GainPoint[] };
+    // Each point shifted by where the recording starts; the one before it is kept there.
+    expect(m.points).toEqual(timeline.map((x) => ({ ...x, at: x.at - start })));
+    // Heard as revision 8 heard it: the dry clip with the line applied on the timeline.
+    const s = addEffect(p, clip, "sat");
+    const dry = engine.load(render(ok(setSat(ok(s), clip, s.ok ? s.id! : "", { quality: "eco", mix: 0 })), clip, sources));
+    engine.gainLane(dry, null, start, gainCurveLane(timeline, rate));
+    const was = Array.from(engine.read(dry));
+    engine.free(dry);
+    expect(Array.from(render(q, clip, sources))).toEqual(was);
+    // The point before the recording's start keeps through a save and open.
+    const again = parseProjectFile(JSON.stringify(projectFile("x", 1, "", 0, q)));
+    if (!again.ok) throw new Error(again.reason);
+    expect(again.value.project.tracks[0]!.clips[0]!.effects[0]).toEqual(m);
+  });
+
+  it("pieces of one cut clip render as one stretch while their lines meet on the timeline, and on their own once moved apart", () => {
+    const rate = 48_000;
+    const { p: p0, clip: A, sources } = setup(rate);
+    const g = addEffect(p0, A, "gaincurve");
+    let p = ok(setGainCurve(ok(g), A, g.ok ? g.id! : "", [pt(0, 0), pt(95_999, -12)]));
+    const cut = cutClip(p, A, 60_000);
+    p = ok(cut);
+    const A2 = cut.ok ? cut.id! : "";
+    // A set over both pieces, with an effect that changes nothing, runs them as one stretch.
+    p = ok(makeSet(p, [A, A2], 2));
+    const sid = p.sets[0]!.id;
+    const sat = addEffect(p, sid, "sat");
+    p = ok(setSat(ok(sat), sid, sat.ok ? sat.id! : "", { quality: "eco", mix: 0 }));
+    expect(fxGroupOf(p, p.tracks[0]!, A2)?.ids).toEqual([A, A2]);
+    // The second piece moved 0.5 s later takes its line along: the two lines no longer meet, so
+    // each piece renders on its own, and the moved one sounds exactly as it did before the move
+    // (the engine review of this fix found it rendered on the first piece's line, 3 dB off).
+    const moved = ok(moveClips(p, [A2], 24_000, 0));
+    const t = moved.tracks[0]!;
+    expect(fxGroupOf(moved, t, A2)).toBeNull();
+    const alone = { ...p, sets: [] };
+    const ta = alone.tracks[0]!;
+    const before = renderClipFx(engine, alone, ta, ta.clips.find((c) => c.id === A2)!, sources)![0]!;
+    const after = renderClipFx(engine, moved, t, t.clips.find((c) => c.id === A2)!, sources)![0]!;
+    // Moved away, the piece no longer meets the first at the cut, so it fades in over 10 ms: from
+    // there on every sample is as it was.
+    const fade = Math.round(rate / 100);
+    expect(Array.from(after.subarray(fade))).toEqual(Array.from(before.subarray(fade)));
+  });
+
+  it("pieces that ran as one stretch in format 40 still do, and sound as they did", () => {
+    const rate = 48_000;
+    const { p: p0, clip: A, sources } = setup(rate);
+    const g = addEffect(p0, A, "gaincurve");
+    let p = ok(setGainCurve(ok(g), A, g.ok ? g.id! : "", [pt(0, 0), pt(95_999, -12)]));
+    const cut = cutClip(p, A, 60_000);
+    p = ok(cut);
+    const A2 = cut.ok ? cut.id! : "";
+    p = ok(makeSet(p, [A, A2], 2));
+    const sid = p.sets[0]!.id;
+    const sat = addEffect(p, sid, "sat");
+    p = ok(setSat(ok(sat), sid, sat.ok ? sat.id! : "", { quality: "eco", mix: 0 }));
+    p = ok(moveClips(p, [A2], 24_000, 0));
+    // Revision 8 kept both pieces' points on the timeline where the line was drawn, so a piece
+    // moved away played the other's line, and the two ran as one stretch.
+    const timeline = [pt(12_000, 0), pt(107_999, -12)];
+    type F = { project: { format: number; tracks: { clips: { effects: { kind: string; points?: GainPoint[] }[] }[] }[] } };
+    const file = JSON.parse(JSON.stringify(projectFile("x", 1, "", 0, p))) as F;
+    file.project.format = 40;
+    for (const c of file.project.tracks[0]!.clips) for (const m of c.effects) if (m.kind === "gaincurve") m.points = timeline;
+    const back = parseProjectFile(JSON.stringify(file));
+    if (!back.ok) throw new Error(back.reason);
+    const q = back.value.project;
+    const tq = q.tracks[0]!;
+    expect(fxGroupOf(q, tq, A2)).toEqual({ leader: A, ids: [A, A2] });
+    // The stretch with the line applied on the timeline, as revision 8 rendered it.
+    for (const c of file.project.tracks[0]!.clips) c.effects = c.effects.filter((m) => m.kind !== "gaincurve");
+    const plain = parseProjectFile(JSON.stringify(file));
+    if (!plain.ok) throw new Error(plain.reason);
+    const pp = plain.value.project;
+    const dry = engine.load(renderClipFx(engine, pp, pp.tracks[0]!, pp.tracks[0]!.clips.find((c) => c.id === A)!, sources)![0]!);
+    engine.gainLane(dry, null, 12_000, gainCurveLane(timeline, rate));
+    const was = Array.from(engine.read(dry));
+    engine.free(dry);
+    expect(Array.from(renderClipFx(engine, q, tq, tq.clips.find((c) => c.id === A)!, sources)![0]!)).toEqual(was);
   });
 
   it("the curve is kept in the project file", () => {

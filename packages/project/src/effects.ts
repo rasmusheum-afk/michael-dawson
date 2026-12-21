@@ -95,8 +95,8 @@ export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly 
   // A channel's own rendered modules make all its clips one stretch, as a set does.
   const set: Pick<ClipSet, "ids"> | undefined = fxSetOf(p, c) ?? (stripFx(track).length ? { ids: all.filter((x) => !x.magic).map((x) => x.id) } : undefined);
   if (!set) return null;
-  const fx = JSON.stringify(effectsOf(p, c));
-  const mates = all.filter((x) => set.ids.includes(x.id) && !x.magic && (x.id === c.id || JSON.stringify(effectsOf(p, x)) === fx));
+  const fx = heardFx(p, c);
+  const mates = all.filter((x) => set.ids.includes(x.id) && !x.magic && (x.id === c.id || heardFx(p, x) === fx));
   if (mates.length < 2) return null;
   const first = new Map<string, number>();
   for (const x of resolveTrack(track, p.rate)) if (mates.some((m) => m.id === x.clip)) first.set(x.clip, Math.min(first.get(x.clip) ?? Infinity, x.start));
@@ -105,6 +105,16 @@ export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly 
   // Ties go to the member listed first in the set, so the leader never depends on paint order.
   const leader = [...ids].sort((a, b) => first.get(a)! - first.get(b)! || set.ids.indexOf(a) - set.ids.indexOf(b))[0]!;
   return { leader, ids };
+}
+
+/** A clip's effects as they are heard on the timeline, to tell which clips run the same ones. A
+ *  clip's own clip gain points are samples of its recording (format 41), so they are compared
+ *  where they sit on the timeline: two pieces of one cut clip moved apart run their lines at
+ *  different places and render on their own, and clips that ran as one stretch before format 41
+ *  still do (the bug scan of revision 8). */
+function heardFx(p: Project, c: Clip): string {
+  const origin = c.start - c.sourceStart;
+  return JSON.stringify(effectsOf(p, c).map((m) => (m.kind === "gaincurve" && c.effects.some((o) => o.id === m.id) ? { ...m, points: m.points.map((x) => ({ ...x, at: x.at + origin })) } : m)));
 }
 
 /** Whether a clip's effects are matched to its own loudness: auto-gain is on for the clip and
