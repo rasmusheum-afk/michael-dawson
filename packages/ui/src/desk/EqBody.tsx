@@ -1922,7 +1922,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const kbd = (s: string): ReactNode => <kbd>{s}</kbd>;
 
   return (
-    <div ref={root} className="md-geq">
+    <div ref={root} className="md-geq" data-eq-point={sel.length === 1 ? sel[0] : undefined}>
       <div className="md-geq-bar" role="toolbar" aria-label="EQ">
         <button ref={presetBtn} type="button" className="md-pp-btn" data-testid="eq-presets" aria-haspopup="menu" aria-expanded={pop === "presets"} data-guide="eq-presets" onClick={() => setPop(pop === "presets" ? null : "presets")}>Presets ▾</button>
         <div className="md-pp-seg" role="group" aria-label="Setting A or B" data-guide="eq-ab">

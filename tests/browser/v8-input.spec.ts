@@ -83,3 +83,63 @@ test("a tap of A stays in the room; @ goes to Automation", async ({ page }) => {
   await page.keyboard.press("@");
   await expect.poll(async () => (await st(page)).room).toBe("automation");
 });
+
+test("hold A and click an EQ point: its gain lane is armed; riding it while playing keeps a pass as one step", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await load(page, 1);
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "Add module to Ch1" }).click();
+  await page.getByRole("menuitem", { name: "EQ" }).click();
+  await page.getByRole("button", { name: "EQ, Ch1" }).click();
+  await page.getByTestId("eq-presets").click();
+  await page.getByTestId("eq-preset-warmer").click();
+  await page.getByTestId("eq-chip-0").click();
+  // Hold A and click the point's chip: Point 1 gain is armed.
+  await page.keyboard.down("a");
+  await page.getByTestId("eq-chip-0").click();
+  await page.keyboard.up("a");
+  const armed = () => page.evaluate(() => [...(window as unknown as { mdSession: { armed: Set<string> } }).mdSession.armed]);
+  await expect.poll(armed).toEqual([expect.stringMatching(/:param:.+:band\.0\.gainDb$/)]);
+  await expect(page.getByTestId("ride-mode")).toBeVisible();
+  const steps0 = await page.evaluate(() => (window as unknown as { mdSession: { history: { entries: unknown[] } } }).mdSession.history.entries.length);
+  // Play, move the point's gain from the keyboard on the graph, stop.
+  await page.getByTestId("eq-chip-0").click();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await st(page)).playing).toBe(true);
+  await page.waitForTimeout(300);
+  const graph = page.getByRole("img", { name: /^Equaliser graph/ }).or(page.locator('[aria-label^="Equaliser graph"]')).first();
+  await graph.focus();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("ArrowUp");
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(300);
+  const mid = await page.evaluate(() => (window as unknown as { mdSession: { history: { entries: unknown[] } } }).mdSession.history.entries.length);
+  expect(mid, "a ride makes no steps while it plays").toBe(steps0);
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("ride-strip")).toBeVisible();
+  await page.getByTestId("ride-strip").getByRole("button", { name: "Keep" }).click();
+  await expect.poll(async () => (await st(page)).undo).toMatch(/^Ride · EQ point 1 gain · Ch1/);
+  const lane = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { lanes: { target: string; passes: unknown[][] }[] }[] } } }).mdSession.project.tracks[0]!.lanes.find((l) => l.target === "param"));
+  expect(lane!.passes[0]!.length).toBeGreaterThan(1);
+});
+
+test("⇧-click links strips: a fader moves them all by the same dB, and mute mutes them all, each one step", async ({ page }) => {
+  await load(page, 3);
+  await page.getByRole("tab", { name: "Desk" }).click();
+  const strips = page.locator(".md-strip[data-strip]");
+  const db = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { gain: number; mute: boolean }[] } } }).mdSession.project.tracks.map((t) => ({ db: Math.round(20 * Math.log10(t.gain) * 10) / 10, mute: t.mute })));
+  const before = await db();
+  await strips.nth(0).locator(".md-head").click();
+  await strips.nth(1).locator(".md-head").click({ modifiers: ["Shift"] });
+  await expect(strips.nth(0)).toHaveAttribute("data-linked", "");
+  await expect(strips.nth(1)).toHaveAttribute("data-linked", "");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await db())[0]!.db - before[0]!.db).toBeCloseTo(1, 1);
+  const after = await db();
+  expect(after[1]!.db - before[1]!.db).toBeCloseTo(1, 1);
+  expect(after[2]!.db).toBe(before[2]!.db);
+  expect((await st(page)).undo).toMatch(/2 linked strips/);
+  await page.keyboard.press("m");
+  await expect.poll(async () => (await db()).map((x) => x.mute)).toEqual([true, true, false]);
+});

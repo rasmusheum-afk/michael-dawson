@@ -381,6 +381,7 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
   // ---- the height strip ----
   const elev = useCanvas((g, w, h, v) => paintElev(g, w, h, v, { el: here.el, colour: v(c.hue) }), [here.el, c.hue]);
   const elevDrag = useRef<number | null>(null);
+  const elevRec = useRef(false);
   const elevAt = (e: RPointerEvent<HTMLCanvasElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
     return Math.round(90 - clamp((e.clientY - b.top - 8) / (b.height - 16), 0, 1) * 130);
@@ -448,13 +449,37 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
               aria-valuetext={`${sgn(here.el, 0)}°`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
+                // Hold A and click: arm position automation, as on the scene and the dials.
+                if (p.aHeld) {
+                  e.preventDefault();
+                  setMotion(true);
+                  p.onAUsed?.(`Position automation armed on ${t.name}. Play, then drag the height to record it into the path.`);
+                  return;
+                }
                 e.currentTarget.setPointerCapture(e.pointerId);
                 e.currentTarget.focus({ preventScroll: true });
-                elevShow(elevAt(e));
+                if (motion && view?.playing) {
+                  elevRec.current = true;
+                  const pl = { ...here, el: elevAt(e) };
+                  setLivePlace(pl);
+                  p.onMotion?.(t.id, pl);
+                } else elevShow(elevAt(e));
                 e.preventDefault();
               }}
-              onPointerMove={(e) => elevDrag.current !== null && elevShow(elevAt(e))}
+              onPointerMove={(e) => {
+                if (elevRec.current) {
+                  const pl = { ...here, el: elevAt(e) };
+                  setLivePlace(pl);
+                  p.onMotion?.(t.id, pl);
+                } else if (elevDrag.current !== null) elevShow(elevAt(e));
+              }}
               onPointerUp={() => {
+                if (elevRec.current) {
+                  elevRec.current = false;
+                  setLivePlace(null);
+                  p.onMotion?.(t.id, null);
+                  return;
+                }
                 const el = elevDrag.current;
                 elevDrag.current = null;
                 if (el === null) return;
@@ -482,15 +507,43 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
         </div>
       </div>
       <div className="md-pp-knobs" data-guide="pan-bin-dials">
-        <PanKnob label="Angle" tag="B" value={here.az} min={-180} max={180} step={1} bi def={0} fmt={angFmt} note={motion ? ", position automation armed" : moving ? ", automated" : ""} onPointerDownCapture={(e) => {
-          if (!p.aHeld) return;
-          e.stopPropagation();
-          e.preventDefault();
-          setMotion(true);
-          p.onAUsed?.(`Position automation armed on ${t.name}. Play, then drag the puck to record its path.`);
-        }} {...c.dial("Angle", (x, v, alone) => setPanPlusPosition(x, tq.id, "az", v, alone), true)} />
-        <PanKnob label="Height" tag="B" value={here.el} min={-40} max={90} step={1} def={0} fmt={(v) => `${sgn(v, 0)}°`} {...c.dial("Height", (x, v) => setPlace(x, tq.id, { el: v }), true)} />
-        <PanKnob label="Distance" tag="B" value={here.dist} min={DIST_MIN} max={DIST_MAX} log step={0.01} def={1.2} fmt={(v) => `${v.toFixed(1)} m`} {...c.dial("Distance", (x, v) => setPlace(x, tq.id, { dist: v }), true)} />
+        {(["az", "el", "dist"] as const).map((k) => {
+          // Hold A and click any of the three to arm position automation (owner's list for version
+          // 8: "it is still not possible to automate height!"). Armed and playing, turning one
+          // records the place into the pass, as dragging the puck does.
+          const name = k === "az" ? "Angle" : k === "el" ? "Height" : "Distance";
+          const armA = (e: RPointerEvent<HTMLElement>) => {
+            if (!p.aHeld) return;
+            e.stopPropagation();
+            e.preventDefault();
+            setMotion(true);
+            p.onAUsed?.(`Position automation armed on ${t.name}. Play, then turn ${name}${k === "az" ? " or drag the puck" : ""} to record the path.`);
+          };
+          const base = c.dial(name, k === "az" ? (x, v, alone) => setPanPlusPosition(x, tq.id, "az", v, alone) : (x, v) => setPlace(x, tq.id, { [k]: v }), true);
+          const recording = motion && !!view?.playing;
+          const dialProps = recording
+            ? {
+                onPreview: (v: number | null) => {
+                  if (v === null) {
+                    setLivePlace(null);
+                    p.onMotion?.(t.id, null);
+                    return;
+                  }
+                  const pl = { ...here, [k]: v };
+                  setLivePlace(pl);
+                  p.onMotion?.(t.id, pl);
+                },
+                onCommit: () => {
+                  setLivePlace(null);
+                  p.onMotion?.(t.id, null);
+                },
+              }
+            : base;
+          const note = motion ? ", position automation armed" : moving ? ", automated" : "";
+          if (k === "az") return <PanKnob key={k} label="Angle" tag="B" value={here.az} min={-180} max={180} step={1} bi def={0} fmt={angFmt} note={note} onPointerDownCapture={armA} {...dialProps} />;
+          if (k === "el") return <PanKnob key={k} label="Height" tag="B" value={here.el} min={-40} max={90} step={1} def={0} fmt={(v) => `${sgn(v, 0)}°`} note={note} onPointerDownCapture={armA} {...dialProps} />;
+          return <PanKnob key={k} label="Distance" tag="B" value={here.dist} min={DIST_MIN} max={DIST_MAX} log step={0.01} def={1.2} fmt={(v) => `${v.toFixed(1)} m`} note={note} onPointerDownCapture={armA} {...dialProps} />;
+        })}
         {stereo && <PanKnob label="Spread" tag="B" value={pp.spread} min={0} max={120} step={1} def={60} fmt={(v) => `${v.toFixed(0)}°`} {...c.dial("Spread", (x, v, alone) => setPanPlusWidth(x, tq.id, "spread", v, alone))} />}
       </div>
       {!stereo && (
@@ -536,7 +589,7 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
         </div>
       </details>
       <div className="md-pp-crow" data-guide="pan-motion">
-        <button className="md-pp-btn md-pp-sm" aria-pressed={motion} aria-label="Motion: automate the position" data-testid="pan-motion" title="Position automation: armed, the puck follows your hand while playing and records a pass, which plays back as the Binaural position lane in Automation. Hold A and click the puck or the Angle dial to arm it too." onClick={() => setMotion(!motion)}>
+        <button className="md-pp-btn md-pp-sm" aria-pressed={motion} aria-label="Motion: automate the position" data-testid="pan-motion" title="Position automation: armed, the puck and the Angle, Height and Distance dials follow your hand while playing and record a pass, which plays back as the Binaural position lane in Automation. Hold A and click the puck or one of those dials to arm it too." onClick={() => setMotion(!motion)}>
           {motion ? <><span aria-hidden="true">● </span>Automation armed</> : <><span aria-hidden="true">A </span>Automate position</>}
         </button>
         <label className="md-pp-cnote" htmlFor={`${id}-pass`}>Recorded pass</label>

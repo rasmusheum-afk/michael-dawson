@@ -5,6 +5,7 @@
 import OFL_MANROPE from "./fonts/OFL-Manrope.txt?raw";
 import OFL_MONO from "./fonts/OFL-DM-Mono.txt?raw";
 import OFL_SERIF from "./fonts/OFL-Instrument-Serif.txt?raw";
+import { RIDE_MODES } from "@md/project";
 import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
@@ -727,9 +728,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             playing={s.playing}
             playhead={s.view.playhead}
             onArm={(id) => s.armFader(id)}
+            onArmParam={(strip, mod, label, point) => s.armParam(strip, mod, label, point)}
             onAUsed={(words) => s.useA(words)}
             onRide={(id, db) => s.ride(id, db)}
-            onSelect={(id) => s.selectStrip(id)}
+            onSelect={(id, add) => s.selectStrip(id, add)}
+            linked={s.deskLinked}
             onEdit={(label, edit) => s.edit(label, edit)}
             onPreview={(q) => s.preview(q)}
             onWindows={(w) => s.setWindows(w)}
@@ -969,6 +972,16 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onSave={(m) => void s.saveExport(m)}
             onClose={() => s.toggleExport()}
           />
+        )}
+        {!s.pendingRide && s.armed.size > 0 && (
+          // While anything is armed: how the rides write (owner's list for version 8).
+          <div className="md-context md-glass" role="toolbar" aria-label="Ride mode" data-testid="ride-mode">
+            <span>{s.armed.size === 1 ? "1 lane armed" : `${s.armed.size} lanes armed`}</span>
+            <span className="md-lbl">Ride</span>
+            {RIDE_MODES.map((m) => (
+              <button key={m} className="md-wb" data-testid={`ride-${m}`} aria-pressed={s.rideMode === m} title={m === "touch" ? "Returns to the lane when you let go" : m === "latch" ? "Holds the last value until Stop" : "Moves the lane up or down by as much as you move, instead of replacing it"} onClick={() => s.setRideMode(m)}>{m[0]!.toUpperCase() + m.slice(1)}</button>
+            ))}
+          </div>
         )}
         {s.pendingRide && (
           <div className="md-context md-glass" role="toolbar" aria-label="Ride" data-testid="ride-strip">

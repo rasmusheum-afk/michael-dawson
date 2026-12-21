@@ -1,6 +1,7 @@
 // Rendering the project's mix (draft pp. 23–24): resolve each channel into pieces, render the
 // pieces with the engine, then add each channel with its gain and pan. Mute and solo are applied
 // here. The engine does every multiply; this file only decides what goes where, in a fixed order.
+import { automatedAt, hasParamLanes, paramPieces } from "./params.ts";
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
 import { heardPans, MASTER_ID, masterOf, gainToDb, activePoints, turnPath, formatOf, panPlusMixOf, type OutFormat, type Samples, type SendSolution, type LanePoint, barOfBeat, beatAt, beatTime, effectsOf, fxAutoGain, fxGroupOf, fxSetOf, fxSourceId, fxTrimDb, resolveTrack, type Clip, type Project, type Track } from "@md/project";
 import { LiveChains, type HeardFormat, type Rendering } from "./chains.ts";
@@ -231,8 +232,28 @@ function peakOf(engine: Engine, b: EngineBuffer, gain: number): number {
   return m * gain;
 }
 
-/** Render the stereo mix over [from, from + length). */
+/** Render the stereo mix over [from, from + length). Parameter lanes (version 8) move the live
+ *  modules at each step of `PARAM_STEP` samples on the time line: the range is rendered a step at
+ *  a time through the same chains, so a whole render and playback in blocks hear the same. */
 export function renderMix(engine: Engine, given: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number, options: MixOptions = {}): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
+  if (!hasParamLanes(given) || length === 0) return renderMixOnce(engine, given, sources, from, length, options);
+  const own = options.chains ? null : new LiveChains(engine, given.rate);
+  const opts = { ...options, chains: options.chains ?? own! };
+  try {
+    const l = new Float32Array(length);
+    const r = new Float32Array(length);
+    for (const piece of paramPieces(from, length)) {
+      const out = renderMixOnce(engine, automatedAt(given, piece.from), sources, piece.from, piece.length, opts);
+      l.set(out.l, piece.from - from);
+      r.set(out.r, piece.from - from);
+    }
+    return { l, r };
+  } finally {
+    own?.dispose();
+  }
+}
+
+function renderMixOnce(engine: Engine, given: Project, sources: ReadonlyMap<string, SourceAudio>, from: number, length: number, options: MixOptions = {}): { l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer> } {
   // A panned group bus places its channels (owner's list, 2026-12-19).
   const project = heardPans(given);
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(length) || from < 0 || length < 0) {

@@ -6,7 +6,7 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addLane, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addLane, laneParam, moduleParams, paramRef, paramText, type ParamSpec, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 import type { RiderView } from "../desk/Desk.tsx";
@@ -73,7 +73,31 @@ const PAN_SCALE: Scale = {
   unit: "5",
 };
 
-const scaleOf = (l: Lane): Scale => (l.target === "pan" ? PAN_SCALE : DB_SCALE);
+/** A module parameter's scale (version 8): its own range, a log axis for frequencies and times. */
+function paramScale(spec: ParamSpec): Scale {
+  const lg = spec.log && spec.min > 0;
+  const lo = lg ? Math.log(spec.min) : spec.min;
+  const hi = lg ? Math.log(spec.max) : spec.max;
+  const st = spec.step ?? (spec.max - spec.min) / 200;
+  return {
+    pos: (v) => ((lg ? Math.log(Math.max(spec.min, v)) : v) - lo) / (hi - lo),
+    at: (x) => (lg ? Math.exp(lo + x * (hi - lo)) : lo + x * (hi - lo)),
+    text: (v) => paramText(spec, v),
+    clamp: (v) => Math.min(spec.max, Math.max(spec.min, v)),
+    round: (v) => (spec.step ? Math.round(v / spec.step) * spec.step : Math.round(v * 1000) / 1000),
+    step: st,
+    big: spec.step ?? (spec.max - spec.min) / 20,
+    unit: spec.unit === "on" ? "on/off" : `${+st.toPrecision(2)} ${spec.unit}`.trim(),
+  };
+}
+
+const scaleOf = (l: Lane, strip?: Track): Scale => {
+  if (l.target === "param") {
+    const f = strip ? laneParam(strip, l) : null;
+    return f ? paramScale(f.spec) : DB_SCALE;
+  }
+  return l.target === "pan" ? PAN_SCALE : DB_SCALE;
+};
 
 function rowsOf(p: Project, filter: string): Row[] {
   const f = filter.trim().toLowerCase();
@@ -152,6 +176,11 @@ export function Automation(props: AutomationProps) {
   const addable = strips.flatMap((s) => {
     const refs: LaneRef[] = [FADER, PAN, ...(p.tracks.includes(s) ? s.sends.map((x) => ({ target: "send" as const, aux: x.aux })) : [])];
     const lanes = refs.filter((r) => !laneOf(s, r)).map((r) => ({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` }));
+    // Every control of a live module that shapes the sound (version 8: A for automation).
+    for (const m of s.modules) for (const spec of moduleParams(m)) {
+      const r = paramRef(m.id, spec.param);
+      if (!laneOf(s, r)) lanes.push({ key: laneKey(s.id, r), text: `${laneName(p, r)} · ${s.name}` });
+    }
     // A channel's binaural position (PAN+'s Motion) is a lane too.
     if (p.tracks.includes(s) && s.panPlus && positionOf(s).passes.length === 0) lanes.push({ key: `${s.id}:binaural`, text: `Binaural position · ${s.name}` });
     return lanes;
@@ -332,7 +361,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
   const drag = useRef<{ x: number; y: number; on: number | null; moved: boolean; base: readonly LanePoint[] } | null>(null);
   const points = draft ?? pointsOf(row.lane);
   const picked = new Set(props.pick && (props.pick.of === undefined || props.pick.of === pointsOf(row.lane)) ? props.pick.at : []);
-  const sc = scaleOf(row.lane);
+  const sc = scaleOf(row.lane, row.strip);
   const y = (db: number) => 6 + (1 - sc.pos(db)) * (LANE_H - 12);
   const dbOfY = (py: number) => sc.round(sc.at(Math.min(1, Math.max(0, 1 - (py - 6) / (LANE_H - 12)))));
   const value = laneDbAt(pointsOf(row.lane), view.playhead);
@@ -705,7 +734,7 @@ function SetOverlay(props: AutomationProps & { n: number; rows: readonly Row[]; 
       g.globalAlpha = 1;
     }
     rows.forEach((r, i) => {
-      const sc = scaleOf(r.lane);
+      const sc = scaleOf(r.lane, r.strip);
       const pts = pointsOf(r.lane).map((q) => (span && q.at >= span.from && q.at <= span.to ? { ...q, at: q.at + shift } : q)).sort((a, b) => a.at - b.at);
       const y = (val: number) => 6 + (1 - sc.pos(val)) * (H - 12);
       g.strokeStyle = v(`--md-hue-${r.strip.hue % 8}`) || v("--md-blue");
@@ -736,7 +765,7 @@ function SetOverlay(props: AutomationProps & { n: number; rows: readonly Row[]; 
   };
   const values = rows.map((r) => {
     const val = laneDbAt(pointsOf(r.lane), view.playhead);
-    return `${laneName(p, r.lane)} · ${r.strip.name} ${val === null ? "no points" : scaleOf(r.lane).text(val)}`;
+    return `${laneName(p, r.lane)} · ${r.strip.name} ${val === null ? "no points" : scaleOf(r.lane, r.strip).text(val)}`;
   });
   return (
     <div className="md-row md-lane md-lane-set" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid={`lane-set-${n}`}>

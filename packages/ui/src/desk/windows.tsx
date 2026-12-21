@@ -192,6 +192,41 @@ export function ModuleWindow(p: WinProps) {
       onKeyDownCapture={mv.moveKey}
       onKeyDown={key}
       onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
+      onPointerDownCapture={(e) => {
+        // Hold A and click a control: arm its lane (owner's list for version 8: A for automation
+        // everywhere). The control is found by its name, as a screen reader reads it.
+        if (!p.aHeld || !m || !p.onArmParam || p.host) return;
+        const el = e.target instanceof Element ? e.target : null;
+        if (!el || el.closest("header")) return;
+        const ctl = el.closest<HTMLElement>('[role="slider"], button, input, select, canvas, [role="switch"], [role="checkbox"], [aria-label]');
+        if (!ctl) return;
+        const dialog = e.currentTarget;
+        const pointAttr = dialog.querySelector<HTMLElement>("[data-eq-point]")?.dataset.eqPoint;
+        const named = (x: HTMLElement): string => {
+          const by = x.getAttribute("aria-labelledby");
+          const fromIds = by ? by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : "";
+          const lab = x.id ? dialog.querySelector(`label[for="${CSS.escape(x.id)}"]`)?.textContent ?? "" : "";
+          const wrap = x.closest("label")?.textContent ?? "";
+          return (x.getAttribute("aria-label") || fromIds || lab || wrap || x.title || x.textContent || "").trim();
+        };
+        let label = named(ctl);
+        const pm = /^Point (\d+)/.exec(label);
+        let point = pm ? Number(pm[1]) - 1 : pointAttr !== undefined && pointAttr !== "" ? Number(pointAttr) : null;
+        if (m.kind === "eq" && /^Equaliser graph/.test(label)) {
+          // A point on the graph: its frequency and its gain both ride (they move together).
+          if (point === null) return;
+          e.stopPropagation();
+          e.preventDefault();
+          p.onArmParam(t.id, m.id, `Point ${point + 1} frequency`, point);
+          p.onArmParam(t.id, m.id, `Point ${point + 1} gain`, point);
+          return;
+        }
+        if (pm && /^Point \d+:/.test(label)) label = `Point ${pm[1]} gain`;
+        e.stopPropagation();
+        e.preventDefault();
+        p.onArmParam(t.id, m.id, label, point);
+        point = null;
+      }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
         <b>{name}</b>

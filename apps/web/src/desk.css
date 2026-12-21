@@ -1529,3 +1529,5 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 /* The melody lane's + between two notes that can take a glide (the Pitch guide). */
 .md-melody-link { padding: 0; border-radius: 50%; border: 1px solid var(--md-text-2); background: var(--md-bg); color: var(--md-text); font: 600 11px/14px var(--md-sans); cursor: pointer; }
 .md-melody-link:hover, .md-melody-link:focus-visible { border-color: var(--md-orange); color: var(--md-orange); }
+.md-strip[data-linked] { box-shadow: 0 0 0 2px var(--md-amber), 0 12px 30px rgba(0, 0, 0, 0.34); }
+.md-strip[data-linked]::after { content: "linked"; position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--md-amber); letter-spacing: 0.04em; }

@@ -507,11 +507,16 @@ export interface DeskProps {
   readonly playing: boolean;
   readonly playhead: number;
   onArm(laneKey: string): void;
+  /** Hold A and click a module's control (its tile: on and off; a control in its window, by its
+   *  name; `point` is the EQ point selected), version 8. */
+  onArmParam?(stripId: string, moduleId: string, label: string, point: number | null): void;
   /** A was held for something other than a lane (PAN+'s position automation): the tap does not
    *  switch rooms, and the words say what it did. */
   onAUsed?(words: string): void;
   onRide(laneKey: string, value: number | null): void;
-  onSelect(trackId: string | null): void;
+  onSelect(trackId: string | null, add?: boolean): void;
+  /** Strips linked by ⇧-click (version 8): they move together. */
+  readonly linked?: ReadonlySet<string>;
   onEdit(label: string, edit: (p: Project) => Edit): void;
   /** A drag in progress: the project as it would be, so playback follows; null ends it. */
   onPreview(p: Project | null): void;
@@ -898,7 +903,7 @@ function Strip(p: StripProps) {
     return (
       <button
         key={key}
-        className={`md-mod ${lv.className}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
+        className={`md-mod ${lv.className}${off ? " md-off" : ""}${p.isOpen(key) ? " md-open" : ""}${key === "pan" && panLane.length ? " md-automated" : ""}${key === "pan" && p.armed.has(laneKey(t.id, PAN)) ? " md-armed" : ""}${m && [...p.armed].some((k) => k.startsWith(`${t.id}:param:${m.id}:`)) ? " md-armed" : ""}${m && t.lanes.some((l) => l.target === "param" && l.module === m.id && l.active >= 0) ? " md-automated" : ""}${dy ? " md-dragging" : ""}${state && state !== "solid" ? ` md-${state}` : ""}`}
         style={{ ...lv.style, transform: dy ? `translateY(${dy}px)` : undefined }}
         data-module={m ? m.id : undefined}
         data-key={key}
@@ -912,6 +917,12 @@ function Strip(p: StripProps) {
           e.stopPropagation();
           e.preventDefault();
           p.onArm(laneKey(t.id, PAN));
+        } : m && p.onArmParam ? (e) => {
+          // Hold A and click a module's tile: its on and off rides (version 8).
+          if (!p.aHeld) return;
+          e.stopPropagation();
+          e.preventDefault();
+          p.onArmParam!(t.id, m.id, "On", null);
         } : undefined}
         onPointerDown={tileDown(key, m)}
         onPointerMove={tileMove}
@@ -969,7 +980,8 @@ function Strip(p: StripProps) {
         if (to < 0 || to >= list.length) return p.onRefuse?.(`${t.name} is already at the ${to < 0 ? "start" : "end"}.`);
         p.onEdit(`Move strip · ${t.name}`, (q) => moveStrip(q, t.id, to));
       }}
-      onPointerDown={() => p.selected !== t.id && p.onSelect(t.id)}
+      onPointerDown={(e) => (e.shiftKey ? p.onSelect(t.id, true) : (p.selected !== t.id || (p.linked?.size ?? 0) > 0) && p.onSelect(t.id))}
+      data-linked={p.linked?.has(t.id) ? "" : undefined}
       // Moving the focus into a strip selects it too, so ↑ ↓, 0, M, S and U work on what has it.
       onFocus={() => p.selected !== t.id && p.onSelect(t.id)}
     >

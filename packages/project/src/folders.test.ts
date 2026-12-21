@@ -155,7 +155,7 @@ describe("the project file", () => {
     const old = { ...JSON.parse(JSON.stringify(p)), format: 38 };
     const o = parseProject(old);
     if (!o.ok) throw new Error(o.reason);
-    expect(o.migrated).toEqual([38]);
+    expect(o.migrated).toEqual([38, 39]);
     expect(o.value).toEqual({ ...p, format: PROJECT_FORMAT });
   });
 });

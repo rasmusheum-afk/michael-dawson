@@ -468,8 +468,8 @@ function point(v: unknown): LanePoint {
 
 function lane(v: unknown): Lane {
   const o = obj(v, "A lane");
-  const target = oneOf(o.target, ["fader", "pan", "send"] as const, "A lane target");
-  const aux = target === "send" ? { aux: str(o.aux, "A send lane's aux") } : {};
+  const target = oneOf(o.target, ["fader", "pan", "send", "param"] as const, "A lane target");
+  const aux = target === "send" ? { aux: str(o.aux, "A send lane's aux") } : target === "param" ? { module: str(o.module, "A parameter lane's module"), param: str(o.param, "A parameter lane's parameter") } : {};
   const set = o.set === undefined ? {} : { set: int(o.set, "A lane set") };
   if (set.set !== undefined && (set.set < 1 || set.set > 9)) throw new Bad("A lane set is numbered 1 to 9.");
   const passes = arr(o.passes, "Lane passes").map((p) => arr(p, "A pass").map(point));
@@ -1105,7 +1105,12 @@ function from38(o: Obj): Obj {
   return { ...o, format: 39 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38 };
+/** Format 40 (version 8): lanes may ride a module's parameter. Nothing older has one. */
+function from39(o: Obj): Obj {
+  return { ...o, format: 40 };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

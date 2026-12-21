@@ -33,3 +33,4 @@ export * from "./chords.ts";
 export * from "./musical.ts";
 export * from "./midi.ts";
 export * from "./library.ts";
+export * from "./params.ts";

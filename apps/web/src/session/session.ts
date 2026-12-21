@@ -9,7 +9,7 @@ const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix 
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -263,11 +263,14 @@ export class Session {
   aHeld = false;
   /** Armed lanes, by lane key (a strip id for its fader, id:pan, id:send:aux). View state. */
   armed: ReadonlySet<string> = new Set();
+  /** How rides write: Touch, Latch or Trim (owner's list for version 8), chosen on the context
+   *  strip while anything is armed. */
+  rideMode: RideMode = "touch";
   /** The ride in progress: spans of points per strip, recorded while the hand is on the fader. */
   #ride = new Map<string, LanePoint[][]>();
   #hand: string | null = null;
   /** A finished ride waiting for Return (keep) or Esc (discard). */
-  pendingRide: { readonly strip: string; readonly key: string; readonly spans: readonly (readonly LanePoint[])[] } | null = null;
+  pendingRide: { readonly strip: string; readonly key: string; readonly spans: readonly (readonly LanePoint[])[]; readonly mode?: RideMode; readonly stopAt?: number } | null = null;
   detail: Detail = "medium";
   historyOpen = false;
   historyNote = "";
@@ -1351,7 +1354,66 @@ export class Session {
     else next.add(key);
     this.armed = next;
     const late = ref.target === "send" ? " The aux keeps playing its last render while you ride; the ride is heard once it renders again after you stop." : "";
-    this.say(next.has(key) ? `${name} lane armed on ${f.strip.name}. Play and move the ${name.toLowerCase()} to ride it.${late}` : `${name} lane disarmed on ${f.strip.name}.`);
+    const how = this.rideMode === "touch" ? "" : this.rideMode === "latch" ? " Latch: it holds where you leave it until Stop." : " Trim: it moves the lane by as much as you move it.";
+    this.say(next.has(key) ? `${name} lane armed on ${f.strip.name}. Play and move the ${ref.target === "param" ? "control" : name.toLowerCase()} to ride it.${how}${late}` : `${name} lane disarmed on ${f.strip.name}.`);
+  }
+
+  /** Touch, Latch or Trim for the rides that follow (the context strip while armed). */
+  setRideMode(mode: RideMode): void {
+    this.rideMode = mode;
+    this.say(mode === "touch" ? "Touch: a ride returns to the lane when you let go." : mode === "latch" ? "Latch: a ride holds its last value until Stop." : "Trim: a ride moves the lane up or down by as much as your hand moves, instead of replacing it.");
+  }
+
+  /** Hold A and click a module's control (its tile for on and off, or a control in its window):
+   *  the control named `label` on the module, `point` being the EQ point the window has selected. */
+  armParam(stripId: string, moduleId: string, label: string, point: number | null = null): void {
+    this.#aUsed = true;
+    const f = findStrip(this.project, stripId);
+    const m = f?.strip.modules.find((x) => x.id === moduleId);
+    if (!f || !m) return;
+    if (!ridable(m)) return this.say(`${MODULE_NAMES[m.kind]} renders in the background with one setting for the whole song, so its controls cannot ride yet. Nothing was armed.`, true);
+    const spec = paramForControl(m, label, point);
+    if (!spec) return this.say(`“${label.replace(/\s+/g, " ").slice(0, 40)}” does not change the sound over time, so it has no lane. Hold A and click a dial, a point or the on/off switch.`, true);
+    this.armFader(laneKey(stripId, paramRef(moduleId, spec.param)));
+  }
+
+  /** A change to a module while playing, with one of its parameters armed: the hand rides it.
+   *  Returns whether it was taken as a ride (heard at once, recorded, and no step). */
+  #paramRide(next: Project): boolean {
+    if (!this.playing) return false;
+    let took = false;
+    for (const key of this.armed) {
+      const { strip, ref } = parseLaneKey(key);
+      if (ref.target !== "param") continue;
+      const a = findStrip(this.project, strip)?.strip.modules.find((m) => m.id === ref.module);
+      const b = findStrip(next, strip)?.strip.modules.find((m) => m.id === ref.module);
+      if (!a || !b || a === b) continue;
+      const va = paramValue(a, ref.param!);
+      const vb = paramValue(b, ref.param!);
+      if (vb === null || va === vb) continue;
+      const spans = this.#ride.get(key) ?? [];
+      if (this.#hand !== key) {
+        spans.push([]);
+        this.#hand = key;
+      }
+      this.#ride.set(key, spans);
+      const span = spans[spans.length - 1]!;
+      const at = this.#heardAt();
+      if (span.length && at <= span[span.length - 1]!.at) span[span.length - 1] = { at: span[span.length - 1]!.at, db: vb } as LanePoint;
+      else span.push({ at, db: vb } as LanePoint);
+      took = true;
+    }
+    if (!took) return false;
+    // Heard as the hand has it: the ridden lanes step aside while it moves.
+    const ridingKeys = [...this.armed].filter((k) => this.#ride.has(k));
+    const off = (t: Track): Track => {
+      const mine = ridingKeys.map(parseLaneKey).filter((x) => x.strip === t.id && x.ref.target === "param");
+      if (!mine.length) return t;
+      return { ...t, lanes: t.lanes.map((l) => (l.target === "param" && mine.some((x) => x.ref.module === l.module && x.ref.param === l.param) ? { ...l, active: -1 } : l)) };
+    };
+    this.#preview = { ...next, tracks: next.tracks.map(off), auxes: next.auxes.map(off), ...(next.groups ? { groups: next.groups.map(off) } : {}) };
+    this.#changed();
+    return true;
   }
 
   /** A was held and used for something besides a lane (PAN+'s position automation, owner's list,
@@ -1387,7 +1449,8 @@ export class Session {
     if (!this.playing) return;
     if (db === null) {
       this.#hand = null;
-      this.#preview = null;
+      // Touch returns to the lane at once; Latch holds where the hand left it until Stop.
+      if (this.rideMode !== "latch") this.#preview = null;
       return;
     }
     const spans = this.#ride.get(key) ?? [];
@@ -1423,7 +1486,8 @@ export class Session {
     this.pendingRide = null;
     const name = findStrip(this.project, r.strip)?.strip.name ?? "";
     const { ref } = parseLaneKey(r.key);
-    this.edit(`Ride · ${laneName(this.project, ref)} · ${name}`, (p) => keepRide(p, r.strip, r.spans.map((points) => ({ points })), this.detail, ref));
+    const mode = r.mode ?? "touch";
+    this.edit(`Ride${mode === "touch" ? "" : ` (${mode === "latch" ? "Latch" : "Trim"})`} · ${laneName(this.project, ref)} · ${name}`, (p) => keepRide(p, r.strip, r.spans.map((points) => ({ points })), this.detail, ref, mode, r.stopAt));
   }
 
   discardRide(): void {
@@ -3849,7 +3913,14 @@ export class Session {
   }
 
   preview(p: Project | null): void {
-    this.#preview = p;
+    if (p && this.#paramRide(p)) return;
+    if (!p && this.#hand?.includes(":param:")) {
+      // The hand let go of a ridden control: Touch returns to the lane, Latch holds.
+      this.#hand = null;
+      if (this.rideMode !== "latch") this.#preview = null;
+      return;
+    }
+    this.#preview = p && this.deskLinked.size > 1 ? this.#linkedChange(this.project, p) : p;
   }
 
   setRoom(room: "deck" | "desk" | "automation"): void {
@@ -3857,9 +3928,39 @@ export class Session {
     this.#changed();
   }
 
-  selectStrip(id: string | null): void {
+  /** Strips moving together (owner's list for version 8, linked faders for a selection, after
+   *  Pro Tools): ⇧-click strips on the Desk to add them; a fader, mute or solo on one moves them
+   *  all by the same amount in one step. A plain click on a strip ends the link. */
+  deskLinked: ReadonlySet<string> = new Set();
+
+  selectStrip(id: string | null, add = false): void {
+    if (add && id && id !== MASTER_ID) {
+      const next = new Set(this.deskLinked.size ? this.deskLinked : this.deskSelected && this.deskSelected !== MASTER_ID ? [this.deskSelected] : []);
+      if (next.has(id) && next.size > 1) next.delete(id);
+      else next.add(id);
+      this.deskLinked = next.size > 1 ? next : new Set();
+      if (this.deskLinked.size > 1) this.say(`${this.deskLinked.size} strips linked: a fader, mute or solo on one moves them all by the same amount. Click a strip without ⇧ to unlink.`);
+    } else if (!add && this.deskLinked.size && id && !this.deskLinked.has(id)) this.deskLinked = new Set();
     this.deskSelected = id;
     this.#changed();
+  }
+
+  /** A change on one linked strip, given to all of them: the fader by the same dB, mute and solo
+   *  to the same state. The project unchanged when no linked strip changed. */
+  #linkedChange(before: Project, next: Project): Project {
+    if (this.deskLinked.size < 2) return next;
+    const all = (q: Project) => [...q.tracks, ...q.auxes, ...(q.groups ?? [])];
+    const moved = all(next).find((t) => this.deskLinked.has(t.id) && all(before).some((b) => b.id === t.id && (b.gain !== t.gain || b.mute !== t.mute || b.solo !== t.solo)));
+    if (!moved) return next;
+    const was = all(before).find((b) => b.id === moved.id)!;
+    const ddb = was.gain !== moved.gain ? gainToDb(moved.gain) - gainToDb(was.gain) : 0;
+    const put = (t: Track): Track => {
+      if (!this.deskLinked.has(t.id) || t.id === moved.id) return t;
+      const old = all(before).find((b) => b.id === t.id) ?? t;
+      const db = Math.min(FADER_MAX_DB, Math.max(FADER_MIN_DB, gainToDb(old.gain) + ddb));
+      return { ...t, gain: ddb !== 0 ? dbToGain(db) : t.gain, mute: was.mute !== moved.mute ? moved.mute : t.mute, solo: was.solo !== moved.solo ? moved.solo : t.solo };
+    };
+    return { ...next, tracks: next.tracks.map(put), auxes: next.auxes.map(put), ...(next.groups ? { groups: next.groups.map(put) } : {}) };
   }
 
   /** Add a channel, group bus or aux on the Desk (its + or N), one step, and select the new strip
@@ -4061,8 +4162,21 @@ export class Session {
 
   /** One named step. A refusal changes nothing and says why. */
   edit(label: string, edit: (p: Project) => Edit, select?: readonly string[]): string | null {
+    // A change to an armed module parameter while playing is a ride, never a step.
+    if (this.playing && [...this.armed].some((k) => k.includes(":param:"))) {
+      const r = edit(this.project);
+      if (r.ok && this.#paramRide(r.project)) {
+        this.#hand = null;
+        if (this.rideMode !== "latch") this.#preview = null;
+        return null;
+      }
+    }
     this.#preview = null;
-    const r = this.history.apply(label, edit, now());
+    const linked = this.deskLinked.size > 1;
+    const r = this.history.apply(linked ? label.replace(/ · [^·]+$/, (x) => (/^(Fader|Mute|Unmute|Solo|Unsolo)\b/.test(label) ? ` · ${this.deskLinked.size} linked strips` : x)) : label, linked ? (p) => {
+      const e = edit(p);
+      return e.ok ? { ...e, project: this.#linkedChange(p, e.project) } : e;
+    } : edit, now());
     if (!r.ok) {
       this.say(r.reason, true);
       return null; // already said
@@ -5297,9 +5411,10 @@ export class Session {
     this.#hand = null;
     this.#preview = null;
     const ridden = [...this.#ride].find(([, spans]) => spans.some((x) => x.length));
+    const stopAt = this.#context ? this.#heardAt() : undefined;
     this.#ride = new Map();
     if (ridden) {
-      this.pendingRide = { strip: parseLaneKey(ridden[0]).strip, key: ridden[0], spans: ridden[1].filter((x) => x.length) };
+      this.pendingRide = { strip: parseLaneKey(ridden[0]).strip, key: ridden[0], spans: ridden[1].filter((x) => x.length), mode: this.rideMode, ...(stopAt !== undefined ? { stopAt } : {}) };
       this.say("Ride recorded. Return keeps it as a take on the lane, Esc discards it.");
     }
     for (const [k, v] of this.#pendingAux) this.auxAudio.set(k, v);
