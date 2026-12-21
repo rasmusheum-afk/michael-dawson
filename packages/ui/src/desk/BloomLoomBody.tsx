@@ -452,7 +452,7 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
     };
   }, []);
 
-  // The strings: one key a string; ← → move along them (⇧ an octave), Space or Return switches.
+  // The strings: one key a string; ← → move along them (⇧ an octave), Return switches (Space only plays).
   const [focusKey, setFocusKey] = useState(39);
   const kb = useRef<HTMLDivElement>(null);
   // Follow chords (owner's list, 2026-12-20): the keys show the chord at the playhead and are
@@ -585,7 +585,7 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
           <button className="md-wb md-pill" data-testid="bloom-clear" onClick={() => { edit("Clear automation", (q) => clearBloomLanes(q, t.id, m.id)); setSel(null); }}>Clear automation</button>
           <span data-testid="bloom-count">{follow ? (noChords ? "The chord lane is empty: every string is damped. Type chords in the chord lane, or turn Follow chords off." : chordName ? `${chordName} at the playhead: ${onCount} strings` : "No chord at the playhead: every string damped") : `${onCount} of 88 strings active`}</span>
         </div>
-        <div className="md-bloom-kb" ref={kb} role="toolbar" aria-orientation="horizontal" aria-label="Strings, A0 to C8: ← → move, ⇧ an octave, Space switches one" data-testid="bloom-keys" data-guide="bloom-strings">
+        <div className="md-bloom-kb" ref={kb} role="toolbar" aria-orientation="horizontal" aria-label="Strings, A0 to C8: ← → move, ⇧ an octave, Return switches one" data-testid="bloom-keys" data-guide="bloom-strings">
           {KEYS.map((x) => {
             const on = shown[x.k] === "1";
             return (

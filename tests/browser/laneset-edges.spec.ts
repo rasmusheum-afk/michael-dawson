@@ -74,7 +74,7 @@ test("choosing lanes: click, toggle, ⇧-click without text selection, keyboard,
   expect(await pressed(page)).toEqual(["false", "false", "false"]);
   expect((await st(page)).n).toBe(before.n);
 
-  // Keyboard: Tab from the filter box reaches a head; Enter chooses, ⇧Space adds.
+  // Keyboard: Tab from the filter box reaches a head; Enter chooses, ⇧Enter adds (Space only plays).
   await page.getByTestId("lane-filter").focus();
   let tabs = 0;
   while (tabs < 15 && !(await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "lane-head"))) {
@@ -87,12 +87,12 @@ test("choosing lanes: click, toggle, ⇧-click without text selection, keyboard,
   // Next head: past the lane's canvas.
   tabs = 0;
   do { await page.keyboard.press("Tab"); tabs++; } while (tabs < 5 && !(await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "lane-head")));
-  await page.keyboard.press("Shift+Space");
+  await page.keyboard.press("Shift+Enter");
   expect(await pressed(page)).toEqual(["true", "true", "false"]);
-  // Plain Space on a third head replaces the choice.
+  // Plain Enter on a third head replaces the choice.
   tabs = 0;
   do { await page.keyboard.press("Tab"); tabs++; } while (tabs < 5 && !(await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "lane-head")));
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   expect(await pressed(page)).toEqual(["false", "false", "true"]);
   await page.keyboard.press("Escape");
 

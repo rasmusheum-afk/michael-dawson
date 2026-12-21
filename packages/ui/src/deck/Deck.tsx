@@ -3,6 +3,7 @@
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { freshWheel, wheelIntent } from "./wheel.ts";
 import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
 import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, rowsHeight, scrollRows, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette, type PaintInput } from "./paint.ts";
@@ -363,8 +364,8 @@ export function Deck(props: DeckProps) {
     return () => ro.disconnect();
   }, []);
 
-  // A vertical wheel or two-finger swipe zooms around the pointer, with or without ⌘ (owner's
-  // request, 2026-12-09; p. 17 had ⌘ + wheel); a pinch arrives as ⌘ + wheel and zooms too.
+  // A vertical mouse wheel zooms around the pointer (owner's request, 2026-12-09; p. 17 had ⌘ +
+  // wheel); a trackpad scrolls with two fingers and zooms with a pinch (version 8).
   // ⇧ + wheel or a sideways swipe scrolls in time; ⌥ + wheel scrolls the channels up and down.
   // The listener is not passive, so the wheel never zooms the page instead.
   const live = useRef({ props, size });
@@ -372,27 +373,25 @@ export function Deck(props: DeckProps) {
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
+    const wheelMem = freshWheel();
     const onWheel = (e: WheelEvent) => {
       const { props: q, size: z } = live.current;
       if (drag.current) return;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? z.w : 1;
-      if (e.altKey && !e.shiftKey) {
-        // ⌥ + wheel scrolls the channels up and down (owner's list, 2026-12-19).
-        e.preventDefault();
-        const next = scrollRows(q.project, q.view, (e.deltaY || e.deltaX) * unit, z.h);
+      // A mouse wheel zooms; a trackpad's two-finger swipe scrolls the channels or the time and
+      // its pinch zooms (owner's list for version 8, `wheel.ts`). ⇧ scrolls in time, ⌥ the
+      // channels, ⌘ zooms, on either.
+      const intent = wheelIntent(e, wheelMem);
+      e.preventDefault();
+      if (intent === "rows") {
+        const next = scrollRows(q.project, q.view, (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit, z.h);
         if (next !== q.view) q.onView(next);
-        return;
-      }
-      const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
-      // Over the lanes above the channels the wheel does the same as over the clips.
-      const x = e.clientX - c.getBoundingClientRect().left;
-      if (e.metaKey || e.ctrlKey || (!sideways && e.deltaY !== 0)) {
-        e.preventDefault();
+      } else if (intent === "zoom") {
+        const x = e.clientX - c.getBoundingClientRect().left;
         const next = zoomAt(q.project, q.view, Math.pow(ZOOM_KEY_WHEEL, -(e.deltaY * unit) / 100), x, z.w);
         if (next !== q.view) q.onView(next);
-      } else if (sideways) {
-        e.preventDefault();
-        const d = (e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX) * unit;
+      } else {
+        const d = (Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
         const next = scrollPx(q.project, q.view, d, z.w);
         if (next !== q.view) q.onView(next);
       }

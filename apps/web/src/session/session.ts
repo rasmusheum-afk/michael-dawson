@@ -14,7 +14,6 @@ import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhea
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
-const A_TAP_MS = 350;
 /** The three bounces the master renders (game plan, P7). */
 const BOUNCES: readonly OutFormat[] = ["mono", "stereo", "binaural"];
 const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
@@ -1328,20 +1327,11 @@ export class Session {
   setAHeld(on: boolean): void {
     if (this.aHeld === on) return;
     this.aHeld = on;
-    if (on) {
-      this.#aDown = performance.now();
-      this.#aUsed = false;
-    } else if (!this.#aUsed && performance.now() - this.#aDown < A_TAP_MS) {
-      // Tapping A on its own goes to the Automation room, and back (p. 78).
-      this.#aDown = 0;
-      this.setRoom(this.room === "automation" ? this.#roomBeforeA : "automation");
-      return;
-    }
+    // A is only the hold that arms automation: tapping it no longer opens the Automation room,
+    // since @ cycles the rooms (owner's list for version 8, replacing p. 78's tap).
     this.#changed();
   }
-  #aDown = 0;
   #aUsed = false;
-  #roomBeforeA: "deck" | "desk" = "deck";
 
   /** Hold A and click a control (a fader, a pan, a send): create its lane if needed and arm it.
    *  `key` is its lane key; a fader's is the strip id. */
@@ -1380,7 +1370,7 @@ export class Session {
     const shown = this.view.lanesShown ?? [];
     const on = !shown.includes(trackId);
     this.setView({ ...this.view, lanesShown: on ? [...shown, trackId] : shown.filter((x) => x !== trackId) });
-    this.say(on ? `${t.name}'s lanes are shown beneath it${t.lanes.length ? "" : "; it has none yet"}. Edit them in the Automation room (tap A).` : `${t.name}'s lanes are hidden.`);
+    this.say(on ? `${t.name}'s lanes are shown beneath it${t.lanes.length ? "" : "; it has none yet"}. Edit them in the Automation room (@ cycles the rooms).` : `${t.name}'s lanes are hidden.`);
   }
 
   /** The playhead as heard: where the sound coming out now was in the song, shifted by the
@@ -3863,7 +3853,6 @@ export class Session {
   }
 
   setRoom(room: "deck" | "desk" | "automation"): void {
-    if (room === "automation" && this.room !== "automation") this.#roomBeforeA = this.room;
     this.room = room;
     this.#changed();
   }

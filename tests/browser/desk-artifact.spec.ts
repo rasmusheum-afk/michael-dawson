@@ -299,7 +299,7 @@ test("the fader's gestures: a click on the track jumps there, a double-click or 
 });
 
 
-test("an open menu keeps the strip keys: M, S, N, U and 0 change nothing, Space presses its item, Tab and Esc close it back to its +", async ({ page }) => {
+test("an open menu keeps the strip keys: M, S, N, U and 0 change nothing, Enter presses its item and Space only plays, Tab and Esc close it back to its +", async ({ page }) => {
   await page.getByRole("button", { name: "New channel" }).click();
   const s0 = await seen(page);
   const plus = page.getByRole("button", { name: "Add module to Channel 1" });
@@ -319,10 +319,14 @@ test("an open menu keeps the strip keys: M, S, N, U and 0 change nothing, Space 
   await page.keyboard.press("Tab");
   await expect(menu).toBeHidden();
   await expect(plus).toBeFocused();
-  // Space presses the focused item (the EQ) and does not start playback.
+  // Space never presses the focused item: it only plays (owner's list for version 8). Enter does.
   await page.keyboard.press("Enter");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  await expect(menu).toBeVisible();
+  expect((await seen(page)).steps).toBe(s0.steps);
+  await page.keyboard.press("Enter");
   await expect(menu).toBeHidden();
   s = await seen(page);
   expect(s.undo).toBe("Add EQ · Channel 1");

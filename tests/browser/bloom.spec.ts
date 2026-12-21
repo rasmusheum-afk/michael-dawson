@@ -103,10 +103,10 @@ test("Bloom after Loom B: the artifact's knobs, strings and dampers, each change
   expect((await state(page)).undo).toBe("String C4 off · Bloom · Pluck");
   await expect(key(39)).toHaveAttribute("aria-pressed", "false");
   await expect(win.getByTestId("bloom-count")).toHaveText("87 of 88 strings active");
-  // From the keys: → to C♯4, Space switches it; ⇧← an octave down.
+  // From the keys: → to C♯4, Return switches it (Space only plays); ⇧← an octave down.
   await page.keyboard.press("ArrowRight");
   await expect(key(40)).toBeFocused();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect.poll(async () => (await state(page)).loom?.strings[40]).toBe("0");
   expect((await state(page)).undo).toBe("String C♯4 off · Bloom · Pluck");
   await page.keyboard.press("Shift+ArrowLeft");

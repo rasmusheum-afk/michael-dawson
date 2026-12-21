@@ -363,7 +363,7 @@ export function MaxWindow(p: Props) {
     return r.ok ? r.project : pp;
   };
   /** The arrows move the selected handle (the artifact's keys; ⌥ finer, as everywhere in the
-   *  DAW); Enter or Space chooses the next one. A move a stop or a range end holds back is refused
+   *  DAW); Enter chooses the next one. A move a stop or a range end holds back is refused
    *  in words. */
   const graphKey = (key: "g1" | "g2") => (e: RKeyboardEvent<HTMLCanvasElement>) => {
     if (e.metaKey || e.ctrlKey) return;
@@ -740,7 +740,7 @@ export function MaxWindow(p: Props) {
               <div className="md-mx-gcol md-mx-g1">
                 <div className="md-mx-gtitle" data-guide="max-loudness"><b>Loudness</b>Lift, Squeeze and push</div>
                 <div className="md-mx-gwrap md-mx-sq" ref={w1} data-guide="max-loudness">
-                  <span id={how1} hidden>Input level across, output level up. Press Enter or Space to choose the next handle, the arrow keys to move it, ⌥ finer. Drag a handle to move it; double-click one to reset it.</span>
+                  <span id={how1} hidden>Input level across, output level up. Press Enter to choose the next handle, the arrow keys to move it, ⌥ finer. Drag a handle to move it; double-click one to reset it.</span>
                   <canvas
                     ref={c1}
                     tabIndex={0}
@@ -763,7 +763,7 @@ export function MaxWindow(p: Props) {
               <div className="md-mx-gcol md-mx-g2">
                 <div className="md-mx-gtitle" data-guide="max-peaks"><b>Peaks</b>Soft limiter</div>
                 <div className="md-mx-gwrap md-mx-pk" ref={w2} data-guide="max-peaks">
-                  <span id={how2} hidden>Peak in across, peak out up. Press Enter or Space to choose the next handle, the arrow keys to move it, ⌥ finer. Drag a handle to move it; double-click one to reset it.</span>
+                  <span id={how2} hidden>Peak in across, peak out up. Press Enter to choose the next handle, the arrow keys to move it, ⌥ finer. Drag a handle to move it; double-click one to reset it.</span>
                   <canvas
                     ref={c2}
                     tabIndex={0}

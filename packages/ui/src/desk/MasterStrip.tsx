@@ -386,7 +386,7 @@ export function FormatSwitch(p: { project: Project; bounceStates?: Readonly<Reco
         aria-label="Format: what is heard and what Export bounces"
         data-guide="master-format"
         onKeyDown={(e) => {
-          // The radio pattern: Space or Enter picks the focused one, arrows move and pick.
+          // The radio pattern: Enter picks the focused one (Space only plays), arrows move and pick.
           const list = ["mono", "stereo", "binaural"] as const;
           const at = list.indexOf(((e.target as HTMLElement).dataset.testid ?? "").replace(/^(win-)?bounce-/, "") as OutFormat);
           if (at < 0) return;

@@ -153,8 +153,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         // A tick box or a slider takes no typing, so ⌘Z and the other ⌘ commands still reach the
         // project from it, and so do the keys that work everywhere: Y History, I the Library, H
         // the Guide, @ the rooms, and the holds A, B, D and X. A slider keeps its arrows.
-        const box = target.tagName === "INPUT" && ["checkbox", "radio", "range"].includes((target as HTMLInputElement).type);
-        const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHI]$/.test(e.code) || e.key === "@");
+        const box = target.tagName === "INPUT" && ["checkbox", "radio", "range", "button", "submit", "file", "color"].includes((target as HTMLInputElement).type);
+        const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHI]$/.test(e.code) || e.key === "@" || e.code === "Space");
         if (!(box && (e.metaKey || e.ctrlKey || everywhere))) {
           if (e.key === "Escape") target.blur();
           return;
@@ -294,10 +294,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         return;
       }
       if (e.code === "Space" && !cmd && !e.altKey) {
-        // Space on a focused button inside a card, a window or the context strip presses it, as
-        // buttons do; on a Detail summary it opens or closes Detail.
-        const el = e.target instanceof HTMLElement ? e.target : null;
-        if (el && el.closest('[role="dialog"], .md-ctx') && (el.tagName === "BUTTON" || el.tagName === "SUMMARY" || el.getAttribute("role") === "radio")) return;
+        // Space controls playback and playback only, wherever the focus is (owner's list for
+        // version 8): it never presses a focused button, ticks a box or opens Detail. Enter does.
         e.preventDefault();
         if (e.repeat) return;
         // ⇧Space loops the highlight, the selected clips or the set (owner's list, 2026-12-20).
@@ -586,10 +584,30 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       if (e.code === "KeyG" && s.snapGhost) s.snapRelease();
     };
     const onBlur = () => s.setAHeld(false);
+    // Space is caught before anything under the focus sees it, so no button, box, select or
+    // window's own handler takes it; only a field you type in keeps it.
+    const typing = (t: EventTarget | null) => {
+      const el = t instanceof HTMLElement ? t : null;
+      if (!el) return false;
+      if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+      return el.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "file", "color"].includes((el as HTMLInputElement).type);
+    };
+    const onSpace = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === "keydown") onKey(e);
+    };
+    window.addEventListener("keydown", onSpace, true);
+    window.addEventListener("keyup", onSpace, true);
+    window.addEventListener("keypress", onSpace, true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("keydown", onSpace, true);
+      window.removeEventListener("keyup", onSpace, true);
+      window.removeEventListener("keypress", onSpace, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", onBlur);

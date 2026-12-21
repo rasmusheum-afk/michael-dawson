@@ -93,13 +93,13 @@ test("dots reach ready with words and glyphs; the switch is visible and works by
 });
 
 // Known defect (2026-12-08): Studio's global Space handler plays instead; the radios have no
-// Fixed: the radios take Space, Enter and the arrows themselves.
-test("Space on a focused format radio selects it", async ({ page }) => {
+// The radios take Enter and the arrows themselves; Space only plays (owner's list for version 8).
+test("Enter on a focused format radio selects it", async ({ page }) => {
   const master = await setup(page);
   await add(page, master, "Maximizer");
   await allSolid(page);
   await page.getByTestId("bounce-binaural").focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect.poll(() => fmtOf(page), { timeout: 2000 }).toBe("binaural");
 });
 

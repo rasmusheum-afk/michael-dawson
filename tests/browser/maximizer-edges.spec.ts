@@ -122,10 +122,10 @@ test("the arrows move the selected handle, ⌥ finer; a run of keys is one step;
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(() => undo(page)).toBe("Maximizer · Lift amount");
   expect((await loud(page)).lift.amt).toBe(0.56);
-  // On to Squeeze's threshold (Enter, then Space): it stops 6 dB over Lift's (−28), so a third
+  // On to Squeeze's threshold (Enter twice): it stops 6 dB over Lift's (−28), so a third
   // step down is refused.
   await page.keyboard.press("Enter");
-  await page.keyboard.press(" ");
+  await page.keyboard.press("Enter");
   await expect(g1).toHaveAttribute("aria-label", "Loudness curve. Selected: Squeeze threshold, −20 LUFS.");
   for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowLeft");
   await expect.poll(() => undo(page)).toBe("Maximizer · Squeeze threshold");

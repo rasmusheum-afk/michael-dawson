@@ -12,12 +12,17 @@ const pts = (page: Page) => page.evaluate(() => {
   return { points: l && l.active >= 0 ? l.passes[l.active]! : [], undo: s.history.undoLabel, room: s.room };
 });
 
-test("tap A for the room, add a lane, add, move, copy and delete points; undo replays them exactly", async ({ page }) => {
+test("@ for the room (a tap of A stays put), add a lane, add, move, copy and delete points; undo replays them exactly", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Hits.wav", mimeType: "audio/wav", buffer: hitsWav(8, [0.1, 0.6, 1.1]) }]);
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
   await page.locator("body").click({ position: { x: 5, y: 400 } });
+  // A is only the hold that arms automation (owner's list for version 8): a tap stays on the Deck.
   await page.keyboard.press("a");
+  await page.waitForTimeout(100);
+  expect((await pts(page)).room).toBe("deck");
+  await page.keyboard.press("@");
+  await page.keyboard.press("@");
   await expect.poll(async () => (await pts(page)).room).toBe("automation");
   await expect(page.getByTestId("lanes-empty")).toBeVisible();
   await page.getByTestId("lane-add").selectOption({ label: "Fader · Hits" });
