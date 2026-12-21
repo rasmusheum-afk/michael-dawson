@@ -77,13 +77,15 @@ test("the add menu lists Main and Extra: a dim item says where it goes, on marks
   expect((await seen(page)).undo).toBe("Add EQ · Channel 1");
   await page.getByRole("button", { name: "Add module to Channel 1" }).click();
   const menu = page.getByRole("menu", { name: "Add module to Channel 1" });
-  await expect(menu.getByRole("group", { name: "Main" }).getByRole("menuitem")).toHaveCount(3);
-  await expect(menu.getByRole("group", { name: "Extra" }).getByRole("menuitem")).toHaveCount(7);
+  // Version 8: only what a channel holds is shown (EQ, Compressor, Smart-rider, Saturation, Chorus,
+  // Delay), the last one used first under Recent.
+  await expect(menu.getByRole("group", { name: "Recent" }).getByRole("menuitem")).toHaveCount(1);
+  await expect(menu.getByRole("group", { name: "Main" }).getByRole("menuitem")).toHaveCount(2);
+  await expect(menu.getByRole("group", { name: "Extra" }).getByRole("menuitem")).toHaveCount(3);
   await expect(menu.getByRole("menuitem", { name: "EQ, already on this strip" })).toBeEnabled();
-  await expect(menu.getByRole("menuitem", { name: "Reverb, goes on an aux" })).toBeDisabled();
-  await expect(menu.getByRole("menuitem", { name: "Chorus, goes on clips" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: /^Reverb/ })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Chorus", exact: true })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "Saturation", exact: true })).toBeEnabled();
-  // The first item it can add has the focus; ↓ skips the dim ones.
   await expect(menu.getByRole("menuitem", { name: "EQ, already on this strip" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Compressor" })).toBeFocused();
@@ -104,9 +106,9 @@ test("the add menu lists Main and Extra: a dim item says where it goes, on marks
   await page.getByRole("button", { name: "Add module to Aux 1" }).click();
   const aux = page.getByRole("menu", { name: "Add module to Aux 1" });
   await expect(aux.getByRole("menuitem", { name: "Reverb" })).toBeEnabled();
-  // EQ, Compressor and Saturation go on auxes too (owner's list, 2026-12-19); Smart-rider does not.
-  await expect(aux.getByRole("menuitem", { name: "EQ" })).toBeEnabled();
-  await expect(aux.getByRole("menuitem", { name: /^Smart-rider, goes on/ })).toBeDisabled();
+  // EQ, Compressor, Saturation, Chorus, Delay and Bloom go on auxes too (version 8).
+  await expect(aux.getByRole("menuitem", { name: "EQ", exact: true })).toBeEnabled();
+  await expect(aux.getByRole("menuitem", { name: "Bloom" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(aux).toBeHidden();
   await expect(page.getByRole("button", { name: "Add module to Aux 1" })).toBeFocused();
@@ -351,14 +353,12 @@ test("the output menu is a choice of one: radio items, and picking one gives the
   expect((await seen(page)).undo).toBe("Output · Channel 1 → Group 1");
 });
 
-test("the master's menu lists Main and Extra dim with where they go; with all four of its own on, the menu itself takes the focus", async ({ page }) => {
+test("the master's menu lists only its own four; with all four on, the menu itself takes the focus", async ({ page }) => {
   const plus = page.getByRole("button", { name: "Add module to the master" });
   await plus.click();
   const menu = page.getByRole("menu", { name: "Add master module" });
-  await expect(menu.getByRole("group", { name: "Main" }).getByRole("menuitem")).toHaveCount(3);
-  await expect(menu.getByRole("group", { name: "Extra" }).getByRole("menuitem")).toHaveCount(7);
-  await expect(menu.getByRole("menuitem", { name: "EQ, goes on channels" })).toBeDisabled();
-  await expect(menu.getByRole("menuitem", { name: "Reverb, goes on an aux" })).toBeDisabled();
+  await expect(menu.getByRole("group", { name: "Main" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /goes on/ })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Master EQ" })).toBeFocused();
   await page.keyboard.press("Escape");
   for (const name of ["Master EQ", "Master Compressor", "Maximizer", "Master Metrics"]) {

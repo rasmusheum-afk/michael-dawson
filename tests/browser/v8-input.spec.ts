@@ -143,3 +143,26 @@ test("⇧-click links strips: a fader moves them all by the same dB, and mute mu
   await page.keyboard.press("m");
   await expect.poll(async () => (await db()).map((x) => x.mute)).toEqual([true, true, false]);
 });
+
+test("Chorus and Delay go on a channel strip and open their windows; Bloom goes on an aux", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await load(page, 1);
+  await page.getByRole("tab", { name: "Desk" }).click();
+  for (const k of ["Delay", "Chorus"]) {
+    await page.getByRole("button", { name: "Add module to Ch1" }).click();
+    await page.getByRole("menuitem", { name: k, exact: true }).click();
+    await expect.poll(async () => (await st(page)).undo).toBe(`Add ${k} · Ch1`);
+    await page.getByRole("button", { name: `${k}, Ch1` }).click();
+    await expect(page.getByRole("dialog", { name: new RegExp(`^${k}, channel`) })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "New aux" }).click();
+  await page.getByRole("button", { name: "Add module to Aux 1" }).click();
+  await page.getByRole("menuitem", { name: "Bloom", exact: true }).click();
+  await expect.poll(async () => (await st(page)).undo).toBe("Add Bloom · Aux 1");
+  await page.getByRole("button", { name: "Bloom, Aux 1" }).click();
+  await expect(page.getByRole("dialog", { name: /^Bloom, aux/ })).toBeVisible();
+  await page.screenshot({ path: "test-results/v8-bloom-aux.png" });
+  expect(errors).toEqual([]);
+});

@@ -180,7 +180,7 @@ test("From the keyboard alone: pick clips on the timeline, open Effects, add and
   await expect(win).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Add Delay · Snare");
   await win.getByTestId("delay-mode-pingpong").focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel)).toBe("Delay mode · Snare");
   // Esc closes the window and hands focus back; ⌘Z (Ctrl here) undoes step by step.
   await page.keyboard.press("Escape");

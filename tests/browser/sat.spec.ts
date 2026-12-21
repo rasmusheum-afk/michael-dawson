@@ -219,7 +219,7 @@ test("Saturation: Bypass and Hold for Delta change only what is heard; the loudn
   expect(errors).toEqual([]);
 });
 
-test("Saturation's window: its keys from any control, Space and Return in Detail, the dial's wheel, a steady width, silence", async ({ page }) => {
+test("Saturation's window: its keys from any control, Return in Detail, the dial's wheel, a steady width, silence", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 640 });
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: tone() }]);
@@ -269,11 +269,11 @@ test("Saturation's window: its keys from any control, Space and Return in Detail
     for (const c of caption) expect(l.b.y >= c.b.y + c.b.height || l.b.y + l.b.height <= c.b.y).toBe(true);
   }
 
-  // Space on Detail opens it and plays nothing; the window keeps its width.
+  // Return on Detail opens it; Space only plays (version 8). The window keeps its width.
   const width = (await win.boundingBox())!.width;
   const summary = win.locator("summary", { hasText: "Detail" });
   await summary.focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(win.locator("details")).toHaveAttribute("open", "");
   expect(await playing()).toBe(false);
   expect((await win.boundingBox())!.width).toBe(width);

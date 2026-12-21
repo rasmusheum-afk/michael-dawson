@@ -82,7 +82,7 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await expect(auto).not.toBeChecked();
   await expect(auto).toHaveAttribute("aria-disabled", "true");
   await auto.focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("status")).toHaveText("On the master, auto gain-match has no whole-song measure yet: Manual makeup sets the Compressor's output level.");
   await expect(auto).not.toBeChecked();
   await win.getByRole("slider", { name: "Release", exact: true }).focus();

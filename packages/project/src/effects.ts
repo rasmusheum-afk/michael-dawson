@@ -53,6 +53,29 @@ function heard(h: { readonly effects: readonly Module[]; readonly original?: boo
 }
 
 /** The set whose heard effects a clip runs, if any: auto-gain matches its clips together. */
+/** The modules a channel strip runs on the rendered path over all its clips at once (owner's list
+ *  for version 8: Chorus and Delay on channel strips). They run as a set's effects do: wholesale,
+ *  from the channel's first clip to its last and on by their tails, before its live modules. */
+export const CHANNEL_RENDERED: readonly Module["kind"][] = ["chorus", "delay"];
+
+const stripMemo = new WeakMap<Project, Map<string, Track>>();
+
+/** The channel a clip or take sits on. */
+export function channelOfClip(p: Project, clipId: string): Track | undefined {
+  let m = stripMemo.get(p);
+  if (!m) {
+    m = new Map();
+    for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) m.set(c.id, t);
+    stripMemo.set(p, m);
+  }
+  return m.get(clipId);
+}
+
+/** A channel strip's rendered modules that are heard (not bypassed), in strip order. */
+export function stripFx(t: Track | undefined): Module[] {
+  return t ? t.modules.filter((m) => CHANNEL_RENDERED.includes(m.kind) && !m.bypass) : [];
+}
+
 export function fxSetOf(p: Project, clip: Clip): ClipSet | undefined {
   return clip.magic ? undefined : p.sets.find((s) => s.ids.includes(clip.id) && heard(s));
 }
@@ -68,7 +91,8 @@ export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly 
   const all = [...track.clips, ...track.takes];
   const c = all.find((x) => x.id === clipId);
   if (!c || c.magic) return null;
-  const set = fxSetOf(p, c);
+  // A channel's own rendered modules make all its clips one stretch, as a set does.
+  const set: Pick<ClipSet, "ids"> | undefined = fxSetOf(p, c) ?? (stripFx(track).length ? { ids: all.filter((x) => !x.magic).map((x) => x.id) } : undefined);
   if (!set) return null;
   const fx = JSON.stringify(effectsOf(p, c));
   const mates = all.filter((x) => set.ids.includes(x.id) && !x.magic && (x.id === c.id || JSON.stringify(effectsOf(p, x)) === fx));
@@ -150,7 +174,7 @@ export function effectsOf(p: Project, clip: Clip): Module[] {
   if (clip.magic) return [];
   const sets = p.sets.filter((s) => s.ids.includes(clip.id)).sort((a, b) => a.tier - b.tier);
   // A host whose original take is chosen keeps its effects but is not processed by them.
-  const all = [...(clip.original ? [] : clip.effects), ...sets.filter((s) => !s.original).flatMap((s) => s.effects)].filter((m) => !m.bypass);
+  const all = [...(clip.original ? [] : clip.effects), ...sets.filter((s) => !s.original).flatMap((s) => s.effects), ...stripFx(channelOfClip(p, clip.id))].filter((m) => !m.bypass);
   return all.map((m, i) => ({ m, i })).sort((a, b) => ORDER.indexOf(a.m.kind) - ORDER.indexOf(b.m.kind) || a.i - b.i).map((x) => x.m);
 }
 

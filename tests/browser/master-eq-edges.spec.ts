@@ -152,7 +152,7 @@ test("meq window: Add and the chips by keyboard; the arrows nudge, one step a mo
   await expect(page.getByTestId("status")).toContainText("Master EQ · add Bell");
   await page.keyboard.press("Tab");
   await expect(win.getByTestId("meq-add-lowshelf")).toBeFocused();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("status")).toContainText("Master EQ · add Low shelf");
   let s = await state(page);
   expect(s.bands.map((b) => [b.kind, b.freq, b.gainDb])).toEqual([["peaking", 1000, 3], ["lowshelf", 120, 2]]);

@@ -4,10 +4,10 @@
 // the tail. Playback reads the result like a clip. The render is pure: the same project and
 // sources give the same bits.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { heardPans, isRendered, lanePoints, projectLength, type Project, type ReverbModule, type Track } from "@md/project";
+import { heardPans, isRendered, lanePoints, projectLength, samples, type Clip, type Module, type Project, type ReverbModule, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
-import { fxEnd } from "./clipfx.ts";
+import { fxEnd, renderClipFx } from "./clipfx.ts";
 import { renderReverb, reverbLook, type ReverbLook } from "./reverb.ts";
 import { addPanned } from "./panner.ts";
 
@@ -51,6 +51,16 @@ export function renderAux(engine: Engine, given: Project, auxId: string, sources
     }
     for (const m of aux.modules) {
       if (!isRendered(m) || m.bypass) continue;
+      if (m.kind === "chorus" || m.kind === "delay" || m.kind === "bloom") {
+        // Chorus, Delay and Bloom on an aux (owner's list for version 8) render as they do on a
+        // clip: the aux's input is one clip covering the song, with the module as its effect.
+        const out = renderOnBus(engine, project, aux, m, l, r, sources);
+        engine.free(l);
+        engine.free(r);
+        l = engine.load(out[0]!);
+        r = engine.load(out[1] ?? out[0]!);
+        continue;
+      }
       const rv = m as ReverbModule;
       if (looks && rv.quadReverb) looks.set(m.id, reverbLook(engine, rv.quadReverb, l, r, project.rate, sources));
       const [ol, or] = renderReverb(engine, rv, l, r, project.rate, sources);
@@ -65,4 +75,19 @@ export function renderAux(engine: Engine, given: Project, auxId: string, sources
     engine.free(r);
     chains.dispose();
   }
+}
+
+/** One rendered module (Chorus, Delay or Bloom) over a bus's audio, as a clip's effect: the audio
+ *  is a clip from the song's start, the module its one effect, and the render runs on by its tail. */
+export function renderOnBus(engine: Engine, project: Project, bus: Track, m: Module, l: EngineBuffer, r: EngineBuffer, sources: ReadonlyMap<string, SourceAudio>): Float32Array<ArrayBuffer>[] {
+  const n = l.length;
+  const src = `bus:${bus.id}:${m.id}`;
+  const clip: Clip = { id: `busclip:${bus.id}`, name: bus.name, source: src, sourceStart: samples(0), start: samples(0), length: samples(n), gain: 1, fadeIn: samples(0), fadeOut: samples(0), fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null, joinNext: null, magic: null, effects: [m] };
+  const track: Track = { ...bus, clips: [clip], takes: [], modules: [], sends: [], lanes: [] };
+  const q: Project = { ...project, tracks: [track], sets: [], pool: [...project.pool, { id: src, name: bus.name, fingerprint: src, length: samples(n), channels: 2 } as Project["pool"][number]] };
+  const s = new Map(sources);
+  s.set(src, { channels: [l, r] });
+  const out = renderClipFx(engine, q, track, clip, s);
+  if (!out) return [engine.read(l), engine.read(r)];
+  return out;
 }

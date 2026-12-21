@@ -626,7 +626,41 @@ const TILE_NAME: Record<"U" | Module["kind"] | "pan" | "send", string> = { U: "U
 /** The add-module lists after the artifact's (Main, Extra): what each strip can hold here, and
  *  where the rest go, in words. The master has its own list (MasterStrip). */
 const MAIN: readonly Module["kind"][] = ["eq", "comp", "rider"];
-const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "reverb"];
+const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "delay", "reverb"];
+
+/** The last three modules added from a + (owner's list for version 8: "Recent modules first"),
+ *  newest first; kept on this computer between sessions. */
+const RECENT_KEY = "md-recent-modules";
+let recent: Module["kind"][] = (() => {
+  try {
+    const v = JSON.parse(globalThis.localStorage?.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? (v.filter((x) => typeof x === "string") as Module["kind"][]).slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+})();
+function noteRecent(k: Module["kind"]): void {
+  recent = [k, ...recent.filter((x) => x !== k)].slice(0, 3);
+  try {
+    globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(recent));
+  } catch {
+    // Storage refused (private window): the list lasts this session.
+  }
+}
+
+/** The + menu's groups: Recent (the last three used that this strip holds), then Main and Extra,
+ *  showing only what this strip can hold (owner's list for version 8: "Don't show unavailable
+ *  options"). */
+function menuGroups(canHold: readonly Module["kind"][]): [string, readonly Module["kind"][]][] {
+  const rec = recent.filter((k) => canHold.includes(k));
+  const out: [string, readonly Module["kind"][]][] = [];
+  if (rec.length) out.push(["Recent", rec]);
+  for (const [head, list] of [["Main", MAIN], ["Extra", EXTRA]] as const) {
+    const ks = list.filter((k) => canHold.includes(k) && !rec.includes(k));
+    if (ks.length) out.push([head, ks]);
+  }
+  return out;
+}
 function whereElse(kind: Module["kind"], aux: boolean, group: boolean): { note: string; why: string } {
   if (group) return kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : kind === "reverb" ? { note: "aux", why: "Reverb goes on an aux: add one with the green + and send to it." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
   if (aux) return kind === "rider" ? { note: "channels", why: "Smart-rider rides a channel's fader: put it on a channel." } : { note: "clips", why: `${MODULE_NAMES[kind]} goes on a clip or a set, from its Effects chip (F on the Deck).` };
@@ -1029,7 +1063,7 @@ function Strip(p: StripProps) {
           <button ref={slot} className="md-slot" data-guide="add-module" aria-label={`Add module to ${t.name}`} aria-expanded={p.menuOpen} aria-haspopup="menu" title="Add module" onClick={() => p.setMenu(!p.menuOpen)}><Logo>{PLUS}</Logo></button>
           {p.menuOpen && (
             <div ref={menuBox} className="md-menu md-glass md-addmenu" style={menuStyle} role="menu" tabIndex={-1} aria-label={`Add module to ${t.name}`} data-guide="add-menu" onKeyDown={menuKeyDown(() => p.setMenu(false), slot)}>
-              {([["Main", MAIN], ["Extra", EXTRA]] as const).map(([head, kinds]) => (
+              {menuGroups(canHold).map(([head, kinds]) => (
                 <div key={head} role="group" aria-label={head}>
                   <div className="md-menu-head" aria-hidden="true">{head}</div>
                   {kinds.map((k) => {
@@ -1047,6 +1081,7 @@ function Strip(p: StripProps) {
                         onClick={() => {
                           p.setMenu(false);
                           slot.current?.focus();
+                          noteRecent(k);
                           p.onEdit(`Add ${MODULE_NAMES[k]} · ${t.name}`, (q) => addModule(q, t.id, k));
                         }}
                       >

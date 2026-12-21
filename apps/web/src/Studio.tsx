@@ -594,6 +594,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       return el.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "file", "color"].includes((el as HTMLInputElement).type);
     };
     const onSpace = (e: KeyboardEvent) => {
+      // With Space only playing, Return ticks a box or picks a radio, as it presses a button.
+      if (e.type === "keydown" && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && e.target instanceof HTMLInputElement && (e.target.type === "checkbox" || e.target.type === "radio")) {
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
       if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
       e.preventDefault();
       e.stopPropagation();

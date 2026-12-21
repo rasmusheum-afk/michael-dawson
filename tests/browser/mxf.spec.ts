@@ -135,10 +135,10 @@ test("the steps chip reads Hide steps while its card is open and closes it; Esc 
   await expect(page.getByTestId("mxf-step-pitch")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("mxf-card")).toHaveCount(0);
-  // The focus goes back to the chip, and Space on a chip presses it (it does not start playback).
+  // The focus goes back to the chip, and Return presses it (Space only plays, version 8).
   const how = strip.getByRole("button", { name: "✦ How it worked" });
   await expect(how).toBeFocused();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("mxf-card")).toBeVisible();
   await expect(strip.getByRole("button", { name: "Hide steps" })).toHaveAttribute("aria-pressed", "true");
 });
@@ -208,7 +208,7 @@ test("a trim over the neighbour asks how they should meet: Edge to edge gives wa
 
   // Edge to edge, from the keyboard: the trimmed take keeps its new edge and the first gives way.
   await strip.getByRole("button", { name: "Edge to edge" }).focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("status")).toHaveText("Edge to edge: the two clips just touch. ⌘Z undoes.");
   let [a, b] = (await state(page)).clips;
   expect(b!.start).toBe(await S(1.2));

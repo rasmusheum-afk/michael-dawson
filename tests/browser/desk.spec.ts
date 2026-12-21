@@ -205,8 +205,8 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await page.getByRole("button", { name: "New aux" }).click();
   await expect(page.getByRole("listitem", { name: "Aux A1, Aux 1" })).toBeVisible();
   await page.getByRole("button", { name: "Add module to Aux 1" }).click();
-  // An aux takes Reverb, EQ, Compressor and Saturation (owner's list, 2026-12-19); the rest is dim.
-  await expect(page.locator('[role="menuitem"]:not([disabled])')).toHaveText([/^EQ/, /^Compressor/, /^Saturation/, /^Reverb/]);
+  // An aux takes EQ, Compressor, Saturation, Bloom, Chorus, Delay and Reverb (version 8); nothing else is shown.
+  await expect(page.locator('[role="menuitem"]:not([disabled])')).toHaveText([/^EQ/, /^Compressor/, /^Saturation/, /^Bloom/, /^Chorus/, /^Delay/, /^Reverb/]);
   await page.getByRole("menuitem", { name: "Reverb" }).click();
 
   for (const ch of ["Bass", "Keys"]) {

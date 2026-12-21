@@ -41,7 +41,8 @@ export type { MasterEqReadout };
 
 /** The artifact's master menu lists Main and Extra above Master. Here the master holds only its
  *  own four, so those are dim and say where they go instead. */
-const CHANNEL_LISTS: readonly (readonly [string, readonly Module["kind"][]])[] = [["Main", ["eq", "comp", "rider"]], ["Extra", ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "reverb"]]];
+// Version 8 (owner's list: "Don't show unavailable options"): the master's menu lists only its own.
+const CHANNEL_LISTS: readonly (readonly [string, readonly Module["kind"][]])[] = [];
 function masterWhere(k: Module["kind"]): { note: string; why: string } {
   if (k === "eq") return { note: "channels", why: "On the master, use the Master EQ (in Master, below). The EQ goes on channels and group buses." };
   if (k === "comp") return { note: "channels", why: "On the master, use the Master Compressor (in Master, below). The Compressor goes on channels and group buses." };

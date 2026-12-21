@@ -47,7 +47,7 @@ export function newBandQ(kind: BandKind): number {
 }
 
 /** The drawn default order of added modules (the Desk demo's ORDER). */
-const DEFAULT_ORDER: readonly Module["kind"][] = ["eq", "comp", "rider", "sat", "reverb"];
+const DEFAULT_ORDER: readonly Module["kind"][] = ["chorus", "delay", "bloom", "eq", "comp", "rider", "sat", "reverb"];
 
 export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
 
@@ -57,12 +57,15 @@ export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ"
  *  modules follow it. Saturation's oversampling lateness on a group or an aux is not made up
  *  (a few samples at Eco; docs/spec/gaps.md, "Group buses"). */
 export function modulesFor(aux: boolean, group = false): readonly Module["kind"][] {
+  // Owner's list for version 8: EQ, Compression, Smart-ride, Saturation, Chorus and Delay on
+  // channel strips; those plus Reverb and Bloom on group buses and auxes. Groups' rendered
+  // modules and Smart-rider on a bus are not built yet (docs/spec/gaps.md, Revision 8).
   if (group) return ["eq", "comp", "sat"];
-  return aux ? ["reverb", "eq", "comp", "sat"] : ["eq", "comp", "rider", "sat"];
+  return aux ? ["reverb", "eq", "comp", "sat", "chorus", "delay", "bloom"] : ["eq", "comp", "rider", "sat", "chorus", "delay"];
 }
 
 /** An aux's drawn order: its rendered Reverb first, then the live modules that hear it. */
-const AUX_ORDER: readonly Module["kind"][] = ["reverb", "eq", "comp", "rider", "sat"];
+const AUX_ORDER: readonly Module["kind"][] = ["reverb", "chorus", "delay", "bloom", "eq", "comp", "rider", "sat"];
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
