@@ -1527,3 +1527,13 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   and their settings, lanes and thirteen actions. Matching is word-prefix over the name and a
   short list of words each module is known by (for example de-ess, sibilance for the
   Smart-rider). A setting opens its module's window; it does not yet focus the control.
+- **Instant preview in the Library (version 8).** A click plays the file on its own source
+  beside the mix (never through the mix render, so the song cannot drop out). "In time with the
+  song" is read as: while the song plays, the file starts on the song's next beat; the file is
+  not stretched to the song's tempo. A second click on the same file stops it.
+- **Never a dropout (version 8).** The player's underruns are polled every 250 ms while playing;
+  the count since the app opened shows on the status bar once above zero, with a plain-words
+  status line. The browser test counts underruns while adding and removing a module, opening a
+  window, previewing and saving, and proves the counter by holding the page's thread for 1.5 s.
+  Headless Chromium's audio clock stands in for a real interface; the owner should check on
+  their own machine (docs/to-try.md).

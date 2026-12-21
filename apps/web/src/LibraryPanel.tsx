@@ -199,13 +199,13 @@ export function LibraryPanel({ s }: { s: Session }) {
       <li key={f.name} aria-current={on ? "true" : undefined} aria-label={`${base(f.name)}${on ? ", picked" : ""}, ${uses.length ? countText(uses.length, "use", "uses") : "unused"}${badge ? `, ${badge}` : ""}${where ? `, ${where}` : ""}`} className={on ? "md-lib-file md-on" : "md-lib-file"} data-testid={`lib-file-${base(f.name)}`}
         draggable={!inDeleted}
         onDragStart={(e) => { e.dataTransfer.setData(LIBRARY_DRAG, f.name); e.dataTransfer.effectAllowed = "copyMove"; }}
-        onClick={() => { s.pickLibraryFile(f.name); setUseAt(-1); }}
+        onClick={(e) => { if (e.detail > 1) return; s.pickLibraryFile(f.name); setUseAt(-1); }}
         // Opened large to be synced (owner's notes, 2026-12-10).
         onDoubleClick={() => { if (!inDeleted) void s.openSync(f.name); }}
       >
         <div className="md-lib-row">
           <button className="md-lib-twist" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} the uses of ${base(f.name)}`} onClick={(e) => { e.stopPropagation(); setOpen(shown ? null : f.name); }}>{shown ? "▾" : "▸"}</button>
-          <span className="md-lib-fname">{on && <span className="md-lib-mark" aria-hidden>●</span>}{r.role === "deleted" ? base(f.name) : search || r.role !== "disk" ? f.name : base(f.name)}{where && <span className="md-lib-where-in"> · {where}</span>}</span>
+          <span className="md-lib-fname">{on && <span className="md-lib-mark" aria-hidden>●</span>}{r.role === "deleted" ? base(f.name) : search || r.role !== "disk" ? f.name : base(f.name)}{where && <span className="md-lib-where-in"> · {where}</span>}{s.libPreview === f.name && <span className="md-lib-where-in" data-testid="lib-previewing" data-guide="lib-preview"> · ▶ previewing</span>}</span>
           {badge ? <span className="md-lib-badge" title={tip}>{badge}</span> : <span />}
           <span className="md-lib-len">{secs(f)}</span>
           <span className={uses.length ? "md-lib-count" : "md-lib-count md-dim"} data-testid={`lib-uses-${base(f.name)}`}>{uses.length ? countText(uses.length, "use", "uses") : "unused"}</span>

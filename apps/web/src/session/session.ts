@@ -464,6 +464,7 @@ export class Session {
   #trashBusy = false;
 
   toggleLibrary(open = !this.libraryOpen): void {
+    if (!open) this.stopPreview();
     this.libraryOpen = open;
     if (open) {
       // One menu at a time (owner's notes, 2026-12-10).
@@ -524,6 +525,108 @@ export class Session {
 
   pickLibraryFile(path: string | null): void {
     this.libraryPick = path;
+    this.#changed();
+    // Instant preview (version 8): a click plays the file at once, beside whatever plays.
+    if (path) void this.previewLibraryFile(path);
+  }
+
+  /** Never a dropout while working (owner's list for version 8): the underruns the player has
+   *  counted since the app opened. Shown on the status line once there is one. */
+  dropouts = 0;
+  #dropBase = 0;
+  #dropNow = 0;
+  #dropTimer = 0;
+  #watchDropouts(): void {
+    this.#dropBase += this.#dropNow;
+    this.#dropNow = 0;
+    window.clearInterval(this.#dropTimer);
+    this.#dropTimer = window.setInterval(() => {
+      const p = this.#player;
+      if (!p) return;
+      void p.stats().then((st) => {
+        if (st.underruns + (st.dropped > 0 ? 1 : 0) <= this.#dropNow) return;
+        this.#dropNow = st.underruns + (st.dropped > 0 ? 1 : 0);
+        const was = this.dropouts;
+        this.dropouts = this.#dropBase + this.#dropNow;
+        if (this.dropouts > was) {
+          this.say(`Playback dropped out (${this.dropouts} ${this.dropouts === 1 ? "time" : "times"} since the app opened): the computer could not render the mix in time. Nothing in the project changed. Closing other tabs or programs helps; so does Clear cache in Settings.`, true);
+          this.#changed();
+        }
+      });
+      if (!this.playing) window.clearInterval(this.#dropTimer);
+    }, 250);
+  }
+
+  /** The Library file being previewed, or null. */
+  libPreview: string | null = null;
+  #libNode: AudioBufferSourceNode | null = null;
+  #libDecoded = new Map<string, AudioBuffer>();
+
+  /** Stop the preview, if one plays. */
+  stopPreview(): void {
+    const n = this.#libNode;
+    this.#libNode = null;
+    if (n) {
+      n.onended = null;
+      try {
+        n.stop();
+      } catch {
+        // already ended
+      }
+      n.disconnect();
+    }
+    if (this.libPreview !== null) {
+      this.libPreview = null;
+      this.#changed();
+    }
+  }
+
+  /** Instant preview in the Library (owner's list for version 8): the file plays on click,
+   *  without stopping playback; while the song plays it starts on the song's next beat, so it is
+   *  in time with it. It plays beside the mix on its own source, never through the mix's render,
+   *  so the song never drops out. A second click on the same file stops it. */
+  async previewLibraryFile(path: string): Promise<void> {
+    const again = this.libPreview === path;
+    this.stopPreview();
+    if (again) return;
+    this.libPreview = path;
+    this.#changed();
+    let buf = this.#libDecoded.get(path);
+    if (!buf) {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      const d = await w.decode(path, this.project.rate);
+      if (this.libPreview !== path) return;
+      if (!d.ok) {
+        this.libPreview = null;
+        return this.say(`${path} could not be previewed: ${d.reason}`, true);
+      }
+      if (!this.#context) this.#context = this.recorder?.context ?? new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
+      buf = this.#context.createBuffer(Math.min(2, d.audio.channels.length), Math.max(1, d.audio.frames), this.project.rate);
+      for (let c = 0; c < buf.numberOfChannels; c++) buf.copyToChannel(d.audio.channels[c]!, c);
+      this.#libDecoded.set(path, buf);
+      while (this.#libDecoded.size > 8) this.#libDecoded.delete(this.#libDecoded.keys().next().value!);
+    }
+    if (this.libPreview !== path) return;
+    const ctx = this.#context!;
+    await ctx.resume().catch(() => undefined);
+    const node = ctx.createBufferSource();
+    node.buffer = buf;
+    node.connect(ctx.destination);
+    let when = 0;
+    if (this.playing) {
+      // On the song's next beat: the time from now to it, as heard.
+      const t = this.#heardAt();
+      const next = beatTime(this.project, Math.ceil(beatAt(this.project, t) + 1e-6));
+      when = ctx.currentTime + Math.max(0, next - t) / this.project.rate;
+    }
+    node.onended = () => {
+      if (this.#libNode !== node) return;
+      this.#libNode = null;
+      this.libPreview = null;
+      this.#changed();
+    };
+    node.start(when);
+    this.#libNode = node;
     this.#changed();
   }
 
@@ -5548,6 +5651,7 @@ export class Session {
     const player = await this.#ensurePlayer();
     before?.();
     this.playing = true;
+    this.#watchDropouts();
     this.loopRange = loop ?? null;
     this.#playFrom = from;
     this.#playAt = this.#context!.currentTime;
