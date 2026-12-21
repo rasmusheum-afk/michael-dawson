@@ -17,7 +17,9 @@
    toast (40), so a step's words never hide an item; the notes, the tour and the Guide stay above. */
 .md-chain > *:has(.md-menu) { z-index: 45; }
 .md-grow { flex: 1 1 10px; min-height: 10px; z-index: 0; }
-.md-lv { --a: hsl(var(--h) calc(var(--s) * 1%) 72%); --a-lo: hsl(var(--h) calc(var(--s) * 1%) 72% / 0.2); --plate: hsl(var(--h) calc(var(--s) * 0.5%) 20%); --edge: hsl(var(--h) calc(var(--s) * 0.4%) 31%); }
+.md-lv { --a: hsl(var(--h) calc(var(--s) * 1%) 70%); --a-lo: hsl(var(--h) calc(var(--s) * 1%) 70% / 0.16); --plate: hsl(var(--h) calc(var(--s) * 0.75%) 15%); --edge: hsl(var(--h) calc(var(--s) * 0.8%) 40%); }
+/* Version 8: a bright plate with a dark symbol (Utility, Send, PAN+). */
+.md-lv.md-light { --a: hsl(var(--h) calc(var(--s) * 0.9%) 16%); --a-lo: hsl(var(--h) calc(var(--s) * 0.9%) 16% / 0.14); --plate: hsl(var(--h) calc(var(--s) * 1%) 80%); --edge: hsl(var(--h) calc(var(--s) * 1%) 62%); }
 .md-p-grid { background-image: linear-gradient(var(--a-lo) 1px, transparent 1px), linear-gradient(90deg, var(--a-lo) 1px, transparent 1px); background-size: 8px 8px; }
 .md-p-stripes { background-image: repeating-linear-gradient(135deg, var(--a-lo) 0 2px, transparent 2px 7px); }
 .md-p-steps { background-image: repeating-linear-gradient(90deg, var(--a-lo) 0 2px, transparent 2px 8px); }
@@ -1531,3 +1533,20 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-melody-link:hover, .md-melody-link:focus-visible { border-color: var(--md-orange); color: var(--md-orange); }
 .md-strip[data-linked] { box-shadow: 0 0 0 2px var(--md-amber), 0 12px 30px rgba(0, 0, 0, 0.34); }
 .md-strip[data-linked]::after { content: "linked"; position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--md-amber); letter-spacing: 0.04em; }
+
+/* ---- Version 8: group buses and auxes keep their livery down the fader (owner's list) ----
+   The dark fader well and read-out take a touch of the strip's colour; the outlines and the
+   fader's buttons stay blue-teal on a group bus and green on an aux. */
+.md-group { --lv-c: var(--md-group); }
+.md-aux { --lv-c: var(--md-green); }
+.md-group .md-track::before, .md-aux .md-track::before { background: color-mix(in srgb, var(--lv-c) 22%, var(--md-well)); }
+.md-group .md-read, .md-aux .md-read { background: color-mix(in srgb, var(--lv-c) 14%, var(--md-well)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lv-c) 55%, transparent); }
+.md-group .md-ms button, .md-aux .md-ms button { border-color: color-mix(in srgb, var(--lv-c) 70%, transparent); color: color-mix(in srgb, var(--lv-c) 45%, #fff); }
+.md-group .md-name, .md-aux .md-name { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lv-c) 45%, transparent); }
+
+/* ---- Version 8: routing you can read, in the destination's colour ---- */
+.md-out.md-to-group { color: color-mix(in srgb, var(--md-group) 70%, #fff); border-color: var(--md-group); background: color-mix(in srgb, var(--md-group) 14%, transparent); }
+.md-out.md-to-master { color: color-mix(in srgb, var(--md-crimson) 55%, #fff); border-color: color-mix(in srgb, var(--md-crimson) 70%, transparent); }
+.md-out { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
+.md-sendto { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 0; }
+.md-sendto span { font: 600 10.5px var(--md-mono); color: color-mix(in srgb, var(--md-green) 65%, #fff); border: 1px solid color-mix(in srgb, var(--md-green) 70%, transparent); background: color-mix(in srgb, var(--md-green) 12%, transparent); border-radius: 999px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }

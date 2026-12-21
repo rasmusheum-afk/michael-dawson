@@ -1097,13 +1097,19 @@ function Strip(p: StripProps) {
           )}
         </div>
         <div className="md-grow" />
-        {!p.aux && !p.group && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `${t.sends.length} send${t.sends.length > 1 ? "s" : ""}`, sendState(p, t))}
+        {!p.aux && !p.group && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `sends to ${t.sends.map((s) => p.project.auxes.find((a) => a.id === s.aux)?.name ?? "an aux").join(", ")}`, sendState(p, t))}
+        {!p.aux && !p.group && t.sends.length > 0 && (
+          // Version 8: the Send tile names its auxes, in the aux's green.
+          <div className="md-sendto" data-testid="send-to" aria-hidden="true">
+            {t.sends.map((s) => <span key={s.aux} title={`Sends to ${p.project.auxes.find((a) => a.id === s.aux)?.name ?? "an aux"}`}>→ {p.project.auxes.find((a) => a.id === s.aux)?.name ?? "aux"}</span>)}
+          </div>
+        )}
         {tile("pan", "pan", null, false, panWords(panNow) + (panLane.length ? ", automated" : "") + (p.armed.has(laneKey(t.id, PAN)) ? ", armed" : ""))}
       </div>
       {!p.aux && !p.group && groups.length > 0 && (
         <div className="md-out-wrap">
-          <button ref={outBtn} className="md-out" data-guide="output" data-testid="strip-out" aria-haspopup="menu" aria-expanded={outMenu} aria-label={`${t.name} goes to ${viaGroup ? viaGroup.name : "the master"}. Change`} title="Where this channel goes: the master or a group bus" onClick={() => setOutMenu(!outMenu)}>
-            → {viaGroup ? `G${groups.indexOf(viaGroup) + 1}` : "M"}
+          <button ref={outBtn} className={`md-out ${viaGroup ? "md-to-group" : "md-to-master"}`} data-guide="output" data-testid="strip-out" aria-haspopup="menu" aria-expanded={outMenu} aria-label={`${t.name} goes to ${viaGroup ? viaGroup.name : "the master"}. Change`} title="Where this channel goes: the master or a group bus" onClick={() => setOutMenu(!outMenu)}>
+            → {viaGroup ? viaGroup.name : "Master"}
           </button>
           {outMenu && (
             <div ref={outBox} className="md-menu md-glass md-out-menu" style={outStyle} role="menu" tabIndex={-1} aria-label={`Output of ${t.name}`} onKeyDown={menuKeyDown(() => setOutMenu(false), outBtn)}>

@@ -72,7 +72,7 @@ test("faders are white, crimson, blue-teal and green; group buses come from the 
   await strip("Channel 1, Kick").getByTestId("strip-out").click();
   await page.getByRole("menuitemradio", { name: /G1 · Group 1/ }).click();
   await expect.poll(async () => (await ses(page)).outs).toEqual([expect.any(String), null]);
-  await expect(strip("Channel 1, Kick").getByTestId("strip-out")).toHaveText("→ G1");
+  await expect(strip("Channel 1, Kick").getByTestId("strip-out")).toHaveText("→ Group 1");
   // The group takes the live modules only.
   await strip("Group bus G1, Group 1").getByRole("button", { name: /Add module to Group 1/ }).click();
   await expect(page.locator('[role="menuitem"]:not([disabled])')).toHaveText(["EQ", "Compressor", "Saturation"]); // Sat goes on every strip (owner's list, 2026-12-19)

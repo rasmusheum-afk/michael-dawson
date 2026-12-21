@@ -348,7 +348,7 @@ test("the output menu is a choice of one: radio items, and picking one gives the
   await expect(menu.getByRole("menuitemradio", { name: /G1 · Group 1/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(menu).toBeHidden();
-  await expect(out).toHaveText("→ G1");
+  await expect(out).toHaveText("→ Group 1");
   await expect(out).toBeFocused();
   expect((await seen(page)).undo).toBe("Output · Channel 1 → Group 1");
 });

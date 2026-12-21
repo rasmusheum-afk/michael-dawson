@@ -68,26 +68,32 @@ export interface Livery {
   readonly s: number;
   readonly p: string;
   readonly graphite?: true;
+  /** A bright plate with a dark symbol (Utility, Send, PAN+: version 8). */
+  readonly light?: true;
 }
+// Version 8 (owner's list): EQ blue, Compressor gold and amber, Smart-rider green, Saturation red,
+// Chorus teal, Reverb purple, Delay pink, Volume shaper yellow; more saturated, with a stronger
+// contrast between the symbol and its plate. Utility, Send and PAN+ have a bright plate and a dark
+// symbol in the plum palette's light tints instead of dusty beige.
 export const LIVERY: Record<LogoKey, Livery> = {
-  U: { h: 215, s: 12, p: "ticks" },
-  eq: { h: 214, s: 68, p: "grid" },
-  comp: { h: 24, s: 78, p: "stripes" },
-  rider: { h: 148, s: 56, p: "dots" },
-  noise: { h: 268, s: 60, p: "scan" },
-  pitch: { h: 312, s: 58, p: "steps" },
-  spectral: { h: 190, s: 70, p: "lattice" },
-  sat: { h: 356, s: 68, p: "lattice" },
-  bloom: { h: 46, s: 80, p: "rings" },
-  chorus: { h: 236, s: 56, p: "wave" },
-  reverb: { h: 172, s: 64, p: "rings" },
-  send: { h: 36, s: 12, p: "bars" },
-  pan: { h: 200, s: 14, p: "steps" },
+  U: { h: 282, s: 62, p: "ticks", light: true },
+  eq: { h: 214, s: 90, p: "grid" },
+  comp: { h: 40, s: 95, p: "stripes" },
+  rider: { h: 138, s: 78, p: "dots" },
+  noise: { h: 250, s: 70, p: "scan" },
+  pitch: { h: 300, s: 70, p: "steps" },
+  spectral: { h: 192, s: 85, p: "lattice" },
+  sat: { h: 356, s: 88, p: "lattice" },
+  bloom: { h: 24, s: 90, p: "rings" },
+  chorus: { h: 174, s: 85, p: "wave" },
+  reverb: { h: 272, s: 80, p: "rings" },
+  send: { h: 332, s: 70, p: "bars", light: true },
+  pan: { h: 196, s: 72, p: "steps", light: true },
   meq: { h: 38, s: 90, p: "grid", graphite: true },
   mcomp: { h: 38, s: 90, p: "stripes", graphite: true },
   maximizer: { h: 38, s: 90, p: "stripes", graphite: true },
   metrics: { h: 38, s: 90, p: "scan", graphite: true },
-  delay: { h: 262, s: 50, p: "dots" },
+  delay: { h: 326, s: 85, p: "dots" },
   tape: { h: 30, s: 40, p: "stripes" },
   polarity: { h: 0, s: 0, p: "ticks" },
   reverse: { h: 200, s: 30, p: "ticks" },
@@ -97,7 +103,7 @@ export const LIVERY: Record<LogoKey, Livery> = {
 /** A tile's class and style for its livery. */
 export function liveryOf(k: LogoKey): { className: string; style: CSSProperties } {
   const l = LIVERY[k];
-  return { className: `md-lv md-p-${l.p}${l.graphite ? " md-graphite" : ""}`, style: { ["--h" as string]: l.h, ["--s" as string]: l.s } };
+  return { className: `md-lv md-p-${l.p}${l.graphite ? " md-graphite" : ""}${l.light ? " md-light" : ""}`, style: { ["--h" as string]: l.h, ["--s" as string]: l.s } };
 }
 
 /** The listening setups' logos (the artifact's SIMI; its Reference is Flat here, build prompt §11). */
