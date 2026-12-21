@@ -1586,3 +1586,13 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   in `pnpm e2e`. The sources do not say what the projects should contain; they hold the smallest
   that exercises the file: two channels, a module and the Library. Open: richer old projects
   (takes, sets, lanes) would need each old build driven further.
+- **Engine version (owner to decide).** The engine review of revision 8 notes that several
+  renders changed since revision 7 (MXF, Smart-rider, binaural, Bloom's follow schedule, the
+  Leveler's ranges, clip gain) while `ENGINE_VERSION` is still 1. The golden hashes in
+  `tests/golden/` all still pass, so no golden render changed; bumping the version would ask
+  for new golden hashes, which only the owner approves. Left at 1 until the owner says.
+- **The example's seed.** The example's four sounds are files in the Audio Library, referenced
+  by fingerprint like any import; the seed that made them lives in `example.ts`
+  (`EXAMPLE_SEED`), not in the project file, so a project cannot remake a deleted example sound
+  by itself (opening Example song again writes the same files). The example refuses a rate at
+  which its beats would not land on the grid's whole samples.

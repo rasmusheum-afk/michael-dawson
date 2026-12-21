@@ -34,3 +34,10 @@ describe("the example song", () => {
     expect(exampleBeat(createProject(48_000))).toBe(28_800);
   });
 });
+
+describe("the example's beats", () => {
+  it("fall on the grid's own samples, or the example is refused", () => {
+    expect(exampleProject(44_100, sounds).ok).toBe(true);
+    expect(exampleProject(8_001, sounds).ok).toBe(false);
+  });
+});

@@ -91,6 +91,9 @@ pub extern "C" fn md_sine(i: u32, freq: f64, rate: f64) -> f32 {
 /// `out` must point to at least `len` f32 samples from `md_alloc`.
 #[no_mangle]
 pub unsafe extern "C" fn md_example_voice(out: *mut f32, len: usize, voice: u32, rate: f64, beat: u32, seed: u64) -> i32 {
+    if out.is_null() {
+        return 1;
+    }
     let buf = std::slice::from_raw_parts_mut(out, len);
     if dsp_core::example::render(voice, buf, rate, beat as usize, seed) { 0 } else { 1 }
 }

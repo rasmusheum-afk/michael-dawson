@@ -45,6 +45,12 @@ export function exampleProject(rate: number, sounds: readonly ExampleSound[]): E
   let p: Project = createProject(rate);
   const ids = new Map<ExampleVoice, string>();
   const at = barOneTime(p);
+  // The engine places every hit at a whole multiple of one beat; the grid's beats must land on
+  // the same samples (engine rule 3), so a rate where they would not is refused.
+  const beat = exampleBeat(p);
+  for (let n = 0; n <= 32; n++) {
+    if (Math.round(beatTime(p, (p.grid.bar1 ?? 0) + n)) - at !== n * beat) return refuse(`At ${rate} Hz the example's beats would not fall on whole samples, so it was not made. Use a 48 kHz project.`);
+  }
   for (const v of EXAMPLE_VOICES) {
     const s = sounds.find((x) => x.voice === v);
     if (!s) return refuse(`The example's ${v} sound could not be made, so the example was not opened.`);
