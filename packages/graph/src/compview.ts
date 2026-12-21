@@ -141,3 +141,50 @@ export function masterCompOf(p: Project, moduleId: string): CompLoomModule | nul
   const m = masterModulesFor(p).find((x) => x.id === moduleId);
   return m && m.kind === "comp" && m.design === "loom" ? (m as CompLoomModule) : null;
 }
+
+/** Loudness-matched X (version 8, the owner's list): a channel's whole chain rendered over the
+ *  song as it plays, and again with `bypass` (module ids) bypassed, from silence. */
+export interface XPair {
+  readonly from: number;
+  readonly proc: CompInput;
+  readonly orig: CompInput;
+}
+
+export function renderXPair(engine: Engine, p: Project, t: Track, bypass: readonly string[], sources: ReadonlyMap<string, SourceAudio>, gains: InputGains = []): XPair | null {
+  const proc = renderInputAt(engine, p, t, t.modules.length, sources, gains);
+  if (!proc) return null;
+  const bt: Track = { ...t, modules: t.modules.map((m) => (bypass.includes(m.id) ? { ...m, bypass: true } : m)) };
+  const q: Project = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? bt : x)) };
+  const orig = renderInputAt(engine, q, bt, bt.modules.length, sources, gains);
+  return orig ? { from: proc.from, proc, orig } : null;
+}
+
+/** The short-term window X compares over: 3 s, as short-term loudness reads. */
+export const X_MATCH_S = 3;
+
+/** The gain, dB, that brings the original to the processed sound's loudness over the 3 s from
+ *  project sample `at` (the whole song when that stretch is silent or too short), within ±18 dB;
+ *  null when both are silent. */
+export function xMatchDb(engine: Engine, pair: XPair, rate: number, at: number): number | null {
+  const lufs = (x: CompInput, a: number, b: number): number => {
+    const l = engine.load(x.l.subarray(a, b));
+    const r = x.r ? engine.load(x.r.subarray(a, b)) : null;
+    try {
+      return engine.integratedLoudness(l, r, rate);
+    } finally {
+      engine.free(l);
+      if (r) engine.free(r);
+    }
+  };
+  const n = pair.proc.l.length;
+  const a = Math.max(0, Math.min(n, at - pair.from));
+  const b = Math.min(n, a + X_MATCH_S * rate);
+  let pr = b - a >= Math.round(0.4 * rate) ? lufs(pair.proc, a, b) : -200;
+  let or = b - a >= Math.round(0.4 * rate) ? lufs(pair.orig, a, b) : -200;
+  if (pr <= -199 || or <= -199) {
+    pr = lufs(pair.proc, 0, n);
+    or = lufs(pair.orig, 0, n);
+  }
+  if (pr <= -199 || or <= -199) return null;
+  return Math.min(18, Math.max(-18, pr - or));
+}

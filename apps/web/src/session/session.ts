@@ -8,7 +8,7 @@ import { Player, wavFile, type MonitorSetup } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
 
@@ -1762,7 +1762,7 @@ export class Session {
       const why = (m.message ?? "no reason given").replace(/\.$/, "");
       if (active) this.say(`The master could not be rendered, so it plays without its modules: ${why}.`, !why.endsWith("has nothing to render"));
     } else {
-      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1 } });
+      this.#masters.set(f, { key: m.key, audio: { l: m.l, r: m.r, report: m.report, eq: m.eq ?? null, start: m.start ?? 0, meqK: m.meqK ?? 1, maxK: m.maxK ?? 1, matchK: m.matchK ?? 1, matchDb: m.matchDb ?? 0 } });
       const done = BOUNCES.every((x) => this.bounceStates[x] === "none" || x === f || this.bounceStates[x] === "solid");
       // While playing, the new render crossfades in at once (see `play`).
       if (active) this.say(this.playing ? "Master render ready: playback crossfades to it." : "Master render ready.");
@@ -1813,8 +1813,17 @@ export class Session {
     const next = mode ?? undefined;
     if (next === this.meqAudition) return;
     this.meqAudition = next;
+    if (next === "original") this.#sayMasterMatch();
     this.#changed();
   };
+
+  /** Say the master compare's loudness match (version 8): "compare matched by −2.4 LU". */
+  #sayMasterMatch(): void {
+    const db = this.#masters.get(formatOf(this.project))?.audio.matchDb;
+    if (db === undefined) return;
+    const v = Math.round(db * 10) / 10;
+    this.say(`Compare matched by ${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(1)} LU: the mix before the master plays at the master's loudness.`);
+  }
 
   // ---- The Maximizer's window after the owner's Maximizer artifact (view state) ----
 
@@ -1827,6 +1836,7 @@ export class Session {
     const was = this.maxAudition;
     if (h?.mode === was?.mode && h?.match === was?.match) return;
     this.maxAudition = h ?? undefined;
+    if (h?.mode === "original" && !h.match) this.#sayMasterMatch();
     this.#changed();
   };
 
@@ -2814,8 +2824,50 @@ export class Session {
     const next = mode ? { strip, module, mode } : undefined;
     if (next?.strip === this.compAudition?.strip && next?.module === this.compAudition?.module && next?.mode === this.compAudition?.mode) return;
     this.compAudition = next;
+    if (next?.mode === "original") this.#askXMatch(strip, [module]);
+    else this.xMatch = null;
     this.#changed();
   };
+
+  /** Loudness-matched X (version 8, the owner's list): while the original plays, it is brought to
+   *  the processed sound's short-term loudness (3 s from where X was pressed), measured in the mix
+   *  worker, and the offset is said ("compare matched by −2.4 LU"). Null before the measure. */
+  xMatch: { readonly strip: string; readonly bypass: string; readonly db: number } | null = null;
+  #xAsked: { readonly key: string; readonly strip: string; readonly bypass: string } | null = null;
+
+  #askXMatch(stripId: string, bypass: readonly string[]): void {
+    const p = this.project;
+    const t = p.tracks.find((x) => x.id === stripId);
+    this.xMatch = null;
+    if (!t) return;
+    if (![...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) return;
+    const gains = gainsBefore(t, t.modules.length, this.#autoGains);
+    const key = JSON.stringify([inputKeyAt(p, t, t.modules.length, this.engine.version, gains), bypass]);
+    this.#xAsked = { key, strip: stripId, bypass: bypass.join() };
+    this.#worker.postMessage({ type: "xmatch", id: ++this.#job, key, project: p, strip: stripId, bypass, gains, at: this.view.playhead } satisfies MixRequest);
+  }
+
+  #onXMatch(m: Extract<MixReply, { type: "xmatch" }>): void {
+    const a = this.#xAsked;
+    if (!a || a.key !== m.key) return;
+    this.#xAsked = null;
+    if (m.db === null) {
+      this.say(`The compare is not loudness-matched: ${m.message ?? "it could not be measured"}.`);
+      return;
+    }
+    this.xMatch = { strip: a.strip, bypass: a.bypass, db: m.db };
+    const v = Math.round(m.db * 10) / 10;
+    this.say(`Compare matched by ${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(1)} LU: the original plays at the processed sound's short-term loudness.`);
+    this.#changed();
+  }
+
+  /** The original side of a compare with its matched gain on the strip's Utility. */
+  #matched(p: Project, stripId: string, bypass: readonly string[]): Project {
+    const x = this.xMatch;
+    if (!x || x.strip !== stripId || x.bypass !== bypass.join() || x.db === 0) return p;
+    const put = (t: Track): Track => (t.id !== stripId ? t : { ...t, utility: { db: (t.utility.bypass ? 0 : t.utility.db) + x.db, bypass: false } });
+    return { ...p, tracks: p.tracks.map(put) };
+  }
 
   /** The EQ window's measures (the Graph EQ artifact's; docs/spec/modules/eq.md), made in the mix
    *  worker, never here where playback is fed: the analyser over what the EQ hears (the channel's
@@ -4022,6 +4074,7 @@ export class Session {
     if (m.type === "metrics") return this.#onMetrics(m);
     if (m.type === "metricsref") return this.#onMetricsRef(m);
     if (m.type === "mixloud") return this.#onMixLoud(m);
+    if (m.type === "xmatch") return this.#onXMatch(m);
     if (m.type === "failed") {
       // Not asked again at this recipe; its window says why.
       if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {
@@ -5227,13 +5280,14 @@ export class Session {
     };
     // The Compressor window's Original: the same project with that compressor bypassed, made
     // once per change so the chains are not pushed again every block.
-    let origFor: [Project, CompAudition] | null = null;
+    let origFor: [Project, CompAudition, Session["xMatch"]] | null = null;
     let origProject: Project | null = null;
     const original = (p: Project, a: CompAudition): Project => {
-      if (origFor && origFor[0] === p && origFor[1] === a && origProject) return origProject;
+      if (origFor && origFor[0] === p && origFor[1] === a && origFor[2] === this.xMatch && origProject) return origProject;
       const r = setModuleBypass(p, a.strip, a.module, true);
-      origProject = r.ok ? r.project : p;
-      origFor = [p, a];
+      // Version 8: the original at the processed sound's loudness (not for D's difference).
+      origProject = r.ok ? (a.mode === "original" ? this.#matched(r.project, a.strip, [a.module]) : r.project) : p;
+      origFor = [p, a, this.xMatch];
       return origProject;
     };
     // Its difference (D held) runs the original through chains of its own, so the two sides never
@@ -5278,9 +5332,12 @@ export class Session {
       const mode = mix ? undefined : this.meqAudition;
       const mx = mix ? undefined : this.maxAudition;
       const g = mx?.match && master ? (master.maxK ?? 1) : 1;
+      // Version 8: the Original plays at the master render's loudness (loudness-matched X), unless
+      // the Maximizer's own Match already brings its render down to the original's.
+      const k = master?.matchK ?? 1;
       const t = mx
-        ? mx.mode === "original" ? { wet: 0, dry: 1 } : mx.mode === "changed" ? (master ? { wet: g, dry: -1 } : { wet: 0, dry: 0 }) : { wet: g, dry: 0 }
-        : mode === "original" ? { wet: 0, dry: 1 } : mode === "changed" ? (master ? { wet: 1 / this.#meqGain(master), dry: -1 } : { wet: 0, dry: 0 }) : { wet: 1, dry: 0 };
+        ? mx.mode === "original" ? { wet: 0, dry: mx.match ? 1 : k } : mx.mode === "changed" ? (master ? { wet: g, dry: -1 } : { wet: 0, dry: 0 }) : { wet: g, dry: 0 }
+        : mode === "original" ? { wet: 0, dry: k } : mode === "changed" ? (master ? { wet: 1 / this.#meqGain(master), dry: -1 } : { wet: 0, dry: 0 }) : { wet: 1, dry: 0 };
       if (auNow === null) auNow = t;
       else if (t.wet !== auNow.wet || t.dry !== auNow.dry) {
         auWas = { wet: auNow.wet, dry: auNow.dry, since: at };

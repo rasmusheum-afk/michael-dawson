@@ -29,6 +29,12 @@ export interface MasterAudio {
    *  artifact's matchDb): the loudness going into the Maximizer less what comes out, within
    *  ±18 dB, as a gain; 1 with no Maximizer after the artifact in the chain. */
   readonly maxK?: number;
+  /** Loudness-matched X (version 8): the gain that brings the mix before the master to the
+   *  master render's integrated loudness, within ±18 dB, for the windows' Original; 1 when either
+   *  is silent. */
+  readonly matchK?: number;
+  /** The same, in dB, as the compare says it. */
+  readonly matchDb?: number;
 }
 
 /** What the master render is made from: the whole project except what cannot change its sound
@@ -135,7 +141,20 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
   const shaped = activeMaster(p).some((m) => m.kind === "comp" || m.kind === "maximizer");
   const meqK = eq && "linear" in eq && !shaped ? engine.dbToGain(eq.matchDb + eq.outDb) : 1;
   const maxK = report && "loudness" in report ? engine.dbToGain(Math.min(18, Math.max(-18, report.inLufs - report.outLufs))) : 1;
-  return { l: outL, r: outR, report, eq, meqK, maxK };
+  const lufs = (a: Float32Array<ArrayBuffer>, b: Float32Array<ArrayBuffer>): number => {
+    const bl = engine.load(a);
+    const br = engine.load(b);
+    try {
+      return engine.integratedLoudness(bl, br, p.rate);
+    } finally {
+      engine.free(bl);
+      engine.free(br);
+    }
+  };
+  const before = lufs(l, r);
+  const after = outL === l && outR === r ? before : lufs(outL, outR);
+  const matchDb = before > -199 && after > -199 ? Math.min(18, Math.max(-18, after - before)) : 0;
+  return { l: outL, r: outR, report, eq, meqK, maxK, matchK: engine.dbToGain(matchDb), matchDb };
 }
 
 /** How much of a reference track the Master EQ reads (the artifact's: its first 5 minutes, as at
