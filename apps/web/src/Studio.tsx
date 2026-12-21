@@ -1281,6 +1281,7 @@ function RefButton({ s }: { s: Session }) {
   const box = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLInputElement>(null);
   const ref = s.reference;
+  const picked = (name: string) => ref.label !== null && name.replace(/\.[^.]+$/, "").endsWith(ref.label);
   const close = () => {
     setOpen(false);
     btn.current?.focus();
@@ -1309,7 +1310,10 @@ function RefButton({ s }: { s: Session }) {
         <div ref={box} className="md-menu md-glass" role="menu" aria-label="Reference track" tabIndex={-1} style={{ position: "absolute", top: 34, left: 0, minWidth: 220, zIndex: 60 }} onKeyDown={menuKeyDown(() => setOpen(false), btn)}>
           <div className="md-menu-head">References folder</div>
           {ref.files.length ? ref.files.map((f) => (
-            <button key={f.fingerprint} role="menuitemradio" aria-checked={ref.label !== null && f.name.replace(/\.[^.]+$/, "").endsWith(ref.label)} onClick={() => { close(); s.pickReference(f.name, f.fingerprint); }}>{f.name}</button>
+            <button key={f.fingerprint} role="menuitemradio" aria-checked={picked(f.name)} onClick={() => { close(); s.pickReference(f.name, f.fingerprint); }}>
+              {/* The picked one is marked as the Desk's menus mark theirs, not only for screen readers. */}
+              <span aria-hidden="true">{picked(f.name) ? "● " : ""}</span>{f.name}
+            </button>
           )) : <p className="md-mq-menunote">The References folder is empty.</p>}
           <button role="menuitem" data-testid="ref-choose" onClick={() => pick.current?.click()}>Choose a file…</button>
           {ref.label && <button role="menuitem" onClick={() => { close(); s.pickReference(null); }}>None</button>}

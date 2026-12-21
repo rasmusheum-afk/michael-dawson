@@ -36,6 +36,8 @@ test("a reference is chosen from the top bar, copied into References, and V held
   // The menu now lists it.
   await page.getByTestId("ref-button").click();
   await expect(page.getByRole("menuitemradio", { name: "Hit.wav" })).toHaveAttribute("aria-checked", "true");
+  // Marked where it can be seen too, as the Desk's menus mark theirs (the bug scan of revision 8).
+  await expect(page.getByRole("menuitemradio", { name: "Hit.wav" })).toHaveText("● Hit.wav");
   await page.keyboard.press("Escape");
   // Play, hold V: the reference plays in the mix's place, matched; let go: the mix again.
   await page.getByRole("button", { name: "Play" }).click();
