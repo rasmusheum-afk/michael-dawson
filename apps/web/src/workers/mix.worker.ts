@@ -763,7 +763,12 @@ function drain(): void {
   }
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
-  else if (m.type === "compview") runCompView(engine, m);
+  else if (m.type === "compview" && m.strip === MASTER_ID) {
+    // The master's Compressor reads the whole mix: the queue goes on when it is done (a bug scan
+    // of revision 8 found the queue stopped behind it).
+    void runMasterCompView(engine, m).then(() => setTimeout(drain, 0));
+    return;
+  } else if (m.type === "compview") runCompView(engine, m);
   else if (m.type === "rideview") runRideView(engine, m);
   else if (m.type === "eqview") runEqView(engine, m);
   else if (m.type === "eqreadout") runEqReadout(engine, m);
@@ -772,7 +777,11 @@ function drain(): void {
   else if (m.type === "autogain") runAutoGain(engine, m);
   else if (m.type === "meqref") runMeqRef(engine, m);
   else if (m.type === "metricsref") runMetricsRef(engine, m);
-  else if (m.type === "mixloud") void runMixLoud(engine, m);
+  else if (m.type === "mixloud") {
+    // The reference's loudness match renders the mix: the queue goes on when it is done.
+    void runMixLoud(engine, m).then(() => setTimeout(drain, 0));
+    return;
+  }
   else if (m.type === "xmatch") runXMatch(engine, m);
   else if (m.type === "keyed") runKeyed(engine, m);
   else if (m.type === "metrics") {
@@ -948,11 +957,8 @@ async function runMasterCompView(e: Engine, m: Extract<MixRequest, { type: "comp
   }
 }
 
+/** A channel's Compressor lanes (the master's are `runMasterCompView`, which `drain` waits for). */
 function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): void {
-  if (m.strip === MASTER_ID) {
-    void runMasterCompView(e, m);
-    return;
-  }
   try {
     ensureClips(e, m.project);
     const t = m.project.tracks.find((x) => x.id === m.strip);
