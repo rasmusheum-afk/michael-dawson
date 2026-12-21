@@ -54,7 +54,7 @@ export const metDbp = (p: number): number => 10 * Math.log10(p + 1e-14);
 // ---------- typical ranges ----------
 
 type Range = readonly [number, number];
-export type MetProfileId = "stream" | "loud" | "dyn";
+export type MetProfileId = "stream" | "loud" | "dyn" | "hiphop" | "club" | "rock" | "broadcast" | "podcast" | "classical";
 export interface MetProfile {
   readonly name: string;
   readonly lufs: Range;
@@ -91,8 +91,35 @@ export const MET_PROFILES: Readonly<Record<MetProfileId, MetProfile>> = {
     name: "Dynamic and acoustic", lufs: [-21, -15], rms: [-24, -18], peak: [-6, -1], corr: [0.2, 1], gcorr: [[0.8, 1], [0.3, 1], [0, 1]], lr: [-1.5, 1.5], sm: [-18, -5], vr: [-5, 1], vbr: [-7, 0], plr: [12, 20], lra: [7, 16], crest: [14, 22], overs: [0, 0], fold: [-2, 0],
     spread: [[16, 46], [13, 34], [9, 22], [9, 21], [11, 23], [13, 28], [16, 34], [16, 36]], tonal: TONAL_STD.map(([f, v]) => [f, v - (f < 100 ? 2.5 : 0)] as const), tw: 4,
   },
+  // Version 8 (owner's list: "more built-in profiles"). Illustrative like the three above, except
+  // the loudness and peak targets of Broadcast (EBU R 128: −23 LUFS, −1 dBTP) and Podcast and
+  // speech (−16 LUFS, −1 dBTP), which are published targets.
+  hiphop: {
+    name: "Hip-hop and R&B", lufs: [-11, -8], rms: [-14, -10], peak: [-1.2, -0.1], corr: [0.4, 1], gcorr: [[0.9, 1], [0.5, 1], [0.1, 1]], lr: [-1, 1], sm: [-18, -8], vr: [-3, 1], vbr: [-5, 0], plr: [7, 10.5], lra: [3, 7], crest: [8, 13], overs: [0, 2], fold: [-1.5, 0],
+    spread: [[6, 18], [6, 16], [5, 12], [5, 12], [6, 13], [7, 15], [8, 18], [8, 19]], tonal: TONAL_STD.map(([f, v]) => [f, v + (f <= 80 ? 3 : f <= 160 ? 1.5 : 0)] as const), tw: 3,
+  },
+  club: {
+    name: "Electronic and club", lufs: [-9, -6], rms: [-12, -8], peak: [-1, -0.1], corr: [0.4, 1], gcorr: [[0.95, 1], [0.5, 1], [0.1, 1]], lr: [-1, 1], sm: [-16, -6], vr: [-5, -1], vbr: [-7, -2], plr: [6, 9], lra: [2, 6], crest: [7, 11], overs: [0, 3], fold: [-1, 0],
+    spread: [[5, 16], [5, 14], [4, 10], [4, 10], [5, 11], [6, 13], [7, 15], [7, 16]], tonal: TONAL_STD.map(([f, v]) => [f, v + (f <= 63 ? 3.5 : f <= 125 ? 2 : f > 5000 ? 1 : 0)] as const), tw: 3,
+  },
+  rock: {
+    name: "Rock and metal", lufs: [-11, -8], rms: [-13, -10], peak: [-1.2, -0.1], corr: [0.3, 1], gcorr: [[0.85, 1], [0.4, 1], [0.1, 1]], lr: [-1.2, 1.2], sm: [-14, -5], vr: [-4, 0], vbr: [-6, -1], plr: [6.5, 10], lra: [3, 7], crest: [8, 12], overs: [0, 2], fold: [-1.5, 0],
+    spread: [[7, 20], [6, 15], [4, 10], [4, 10], [5, 11], [6, 13], [7, 16], [7, 17]], tonal: TONAL_STD.map(([f, v]) => [f, v + (f >= 1600 && f <= 5000 ? 1 : f < 50 ? -2 : 0)] as const), tw: 3,
+  },
+  broadcast: {
+    name: "Broadcast (EBU R 128)", lufs: [-24, -22], rms: [-27, -21], peak: [-6, -1], corr: [0.3, 1], gcorr: [[0.85, 1], [0.4, 1], [0.1, 1]], lr: [-1.5, 1.5], sm: [-18, -6], vr: [-4, 2], vbr: [-6, 1], plr: [12, 20], lra: [5, 15], crest: [13, 21], overs: [0, 0], fold: [-1.5, 0],
+    spread: [[14, 42], [12, 32], [8, 20], [8, 19], [10, 21], [12, 26], [14, 32], [14, 34]], tonal: TONAL_STD, tw: 4,
+  },
+  podcast: {
+    name: "Podcast and speech", lufs: [-17, -15], rms: [-20, -16], peak: [-3, -1], corr: [0.6, 1], gcorr: [[0.9, 1], [0.6, 1], [0.3, 1]], lr: [-1, 1], sm: [-30, -10], vr: [0, 6], vbr: [-2, 4], plr: [10, 15], lra: [3, 8], crest: [11, 18], overs: [0, 0], fold: [-1, 0],
+    spread: [[10, 30], [8, 22], [6, 15], [6, 15], [7, 16], [8, 19], [10, 22], [10, 24]], tonal: TONAL_STD.map(([f, v]) => [f, v - (f < 100 ? 6 : f < 160 ? 2 : 0) + (f >= 1600 && f <= 4000 ? 1.5 : 0)] as const), tw: 4,
+  },
+  classical: {
+    name: "Classical and film score", lufs: [-24, -16], rms: [-27, -19], peak: [-6, -1], corr: [0.1, 1], gcorr: [[0.7, 1], [0.2, 1], [-0.1, 1]], lr: [-1.5, 1.5], sm: [-14, -3], vr: [-6, 2], vbr: [-8, 1], plr: [14, 24], lra: [10, 22], crest: [16, 26], overs: [0, 0], fold: [-2.5, 0],
+    spread: [[18, 50], [15, 38], [10, 25], [10, 24], [12, 26], [15, 31], [18, 38], [18, 40]], tonal: TONAL_STD.map(([f, v]) => [f, v - (f < 63 ? 3 : 0) - (f > 8000 ? 1.5 : 0)] as const), tw: 4,
+  },
 };
-export const MET_PROFILE_IDS: readonly MetProfileId[] = ["stream", "loud", "dyn"];
+export const MET_PROFILE_IDS: readonly MetProfileId[] = ["stream", "loud", "dyn", "hiphop", "club", "rock", "broadcast", "podcast", "classical"];
 export const metTypicalWidth = (p: MetProfile, f: number): number => p.tw + (f < 40 ? 4 : f < 63 || f > 10000 ? 3 : f < 100 || f > 6300 ? 1.5 : 0);
 export function metTypicalCurve(p: MetProfile): Float64Array {
   const a = p.tonal;

@@ -89,6 +89,11 @@ test("metrics window: laid out as the artifact, reads the master, and the vocal 
   await expect(cell(win, "lufs", 4).getByRole("img")).toHaveAccessibleName(/^LUFS, integrated, −?\d+\.\d: (inside|outside) the typical range, −15 to −12$/);
   await win.getByTestId("met-profile").selectOption("loud");
   await expect(cell(win, "lufs", 4).getByRole("img")).toHaveAccessibleName(/typical range, −10 to −7$/);
+  // Version 8: more profiles, Broadcast and Podcast at their published targets.
+  await expect(win.getByTestId("met-profile").locator("option")).toHaveText(["Streaming", "Loud pop", "Dynamic and acoustic", "Hip-hop and R&B", "Electronic and club", "Rock and metal", "Broadcast (EBU R 128)", "Podcast and speech", "Classical and film score"]);
+  await win.getByTestId("met-profile").selectOption("broadcast");
+  await expect(cell(win, "lufs", 4).getByRole("img")).toHaveAccessibleName(/typical range, −24 to −22$/);
+  await win.getByTestId("met-profile").selectOption("loud");
   // Without a feed, Vocal − rest is the estimate and says so.
   await expect(win.getByTestId("met-table").locator('tr[data-k="vr"] th')).toContainText("est.");
   await expect(win.getByTestId("met-look")).toContainText("estimated from the mid channel between 300 Hz and 3.4 kHz");
