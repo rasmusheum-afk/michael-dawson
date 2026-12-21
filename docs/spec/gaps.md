@@ -1612,3 +1612,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **The Ref menu.** It stayed open after Esc and over the Desk's own menus. It now closes on Esc,
   Tab or a click outside, gives the focus back to its button, and takes the focus when it opens,
   as the Desk's menus do (`v8-reference.spec.ts`).
+- **The dropout count.** The player's counts run for its whole life, but each play added the
+  whole count again, so after one dropout every later play reported it again ("dropped out (579
+  times)"). Only their growth counts now, a new player starting again from 0. Reading where the
+  sources are silent: a dropout is a stretch in which the player ran dry, counted once however
+  many 128-frame blocks it lasted (read every 250 ms while playing); it was one per block, so a
+  1.5 s stall read as hundreds (`v8-dropouts.spec.ts`).

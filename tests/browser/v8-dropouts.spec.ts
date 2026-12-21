@@ -73,4 +73,21 @@ test("a dropout is counted and shown on the status line", async ({ page }) => {
   await page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 1500) { /* busy */ } });
   await expect(page.getByTestId("dropouts")).toHaveText(/^Dropouts: [1-9]/, { timeout: 5000 });
   await expect(page.getByTestId("status")).toContainText("Playback dropped out");
+  // The count is the player's since the app opened: a clean play after it adds nothing (a bug
+  // scan of revision 8 found every later play reported the earlier dropouts again).
+  await page.waitForTimeout(600);
+  const counted = (await st(page)).dropouts;
+  // One stall is one dropout (or two when the feed is still catching up), not one per block.
+  expect(counted).toBeLessThanOrEqual(3);
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await st(page)).playing).toBe(false);
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await st(page)).playing).toBe(true);
+    await page.waitForTimeout(1200);
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await st(page)).playing).toBe(false);
+  }
+  expect((await st(page)).dropouts).toBe(counted);
+  await expect(page.getByTestId("dropouts")).toHaveText(`Dropouts: ${counted}`);
 });

@@ -554,25 +554,28 @@ export class Session {
   /** Never a dropout while working (owner's list for version 8): the underruns the player has
    *  counted since the app opened. Shown on the status line once there is one. */
   dropouts = 0;
-  #dropBase = 0;
-  #dropNow = 0;
+  /** The player's own counts when last read (every 250 ms while playing): they run for the
+   *  player's whole life (its ring is never cleared of them), so only their growth is a new
+   *  dropout. A bug scan of revision 8 found each play added the whole count again, so one
+   *  dropout was reported again on every play. */
+  #dropSeen: { readonly player: Player; readonly underruns: number; readonly dropped: number } | null = null;
   #dropTimer = 0;
   #watchDropouts(): void {
-    this.#dropBase += this.#dropNow;
-    this.#dropNow = 0;
     window.clearInterval(this.#dropTimer);
     this.#dropTimer = window.setInterval(() => {
       const p = this.#player;
       if (!p) return;
       void p.stats().then((st) => {
-        if (st.underruns + (st.dropped > 0 ? 1 : 0) <= this.#dropNow) return;
-        this.#dropNow = st.underruns + (st.dropped > 0 ? 1 : 0);
-        const was = this.dropouts;
-        this.dropouts = this.#dropBase + this.#dropNow;
-        if (this.dropouts > was) {
-          this.say(`Playback dropped out (${this.dropouts} ${this.dropouts === 1 ? "time" : "times"} since the app opened): the computer could not render the mix in time. Nothing in the project changed. Closing other tabs or programs helps; so does Clear cache in Settings.`, true);
-          this.#changed();
-        }
+        // A new player counts from 0 again.
+        const seen = this.#dropSeen?.player === p ? this.#dropSeen : { player: p, underruns: 0, dropped: 0 };
+        // A dropout is a stretch in which the player ran dry, counted once however many blocks
+        // of 128 frames it lasted (one 1.5 s stall used to read as hundreds of dropouts).
+        const more = st.underruns > seen.underruns || st.dropped > seen.dropped ? 1 : 0;
+        this.#dropSeen = { player: p, underruns: Math.max(seen.underruns, st.underruns), dropped: Math.max(seen.dropped, st.dropped) };
+        if (more === 0) return;
+        this.dropouts += more;
+        this.say(`Playback dropped out (${this.dropouts} ${this.dropouts === 1 ? "time" : "times"} since the app opened): the computer could not render the mix in time. Nothing in the project changed. Closing other tabs or programs helps; so does Clear cache in Settings.`, true);
+        this.#changed();
       });
       if (!this.playing) window.clearInterval(this.#dropTimer);
     }, 250);
