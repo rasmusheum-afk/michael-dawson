@@ -39,13 +39,18 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   // same: switching it on lists them without a new analysis.
   await expect(win.getByRole("slider", { name: "Curve point spacing" })).toBeHidden();
   await expect(win.getByTestId("rider-chip-click")).toHaveCount(0);
+  // Version 8 (owner's list): three jobs and Range, no more, until Detail opens.
+  const shown = await win.locator("aside").getByRole("slider").evaluateAll((xs) => xs.filter((x) => (x as HTMLElement).offsetParent !== null).map((x) => x.getAttribute("aria-label")?.split(",")[0]));
+  expect(shown).toEqual(["Leveling amount", "Tail-lift", "Balance tonal and non-tonal", "Range"]);
+  await expect(win.getByTestId("rider-speed-slow")).toBeHidden();
   await win.getByTestId("rider-detail").locator("summary").click();
   await expect(win.getByRole("slider", { name: "Curve point spacing" })).toBeVisible();
   await win.getByRole("button", { name: "Pops and clicks", exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel)).toBe("Switch on Pops and clicks · Smart-rider · Vox");
   await expect(win.getByRole("slider", { name: "Tail-lift" })).toBeVisible();
   await expect(win.getByRole("slider", { name: "Balance tonal and non-tonal" })).toBeVisible();
-  await expect(win.getByTestId("rider-speed-medium")).toHaveAttribute("aria-checked", "true");
+  await expect(win.getByTestId("rider-speed-slow")).toHaveAttribute("aria-checked", "true");
+  await expect(win.getByRole("slider", { name: "Drop for sibilance and breaths" })).toHaveAttribute("aria-valuetext", "10 ms");
   // The artifact's lanes and figures, for the whole ride: the loud phrase is cut toward the mean.
   await expect(win.getByTestId("rider-lanes")).toHaveAttribute("role", "application");
   const stats = win.getByTestId("rider-stats");

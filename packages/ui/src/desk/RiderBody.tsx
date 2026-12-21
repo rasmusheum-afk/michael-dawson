@@ -11,7 +11,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { rideNode } from "@md/graph";
 import {
-  acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_BALANCE_DB, RIDER_BALANCE_RANGE, RIDER_BREATH_EXTRA_DB, RIDER_DEFAULTS, RIDER_RANGE_DB, RIDER_SPEEDS, RIDER_TAIL_LIFT_DB, RIDER_TAIL_LIFT_RANGE, pinnedDepth, rideSum, setEventDepth, setRider, shownEvents,
+  acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_BALANCE_DB, RIDER_BALANCE_RANGE, RIDER_BREATH_EXTRA_DB, RIDER_DEFAULTS, RIDER_DROP_MS, ENGINE_DROP_MS, RIDER_RANGE_DB, RIDER_SPEEDS, RIDER_TAIL_LIFT_DB, RIDER_TAIL_LIFT_RANGE, pinnedDepth, rideSum, setEventDepth, setRider, shownEvents,
   type RideDetectorName, type RideEvent, type RideLevel, type RiderLeveler, type RiderModule,
 } from "@md/project";
 import { Swatch, TYPING } from "./LoomCompBody.tsx";
@@ -35,9 +35,9 @@ export const TICK_H: Readonly<Record<RideDetectorName, number>> = { transients: 
 type LevRow = { readonly k: keyof RiderLeveler; readonly label: string; readonly lo: number; readonly hi: number; readonly step: number; readonly fine: number; readonly text: (v: number) => string; readonly small: string };
 const AMOUNT: LevRow = { k: "deviation", label: "Leveling amount", lo: 1.5, hi: 8, step: 0.5, fine: 0.1, text: (v) => `÷${Number(v.toFixed(1))}`, small: "How much closer loud and quiet passages come: ÷3 leaves a third of the difference." };
 const CURVE: readonly LevRow[] = [
-  { k: "spacingMs", label: "Curve point spacing", lo: 2, hi: 60, step: 1, fine: 1, text: (v) => `${v} ms`, small: "How often the curve may turn. Wider is slower and smoother." },
+  { k: "spacingMs", label: "Curve point spacing", lo: 2, hi: 200, step: 1, fine: 1, text: (v) => `${v} ms`, small: "How often the curve may turn. Wider is slower and smoother." },
   { k: "tension", label: "Curve smoothness", lo: 0, hi: 1.5, step: 0.05, fine: 0.01, text: (v) => v.toFixed(2), small: "0 is straight lines between points, 1 a smooth curve." },
-  { k: "lookaheadMs", label: "Look-ahead", lo: 0, hi: 50, step: 1, fine: 1, text: (v) => `${v} ms`, small: "Moves every change this much earlier, so it is in place when the sound arrives." },
+  { k: "lookaheadMs", label: "Look-ahead", lo: 0, hi: 200, step: 1, fine: 1, text: (v) => `${v} ms`, small: "Moves every change this much earlier, so it is in place when the sound arrives." },
   { k: "windowMs", label: "Loudness window", lo: 100, hi: 400, step: 50, fine: 10, text: (v) => `${v} ms`, small: "How much sound each loudness reading spans. 400 ms is momentary loudness; shorter reacts faster." },
 ];
 
@@ -666,16 +666,6 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
           <div className="md-rider-gh"><h3>Leveling</h3>{onOff(tonal)}</div>
           <small className="md-rider-small">{tonal.what}</small>
           {levRow(AMOUNT, false)}
-          {lev && (
-            <div className="md-loom-row">
-              <div className="md-loom-rl" aria-hidden="true"><span>Speed</span><output>{speed ?? "Own"}</output></div>
-              <span className="md-row md-rider-speed" role="radiogroup" aria-label="Leveling speed" data-guide="rider-speed">
-                {RIDER_SPEEDS.map((x) => (
-                  <button key={x.name} role="radio" className="md-wb" aria-checked={speed === x.name} data-testid={`rider-speed-${x.name.toLowerCase()}`} aria-description={x.name === "Slow" ? "Rides whole phrases and leaves words to the Compressor." : x.name === "Medium" ? "Rides phrases and longer words. A new Smart-rider starts here." : "Rides syllables, as the loudness leveler artifact did."} onClick={() => edit(`Leveling speed ${x.name}`, (q) => setRider(q, t.id, m.id, { leveler: { ...lev, spacingMs: x.spacingMs, lookaheadMs: x.lookaheadMs } }))}>{x.name}</button>
-                ))}
-              </span>
-            </div>
-          )}
           {m.tailLiftDb !== undefined
             ? row({ key: "tail", label: "Tail-lift", value: m.tailLiftDb, lo: RIDER_TAIL_LIFT_RANGE[0], hi: RIDER_TAIL_LIFT_RANGE[1], step: 0.5, fine: 0.1, neutral: RIDER_TAIL_LIFT_DB, text: (x) => (x === 0 ? "off" : `up to +${Number(x.toFixed(1))} dB`), small: "Lifts the fading end of a phrase, so the last word is not lost. 0 leaves tails alone.", testId: "rider-tail-lift", onCommit: (x) => edit("Tail-lift", (q) => setRider(q, t.id, m.id, { tailLiftDb: x })) })
             : <button className="md-wb" data-testid="rider-use-tail" onClick={() => edit("Use Tail-lift", (q) => setRider(q, t.id, m.id, { tailLiftDb: RIDER_TAIL_LIFT_DB }))}>Use Tail-lift</button>}
@@ -699,16 +689,29 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
           <small className="md-rider-small">The ride moves the whole channel: for a long “sss” a de-esser stays more precise.</small>
         </div>
         <div role="group" aria-label="Ride" data-guide="rider-ride">
-          <h3>Ride</h3>
-          {row({ key: "intensity", label: "Amount", name: "Ride amount", value: m.intensity * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, testId: "rider-intensity", small: "Scales the whole ride. 100 % is as set above; 0 rides nothing.", onCommit: (x) => edit("Ride amount", (q) => setRider(q, t.id, m.id, { intensity: x / 100 })) })}
+          <h3>Range</h3>
           {row({ key: "range", label: "Range", value: m.rangeDb, lo: RIDER_RANGE_DB[0], hi: RIDER_RANGE_DB[1], step: 0.5, fine: 0.1, neutral: m.leveler ? LEVELER_RANGE_DB : RIDER_DEFAULTS.rangeDb, text: (x) => `±${Number(x.toFixed(1))} dB`, testId: "rider-range", small: "A limit, not a target: the ride never goes further up or down.", onCommit: (x) => edit("Range", (q) => setRider(q, t.id, m.id, { rangeDb: x })) })}
         </div>
         <p className={`md-loom-msg md-state-line md-${state}`} role="status" aria-live="polite" data-testid="rider-state" data-guide="rider-status">{status}</p>
         <details className="md-rider-detail" data-testid="rider-detail" data-guide="rider-detail">
           <summary>Detail</summary>
+          {/* Version 8 (owner's list): the window shows three jobs and Range; the curve's speed and
+              shape, the ride's amount and the drop's speed wait here. */}
+          <div role="group" aria-label="Ride amount" data-guide="rider-ride">
+          {row({ key: "intensity", label: "Amount", name: "Ride amount", value: m.intensity * 100, lo: 0, hi: 200, step: 1, fine: 1, neutral: 100, text: pct, testId: "rider-intensity", small: "Scales the whole ride. 100 % is as set above; 0 rides nothing.", onCommit: (x) => edit("Ride amount", (q) => setRider(q, t.id, m.id, { intensity: x / 100 })) })}
+          </div>
+          {m.dropMs !== undefined && row({ key: "drop", label: "Drop", name: "Drop for sibilance and breaths", value: m.dropMs, lo: 2, hi: ENGINE_DROP_MS, step: 1, fine: 1, neutral: RIDER_DROP_MS, text: (x) => `${Math.round(x)} ms`, small: "How fast sibilance and breaths are taken down; the same time again of look-ahead, so the dip is there as the sound starts.", testId: "rider-drop", onCommit: (x) => edit("Drop for sibilance and breaths", (q) => setRider(q, t.id, m.id, { dropMs: Math.round(x) })) })}
           {lev && (
             <div role="group" aria-label="Curve" data-guide="rider-leveling">
               <h4>Curve</h4>
+              <div className="md-loom-row">
+                <div className="md-loom-rl" aria-hidden="true"><span>Speed</span><output>{speed ?? "Own"}</output></div>
+                <span className="md-row md-rider-speed" role="radiogroup" aria-label="Leveling speed" data-guide="rider-speed">
+                  {RIDER_SPEEDS.map((x) => (
+                    <button key={x.name} role="radio" className="md-wb" aria-checked={speed === x.name} data-testid={`rider-speed-${x.name.toLowerCase()}`} aria-description={x.name === "Slow" ? "Rides whole phrases on curves 100 ms apart with 100 ms of look-ahead, and leaves words to the Compressor. A new Smart-rider starts here." : x.name === "Medium" ? "Rides phrases and longer words, as revision 7's Smart-rider did." : "Rides syllables, as the loudness leveler artifact did."} onClick={() => edit(`Leveling speed ${x.name}`, (q) => setRider(q, t.id, m.id, { leveler: { ...lev, spacingMs: x.spacingMs, lookaheadMs: x.lookaheadMs } }))}>{x.name}</button>
+                  ))}
+                </span>
+              </div>
               {CURVE.map((r) => levRow(r, false))}
             </div>
           )}

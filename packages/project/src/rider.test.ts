@@ -175,3 +175,28 @@ describe("Smart-rider after the owner's list (2026-12-20)", () => {
     if (!c.ok) expect(c.reason).toContain("Tail-lift goes from 0 to 6 dB");
   });
 });
+
+describe("Smart-rider in three jobs (owner's list for version 8)", () => {
+  it("a new one levels slowly with long look-ahead, drops sibilance in 10 ms reached as it starts, and an older one keeps 20 ms", () => {
+    let p = createProject(48_000);
+    const t = addTrack(p, "Lead");
+    if (!t.ok) throw new Error(t.reason);
+    const r = addModule(t.project, t.project.tracks[0]!.id, "rider");
+    if (!r.ok) throw new Error(r.reason);
+    p = r.project;
+    const m = p.tracks[0]!.modules[0] as RiderModule;
+    expect(m.leveler).toMatchObject({ spacingMs: 100, lookaheadMs: 100 });
+    expect(m.dropMs).toBe(10);
+    // The engine reports a sibilant with 20 ms ramps (960 samples at 48 kHz) and 4 dB over the singing.
+    const sib: RideEvent = { kind: "sibilant", lead: 9040, start: 10_000, end: 12_000, tail: 12_960, depthDb: -6 };
+    const [fast] = shownEvents(m, [sib]);
+    expect(fast).toMatchObject({ lead: 9520, start: 10_000, end: 12_000, tail: 12_480 });
+    const c = rideCurve(m, [sib], 48_000);
+    expect(at(c, 9520)).toBe(0);
+    expect(at(c, 10_000)).toBeLessThan(-3);
+    const { dropMs: _d, ...older } = m;
+    expect(shownEvents(older, [sib])[0]).toMatchObject({ lead: 9040, tail: 12_960 });
+    const bad = setRider(p, p.tracks[0]!.id, m.id, { dropMs: 30 });
+    expect(bad.ok ? "" : bad.reason).toBe("The drop for sibilance and breaths goes from 2 to 20 ms, in whole milliseconds.");
+  });
+});

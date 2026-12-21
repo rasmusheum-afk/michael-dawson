@@ -384,7 +384,7 @@ describe("format 28: Smart-rider's Leveler after the loudness leveler artifact (
     // The artifact's five settings at its defaults, and Range at its ±18 dB.
     expect(LEVELER_DEFAULTS).toEqual({ deviation: 3, spacingMs: 10, tension: 1, lookaheadMs: 10, windowMs: 400 });
     // Revision 7 (owner's list, 2026-12-20): a new one is slower, with the same amount.
-    expect(p.tracks[0]!.modules[0]).toMatchObject({ kind: "rider", rangeDb: 18, leveler: { ...LEVELER_DEFAULTS, spacingMs: 40, lookaheadMs: 20 } });
+    expect(p.tracks[0]!.modules[0]).toMatchObject({ kind: "rider", rangeDb: 18, leveler: { ...LEVELER_DEFAULTS, spacingMs: 100, lookaheadMs: 100 } });
     const q = setRider(p, tid, rid, { leveler: { deviation: 6, spacingMs: 25, tension: 0.5, lookaheadMs: 30, windowMs: 200 } });
     if (!q.ok) throw new Error(q.reason);
     const back = parseProjectFile(JSON.stringify(projectFile("Song", 1, "", 1, q.project)));
@@ -394,9 +394,9 @@ describe("format 28: Smart-rider's Leveler after the loudness leveler artifact (
       return e.ok ? "" : e.reason;
     };
     expect(why({ deviation: 9 })).toBe("Leveling amount goes from ÷1.5 to ÷8.");
-    expect(why({ spacingMs: 1 })).toBe("Curve point spacing goes from 2 to 60 ms, in whole milliseconds.");
+    expect(why({ spacingMs: 1 })).toBe("Curve point spacing goes from 2 to 200 ms, in whole milliseconds.");
     expect(why({ tension: 2 })).toBe("Curve smoothness goes from 0 to 1.5.");
-    expect(why({ lookaheadMs: 10.5 })).toBe("Look-ahead goes from 0 to 50 ms, in whole milliseconds.");
+    expect(why({ lookaheadMs: 10.5 })).toBe("Look-ahead goes from 0 to 200 ms, in whole milliseconds.");
     expect(why({ windowMs: 50 })).toBe("The loudness window goes from 100 to 400 ms, in whole milliseconds.");
     // A file that holds what the window would refuse is refused in the same words.
     const text = JSON.stringify(projectFile("Song", 1, "", 1, p));

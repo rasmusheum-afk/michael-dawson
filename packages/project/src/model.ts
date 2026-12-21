@@ -436,6 +436,9 @@ export interface RiderModule {
   /** Tail-lift (owner's list, 2026-12-20): the fading end of each phrase is lifted toward the
    *  phrase's level by up to this many dB, 0 to 6. Absent: no tails. */
   readonly tailLiftDb?: number;
+  /** Sibilance and breaths' drop, whole ms (version 8: about 10 ms, reached as the sound starts).
+   *  Absent: the engine's 20 ms, as before. */
+  readonly dropMs?: number;
 }
 
 /** The loudness leveler artifact's five settings (its Leveling panel). */

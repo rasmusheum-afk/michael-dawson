@@ -173,7 +173,7 @@ describe("Smart-rider's Leveler after the loudness leveler artifact (owner's not
   it("finds no phrases: the artifact's curve cuts the loud phrase and lifts the soft ones, and the mix plays it every millisecond", () => {
     const { p, strip, sources } = setup(false, false);
     const m = findStrip(p, strip)!.strip.modules[0] as RiderModule;
-    expect(m.leveler).toEqual({ deviation: 3, spacingMs: 40, tension: 1, lookaheadMs: 20, windowMs: 400 });
+    expect(m.leveler).toEqual({ deviation: 3, spacingMs: 100, tension: 1, lookaheadMs: 100, windowMs: 400 });
     const a = analyseRide(engine, p, p.tracks[0]!, sources);
     expect(a.events.some((e) => e.kind === "phrase")).toBe(false);
     const lev = a.level!;
@@ -228,8 +228,8 @@ describe("Smart-rider's Leveler after the loudness leveler artifact (owner's not
     const louder = ok(setRider(plain.p, plain.strip, plain.rider, { intensity: 1.5 }));
     expect(rideKey(louder, louder.tracks[0]!, engine.version)).toBe(k);
     // Out of the artifact's ranges is refused in its words.
-    const bad = setRider(plain.p, plain.strip, plain.rider, { leveler: { ...m.leveler!, spacingMs: 61 } });
-    expect(bad.ok ? "" : bad.reason).toBe("Curve point spacing goes from 2 to 60 ms, in whole milliseconds.");
+    const bad = setRider(plain.p, plain.strip, plain.rider, { leveler: { ...m.leveler!, spacingMs: 201 } });
+    expect(bad.ok ? "" : bad.reason).toBe("Curve point spacing goes from 2 to 200 ms, in whole milliseconds.");
   });
 
   it("a pinned hand edit on an event keeps its place over the Leveler's curve, and a new analysis leaves it", () => {

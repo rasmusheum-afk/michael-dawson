@@ -311,7 +311,7 @@ function module(v: unknown): Module {
       return { deviation: num(x.deviation, "Leveling amount"), spacingMs: num(x.spacingMs, "Curve point spacing"), tension: num(x.tension, "Curve smoothness"), lookaheadMs: num(x.lookaheadMs, "Look-ahead"), windowMs: num(x.windowMs, "Loudness window") };
     };
     // A Smart-rider from before format 28 has no Leveler settings: it keeps the phrase Leveler.
-    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin), ...(o.leveler !== undefined ? { leveler: lev(o.leveler) } : {}), ...(o.balanceDb !== undefined ? { balanceDb: num(o.balanceDb, "Balance tonal and non-tonal") } : {}), ...(o.tailLiftDb !== undefined ? { tailLiftDb: num(o.tailLiftDb, "Tail-lift") } : {}) } as const;
+    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin), ...(o.leveler !== undefined ? { leveler: lev(o.leveler) } : {}), ...(o.balanceDb !== undefined ? { balanceDb: num(o.balanceDb, "Balance tonal and non-tonal") } : {}), ...(o.tailLiftDb !== undefined ? { tailLiftDb: num(o.tailLiftDb, "Tail-lift") } : {}), ...(o.dropMs !== undefined ? { dropMs: num(o.dropMs, "Sibilance and breaths' drop") } : {}) } as const;
     const why = checkRider(m);
     if (why) throw new Bad(why);
     return m;
@@ -1105,7 +1105,8 @@ function from38(o: Obj): Obj {
   return { ...o, format: 39 };
 }
 
-/** Format 40 (version 8): lanes may ride a module's parameter. Nothing older has one. */
+/** Format 40 (version 8): lanes may ride a module's parameter, and a Smart-rider may carry its own
+ *  drop for sibilance and breaths (`dropMs`). Nothing older has either, so it plays as it did. */
 function from39(o: Obj): Obj {
   return { ...o, format: 40 };
 }

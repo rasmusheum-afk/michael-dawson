@@ -53,12 +53,21 @@ export function shownEvents(m: RiderModule, events: readonly RideEvent[]): RideE
     if (m.balanceDb !== undefined && (e.kind === "sibilant" || e.kind === "breath")) {
       const over = e.depthDb + m.balanceDb + (e.kind === "breath" ? RIDER_BREATH_EXTRA_DB : 0);
       const dip = -Math.min(12, Math.max(0, over));
-      if (dip <= -0.5) out.push({ ...e, depthDb: dip, raw: e.depthDb });
+      if (dip <= -0.5) out.push({ ...fastDrop(m, e), depthDb: dip, raw: e.depthDb });
       continue;
     }
     out.push(e);
   }
   return out;
+}
+
+/** A sibilant's or breath's ramps at the Smart-rider's own drop (version 8): the engine's ramps
+ *  scaled from its 20 ms to `dropMs`, in whole samples, so the dip is reached as the sound starts. */
+function fastDrop(m: RiderModule, e: RideEvent): RideEvent {
+  if (m.dropMs === undefined || m.dropMs === ENGINE_DROP_MS) return e;
+  const lead = e.start - Math.round(((e.start - e.lead) * m.dropMs) / ENGINE_DROP_MS);
+  const tail = e.end + Math.round(((e.tail - e.end) * m.dropMs) / ENGINE_DROP_MS);
+  return { ...e, lead: Math.max(0, lead), tail };
 }
 
 /** A time as m:ss.hh, as the events list shows it. */
@@ -87,11 +96,20 @@ export const LEVELER_DEFAULTS: RiderLeveler = { deviation: 3, spacingMs: 10, ten
 /** A new Smart-rider's Leveler (owner's list, 2026-12-20: "by default somewhat slower, and work in
  *  tandem with the compressor"): curve points 40 ms apart and 20 ms of look-ahead, so it rides
  *  phrases and words, not syllables, and leaves the fast work to the Compressor. */
-export const LEVELER_NEW: RiderLeveler = { ...LEVELER_DEFAULTS, spacingMs: 40, lookaheadMs: 20 };
+export const LEVELER_NEW: RiderLeveler = { ...LEVELER_DEFAULTS, spacingMs: 100, lookaheadMs: 100 };
+/** Revision 7's new Leveler (40 ms points, 20 ms of look-ahead), now Speed's Medium. */
+export const LEVELER_R7: RiderLeveler = { ...LEVELER_DEFAULTS, spacingMs: 40, lookaheadMs: 20 };
+
+/** Sibilance and breaths' drop (owner's list for version 8: "faster drops for non-tonal … ~10 ms
+ *  with 10 ms lookahead"): the dip falls in this many ms, reached as the sound starts, and comes
+ *  back as fast. Older Smart-riders (no `dropMs`) keep the engine's 20 ms. */
+export const RIDER_DROP_MS = 10;
+/** The engine's own drop for sibilants and breaths, ms (half its 40 ms reaction). */
+export const ENGINE_DROP_MS = 20;
 
 /** Speed's three choices: curve point spacing and look-ahead. */
 export const RIDER_SPEEDS: readonly { readonly name: "Slow" | "Medium" | "Fast"; readonly spacingMs: number; readonly lookaheadMs: number }[] = [
-  { name: "Slow", spacingMs: 60, lookaheadMs: 30 },
+  { name: "Slow", spacingMs: 100, lookaheadMs: 100 },
   { name: "Medium", spacingMs: 40, lookaheadMs: 20 },
   { name: "Fast", spacingMs: 10, lookaheadMs: 10 },
 ];
@@ -103,9 +121,9 @@ export const LEVELER_RANGE_DB = 18;
 export function checkLeveler(l: RiderLeveler): string | null {
   const whole = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
   if (!(l.deviation >= 1.5 && l.deviation <= 8)) return "Leveling amount goes from ÷1.5 to ÷8.";
-  if (!whole(l.spacingMs, 2, 60)) return "Curve point spacing goes from 2 to 60 ms, in whole milliseconds.";
+  if (!whole(l.spacingMs, 2, 200)) return "Curve point spacing goes from 2 to 200 ms, in whole milliseconds.";
   if (!(l.tension >= 0 && l.tension <= 1.5)) return "Curve smoothness goes from 0 to 1.5.";
-  if (!whole(l.lookaheadMs, 0, 50)) return "Look-ahead goes from 0 to 50 ms, in whole milliseconds.";
+  if (!whole(l.lookaheadMs, 0, 200)) return "Look-ahead goes from 0 to 200 ms, in whole milliseconds.";
   if (!whole(l.windowMs, 100, 400)) return "The loudness window goes from 100 to 400 ms, in whole milliseconds.";
   return null;
 }
@@ -118,6 +136,7 @@ export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): stri
   if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Amount goes from 0 to 200 %.";
   if (!(m.rangeDb >= RIDER_RANGE_DB[0] && m.rangeDb <= RIDER_RANGE_DB[1])) return `Range goes from ${RIDER_RANGE_DB[0]} to ${RIDER_RANGE_DB[1]} dB.`;
   if (m.balanceDb !== undefined && !(m.balanceDb >= RIDER_BALANCE_RANGE[0] && m.balanceDb <= RIDER_BALANCE_RANGE[1])) return `Balance goes from ${RIDER_BALANCE_RANGE[0]} to ${RIDER_BALANCE_RANGE[1]} dB under the singing.`;
+  if (m.dropMs !== undefined && !(Number.isInteger(m.dropMs) && m.dropMs >= 2 && m.dropMs <= ENGINE_DROP_MS)) return `The drop for sibilance and breaths goes from 2 to ${ENGINE_DROP_MS} ms, in whole milliseconds.`;
   if (m.tailLiftDb !== undefined && !(m.tailLiftDb >= RIDER_TAIL_LIFT_RANGE[0] && m.tailLiftDb <= RIDER_TAIL_LIFT_RANGE[1])) return `Tail-lift goes from ${RIDER_TAIL_LIFT_RANGE[0]} to ${RIDER_TAIL_LIFT_RANGE[1]} dB.`;
   if (m.leveler) {
     const why = checkLeveler(m.leveler);
@@ -140,7 +159,7 @@ export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): stri
   return null;
 }
 
-type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal" | "leveler" | "balanceDb" | "tailLiftDb">;
+type RiderSettings = Pick<RiderModule, "intensity" | "rangeDb" | "transients" | "nontonal" | "tonal" | "leveler" | "balanceDb" | "tailLiftDb" | "dropMs">;
 
 /** Change Smart-rider's dials and switches. Pinned regions stay as they are. */
 export function setRider(p: Project, stripId: string, moduleId: string, patch: Partial<RiderSettings>): Edit {

@@ -48,12 +48,12 @@ impl Params {
     /// The artifact's defaults.
     pub const DEFAULT: Params = Params { deviation: 3.0, spacing_ms: 10, tension: 1.0, lookahead_ms: 10, window_ms: 400 };
 
-    /// Within the artifact's ranges: ÷1.5 to ÷8, 2 to 60 ms, 0 to 1.5, 0 to 50 ms, 100 to 400 ms.
+    /// Within the artifact's ranges, widened for version 8: ÷1.5 to ÷8, 2 to 200 ms, 0 to 1.5, 0 to 200 ms, 100 to 400 ms.
     pub fn fits(&self) -> bool {
         (1.5..=8.0).contains(&self.deviation)
-            && (2..=60).contains(&self.spacing_ms)
+            && (2..=200).contains(&self.spacing_ms)
             && (0.0..=1.5).contains(&self.tension)
-            && self.lookahead_ms <= 50
+            && self.lookahead_ms <= 200
             && (100..=400).contains(&self.window_ms)
     }
 }
@@ -489,10 +489,10 @@ mod tests {
             Params { deviation: 1.0, ..Params::DEFAULT },
             Params { deviation: 8.5, ..Params::DEFAULT },
             Params { spacing_ms: 1, ..Params::DEFAULT },
-            Params { spacing_ms: 61, ..Params::DEFAULT },
+            Params { spacing_ms: 201, ..Params::DEFAULT },
             Params { tension: 1.6, ..Params::DEFAULT },
             Params { tension: -0.1, ..Params::DEFAULT },
-            Params { lookahead_ms: 51, ..Params::DEFAULT },
+            Params { lookahead_ms: 201, ..Params::DEFAULT },
             Params { window_ms: 50, ..Params::DEFAULT },
             Params { window_ms: 450, ..Params::DEFAULT },
         ] {
