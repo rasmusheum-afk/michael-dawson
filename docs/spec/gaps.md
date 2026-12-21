@@ -1684,3 +1684,14 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   change to be drawn. Found by the full e2e run (1 failure in 288), then reproduced every time by
   sending the key from the draw's own DOM change (`musical-lanes.spec.ts`). The other lanes move
   the focus only to a neighbour that is already drawn, so they were not affected.
+- **The Ref menu's picked reference.** It was marked only for screen readers. It now has the ●
+  the Desk's menus put before theirs (`v8-reference.spec.ts`).
+- **A nudge or a snap onto an off-beat.** The status line said "to 1.1" for a clip that landed on
+  the and of beat 1. It says "1.1+" now, as the lanes and the position readout do
+  (`grid.test.ts`, `revision5.spec.ts`).
+- **Seen, not changed (how it looks, for the owner's eye).** The ride bar ("1 lane armed · Touch
+  Latch Trim") draws over the History window; bar numbers at the ruler's right end run under the
+  Grid to beat and Click chips; a clip gain line at 0 dB runs along the top of the waveform,
+  amber on orange, over its dotted 0 dB line; a gain point, a swing node and a key block show the
+  browser's own focus ring rather than the app's blue one. Each is visible and usable; none was
+  changed without the owner's say on the look.

@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-21 (revision 8: the owner's version 8 list, every item; before it revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-21 (revision 8.1: a bug scan of revision 8, fourteen bugs fixed, each with a test that fails without its fix; revision 8: the owner's version 8 list, every item; before it revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -549,6 +549,23 @@ Read at the start of every session; update at the end. Keep it short.
   Reviewed by dsp-reviewer (its rule-3 and null-check findings fixed; the ENGINE_VERSION question
   logged) and browser-verifier (tour keys and placement, large-text card fixed).
 
+- Revision 8.1 (owner's message of 2026-12-21, "I'm discovering a lot of bugs. Scan for bugs and
+  issues."): a code review of version 8, the whole e2e suite with the browser's console captured,
+  and a sweep of every control in each room. Fixed, each with a test that fails without it: the
+  mix worker's queue stalling after the master Compressor's lanes and the reference match; E back
+  on the row height and the reference hold on V; the Ref menu closing like every menu; a dropout
+  counted once, not again on every later play; a restarted renderer given every file and asked
+  again for every view; every module that renders over a strip kept before its live ones; a
+  brought aux's sidechain let go; playback at each project's own rate; the Volume shaper's window
+  rendering ahead instead of every 50 ms, and again when new audio lands; repeated names numbered
+  in the handoff bundle; a clip's gain line moving with the clip (project format 41, older lines
+  brought over to the sample, cut pieces running as one stretch only while their lines meet);
+  the focus kept on a moved swing node and a typed key when a key lands as the lanes redraw; the
+  picked reference marked in the Ref menu; "1.1+" for a nudge or snap onto an off-beat. Unit 984
+  (cargo, boundaries and tsc pass), e2e 289, all passing. Reviewed by dsp-reviewer (three
+  findings, all fixed; a clip's Bloom lanes in one stretch logged for the owner) and
+  browser-verifier (the five interface fixes pass; its cosmetic notes are in gaps.md).
+
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
@@ -566,6 +583,9 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The bug-fix build (`builds/michael-dawson-revision-8.1.zip`) and its checks in docs/to-try.md;
+  the reference hold moved from E to V; a clip's own Bloom lanes in one stretch (gaps.md, "Bug
+  scan of revision 8"), which waits for the ENGINE_VERSION decision.
 - The eighth build (`builds/michael-dawson-revision-8.zip`) and its checks in docs/to-try.md;
   whether to raise ENGINE_VERSION to 2 with new golden hashes (gaps.md, Revision 8).
 - The seventh build (`builds/michael-dawson-revision-7.zip`) and its checks in docs/to-try.md;
