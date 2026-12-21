@@ -1647,3 +1647,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   competing with playback for the page. The channels are now rendered 10 s ahead at a time and
   sliced as the playhead moves; an edit renders them again (`v8-sidechain.spec.ts`: no render in
   2 s of playback with the window open).
+- **The handoff bundle's file names.** Originals went into one Audio folder by their base names,
+  so two of one name from two Library folders (Kick.wav and Example song/Kick.wav) left only the
+  last, while the note counted both; two stems of one name did the same. A repeated name in a
+  folder of the bundle is now numbered as the Library numbers one ("Take 2.wav")
+  (`v8-stems.spec.ts`).

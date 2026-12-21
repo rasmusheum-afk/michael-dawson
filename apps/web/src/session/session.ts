@@ -1649,8 +1649,23 @@ export class Session {
           throw err;
         }
       };
+      // Two files of one name in a folder of the bundle are numbered, never written over each
+      // other (a bug scan of revision 8: originals of one name from two Library folders, such as
+      // Kick.wav and Example song/Kick.wav, left only the last).
+      const named = new Map<FileSystemDirectoryHandle, Set<string>>();
+      const unique = (d: FileSystemDirectoryHandle, name: string): string => {
+        const used = named.get(d) ?? new Set<string>();
+        named.set(d, used);
+        const dot = name.lastIndexOf(".");
+        const stem = dot > 0 ? name.slice(0, dot) : name;
+        const ext = dot > 0 ? name.slice(dot) : "";
+        let out = name;
+        for (let n = 2; used.has(out.toLowerCase()); n++) out = `${stem} ${n}${ext}`;
+        used.add(out.toLowerCase());
+        return out;
+      };
       const stemDir = await dir.getDirectoryHandle("Stems", { create: true });
-      for (const s of stems) await write(stemDir, `${s.name} ${bits}.wav`, new Blob([s.file], { type: "audio/wav" }));
+      for (const s of stems) await write(stemDir, unique(stemDir, `${s.name} ${bits}.wav`), new Blob([s.file], { type: "audio/wav" }));
       const p = this.project;
       await write(dir, `${song}.mid`, new Blob([handoffMidi(p, song)], { type: "audio/midi" }));
       if (!this.notes.length) await this.#loadNotes();
@@ -1668,7 +1683,7 @@ export class Session {
           const f = await this.workspace.byFingerprint(src.fingerprint);
           const file = f ? await this.workspace.read(f.name) : null;
           if (!file) continue;
-          await write(audioDir, f!.name.split("/").pop()!, file);
+          await write(audioDir, unique(audioDir, f!.name.split("/").pop()!), file);
           originals++;
         }
       }

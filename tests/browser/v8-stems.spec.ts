@@ -93,3 +93,29 @@ test("Export Handoff bundle: stems from bar 1, the MIDI file, the notes, the pro
   expect(tree.head).toBe("MThd");
   expect(tree.notes).toContain("Bar 1 starts at sample");
 });
+
+test("the handoff bundle numbers two originals of one name from two Library folders, never writing one over the other", async ({ page }) => {
+  // A bug scan of revision 8: the bundle's Audio folder kept only the last of them.
+  await page.goto("/");
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
+  await page.getByTestId("import-input").setInputFiles([{ name: "Take.wav", mimeType: "audio/wav", buffer: sineWav(2, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Take");
+  await page.evaluate(() => { (window as unknown as { mdSession: { libraryFolder: string } }).mdSession.libraryFolder = "Vox"; });
+  await page.getByTestId("import-input").setInputFiles([{ name: "Take.wav", mimeType: "audio/wav", buffer: sineWav(2, 330) }]);
+  await expect(page.getByTestId("channel-1")).toBeVisible();
+  await page.getByRole("button", { name: "Export" }).click();
+  const panel = page.getByRole("dialog", { name: "Export" });
+  await panel.getByTestId("export-what-bundle").check();
+  await panel.getByTestId("export-render").click();
+  await expect(panel.getByTestId("save-bundle")).toBeVisible({ timeout: 30_000 });
+  await panel.getByTestId("save-bundle").click();
+  await expect(panel.getByRole("status")).toContainText("and 2 original files", { timeout: 10_000 });
+  const audio = await page.evaluate(async () => {
+    const dir = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("stems-test")).getDirectoryHandle("Untitled handoff")).getDirectoryHandle("Audio");
+    const out: { name: string; size: number }[] = [];
+    for await (const [name, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) out.push({ name, size: (await h.getFile()).size });
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  });
+  expect(audio.map((f) => f.name)).toEqual(["Take 2.wav", "Take.wav"]);
+  expect(audio.every((f) => f.size > 44)).toBe(true);
+});
