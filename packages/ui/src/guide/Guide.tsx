@@ -1,6 +1,6 @@
 // The Guide's card, its bar, the shortcut sheet and the tour card (draft p. 37; build prompt §9).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
+import { EXAMPLE_TOUR, GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
 import { FAQ, FAQ_TOPICS, faqFor, searchFaq, type FaqArticle } from "./faq.ts";
 import { brief, hasMore, type Help } from "./resolve.ts";
 import { searchPlaces, type Found, type SearchPlace } from "./search.ts";
@@ -415,6 +415,50 @@ export function TourCard(p: TourCardProps) {
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+export interface ExampleTourProps {
+  readonly step: number;
+  onStep(n: number): void;
+  onClose(): void;
+}
+
+/** The example song's tour, room by room (version 8). Each step opens its room; ← and → or the
+ *  buttons move, Esc closes. View only: the tour never changes the project. */
+export function ExampleTourCard(p: ExampleTourProps) {
+  const n = Math.max(0, Math.min(EXAMPLE_TOUR.length - 1, p.step));
+  const s = EXAMPLE_TOUR[n]!;
+  const last = n === EXAMPLE_TOUR.length - 1;
+  const room = s.room === "deck" ? "Deck" : s.room === "desk" ? "Desk" : "Automation";
+  return (
+    <section
+      className="md-tour md-glass md-example-tour"
+      role="dialog"
+      aria-label="Example song tour"
+      data-guide="example-tour"
+      data-testid="example-tour"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); p.onClose(); }
+        else if (e.key === "ArrowRight" && !last) { e.stopPropagation(); p.onStep(n + 1); }
+        else if (e.key === "ArrowLeft" && n > 0) { e.stopPropagation(); p.onStep(n - 1); }
+      }}
+    >
+      <header>
+        <b>Example song tour</b>
+        <span className="md-state" data-testid="example-tour-count">{room} · step {n + 1} of {EXAMPLE_TOUR.length}</span>
+        <span style={{ flex: 1 }} />
+        <button className="md-wb" aria-label="Close the tour" onClick={p.onClose}>×</button>
+      </header>
+      <p><b data-testid="example-tour-title">{s.title}</b></p>
+      <p>{s.lead}</p>
+      <p className="md-guide-label"><b>Try it:</b> {s.tryIt}</p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="md-btn" disabled={n === 0} onClick={() => p.onStep(n - 1)}>Back</button>
+        {last ? <button className="md-btn" onClick={p.onClose}>Finish</button> : <button className="md-btn" data-testid="example-tour-next" onClick={() => p.onStep(n + 1)}>Next: {EXAMPLE_TOUR[n + 1]!.title.split(":")[0]}</button>}
+      </div>
     </section>
   );
 }

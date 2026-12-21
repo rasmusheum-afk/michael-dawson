@@ -84,6 +84,17 @@ pub extern "C" fn md_sine(i: u32, freq: f64, rate: f64) -> f32 {
     dsp_core::signal::sin(2.0 * core::f64::consts::PI * freq * i as f64 / rate) as f32
 }
 
+/// One voice of the example song (`dsp_core::example`) into `out[..len]`. Returns 0, or 1 when
+/// the voice, the beat or the length is refused (the buffer is then silent).
+///
+/// # Safety
+/// `out` must point to at least `len` f32 samples from `md_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn md_example_voice(out: *mut f32, len: usize, voice: u32, rate: f64, beat: u32, seed: u64) -> i32 {
+    let buf = std::slice::from_raw_parts_mut(out, len);
+    if dsp_core::example::render(voice, buf, rate, beat as usize, seed) { 0 } else { 1 }
+}
+
 /// Add one resolved piece of a source channel into `out[..out_len]`, where `out[0]` is timeline
 /// sample `out_start`. Positions arrive as f64 holding whole numbers (exact below 2^53).
 ///

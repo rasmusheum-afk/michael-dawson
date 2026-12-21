@@ -21,7 +21,8 @@ import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest, StemFile } from "../workers/mix.worker.ts";
-import type { SearchPlace } from "@md/ui";
+import { EXAMPLE_TOUR, type SearchPlace } from "@md/ui";
+import { EXAMPLE_FOLDER, EXAMPLE_SEED, EXAMPLE_VOICES, exampleBeat, exampleProject, type ExampleSound } from "@md/project";
 import { failureText, rawOf, storageFailure, type FailureDetail, type FailureKind } from "./failures.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
@@ -5185,7 +5186,52 @@ export class Session {
     await this.#saveBeforeSwitch();
     await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
     // ⌘Z cannot bring the last project back, so say where it is (Nielsen review of revision 4, H3).
-    this.say(had ? "New project. The last one was saved: Projects › Reopen last session brings it back. ⌘S names and saves this one." : "New project. ⌘S names and saves it.");
+    this.say(had ? "New project. The last one was saved: Projects › Reopen last session brings it back. ⌘S names and saves this one. Projects › Example song opens a filled song with a tour." : "New project. ⌘S names and saves it. Projects › Example song opens a filled song with a tour.");
+  }
+
+  /** The example song (owner's list for version 8): its four sounds made by the engine from a
+   *  seed, written into the Audio Library's Example song folder (the same sounds every time, so
+   *  a second example reuses them), then a project built around them and the room-by-room tour.
+   *  The project holds recipes only, like any other. */
+  async openExample(): Promise<void> {
+    await this.#saveBeforeSwitch();
+    const w = this.workspace ?? (this.workspace = await Workspace.private());
+    const base = createProject(PROJECT_RATE);
+    const beat = exampleBeat(base);
+    const sounds: ExampleSound[] = [];
+    this.say("Making the example's sounds…");
+    for (const [i, voice] of EXAMPLE_VOICES.entries()) {
+      const y = this.engine.exampleVoice(i, base.rate, beat, EXAMPLE_SEED);
+      const bytes = wavFile(base.rate, 1, 32, new Uint8Array(y.buffer, y.byteOffset, y.byteLength));
+      const imp = await w.import(new File([bytes], `${voice}.wav`, { type: "audio/wav" }), EXAMPLE_FOLDER);
+      if (!imp.ok) return this.say(`The example could not be made: ${imp.reason} Nothing else changed.`, true);
+      sounds.push({ voice, fingerprint: imp.file.fingerprint, length: y.length, channels: 1 });
+    }
+    const r = exampleProject(base.rate, sounds);
+    if (!r.ok) return this.say(r.reason, true);
+    await this.#load(r.project, null, 0, null, "");
+    const missing = await this.#loadSources();
+    if (missing > 0) return this.say(`The example opened, but ${countText(missing, "sound", "sounds")} could not be read back from the Audio Library.`, true);
+    if (this.libraryOpen) void this.refreshLibrary();
+    if (this.projectsOpen) void this.toggleProjects(false);
+    this.exampleStep = 0;
+    this.setRoom("deck");
+    this.say(`The example song is open: four channels made from generated sounds, written to the Audio Library's ${EXAMPLE_FOLDER} folder. The tour walks it room by room; Space plays.`);
+  }
+
+  /** The example tour's step, or null when it is closed. View state, never a step. */
+  exampleStep: number | null = null;
+  setExampleStep(n: number | null): void {
+    if (n === null) {
+      this.exampleStep = null;
+      this.#changed();
+      return;
+    }
+    const k = Math.max(0, Math.min(EXAMPLE_TOUR.length - 1, n));
+    this.exampleStep = k;
+    const room = EXAMPLE_TOUR[k]!.room;
+    if (this.room !== room) this.setRoom(room);
+    this.#changed();
   }
 
   async openProject(name: string, file: string): Promise<void> {
@@ -5472,7 +5518,9 @@ export class Session {
         this.say(dec.reason, true);
         continue;
       }
-      ready.push({ imp, a: dec.audio, stem: imp.file.name.split("/").pop()!.replace(/\.[^.]+$/, "") });
+      // The channel is named after the file dropped, even when the same audio was already in the
+      // Library under another name (version 8: "a channel named after the file").
+      ready.push({ imp, a: dec.audio, stem: file.name.split("/").pop()!.replace(/\.[^.]+$/, "") });
     }
     if (ready.length > 0) {
       const ids: string[] = [];

@@ -1553,3 +1553,17 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   and the control outline #7D707D → #8E808E (3:1 for a control's edge). Buttons drawn only
   with the line colour now use the outline and a fill; link-like buttons are underlined. At
   150 % some fixed-width controls are tight (the Desk's + Channel label).
+- **Example song** (owner's list: "New project offers an example built from generated sounds
+  (recipes only, no audio), with a Guide tour that walks it room by room"). Built: Projects ›
+  Example song, and New project's status line names it. The sources are silent on what the song
+  is, so it is the smallest that shows every room: eight bars of 4/4 at the straight tempo,
+  Am F C G twice; Kick, Bass, Keys, Hats made by the engine (`dsp_core::example`, seed 8); a Room
+  aux with Reverb, an EQ on Keys, the Bass Compressor keyed by the Kick, a fader ride on Keys,
+  the chord lane and the key. A source must be a file, so the four sounds are written to the
+  Audio Library's "Example song" folder when the example opens (said on the status line, never
+  silent); the project file holds recipes only. They are the same bits every time, so a second
+  example reuses them. The tour is six steps (Deck ×2, Desk ×2, Automation, a last word) and
+  only looks. Open: a "Set it up" per step, as the p. 37 tour has; no MIDI or Bloom in the song.
+- **New channel named after the file dropped**: when the same audio was already in the Library
+  under another name, the channel used to take the Library file's name; it now takes the
+  dropped file's name. Pinned by `v8-example.spec.ts` with its colour and master routing.

@@ -12,7 +12,7 @@ import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -988,6 +988,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         )}
         {s.guideOn && <GuideCard help={help.help} anchor={help.anchor} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onFaq={() => s.toggleFaq(true, faqFor(help.help?.key ?? null)?.id ?? null)} onClose={() => s.toggleGuide(false)} />}
         {s.faqOpen && <FaqWindow start={s.faqStart} onClose={() => s.toggleFaq(false)} />}
+        {s.exampleStep !== null && <ExampleTourCard step={s.exampleStep} onStep={(n) => s.setExampleStep(n)} onClose={() => s.setExampleStep(null)} />}
         {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
         {s.sheetOpen && <ShortcutSheet onClose={() => s.toggleSheet(false)} index={searchIndex(p)} onGo={(place) => s.goTo(place)} />}
         {s.exportOpen && (
@@ -1234,6 +1235,7 @@ function ProjectsPanel({ s }: { s: Session }) {
       <div className="md-wbody md-export-body">
         <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
           <button className="md-btn" onClick={() => void s.newProject()}>New project</button>
+          <button className="md-btn" data-testid="open-example" data-guide="example-song" onClick={() => void s.openExample()}>Example song</button>
           <button className="md-btn" onClick={() => void s.reopenLast()}>Reopen last session</button>
           <button className="md-btn" onClick={() => s.openSaveDialog()}>Save new version</button>
         </div>

@@ -1561,3 +1561,4 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 button.md-chip { border: 1px solid var(--md-outline); cursor: pointer; }
 button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 .md-wb:hover:not(:disabled) { background: var(--md-surface-3); color: var(--md-text); }
+.md-example-tour { left: auto; right: 16px; bottom: 96px; width: 400px; }
