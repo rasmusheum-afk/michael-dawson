@@ -4,7 +4,7 @@
 // Bézier-style handle). Each gesture is one named undo step; nothing is heard as changed until
 // the FX card's Render. It is not a lane, so it never shows in Automation.
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { CLIP_GAIN_MAX_DB, CLIP_GAIN_MIN_DB, findClip, gainCurveAt, hostOf, setGainCurve, type GainCurveModule, type GainPoint, type Project, type Edit } from "@md/project";
+import { CLIP_GAIN_MAX_DB, CLIP_GAIN_MIN_DB, findClip, gainCurveAt, gainCurveOrigin, gainPointsAt, hostOf, setGainCurve, type GainCurveModule, type GainPoint, type Project, type Edit } from "@md/project";
 import { CLIP_INSET, rowH, rowY, tAt, xOf, type DeckView } from "./geometry.ts";
 
 export interface GainLineProps {
@@ -38,7 +38,11 @@ export function GainLine(props: GainLineProps) {
   const svg = useRef<SVGSVGElement>(null);
   const h = hostOf(p, host);
   if (!m || !h) return null;
-  const pts = draft ?? m.points;
+  // Drawn and edited on the timeline: a clip's points are samples of its recording (format 41),
+  // so they are read from where its recording starts, and written back the same way.
+  const origin = gainCurveOrigin(p, host);
+  const mp = gainPointsAt(m.points, origin);
+  const pts = draft ?? mp;
   const ids = h.kind === "set" ? p.sets.find((s) => s.id === host)?.ids ?? [] : [host];
   const boxes = ids.flatMap((id) => {
     const f = findClip(p, id);
@@ -53,7 +57,7 @@ export function GainLine(props: GainLineProps) {
   const dbAt = (b: (typeof boxes)[number], y: number) => CLIP_GAIN_MAX_DB - ((y - b.y) / b.h) * SPAN;
   const commit = (label: string, next: readonly GainPoint[]) => {
     setDraft(null);
-    const why = props.onEdit(`${label} · ${h.name}`, (q) => setGainCurve(q, host, m.id, next));
+    const why = props.onEdit(`${label} · ${h.name}`, (q) => setGainCurve(q, host, m.id, gainPointsAt(next, -gainCurveOrigin(q, host))));
     if (why) props.onSay(why, true);
   };
   const local = (e: { clientX: number; clientY: number }) => {
@@ -96,21 +100,21 @@ export function GainLine(props: GainLineProps) {
     if (!d.moved && Math.abs(y - d.y) < 2 && (d.kind === "bow" || Math.abs(x - (d as { x: number }).x) < 2)) return;
     d.moved = true;
     if (d.kind === "point") {
-      const a = m.points[d.i]!;
-      const lo = d.i > 0 ? m.points[d.i - 1]!.at + 1 : b.from;
-      const hi = d.i < m.points.length - 1 ? m.points[d.i + 1]!.at - 1 : b.to;
+      const a = mp[d.i]!;
+      const lo = d.i > 0 ? mp[d.i - 1]!.at + 1 : b.from;
+      const hi = d.i < mp.length - 1 ? mp[d.i + 1]!.at - 1 : b.to;
       const at = Math.max(lo, Math.min(hi, a.at + Math.round(((x - d.x) / v.pps) * p.rate * (e.altKey ? 0.25 : 1))));
-      setDraft(m.points.map((q, k) => (k === d.i ? { ...q, at: at as GainPoint["at"], db: clampDb(a.db + dyDb) } : q)));
+      setDraft(mp.map((q, k) => (k === d.i ? { ...q, at: at as GainPoint["at"], db: clampDb(a.db + dyDb) } : q)));
     } else if (d.kind === "line") {
-      if (m.points.length === 0) setDraft([{ at: b.from as GainPoint["at"], db: clampDb(dyDb) }]);
-      else setDraft(m.points.map((q) => ({ ...q, db: clampDb(q.db + dyDb) })));
+      if (mp.length === 0) setDraft([{ at: b.from as GainPoint["at"], db: clampDb(dyDb) }]);
+      else setDraft(mp.map((q) => ({ ...q, db: clampDb(q.db + dyDb) })));
     } else if (d.seg >= 0) {
-      const a = m.points[d.seg]!;
-      const c = m.points[d.seg + 1]!;
+      const a = mp[d.seg]!;
+      const c = mp[d.seg + 1]!;
       // Pulling the middle of a rising segment down bows it late (positive), up bows it early.
       const sign = c.db >= a.db ? 1 : -1;
       const bend = Math.max(-1, Math.min(1, (a.bend ?? 0) + ((y - d.y) / (b.h / 2)) * sign));
-      setDraft(m.points.map((q, k) => (k === d.seg ? { ...q, bend } : q)));
+      setDraft(mp.map((q, k) => (k === d.seg ? { ...q, bend } : q)));
     }
   };
   const onUp = () => {

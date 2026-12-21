@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 40;
+export const PROJECT_FORMAT = 41;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -822,9 +822,11 @@ export interface DitherModule {
   readonly seed: number;
 }
 
-/** One point of a clip's gain curve (version 8, "clip-gain in FX"): a timeline sample and a gain
- *  in dB. `bend`, −1 to 1, bows the segment after the point (the Bézier-style handle): 0 is a
- *  straight line in dB, positive rises late, negative rises early. */
+/** One point of a clip's gain curve (version 8, "clip-gain in FX"): a sample and a gain in dB.
+ *  On a clip or a take the sample is of its recording, so the line moves with the clip and stays
+ *  on the same audio when it is trimmed (format 41); on a set it is a timeline sample across the
+ *  set's clips. `bend`, −1 to 1, bows the segment after the point (the Bézier-style handle): 0 is
+ *  a straight line in dB, positive rises late, negative rises early. */
 export interface GainPoint {
   readonly at: Samples;
   readonly db: number;

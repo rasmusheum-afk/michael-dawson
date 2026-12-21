@@ -2,14 +2,14 @@
 // A file holds the recipe, never audio. Anything read from disk is narrowed here into the
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
-import { checkGainCurve } from "./gaincurve.ts";
+import { checkGainCurve, gainPointsFromTimeline } from "./gaincurve.ts";
 import { History, type Entry } from "./history.ts";
 import { GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type Meter, type MeterChange, type SwingNode, type TempoNode } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type GainPoint, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
@@ -1135,7 +1135,38 @@ function from39(o: Obj): Obj {
   return { ...o, format: 40 };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39 };
+/** Format 41 (the bug scan of revision 8): a clip's or take's clip gain points are samples of its
+ *  recording, so the line moves with the clip and stays on the same audio when it is trimmed;
+ *  they were timeline samples, so the line stayed behind when the clip moved. Each is brought
+ *  over from where the clip sits now, so it is heard exactly as before. A set's stay on the
+ *  timeline. */
+function from40(o: Obj): Obj {
+  const clip = (v: unknown): unknown => {
+    const c = obj(v, "A clip");
+    const effects = c.effects === undefined ? null : arr(c.effects, "A clip's effects");
+    if (!effects?.some((m) => obj(m, "An effect").kind === "gaincurve")) return v;
+    const origin = int(c.start, "A clip's start") - int(c.sourceStart, "A clip's source start");
+    return {
+      ...c,
+      effects: effects.map((m) => {
+        const e = obj(m, "An effect");
+        if (e.kind !== "gaincurve") return m;
+        const points = arr(e.points, "A clip gain's points").map((x) => {
+          const q = obj(x, "A clip gain point");
+          return { ...q, at: int(q.at, "A clip gain point's time") } as unknown as GainPoint;
+        });
+        return { ...e, points: gainPointsFromTimeline(points, origin) };
+      }),
+    };
+  };
+  const track = (v: unknown): unknown => {
+    const t = obj(v, "A channel");
+    return { ...t, clips: arr(t.clips, "A channel's clips").map(clip), ...(t.takes === undefined ? {} : { takes: arr(t.takes, "A channel's takes").map(clip) }) };
+  };
+  return { ...o, format: 41, tracks: arr(o.tracks, "Channels").map(track) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

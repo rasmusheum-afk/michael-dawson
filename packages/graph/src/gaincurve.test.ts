@@ -79,13 +79,67 @@ describe("clip gain in FX", () => {
       const z = render(ramp, clip, sources);
       const peak = (b: Float32Array, from: number) => b.subarray(from, from + Math.round(rate / 50)).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       expect(peak(z, 0)).toBeGreaterThan(peak(z, 2 * rate - Math.round(rate / 50)) * 3);
-      // The points are timeline samples: where the clip sits is in the cache's key.
+      // A clip's points are samples of its recording (format 41): the line moves with the clip,
+      // so moving it changes neither the cache's key nor the render (a bug scan of revision 8
+      // found the line stayed on the timeline).
       const t = ramp.tracks[0]!;
       const k1 = clipFxKey(ramp, t, t.clips[0]!, 1);
-      const moved = { ...ramp, tracks: [{ ...t, clips: [{ ...t.clips[0]!, start: (start + 100) as never }] }] };
-      expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).not.toBe(k1);
+      const moved = { ...ramp, tracks: [{ ...t, clips: [{ ...t.clips[0]!, start: (start + Math.round(rate / 10)) as never }] }] };
+      expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).toBe(k1);
+      expect(Array.from(render(moved, clip, sources))).toEqual(Array.from(z));
+      // Trimmed at its start, the clip keeps the line on the same audio: its sample at source
+      // time 1 s is as loud as before.
+      const cut = Math.round(rate / 2);
+      const trimmed = { ...ramp, tracks: [{ ...t, clips: [{ ...t.clips[0]!, start: (start + cut) as never, sourceStart: cut as never, length: (2 * rate - cut) as never }] }] };
+      const zt = render(trimmed, clip, sources);
+      expect(zt[rate - cut]!).toBeCloseTo(z[rate]!, 6);
     });
   }
+
+  it("a set's line stays on the timeline across its clips: where its clips sit is in the key", async () => {
+    const { makeSet } = await import("@md/project");
+    const { p: p0, clip } = setup(48_000);
+    const t0 = p0.tracks[0]!;
+    const second = placeClip(p0, t0.id, t0.clips[0]!.source, 3 * 48_000, 0, 48_000);
+    const p = ok(second);
+    const set = makeSet(p, [clip, second.ok ? second.id! : ""], 2);
+    const q0 = ok(set);
+    const sid = q0.sets[0]!.id;
+    const a = addEffect(q0, sid, "gaincurve");
+    const q = ok(setGainCurve(ok(a), sid, a.ok ? a.id! : "", [pt(12_000, 0), pt(60_000, -12)]));
+    const t = q.tracks[0]!;
+    const k1 = clipFxKey(q, t, t.clips[0]!, 1);
+    const moved = { ...q, tracks: [{ ...t, clips: [{ ...t.clips[0]!, start: (t.clips[0]!.start + 4800) as never }] }] };
+    expect(clipFxKey(moved, moved.tracks[0]!, moved.tracks[0]!.clips[0]!, 1)).not.toBe(k1);
+  });
+
+  it("a project from format 40 brings a clip's line onto its recording and sounds as it did", () => {
+    const { p, clip, sources } = setup(48_000);
+    const start = 12_000;
+    const a = addEffect(p, clip, "gaincurve");
+    const id = a.ok ? a.id! : "";
+    // Format 40 held timeline samples: a ramp from 0.5 s to 1.5 s on the timeline.
+    const v41 = ok(setGainCurve(ok(a), clip, id, [pt(24_000 - start, 0), pt(72_000 - start, -12, 0.4)]));
+    const file = JSON.parse(JSON.stringify(projectFile("x", 1, "", 0, v41))) as { project: { format: number; tracks: { clips: { effects: { points: { at: number }[] }[] }[] }[] } };
+    file.project.format = 40;
+    for (const x of file.project.tracks[0]!.clips[0]!.effects[0]!.points) x.at += start;
+    const back = parseProjectFile(JSON.stringify(file));
+    if (!back.ok) throw new Error(back.reason);
+    const q = back.value.project;
+    expect(q.format).toBe(41);
+    expect(q.tracks[0]!.clips[0]!.effects[0]).toEqual(v41.tracks[0]!.clips[0]!.effects[0]);
+    expect(Array.from(render(q, clip, sources))).toEqual(Array.from(render(v41, clip, sources)));
+    // A point left before the recording's start (a clip moved in revision 8) becomes the line's
+    // level at the recording's first sample, so what is heard does not change.
+    file.project.tracks[0]!.clips[0]!.effects[0]!.points[0]!.at = 0;
+    file.project.tracks[0]!.clips[0]!.effects[0]!.points[1]!.at = 36_000;
+    const early = parseProjectFile(JSON.stringify(file));
+    if (!early.ok) throw new Error(early.reason);
+    const pts = (early.value.project.tracks[0]!.clips[0]!.effects[0] as { points: readonly GainPoint[] }).points;
+    expect(pts[0]!.at).toBe(0);
+    expect(pts[0]!.db).toBeCloseTo(gainCurveAt([pt(-start, 0), pt(36_000 - start, -12, 0.4)], 0), 1);
+    expect(pts[1]!.at).toBe(36_000 - start);
+  });
 
   it("the curve is kept in the project file", () => {
     const { p, clip } = setup(48_000);

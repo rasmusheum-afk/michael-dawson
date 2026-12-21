@@ -81,3 +81,38 @@ test("Clip gain in FX: a flat line over the clip, points added, moved and bowed,
   await expect.poll(() => undo(page), { timeout: 30_000 }).toBe("Render Clip gain · Gtr");
   await expect(line).toHaveCount(0);
 });
+
+test("A clip's gain line moves with the clip: a nudge keeps its points and draws them where the clip went", async ({ page }) => {
+  // The bug scan of revision 8: the line's points were timeline samples, so a clip moved out from
+  // under its own line. They are now samples of its recording (format 41).
+  await page.goto("/");
+  const x = new Float32Array(R * 2);
+  for (let i = 0; i < x.length; i++) x[i] = 0.4 * Math.sin((2 * Math.PI * 220 * i) / R);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Gtr.wav", mimeType: "audio/wav", buffer: monoWav(x, R) }]);
+  await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]?.clips.length ?? 0)).toBe(1);
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
+  const start = () => page.evaluate(() => ((window as unknown as S).mdSession.project.tracks[0]!.clips[0]! as unknown as { start: number }).start);
+  await page.evaluate(() => {
+    const s = (window as unknown as S).mdSession;
+    s.setView({ ...s.view, selectedClips: [s.project.tracks[0]!.clips[0]!.id] });
+  });
+  await page.getByTestId("deck-canvas").focus();
+  await page.keyboard.press("f");
+  await page.getByTestId("fx-add-gaincurve").click();
+  const hit = (await page.locator("[data-testid^=gain-line-hit-]").first().boundingBox())!;
+  await page.mouse.dblclick(hit.x + hit.width * 0.25, hit.y + hit.height / 2);
+  expect(await undo(page)).toBe("Add clip gain point · Gtr");
+  const kept = (await points(page))!;
+  expect(kept).toHaveLength(1);
+  const at0 = await start();
+  const clipX0 = (await page.locator("[data-testid^=gain-line-hit-]").first().boundingBox())!.x;
+  const pointX0 = (await page.getByTestId("gain-point-0").boundingBox())!.x;
+  await page.getByTestId("deck-canvas").focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(start).toBeGreaterThan(at0);
+  expect(await points(page)).toEqual(kept);
+  const clipX1 = (await page.locator("[data-testid^=gain-line-hit-]").first().boundingBox())!.x;
+  const pointX1 = (await page.getByTestId("gain-point-0").boundingBox())!.x;
+  expect(clipX1 - clipX0).toBeGreaterThan(5);
+  expect(Math.abs(pointX1 - pointX0 - (clipX1 - clipX0))).toBeLessThan(1);
+});

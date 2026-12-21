@@ -1652,3 +1652,13 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   last, while the note counted both; two stems of one name did the same. A repeated name in a
   folder of the bundle is now numbered as the Library numbers one ("Take 2.wav")
   (`v8-stems.spec.ts`).
+- **A clip's gain line when the clip moves.** Clip gain's points were timeline samples, so a
+  clip moved, nudged or trimmed at its start slid out from under its own line: the line stayed
+  where it was and the clip was heard with the gain drawn for another stretch of the timeline.
+  A clip's or take's points are now samples of its recording, as a clip's Bloom lanes and Noise
+  areas are, so the line moves with the clip and stays on the same audio when it is trimmed; a
+  set's line stays on the timeline across its clips, as a set's Noise areas do. This is project
+  format 41: an older project's points are brought over from where each clip sits now, so it is
+  heard exactly as before. Reading where the sources are silent: a point left before the
+  recording's first sample (only after a move in revision 8, and never heard) becomes the line's
+  level at that sample, rounded to 0.1 dB (`gaincurve.test.ts`, `v8-clipgain.spec.ts`).

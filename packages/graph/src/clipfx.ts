@@ -313,8 +313,9 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     // clip sits and the set's pieces matter.
     ...(fx.some((m) => m.kind === "noise" && setOfModule(p, m.id)) ? { t0: at, sn: fx.flatMap((m) => { const s = m.kind === "noise" ? setOfModule(p, m.id) : null; const sp = s ? setPieces(p, s) : null; return sp ? [sp.pieces.map((x) => [fp(x.source), x.sourceStart, x.start, x.length, x.gain, x.fadeIn, x.fadeOut, x.fadeInShape])] : []; }) } : {}),
     // The Pitch guide reads the melody lane under the clip, relative to where the clip starts.
-    // Clip gain's points are timeline samples: where the clip sits matters.
-    ...(fx.some((m) => m.kind === "gaincurve") ? { gt0: at } : {}),
+    // A set's clip gain points are timeline samples: where the clip sits matters. A clip's own
+    // are samples of its recording, which the pieces already name.
+    ...(fx.some((m) => m.kind === "gaincurve" && setOfModule(p, m.id)) ? { gt0: at } : {}),
     ...(fx.some((m) => m.kind === "pitch") ? { ml: fx.flatMap((m) => (m.kind === "pitch" ? [guideNotes(p, m, at, bounds(pieces).end - at)] : [])) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
@@ -617,9 +618,10 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         continue;
       }
       if (m.kind === "gaincurve") {
-        // Clip gain (version 8): its points are timeline samples; the buffer starts at `from`.
+        // Clip gain (version 8): a clip's points are samples of its recording (format 41), so the
+        // line moves with the clip; a set's are timeline samples. The buffer starts at `from`.
         flush();
-        if (m.points.length) engine.gainLane(l, r, from, gainCurveLane(m.points, p.rate));
+        if (m.points.length) engine.gainLane(l, r, setOfModule(p, m.id) ? from : clip.sourceStart + (from - clip.start), gainCurveLane(m.points, p.rate));
         continue;
       }
       if (m.kind === "reverse") {
