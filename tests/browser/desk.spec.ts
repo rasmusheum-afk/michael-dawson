@@ -222,7 +222,7 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
 
   // The render lands in the background; the tiles lose their out-of-date look.
   await expect(page.getByRole("button", { name: "Reverb, Aux 1" })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole("button", { name: "Send, 1 send, Bass" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send, sends to Aux 1, Bass" })).toBeVisible();
 
   // (Reverb's window is the owner's Quad Reverb: a dial's ↑ is one step 300 ms after the last key.)
   await page.getByRole("button", { name: "Reverb, Aux 1" }).click();
@@ -230,11 +230,11 @@ test("an aux with Reverb: sends feed it, it renders in the background, and chang
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => undoLabel(page)).toBe("Hall decay · Reverb · Aux 1");
   // Both channels that feed the aux are now out of date, then render again.
-  await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Bass" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send, 1 send, out of date, Keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send, sends to Aux 1, out of date, Bass" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send, sends to Aux 1, out of date, Keys" })).toBeVisible();
   await page.screenshot({ path: "test-results/desk-aux-hatched.png" });
   await expect(page.getByTestId("reverb-status")).toHaveText("Ready", { timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "Send, 1 send, Keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send, sends to Aux 1, Keys" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("reverb")).toHaveCount(0);
 
