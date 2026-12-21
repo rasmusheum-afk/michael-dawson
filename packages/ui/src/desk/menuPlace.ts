@@ -70,8 +70,8 @@ export function menuKeyDown(close: () => void, back: RefObject<HTMLElement | nul
 }
 
 /** The keys that still work in an open menu, as they do everywhere (CLAUDE.md): the holds A, B,
- *  D and X, History (Y), the Library (I), the Guide (H or F1) and the rooms (@). */
-const EVERYWHERE = /^Key[ABDXYHI]$/;
+ *  D, V (the reference) and X, History (Y), the Library (I), the Guide (H or F1) and the rooms (@). */
+const EVERYWHERE = /^Key[ABDXYHIV]$/;
 
 /** An open menu's keys: ↑ ↓ move between its items, skipping the dim ones; Home and End go to the
  *  first and last; Enter and Space press the item. Every other key stays in the menu, so M, N, U

@@ -12,6 +12,7 @@ export { Desk, type DeskProps, type DeskWindow, type NoiseAudition, type NoiseRe
 export { zoneOf } from "./desk/windows.tsx";
 export type { ShaperView } from "./desk/ShaperBody.tsx";
 export { MASTER_MS_WHY } from "./desk/MasterStrip.tsx";
+export { menuKeyDown, useDismiss, useMenuFocus } from "./desk/menuPlace.ts";
 export { settleFaders } from "./desk/Slider.tsx";
 export * from "./desk/taper.ts";
 export * from "./desk/meq.ts";

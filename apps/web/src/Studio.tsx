@@ -12,7 +12,7 @@ import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, menuKeyDown, settleFaders, useDismiss, useMenuFocus, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -154,9 +154,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         // A tick box or a slider takes no typing, so ⌘Z and the other ⌘ commands still reach the
         // project from it, and so do the keys that work everywhere: Y History, I the Library, H
-        // the Guide, @ the rooms, and the holds A, B, D and X. A slider keeps its arrows.
+        // the Guide, @ the rooms, and the holds A, B, D, V and X. A slider keeps its arrows.
         const box = target.tagName === "INPUT" && ["checkbox", "radio", "range", "button", "submit", "file", "color"].includes((target as HTMLInputElement).type);
-        const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHI]$/.test(e.code) || e.key === "@" || e.code === "Space");
+        const everywhere = !e.altKey && !e.metaKey && !e.ctrlKey && (/^Key[ABDXYHIV]$/.test(e.code) || e.key === "@" || e.code === "Space");
         if (!(box && (e.metaKey || e.ctrlKey || everywhere))) {
           if (e.key === "Escape") target.blur();
           return;
@@ -272,8 +272,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         if (!e.repeat) s.setChainHold(true, e.shiftKey);
         return;
       }
-      if (e.code === "KeyE" && !cmd && !e.altKey && !e.shiftKey) {
-        // E is a hold (version 8): the monitor plays the reference in the mix's place.
+      if (e.code === "KeyV" && !cmd && !e.altKey && !e.shiftKey) {
+        // V is a hold (version 8, "versus"): the monitor plays the reference in the mix's place.
+        // E stays the row-height step it was before version 8 (a bug scan found E had taken it).
         e.preventDefault();
         if (!e.repeat) s.setRefHeld(true);
         return;
@@ -596,7 +597,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.code === "KeyA") s.setAHeld(false);
-      if (e.code === "KeyE") s.setRefHeld(false);
+      if (e.code === "KeyV") s.setRefHeld(false);
       if (e.code === "KeyB") s.setChainHold(false);
       if (e.code === "KeyG" && s.snapGhost) s.snapRelease();
     };
@@ -1272,17 +1273,22 @@ function ProjectsPanel({ s }: { s: Session }) {
 }
 
 /** The reference player's button on the top bar (version 8): which track is the reference, a
- *  menu of the Library's References folder with Choose a file… and None, and whether E is held.
- *  Holding the button plays the reference as holding E does. */
+ *  menu of the Library's References folder with Choose a file… and None, and whether V is held.
+ *  The menu closes on Esc, Tab or a click anywhere outside it, as every menu does. */
 function RefButton({ s }: { s: Session }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLInputElement>(null);
   const ref = s.reference;
   const close = () => {
     setOpen(false);
     btn.current?.focus();
   };
+  // A bug scan of revision 8 found this menu stayed open over the Desk after Esc and while other
+  // menus opened: it now closes like the Desk's menus, and takes the focus when it opens.
+  useDismiss(open, () => setOpen(false), [btn, box]);
+  useMenuFocus(open, box);
   return (
     <span style={{ position: "relative" }}>
       <button
@@ -1292,15 +1298,15 @@ function RefButton({ s }: { s: Session }) {
         data-testid="ref-button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-keyshortcuts="E"
-        aria-label={ref.label ? `Reference: ${ref.label}${s.refHeld ? ", playing in place of the mix" : ""}. Hold E to hear it. Change` : "Reference: none. Pick one"}
-        title={ref.label ? `Hold E to hear ${ref.label} in place of the mix, matched in loudness${ref.gainDb !== null ? ` (${ref.gainDb > 0 ? "+" : ref.gainDb < 0 ? "−" : ""}${Math.abs(ref.gainDb).toFixed(1)} dB)` : ""}, without the master chain` : "A reference track to compare the mix with: hold E to hear it"}
+        aria-keyshortcuts="V"
+        aria-label={ref.label ? `Reference: ${ref.label}${s.refHeld ? ", playing in place of the mix" : ""}. Hold V to hear it. Change` : "Reference: none. Pick one"}
+        title={ref.label ? `Hold V to hear ${ref.label} in place of the mix, matched in loudness${ref.gainDb !== null ? ` (${ref.gainDb > 0 ? "+" : ref.gainDb < 0 ? "−" : ""}${Math.abs(ref.gainDb).toFixed(1)} dB)` : ""}, without the master chain` : "A reference track to compare the mix with: hold V to hear it"}
         onClick={() => setOpen(!open)}
       >
         {s.refHeld ? "◉ " : ""}Ref{ref.label ? `: ${ref.label}` : ""}{ref.busy ? "…" : ""}
       </button>
       {open && (
-        <div className="md-menu md-glass" role="menu" aria-label="Reference track" tabIndex={-1} style={{ position: "absolute", top: 34, left: 0, minWidth: 220, zIndex: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+        <div ref={box} className="md-menu md-glass" role="menu" aria-label="Reference track" tabIndex={-1} style={{ position: "absolute", top: 34, left: 0, minWidth: 220, zIndex: 60 }} onKeyDown={menuKeyDown(() => setOpen(false), btn)}>
           <div className="md-menu-head">References folder</div>
           {ref.files.length ? ref.files.map((f) => (
             <button key={f.fingerprint} role="menuitemradio" aria-checked={ref.label !== null && f.name.replace(/\.[^.]+$/, "").endsWith(ref.label)} onClick={() => { close(); s.pickReference(f.name, f.fingerprint); }}>{f.name}</button>

@@ -2404,7 +2404,7 @@ export class Session {
     return key;
   }
 
-  /** Hold E: hear the reference. Refused in words without one; measured first when needed. */
+  /** Hold V: hear the reference. Refused in words without one; measured first when needed. */
   setRefHeld = (on: boolean): void => {
     if (on === this.refHeld) return;
     if (on) {
@@ -2469,7 +2469,7 @@ export class Session {
   /** Pick a reference from the References folder, or none. */
   pickReference = (name: string | null, fingerprint = ""): void => {
     this.onMetricsRef(name === null ? { k: "clear" } : { k: "pick", name, fingerprint });
-    if (name !== null) this.say(`Reference: ${(name.split("/").pop() ?? name).replace(/\.[^.]+$/, "")}. Hold E to hear it in place of the mix.`);
+    if (name !== null) this.say(`Reference: ${(name.split("/").pop() ?? name).replace(/\.[^.]+$/, "")}. Hold V to hear it in place of the mix.`);
   };
 
   /** Choose a file for the reference: copied into the References folder (or the same audio
@@ -2479,7 +2479,7 @@ export class Session {
       const w = this.workspace ?? (this.workspace = await Workspace.private());
       const got = await w.import(file, "References");
       if (!got.ok) return this.say(got.reason, true);
-      this.say(got.reused ? `${got.file.name} is already in the Library: it is the reference now. Hold E to hear it.` : `Copied ${file.name} into the Library's References folder: it is the reference now. Hold E to hear it.`);
+      this.say(got.reused ? `${got.file.name} is already in the Library: it is the reference now. Hold V to hear it.` : `Copied ${file.name} into the Library's References folder: it is the reference now. Hold V to hear it.`);
       await this.#readReferences();
       this.#metMessage = null;
       void this.#loadMetRef(got.file.name.replace(/^References\//, ""), got.file.fingerprint, got.file.name);
