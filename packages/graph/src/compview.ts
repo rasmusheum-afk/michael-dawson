@@ -7,7 +7,7 @@
 import type { Engine, LoomEnergy, LoomView } from "@md/engine-wasm";
 
 export type { LoomView } from "@md/engine-wasm";
-import { isRendered, projectStart, resolveTrack, type CompLoomModule, type Module, type Project, type Track } from "@md/project";
+import { isRendered, masterModulesFor, masterOf, projectStart, resolveTrack, type CompLoomModule, type Module, type Project, type Track } from "@md/project";
 import { autoGained, LiveChains, type AutoGainValue } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
@@ -115,4 +115,29 @@ export function compView(engine: Engine, input: CompInput, rate: number, m: Comp
     engine.free(bl);
     if (br) engine.free(br);
   }
+}
+
+/** The project as the Master Compressor with this id hears it (version 8, the owner's list: "on
+ *  the master lanes are not drawn yet"): the master's modules cut just before it. Null when it is
+ *  no longer on the master. */
+export function masterBeforeComp(p: Project, moduleId: string): Project | null {
+  const master = masterOf(p);
+  const at = master.modules.findIndex((m) => m.id === moduleId);
+  if (at < 0) return null;
+  return { ...p, master: { ...master, modules: master.modules.slice(0, at) } };
+}
+
+/** What the Master Compressor's input depends on: the whole mix and the master modules before it,
+ *  never its own settings. */
+export function masterCompInputKey(p: Project, moduleId: string, engineVersion: number): string | null {
+  const q = masterBeforeComp(p, moduleId);
+  if (!q) return null;
+  const { version: _v, nextId: _n, ho: _h, ...rest } = q;
+  return JSON.stringify(["master-comp", engineVersion, { ...rest, master: { ...masterOf(q), modules: masterModulesFor(q).filter((m) => m.kind !== "metrics" && !m.bypass) } }]);
+}
+
+/** The LUFS compressor with this id on the master, in the active format. */
+export function masterCompOf(p: Project, moduleId: string): CompLoomModule | null {
+  const m = masterModulesFor(p).find((x) => x.id === moduleId);
+  return m && m.kind === "comp" && m.design === "loom" ? (m as CompLoomModule) : null;
 }

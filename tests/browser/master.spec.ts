@@ -70,7 +70,10 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await master.getByRole("button", { name: /^Master Compressor/ }).click();
   const win = page.getByRole("dialog", { name: /^Compressor/ });
   await expect(win).toBeVisible();
-  // The master has no lanes yet: the window says so, and its controls work as on a channel.
+  // Version 8: subtle mastering defaults, and the lanes are drawn from the whole mix.
+  const mc = () => page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; threshold?: number; ratio?: number; knee?: number; gate?: { range: number } }[] } } } }).mdSession.project.master?.modules[0]);
+  expect(await mc()).toMatchObject({ threshold: -18, ratio: 1.5, knee: 10, gate: { range: 0 } });
+  await expect(win.getByTestId("comp-lanes")).toHaveAttribute("aria-label", /^Waveform, LUFS and gain over time/, { timeout: 20_000 });
   await expect(win.getByTestId("comp-status")).not.toBeEmpty();
   // No hint promises lane keys or X, B and D here; X changes nothing on the master.
   await expect(win.getByTestId("comp-hint")).toHaveCount(0);
@@ -87,7 +90,7 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await expect(auto).not.toBeChecked();
   await win.getByRole("slider", { name: "Release", exact: true }).focus();
   for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
-  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; releaseMs?: number }[] } } } }).mdSession.project.master?.modules[0]?.releaseMs)).toBe(300);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { project: { master?: { modules: { kind: string; releaseMs?: number }[] } } } }).mdSession.project.master?.modules[0]?.releaseMs)).toBe(350);
   await expect(page.getByTestId("master-state")).toHaveText("Master render ready", { timeout: 20_000 });
   await expect(win).toBeVisible();
   await page.screenshot({ path: "test-results/master-compressor.png" });

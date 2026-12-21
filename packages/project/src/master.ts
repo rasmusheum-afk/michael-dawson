@@ -1,7 +1,7 @@
 // The master strip (build prompt, The Desk; draft pp. 12–13, 72–78): the final sum, its own module
 // list in a fixed order (Master EQ, Master Compressor, Maximizer, Metering; provisional, build
 // prompt §16), then the fader. Its modules render (rendered path) and never alter a channel.
-import { checkBand, dbToGain, freshModule } from "./desk.ts";
+import { checkBand, COMP_LOOM_DEFAULTS, dbToGain, type CompLoomSettings } from "./desk.ts";
 import { formatOf } from "./panplus.ts";
 import { bump, done, refuse, takeId, type Edit, type OutFormat, type Master, type MasterEqBand, type MasterEqLinear, type MasterEqModule, type MasterModule, type MaximizerModule, type MaxLoudness, type MaxTiming, type MetricsModule, type Project } from "./model.ts";
 
@@ -205,16 +205,24 @@ export function setMasterGainDb(p: Project, db: number): Edit {
   return done(withMaster(p, { ...masterOf(p), gain: dbToGain(db) }));
 }
 
+/** A new Master Compressor's settings (owner's list for version 8: "default settings subtle for
+ *  mastering"): glue, not squash. A gentle 1.5 : 1 over a wide 10 LU knee from −18 LUFS momentary,
+ *  slow enough (30 ms in, 300 ms out) to leave the drums' attacks alone, and no gate. */
+export const MASTER_COMP_DEFAULTS: CompLoomSettings = {
+  ...COMP_LOOM_DEFAULTS,
+  threshold: -18, ratio: 1.5, knee: 10, attackMs: 30, releaseMs: 300,
+  gate: { ...COMP_LOOM_DEFAULTS.gate, threshold: -80, range: 0 },
+};
+
 /** Add a master module in its place in the master order; one of each. */
 export function addMasterModule(p: Project, kind: MasterModule["kind"]): Edit {
   const m = masterOf(p);
   if (m.modules.some((x) => x.kind === kind)) return refuse(`The master already has a ${MASTER_NAMES[kind]}.`);
-  const seed = p.nextId;
   const [id, q] = takeId(p, "m");
   const meq: MasterEqModule = { id, kind: "meq", bypass: false, bands: [], linear: MEQ_LINEAR_DEFAULT };
   // A new Maximizer is the Maximizer artifact's, from its starting settings (its newSet); version
   // one's numbers stay beside them, unused, as in a Maximizer switched over.
-  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : (freshModule(id, "comp", seed) as MasterModule);
+  const mod: MasterModule = kind === "maximizer" ? { ...MAXIMIZER_DEFAULTS, id, loudness: MAX_LOUDNESS_DEFAULT } : kind === "meq" ? meq : kind === "metrics" ? { id, kind: "metrics", bypass: false } : ({ id, kind: "comp", bypass: false, design: "loom", ...MASTER_COMP_DEFAULTS } as MasterModule);
   const modules = [...m.modules, mod].sort((a, b) => MASTER_ORDER.indexOf(a.kind) - MASTER_ORDER.indexOf(b.kind));
   return done(withMaster(q, { ...m, modules }), id);
 }

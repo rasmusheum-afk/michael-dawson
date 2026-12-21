@@ -5,9 +5,9 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
-import { formatOf, fxSourceId, projectStart, rideCurve } from "@md/project";
+import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
 import { encodeOpus } from "./opus.ts";
 import type { EqBand, LanePoint, OutFormat, Project, RideEvent } from "@md/project";
@@ -718,7 +718,50 @@ function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
  *  measures per detector. */
 let compInput: { readonly key: string; readonly input: CompInput; readonly energy: Map<string, LoomEnergy> } | null = null;
 
+/** The Master Compressor's lanes (version 8): what it hears is the whole mix before the master,
+ *  from the song's first clip, through the master modules before it. Rendered once per key. */
+async function runMasterCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): Promise<void> {
+  exporting++;
+  try {
+    const p = m.project;
+    ensureClips(e, p);
+    ensureRides(e, p);
+    const comp = masterCompOf(p, m.module);
+    const key = masterCompInputKey(p, m.module, e.version);
+    const q = masterBeforeComp(p, m.module);
+    if (!comp || key === null || !q) throw new Error("That compressor is no longer on the master.");
+    if (compInput?.key !== key) {
+      compInput = null;
+      const rides = ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+      const binaural = ensureBins(e, p);
+      const compensation = ensureSolves(e, p);
+      ensureAutoGains(e, p, rides, compensation);
+      const auxes = renderAllAuxes(e, p, sources);
+      const formats = await ensureFormats(e, p, auxes, rides, binaural, compensation);
+      const end = exportEnd(p, auxes, sources, binaural);
+      if (end <= 0) throw new Error("The song has no audio to measure yet.");
+      const start = Math.min(projectStart(p), end - 1);
+      const pre = await renderRange(e, p, sources, auxes, start, end, undefined, rides, binaural, compensation, { premaster: true, formats });
+      if (!pre) throw new Error("The song has no audio to measure yet.");
+      const heard = applyMasterChain(e, q, pre.l, pre.r);
+      compInput = { key, input: { from: start, l: heard.l, r: heard.r }, energy: new Map() };
+    }
+    const view = compView(e, compInput.input, p.rate, comp, compInput.energy);
+    const bufs = [view.level, view.levelOut, view.gain, view.inLo, view.inHi, view.outLo, view.outHi].map((x) => x.buffer as ArrayBuffer);
+    self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: compInput.input.from, view } satisfies MixReply, bufs);
+  } catch (err) {
+    self.postMessage({ type: "compview", strip: m.strip, module: m.module, key: m.key, from: 0, view: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  } finally {
+    exporting--;
+    if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+  }
+}
+
 function runCompView(e: Engine, m: Extract<MixRequest, { type: "compview" }>): void {
+  if (m.strip === MASTER_ID) {
+    void runMasterCompView(e, m);
+    return;
+  }
   try {
     ensureClips(e, m.project);
     const t = m.project.tracks.find((x) => x.id === m.strip);
