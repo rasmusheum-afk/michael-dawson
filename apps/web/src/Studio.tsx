@@ -11,7 +11,7 @@ import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
+import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, selectionSet, removeArea, deleteClip, type Edit, type Project } from "@md/project";
 import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, menuKeyDown, settleFaders, useDismiss, useMenuFocus, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
@@ -35,23 +35,15 @@ function deleteSelection(s: Session): void {
     return;
   }
   const ids = v.selectedClips;
-  const isTake = (id: string) => findTake(s.project, id) !== null;
-  // Deleting a take put into a channel brings back what it covered (p. 31).
-  if (ids.length === 1 && isTake(ids[0]!)) {
-    const name = findTake(s.project, ids[0]!)!.take.name;
-    s.edit(`Remove take · ${name}`, (p) => removeTake(p, ids[0]!));
-    if (!findTake(s.project, ids[0]!)) s.say("Removed the take. The original is back underneath. ⌘Z undoes.");
-    return;
-  }
   const names = ids.map((id) => anyClip(s.project, id)?.name ?? "clip");
-  s.edit(`Delete · ${names[0]}${ids.length > 1 ? ` and ${ids.length - 1} more` : ""}`, (p) => ids.reduce<Edit>((r, id) => (r.ok ? (isTake(id) ? removeTake(r.project, id) : deleteClip(r.project, id)) : r), { ok: true, project: p } as Edit));
+  s.edit(`Delete · ${names[0]}${ids.length > 1 ? ` and ${ids.length - 1} more` : ""}`, (p) => ids.reduce<Edit>((r, id) => (r.ok ? deleteClip(r.project, id) : r), { ok: true, project: p } as Edit));
 }
 
 export function Studio({ session: s, build, isolated }: { session: Session; build: string; isolated: boolean }) {
   useSyncExternalStore(s.subscribe, s.getVersion);
   const [toast, setToast] = useState<{ text: string; refusal: boolean; n: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  /** ⌥-click on Import: the channel the files join as takes. */
+  /** ⌥-click on Import: the channel the files are filed under. */
   const takesOf = useRef<string | undefined>(undefined);
   const deckBox = useRef<HTMLDivElement>(null);
   /** The Guide's name of the element under the pointer, for the notes card. */
@@ -309,22 +301,35 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         s.cancelTapping();
         return;
       }
-      if (e.code === "Space" && !cmd && !e.altKey) {
+      if (e.code === "Space") {
         // Space controls playback and playback only, wherever the focus is (owner's list for
         // version 8): it never presses a focused button, ticks a box or opens Detail. Enter does.
         e.preventDefault();
         if (e.repeat) return;
-        // ⇧Space loops the highlight, the selected clips or the set (owner's list, 2026-12-20).
-        // With an effect's window open on the Deck, Space plays what it processes, in a loop.
-        if (e.shiftKey && s.room === "deck") void s.toggleLoop();
-        else if (s.room === "deck" && s.windows.length > 0) void s.toggleFxPlay();
-        else void s.togglePlay();
+        // Space alone plays on from the pause; ⌘ (or ⇧, where the system keeps ⌘Space) from the
+        // last click; ⌃ at half speed; ⌥ one second from the last click. With an effect's window
+        // open on the Deck, it plays what the effect processes (owner's notes, 2026-12-21).
+        const how = e.altKey ? "second" : e.metaKey || e.shiftKey ? "click" : e.ctrlKey ? "half" : "resume";
+        if (s.room === "deck" && s.windows.length > 0) void s.toggleFxPlay(how);
+        else void s.togglePlay(how);
         return;
       }
       // ⌥← ⌥→ nudge the selected clips one grid step; ⌥⌘ by 1 ms (the editing research).
       if (s.room === "deck" && e.altKey && !e.shiftKey && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
         e.preventDefault();
         s.nudge(e.code === "ArrowRight" ? 1 : -1, cmd);
+        return;
+      }
+      // [ and ] move the selected clips to meet the clip before or after them; C splits (owner's
+      // notes, 2026-12-21). In a window the brackets stay the window's.
+      if (s.room === "deck" && !cmd && !e.altKey && !e.shiftKey && (e.key === "[" || e.key === "]" || e.code === "BracketLeft" || e.code === "BracketRight") && !target?.closest('[role="dialog"]')) {
+        e.preventDefault();
+        if (!e.repeat) s.meetNeighbour(e.key === "[" || e.code === "BracketLeft" ? -1 : 1);
+        return;
+      }
+      if (s.room === "deck" && !cmd && !e.altKey && !e.shiftKey && e.code === "KeyC" && !target?.closest('[role="dialog"]')) {
+        e.preventDefault();
+        if (!e.repeat) s.split();
         return;
       }
       // , and . mark an area by ear, while playing or not (the editing research).
@@ -537,10 +542,10 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.preventDefault();
         return;
       }
-      // ↑ ↓ try the strip's other takes; with no strip they keep scrolling the page (p. 30). ⌥↑ ↓
-      // try the other channels' folders too (owner's notes, 2026-12-10).
+      // ↑ ↓ swap another file in for the highlighted stretch or clip; with nothing highlighted
+      // they keep scrolling the page (owner's notes, 2026-12-21).
       if (s.room === "deck" && (e.code === "ArrowUp" || e.code === "ArrowDown") && !e.shiftKey) {
-        if (s.stepTake(e.code === "ArrowDown" ? 1 : -1, e.altKey)) e.preventDefault();
+        if (s.stepSwap(e.code === "ArrowDown" ? 1 : -1)) e.preventDefault();
         return;
       }
       switch (e.code) {
@@ -621,7 +626,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         e.target.click();
         return;
       }
-      if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.code !== "Space" || typing(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.type === "keydown") onKey(e);
@@ -673,14 +678,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           ))}
         </div>
         <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
-        <button className="md-btn md-play-from" data-guide="play-from" data-testid="play-from" onClick={() => s.setPlayFrom(s.playFrom === "pause" ? "click" : "pause")} aria-label={s.playFrom === "pause" ? "Space starts from: where it last stopped" : "Space starts from: the last click"} title={s.playFrom === "pause" ? "Space plays on from where playback last stopped. Click: play from where you last clicked instead." : "Space plays from where you last clicked on the timeline. Click: play on from where playback stopped instead."} style={{ padding: "0 9px", fontSize: "calc(11.5px * var(--md-type, 1))" }}>{s.playFrom === "pause" ? "⏸ From stop" : "⌖ From click"}</button>
         <button className="md-btn" data-guide="undo" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
         <button className="md-btn" data-guide="history" onClick={() => s.toggleHistory()} aria-pressed={s.historyOpen} aria-keyshortcuts="Y">History</button>
         <button className="md-btn" data-guide="help-button" data-testid="help-button" onClick={() => s.toggleFaq(!s.faqOpen)} aria-pressed={s.faqOpen} aria-keyshortcuts="Shift+H" title="Help and FAQ: every answer, with search (⇧H). H shows what anything is.">Help</button>
-        <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
-        <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders, their uses and takes (I)">Library</button>
+        <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: into the selected channel's folder, for ↑ ↓ to swap in. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. ⌥-Import files under it, for ↑ ↓ to swap in.", true); return; } file.current?.click(); }}>Import audio</button>
+        <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders and where each is used (I)">Library</button>
         <RefButton s={s} />
         {s.dropouts > 0 && <span className="md-chip" role="status" data-testid="dropouts" data-guide="dropouts" title="Times playback ran short since the app opened: the mix could not be rendered in time" style={{ borderColor: "var(--md-red)", color: "var(--md-red)" }}>Dropouts: {s.dropouts}</span>}
         {s.chainHold && <span className="md-chip" role="status" data-testid="chain-hold" data-guide="chain-hold" style={{ borderColor: "var(--md-amber)", color: "var(--md-amber)" }}>B · bypassed: {s.chainHold.name}</span>}
@@ -718,7 +722,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             }
             return void s.placeFromLibrary(lib, null, undefined, free);
           }
-          // Dropped on a channel's name, the files become that channel's takes.
+          // Dropped on a channel's name, the files are filed under that channel.
           const head = (e.target as HTMLElement).closest?.("[data-testid^='channel-']");
           const i = head ? Number(head.getAttribute("data-testid")!.slice(8)) : NaN;
           void s.importFiles([...e.dataTransfer.files], Number.isInteger(i) ? s.project.tracks[i]?.id : undefined);
@@ -820,7 +824,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           peaks={s.peaks}
           peaksVersion={s.peaksVersion}
           onView={(v) => s.setView(v)}
-          onLocate={(t) => void s.locate(t)}
+          onLocate={(t) => s.seek(t)}
+          onHighlight={(t) => s.highlighted(t)}
           onEdit={(label, edit, select) => s.edit(label, edit, select)}
           onSay={(t, r) => s.say(t, r)}
           onTrack={(id, patch) => s.setTrack(id, patch)}
@@ -832,7 +837,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           anchors={s.anchors}
           onChip={(id, mods) => {
             const sel = s.view.selectedClips;
-            if (id === "take") s.stepTake(1);
+            if (id === "swap") s.stepSwap(1);
+            else if (id === "meet-prev") s.meetNeighbour(-1);
+            else if (id === "meet-next") s.meetNeighbour(1);
             else if (id === "normalize") s.normalize(!!mods?.shift, !!mods?.alt);
             else if (id === "snap") {
               s.snapHold("nearest");
@@ -843,7 +850,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "break") s.breakSet();
             else if (id === "rename") s.startNaming();
             else if (id === "jump") s.jumpToSetTier();
-            else if (id === "original" && sel[0]) s.originalBack(sel[0]);
             else if (id === "punch") void s.punch();
             else if (id === "magic") s.magicCrossfade();
             else if (id === "fx") s.fxKey();
@@ -859,7 +865,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             else if (id === "seam-magic") s.magicCrossfade();
           }}
           seam={s.seam}
-          onSeam={(clip, other, by) => s.offerSeam(clip, other, by)}
+          onSeam={(left, right) => s.offerSeam(left, right)}
           shake={s.shake}
           returnAt={s.returnAt}
           markIn={s.markIn}

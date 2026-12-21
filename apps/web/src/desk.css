@@ -528,8 +528,8 @@
 .md-lib-file { border-radius: 6px; padding: 2px 4px; cursor: grab; }
 .md-lib-file:hover { background: var(--md-surface-2); }
 .md-lib-file.md-on { outline: 1px solid var(--md-gold); background: color-mix(in srgb, var(--md-gold) 16%, transparent); }
-.md-lib-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 96px 52px 64px; gap: 8px; align-items: center; min-height: 26px; }
-.md-lib-twist { background: none; border: 0; color: var(--md-text-2); cursor: pointer; padding: 0; }
+.md-lib-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px 72px; gap: 8px; align-items: center; min-height: 26px; }
+.md-lib-usebtn { background: none; border: 0; padding: 0; font: inherit; color: var(--md-text-2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .md-lib-badge { justify-self: end; overflow: hidden; text-overflow: ellipsis; max-width: 96px; font: calc(10.5px * var(--md-type, 1)) var(--md-mono); color: var(--md-gold, var(--md-gold)); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
 .md-lib-len { font: calc(11px * var(--md-type, 1)) var(--md-mono); color: var(--md-text-3); }
 .md-lib-uses { list-style: none; margin: 2px 0 6px 28px; padding: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }

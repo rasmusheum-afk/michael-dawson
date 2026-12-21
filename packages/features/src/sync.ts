@@ -1,7 +1,7 @@
 // Sync: line a part up with the band (draft pp. 26–28; docs/spec/rooms/deck.md). It works out
 // how late or early a part was played and moves it. Pure: the part's onsets come in through
 // `Analysis`, the rhythm refinement from the engine; every result is a whole number of samples.
-import { anyClip, beatAt, beatTime, clipEnd, cutClip, findClip, findTake, moveClips, syncSource, trimStart, type Clip, type Edit, type Project, type Timed } from "@md/project";
+import { anyClip, beatAt, beatTime, clipEnd, cutClip, findClip, findSource, moveClips, stampOf, syncSource, trimStart, type Clip, type Edit, type Project, type Timed, type Track } from "@md/project";
 import { SNAP_RISE_DB, type Analysis } from "./snap.ts";
 
 /** The part's taps are its onsets, found as Snap finds them (12 dB on the full band). */
@@ -149,31 +149,43 @@ export function judgeSync(rate: number, taps: { readonly shift: number; readonly
 
 export type SyncScope = "channel" | "selection";
 
+/** The clips that carry the target's recording on its channel, at the same place against the
+ *  song: what T lines up on a channel that plays more than one file. */
+function sameFile(track: Track, target: Clip): Clip[] {
+  return track.clips.filter((c) => c.source === target.source && c.start - c.sourceStart === target.start - target.sourceStart);
+}
+
+/** Whether T lines up the target's file and not its channel (owner's notes, 2026-12-21): the
+ *  channel plays more than one file, so the others stay where they are. */
+export function syncsFile(p: Project, target: string): boolean {
+  const f = findClip(p, target);
+  return !!f && !f.clip.magic && f.track.clips.some((c) => !c.magic && c.source !== f.clip.source);
+}
+
 /** The part T listens to and what it moves (p. 27, "What it moves"). By default the whole
- *  channel of the target clip; with ⇧ only the selected clips on that channel, or only the
- *  highlighted stretch, cut out at its edges. A put-in take syncs its source, wherever it is used. */
+ *  channel of the target clip, or, on a channel that plays several files, the clip's own file;
+ *  with ⇧ only the selected clips on that channel, or only the highlighted stretch, cut out at
+ *  its edges. */
 export function syncParts(p: Project, target: string, scope: SyncScope, selected: readonly string[]): { readonly parts: readonly Clip[]; readonly label: string } | { readonly reason: string } {
-  const take = findTake(p, target);
-  if (take) return { parts: take.track.takes.filter((k) => k.source === take.take.source), label: take.take.name };
   const f = findClip(p, target);
   if (!f) return { reason: "Click the clip you want to line up, then press T." };
-  if (scope === "channel") return { parts: f.track.clips, label: f.clip.name };
+  if (scope === "channel") return { parts: syncsFile(p, target) ? sameFile(f.track, f.clip) : f.track.clips, label: f.clip.name };
   const sel = f.track.clips.filter((c) => c.id === target || selected.includes(c.id));
   return { parts: sel, label: `${f.clip.name} (selection)` };
 }
 
 /** Apply the shift as one edit (p. 27, step 8). */
 export function applySync(p: Project, target: string, d: number, scope: SyncScope, selected: readonly string[], area?: { readonly row: number; readonly from: number; readonly to: number } | null): Edit & { readonly moved?: number } {
-  const take = findTake(p, target);
-  if (take) {
-    const e = syncSource(p, take.take.source, d);
-    return e.ok ? { ...e, moved: take.track.takes.filter((k) => k.source === take.take.source).length } : e;
-  }
   const f = findClip(p, target);
   if (!f) return { ok: false, reason: "That clip is no longer in the project." };
+  if (scope === "channel" && syncsFile(p, target)) {
+    // A file in its place against the song is lined up wherever it is used (its time stamp).
+    const s = findSource(p, f.clip.source);
+    if (s && stampOf(p, s) === f.clip.start - f.clip.sourceStart) return syncSource(p, s.id, d);
+  }
   let q = p;
   let ids: string[];
-  if (scope === "channel") ids = f.track.clips.map((c) => c.id);
+  if (scope === "channel") ids = (syncsFile(p, target) ? sameFile(f.track, f.clip) : f.track.clips).map((c) => c.id);
   else if (area && area.row === f.ti) {
     // Only the highlighted stretch: cut it out at its edges and move it on its own.
     for (const c of [...f.track.clips]) {
@@ -209,7 +221,7 @@ export function applySync(p: Project, target: string, d: number, scope: SyncScop
   return { ok: true, project: r.project, moved: ids.length };
 }
 
-/** The clip or take T works on: the first selected one. */
+/** The clip T works on: the first selected one. */
 export function syncTarget(p: Project, selected: readonly string[]): string | null {
   return selected.find((id) => anyClip(p, id) !== null) ?? null;
 }

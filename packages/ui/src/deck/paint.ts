@@ -281,12 +281,10 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
     const h = rowH(p, v, i);
     const trackHue = c.hues[track.hue % c.hues.length]!;
     const dim = (p.tracks.some((t) => t.solo) ? !track.solo : track.mute) ? 0.4 : 1;
-    // Takes put into the channel are drawn over its clips, like clips (p. 18).
-    const drawn: [Clip, boolean][] = [...track.clips.map((x): [Clip, boolean] => [x, false]), ...track.takes.map((x): [Clip, boolean] => [x, true])];
     // How each clip plays (its fades and crossfades): the waveform is drawn at that level, so a
     // fade is seen in the audio, not only as a line over it.
-    const pieces = resolveTrack(track, p.rate);
-    for (const [clip, isTake] of drawn) {
+    const pieces = resolveTrack(track, p.rate, p.pool);
+    for (const clip of track.clips) {
       // A magic crossfade is drawn in purple and carries a ✦ (p. 39).
       const hue = clip.magic ? c.purple : trackHue;
       const x0 = xOf(p, v, clip.start);
@@ -296,12 +294,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
       const ch = h - CLIP_INSET * 2;
       g.globalAlpha = dim;
       roundRect(g, x0, cy, x1 - x0, ch, 5);
-      if (isTake) {
-        // A take hides what it covers: the lane's ground, then a 28% channel-colour fill.
-        g.fillStyle = c.bg;
-        g.fill();
-        g.fillStyle = alpha(hue, 0.28);
-      } else g.fillStyle = alpha(hue, 0.15);
+      g.fillStyle = alpha(hue, 0.15);
       g.fill();
       // Waveform: one min/max column per pixel, from the source's peaks, scaled by clip gain. A
       // processed clip shows its processed audio, which starts at the clip's start and already
@@ -369,11 +362,6 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         }
       }
       roundRect(g, x0, cy, x1 - x0, ch, 5);
-      if (isTake) {
-        // The paler overlay that tells a take from a clip, besides its outline and chip.
-        g.fillStyle = alpha(c.text, 0.06);
-        g.fill();
-      }
       const selected = v.selectedClips.includes(clip.id);
       // Fade handles (owner's list, 2026-12-19: "no manual fading options"): on the clip under
       // the pointer and on selected clips, a square at each fade's inner end in the fade band, and
@@ -395,11 +383,11 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
         if (clip.fadeInOffset > 0) sq(xOf(p, v, clip.start + clip.fadeInOffset), false);
         if (clip.fadeOutOffset > 0) sq(xOf(p, v, clipEnd(clip) - clip.fadeOutOffset), false);
       }
-      g.strokeStyle = selected ? c.text : isTake ? hue : alpha(hue, 0.6);
-      g.lineWidth = selected ? 2.2 : isTake ? 1.6 : 1;
+      g.strokeStyle = selected ? c.text : alpha(hue, 0.6);
+      g.lineWidth = selected ? 2.2 : 1;
       g.stroke();
       // Sets in a tier above 1 (p. 33): members wear their set's colour, the rest are veiled.
-      if (v.tier > 1 && !isTake) {
+      if (v.tier > 1) {
         const set = setOf(p, clip.id, v.tier);
         if (set) {
           const col = setColour(p, set.id, c);
@@ -434,21 +422,15 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           g.fill();
         }
       }
-      // Label (a chip on a take) and gain pill.
+      // Label and gain pill.
       if (x1 - x0 > 46) {
         g.font = "bold 10.5px system-ui, sans-serif";
         g.textBaseline = "top";
-        if (isTake) {
-          const tw = Math.min(g.measureText(clip.name).width + 10, x1 - x0 - 8);
-          roundRect(g, x0 + 4, cy + 2, tw, 15, 7);
-          g.fillStyle = alpha(hue, 0.85);
-          g.fill();
-          g.fillStyle = c.bg;
-        } else g.fillStyle = clip.magic ? c.purple : c.text;
+        g.fillStyle = clip.magic ? c.purple : c.text;
         // The fade-in square sits just inside the start on the clip under the pointer: the name
         // moves past it rather than under it.
         const sqAtStart = !clip.magic && (v.selectedClips.includes(clip.id) || hoverClip === clip.id) && !(clip.fadeIn ?? 0) && clip.fadeInOffset === 0 && x1 - x0 >= FADE_MIN_CLIP_PX;
-        const lx = x0 + 6 + (isTake ? 3 : 0) + (sqAtStart ? 12 : 0);
+        const lx = x0 + 6 + (sqAtStart ? 12 : 0);
         g.fillText(clip.magic ? `✦ ${clip.name}` : clip.name, lx, cy + 4, x1 - lx - 6);
       } else if (clip.magic && x1 - x0 > 10) {
         g.font = "bold 10.5px system-ui, sans-serif";
@@ -554,8 +536,8 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
 
   // Zone tint under the pointer.
   const z = d.hover;
-  if (z.kind === "trim" || z.kind === "fade" || z.kind === "grab" || z.kind === "slip" || (z.kind === "select" && z.clip)) {
-    const hit = p.tracks.flatMap((t, i) => [...t.clips, ...t.takes].map((cl) => ({ cl, i }))).find((x) => x.cl.id === ("clip" in z ? z.clip : null));
+  if (z.kind === "trim" || z.kind === "fade" || z.kind === "grab" || (z.kind === "select" && z.clip)) {
+    const hit = p.tracks.flatMap((t, i) => t.clips.map((cl) => ({ cl, i }))).find((x) => x.cl.id === ("clip" in z ? z.clip : null));
     if (hit) {
       const x0 = xOf(p, v, hit.cl.start);
       const x1 = xOf(p, v, clipEnd(hit.cl));
@@ -575,7 +557,7 @@ export function paintDeck(g: CanvasRenderingContext2D, d: PaintInput): void {
           g.fillRect(at - 3, y, 6, 22);
         }
       }
-      else if (z.kind === "grab" || z.kind === "slip") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
+      else if (z.kind === "grab") g.fillRect(x0, y + h / 2, x1 - x0, h / 2);
       else g.fillRect(x0, y, x1 - x0, h / 2);
     }
   }

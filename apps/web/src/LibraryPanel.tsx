@@ -1,7 +1,8 @@
-// The Audio Library panel, the clip manager (draft pp. 10–12; docs/spec/panels/audio-library.md).
-// Owner's notes, 2026-12-10: each channel on the Deck has one folder here, with its name and
-// colour, holding the files on the channel and its takes; files added here go into no channel
-// unless added to a channel's folder; a file opens large to be synced (SyncWindow.tsx); a file can
+// The Audio Library panel (draft pp. 10–12; docs/spec/panels/audio-library.md). It lists files;
+// clips show only under a file whose uses are opened (owner's notes, 2026-12-21).
+// Each channel on the Deck has one folder here, with its name and colour: the files its clips
+// play, and the ones filed under it for ↑ ↓ to swap in before any others. Files added here go
+// into no channel unless added to a channel's folder; a file opens large to be synced (SyncWindow.tsx); a file can
 // be deleted. Below the channels the folders on disk stay as AudioLibrary/ is (the draft's tree),
 // and Deleted holds what Delete put aside. Edits never make library entries: they are recorded on
 // the uses.
@@ -21,7 +22,7 @@ const AUDIO_ACCEPT = "audio/*,.wav,.wave,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus";
 /** One row of the list: a file, what it is in the open place, and the project's source for it. */
 interface Row {
   readonly file: LibraryEntry;
-  readonly role: "original" | "take" | "loose" | "disk" | "deleted";
+  readonly role: "playing" | "ready" | "loose" | "disk" | "deleted";
   readonly src: Source | null;
 }
 
@@ -67,13 +68,13 @@ export function LibraryPanel({ s }: { s: Session }) {
     const match = (f: LibraryEntry) => !q || f.name.toLowerCase().includes(q);
     if (place.kind === "channel") {
       if (!chan) return [{ rows: [], empty: "That channel is no longer in the project." }];
-      const of = (list: readonly Source[], role: "original" | "take") => list.flatMap((src): Row[] => {
+      const of = (list: readonly Source[], role: "playing" | "ready") => list.flatMap((src): Row[] => {
         const f = fileOf(src);
         return f && match(f) ? [{ file: f, role, src }] : [];
       });
       return [
-        { title: "On the channel", rows: of(chan.originals, "original"), empty: `No clips on ${chan.track.name} yet: drag a file onto its row on the Deck.` },
-        { title: "Takes", rows: of(chan.takes, "take"), empty: `No takes yet. Add files here, drag a file onto this folder, or record over ${chan.track.name} with ⇧R.` },
+        { title: "On the channel", rows: of(chan.playing, "playing"), empty: `No clips on ${chan.track.name} yet: drag a file onto its row on the Deck.` },
+        { title: "Ready to swap in", rows: of(chan.ready, "ready"), empty: `Files you add here are the first ones ↑ ↓ tries on ${chan.track.name}.` },
       ];
     }
     if (place.kind === "loose") return [{ rows: loose.filter(match).map((f): Row => ({ file: f, role: "loose", src: srcOf(f.fingerprint) })), empty: "Every file in the library is in a channel's folder. Add files puts new ones here, in no channel." }];
@@ -119,7 +120,7 @@ export function LibraryPanel({ s }: { s: Session }) {
   };
 
   const onListKey = (e: KeyboardEvent) => {
-    // The list's keys are the list's: they never reach the Deck (↑ ↓ there step takes, Delete
+    // The list's keys are the list's: they never reach the Deck (↑ ↓ there swap clips, Delete
     // removes clips).
     if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", "[", "]", " ", "Delete", "Backspace"].includes(e.key)) e.stopPropagation();
     const i = list.findIndex((f) => f.name === pick);
@@ -181,8 +182,8 @@ export function LibraryPanel({ s }: { s: Session }) {
   };
 
   const headline = place.kind === "channel"
-    ? chan ? `${chan.track.name}: the files on the channel and its takes. ↑ ↓ on a highlighted stretch of ${chan.track.name} tries its takes there; ⌥↑ ↓ also the other channels' folders.` : ""
-    : place.kind === "loose" ? "Files in no channel's folder. Drag one onto a channel's folder to make it a take, or onto the Deck to place it."
+    ? chan ? `↑ ↓ on a highlighted stretch of ${chan.track.name} swaps these files in first, then the other channels' files, then the rest of the Library.` : ""
+    : place.kind === "loose" ? "Files filed under no channel. Drag one onto the Deck to place it, or onto a channel's folder to have ↑ ↓ try it there first."
       : place.kind === "deleted" ? "Files deleted from the Library. Put back returns one; nothing here is destroyed." : "";
 
   const rowView = (r: Row) => {
@@ -193,8 +194,8 @@ export function LibraryPanel({ s }: { s: Session }) {
     const shown = open === f.name;
     const synced = r.src?.synced ? r.src : null;
     const where = synced ? (synced.hit !== undefined ? `hit on ${placeName(p, sourceZero(synced) + synced.hit)}` : `starts on ${placeName(p, sourceZero(synced))}`) : "";
-    const badge = r.role === "original" ? "on the channel" : r.role === "take" ? (synced ? "take · synced" : "take") : r.role === "deleted" ? (r.src ? "deleted · in project" : "deleted") : owner ? `take · ${owner}` : synced ? "synced" : "";
-    const tip = r.role === "original" ? "Played by clips on this channel" : r.role === "take" ? `One of the channel's takes${synced ? `, synced (${where})` : ", lined up with the channel's original"}: ↑ ↓ on a stretch tries it` : owner ? `One of ${owner}'s takes: ↑ ↓ on a stretch of ${owner} tries it` : synced ? `Synced: ${where}` : "";
+    const badge = r.role === "deleted" ? (r.src ? "deleted · in project" : "deleted") : owner ?? (synced ? "synced" : "");
+    const tip = owner ? `Filed under ${owner}: ↑ ↓ there tries it before other channels' files` : synced ? `Its place in the song is set: ${where}` : "";
     return (
       <li key={f.name} aria-current={on ? "true" : undefined} aria-label={`${base(f.name)}${on ? ", picked" : ""}, ${uses.length ? countText(uses.length, "use", "uses") : "unused"}${badge ? `, ${badge}` : ""}${where ? `, ${where}` : ""}`} className={on ? "md-lib-file md-on" : "md-lib-file"} data-testid={`lib-file-${base(f.name)}`}
         draggable={!inDeleted}
@@ -204,18 +205,17 @@ export function LibraryPanel({ s }: { s: Session }) {
         onDoubleClick={() => { if (!inDeleted) void s.openSync(f.name); }}
       >
         <div className="md-lib-row">
-          <button className="md-lib-twist" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} the uses of ${base(f.name)}`} onClick={(e) => { e.stopPropagation(); setOpen(shown ? null : f.name); }}>{shown ? "▾" : "▸"}</button>
           <span className="md-lib-fname">{on && <span className="md-lib-mark" aria-hidden>●</span>}{r.role === "deleted" ? base(f.name) : search || r.role !== "disk" ? f.name : base(f.name)}{where && <span className="md-lib-where-in"> · {where}</span>}{s.libPreview === f.name && <span className="md-lib-where-in" data-testid="lib-previewing" data-guide="lib-preview"> · ▶ previewing</span>}</span>
           {badge ? <span className="md-lib-badge" title={tip}>{badge}</span> : <span />}
           <span className="md-lib-len">{secs(f)}</span>
-          <span className={uses.length ? "md-lib-count" : "md-lib-count md-dim"} data-testid={`lib-uses-${base(f.name)}`}>{uses.length ? countText(uses.length, "use", "uses") : "unused"}</span>
+          {uses.length ? <button className="md-lib-count md-lib-usebtn" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} the ${countText(uses.length, "use", "uses")} of ${base(f.name)}`} data-testid={`lib-uses-${base(f.name)}`} title="Each clip in the project that plays this file" onClick={(e) => { e.stopPropagation(); setOpen(shown ? null : f.name); }}>{countText(uses.length, "use", "uses")} {shown ? "▾" : "▸"}</button> : <span className="md-lib-count md-dim" data-testid={`lib-uses-${base(f.name)}`}>unused</span>}
         </div>
         {shown && (
           <ul className="md-lib-uses" aria-label={`Uses of ${base(f.name)}`}>
             {uses.length === 0 && <li className="md-dim">Not used in this project.</li>}
             {uses.map((u, i) => (
               <li key={u.clip}>
-                <span>{u.trackName}{u.kind === "take" ? " (take)" : ""} · {(u.start / p.rate).toFixed(2)} s · {(u.length / p.rate).toFixed(2)} s{u.edits.length ? ` · ${u.edits.join(", ")}` : ""}</span>
+                <span>{u.trackName} · {(u.start / p.rate).toFixed(2)} s · {(u.length / p.rate).toFixed(2)} s{u.edits.length ? ` · ${u.edits.join(", ")}` : ""}</span>
                 <button className="md-wb" data-testid={`lib-go-${i}`} aria-label={`Go to use ${i + 1} of ${uses.length}, on ${u.trackName}`} onClick={(e) => { e.stopPropagation(); setUseAt(i); s.goToUse(u.clip); }}>Go →</button>
               </li>
             ))}
@@ -266,7 +266,7 @@ export function LibraryPanel({ s }: { s: Session }) {
           <div className="md-lib-group" id="lib-group-channels">Channels</div>
           <ul aria-labelledby="lib-group-channels" data-guide="library-channels">
             {chans.length === 0 && <li className="md-lib-empty">No channels yet.</li>}
-            {chans.map((c) => placeButton(`ch:${c.track.id}`, { kind: "channel", track: c.track.id }, c.track.name, `${c.track.name}'s folder, ${countText(c.originals.length, "file", "files")} on the channel · ${countText(c.takes.length, "take", "takes")}`, `${countText(c.originals.length, "file", "files")} · ${countText(c.takes.length, "take", "takes")}`, { testid: `lib-chan-${c.ti}`, hue: c.track.hue }))}
+            {chans.map((c) => placeButton(`ch:${c.track.id}`, { kind: "channel", track: c.track.id }, c.track.name, `${c.track.name}'s folder, ${countText(c.playing.length, "file", "files")} on the channel, ${c.ready.length} more to swap in`, countText(c.playing.length + c.ready.length, "file", "files"), { testid: `lib-chan-${c.ti}`, hue: c.track.hue }))}
           </ul>
           <ul aria-label="Files in no channel">
             {placeButton("loose", { kind: "loose" }, "Not in a channel", `Not in a channel, ${countText(loose.length, "file", "files")}`, countText(loose.length, "file", "files"), { testid: "lib-loose" })}
@@ -320,7 +320,7 @@ export function LibraryPanel({ s }: { s: Session }) {
           {headline && <p className="md-lib-head" data-testid="lib-head">{chan && <span className="md-lib-swatch" aria-hidden style={{ background: `var(--md-hue-${chan.track.hue % 8})` }} />}{headline}</p>}
           <span className="md-sr" aria-live="polite" data-testid="lib-said">{picked ? `${base(picked.name)}${(() => {
             const r = rows.flatMap((g) => g.rows).find((x) => x.file.name === picked.name);
-            const role = r?.role === "original" ? ", on the channel" : r?.role === "take" ? ", a take" : r?.role === "deleted" ? ", deleted" : "";
+            const role = r?.role === "playing" ? ", on the channel" : r?.role === "ready" ? ", ready to swap in" : r?.role === "deleted" ? ", deleted" : "";
             const n = libraryUses(p, picked.fingerprint).length;
             return `${role}, ${n ? countText(n, "use", "uses") : "unused"}, picked`;
           })()}` : ""}</span>
@@ -337,14 +337,13 @@ export function LibraryPanel({ s }: { s: Session }) {
           </ul>
           <div className="md-lib-foot">
             <input ref={addInput} type="file" multiple accept={AUDIO_ACCEPT} hidden data-testid="lib-add-input" onChange={(e) => { if (e.target.files) addFiles(null, e.target.files); e.target.value = ""; }} />
-            <button className="md-btn" data-testid="lib-add" disabled={inDeleted} title={chan ? `Copies files into the library as ${chan.track.name}'s takes: no channel or clip is made` : "Copies files into the library, in no channel: no channel or clip is made"} onClick={() => addInput.current?.click()}>{chan ? `Add takes to ${chan.track.name}…` : "Add files…"}</button>
-            <button className="md-btn" data-testid="lib-sync" disabled={!picked || inDeleted} title="Opens the file large: set its hit on a transient, then where it falls in the song, and nudge it against the mix (double-click a file too)" onClick={() => picked && void s.openSync(picked.name)}>Sync…</button>
+            <button className="md-btn" data-testid="lib-add" disabled={inDeleted} title={chan ? `Copies files into the library, filed under ${chan.track.name}: no channel or clip is made` : "Copies files into the library, in no channel: no channel or clip is made"} onClick={() => addInput.current?.click()}>{chan ? `Add files to ${chan.track.name}…` : "Add files…"}</button>
+            <button className="md-btn" data-testid="lib-sync" disabled={!picked || inDeleted} title="Sets where this file sits in the song, once and for all: whenever it is swapped in, it is in time there (double-click a file too)" onClick={() => picked && void s.openSync(picked.name)}>Sync…</button>
             {inDeleted ? (
               <button className="md-btn" data-testid="lib-restore" disabled={!picked} title="Returns the file to the folder it was deleted from (Enter)" onClick={() => picked && void s.restoreLibraryFile(picked.name)}>Put back</button>
             ) : (
               <>
                 <button className="md-btn" data-testid="lib-place" disabled={!picked} title="Enter. Or drag the file onto a channel on the Deck; a synced file lands where it was synced." onClick={() => picked && void s.placeFromLibrary(picked.name, track?.id ?? null, track ? s.view.playhead : undefined)}>{track ? `Place on ${track.name}` : "Place on a new channel"}</button>
-                <button className="md-btn" data-testid="lib-take" disabled={!picked || !selected} title={selected ? `Make it one of ${selected.name}'s takes, lined up with its original or where it was synced` : "Select a channel first: click its name"} onClick={() => picked && selected && void s.libraryAsTake(picked.name, selected.id)}>{selected ? `Take of ${selected.name}` : "Take of a channel"}</button>
                 {place.kind === "disk" ? (
                   <label className="md-lib-move">Move to <select aria-label="Move the picked file to a folder on disk" data-testid="lib-move" disabled={!picked} value="" onChange={(e) => picked && void s.moveLibraryFile(picked.name, e.target.value === "(root)" ? "" : e.target.value)}>
                     <option value="" disabled>folder…</option>
@@ -357,7 +356,7 @@ export function LibraryPanel({ s }: { s: Session }) {
                     <option value="(none)" disabled={!pickedOwner}>Not in a channel</option>
                   </select></label>
                 )}
-                <button className="md-btn" data-testid="lib-delete" disabled={!picked} title="Moves the file to Deleted (Delete). Refused while a clip or take plays it." onClick={() => picked && void s.deleteLibraryFile(picked.name)}>Delete</button>
+                <button className="md-btn" data-testid="lib-delete" disabled={!picked} title="Moves the file to Deleted (Delete). Refused while a clip plays it." onClick={() => picked && void s.deleteLibraryFile(picked.name)}>Delete</button>
               </>
             )}
           </div>

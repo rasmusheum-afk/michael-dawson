@@ -32,7 +32,7 @@ describe("ripple cut (p. 32)", () => {
     const q = ok(rippleCut(p, 2 * BEAT, 5 * BEAT));
     const d = 3 * BEAT;
     for (const t of q.tracks) {
-      const pcs = resolveTrack(t, R);
+      const pcs = resolveTrack(t, R, q.pool);
       expect(pcs.map((x) => [x.start, x.sourceStart, x.length])).toEqual([[0, 0, 2 * BEAT], [2 * BEAT, 5 * BEAT, 20 * R - 5 * BEAT]]);
     }
     expect(q.tracks.every((t) => t.clips.length === 2)).toBe(true);

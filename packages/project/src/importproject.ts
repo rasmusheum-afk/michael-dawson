@@ -61,7 +61,7 @@ export function importChannels(p: Project, from: Project, channelIds: readonly s
   }
   // Audio sources: shared by fingerprint, else added with a new id.
   const sources: Source[] = [];
-  const used = new Set(chosen.flatMap((t) => [...t.clips, ...t.takes].map((c) => c.source)));
+  const used = new Set(chosen.flatMap((t) => t.clips.map((c) => c.source)));
   const families = new Set(chosen.map((t) => t.family).filter((f): f is string => f !== null));
   for (const s of from.pool.filter((x) => used.has(x.id) || (x.family !== null && families.has(x.family)))) {
     const here = p.pool.find((x) => x.fingerprint === s.fingerprint);

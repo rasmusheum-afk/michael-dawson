@@ -3,39 +3,24 @@
 // Labels name what was done and which clip ("Move · Guitar stabs"), so History reads as a list.
 import { bump, clipEnd, done, findClip, findSource, PANPLUS_NEW, refuse, replaceTrack, takeId, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
 import { samples, type Samples } from "./samples.ts";
-import { changeTake, cutTakes, findTake } from "./comping.ts";
+import { clearStretch, coverWith, fitFades, headOf, minClip, MIN_CLIP_MS, putOnTop, releaseCrossfades, tailOf } from "./cover.ts";
 import { inheritSets, makeSet } from "./sets.ts";
 
 /** The manual clip-gain range (p. 20); normalize may go beyond it (p. 34). */
 export const CLIP_GAIN_MIN_DB = -24;
 export const CLIP_GAIN_MAX_DB = 12;
-/** The shortest clip: room for the default fade at both ends, like an area's 20 ms (p. 20). */
-export const MIN_CLIP_MS = 20;
-
-function minClip(p: Project): number {
-  return Math.round((MIN_CLIP_MS / 1000) * p.rate);
-}
-
 function whole(name: string, v: number): string | null {
   return Number.isSafeInteger(v) ? null : `${name} must be a whole number of samples, got ${v}.`;
 }
 
-/** A clip, or a take put into a channel, by id. */
+/** A clip by id, or null. */
 export function anyClip(p: Project, id: string): Clip | null {
-  return findClip(p, id)?.clip ?? findTake(p, id)?.take ?? null;
+  return findClip(p, id)?.clip ?? null;
 }
 
 function withClip(p: Project, clipId: string, change: (c: Clip, track: Track) => Clip | string): Edit {
   const found = findClip(p, clipId);
-  if (!found) {
-    // A take put into a channel is edited like a clip, and stays on top of the other takes.
-    const k = findTake(p, clipId);
-    if (k) return changeTake(p, clipId, (t) => {
-      const next = change(t, k.track);
-      return typeof next === "string" ? next : { ...t, ...next };
-    });
-    return refuse("That clip is no longer in the project.");
-  }
+  if (!found) return refuse("That clip is no longer in the project.");
   const next = change(found.clip, found.track);
   if (typeof next === "string") return refuse(next);
   const clips = found.track.clips.slice();
@@ -43,16 +28,24 @@ function withClip(p: Project, clipId: string, change: (c: Clip, track: Track) =>
   return done(bump(replaceTrack(p, found.ti, { ...found.track, clips })));
 }
 
-/** Fades never overlap each other and never outgrow the clip. */
-function fitFades(c: Clip): Clip {
-  // Offsets and ramps never outgrow the clip: the fade-in side first, then the fade-out side.
-  const offIn = Math.min(c.fadeInOffset, c.length);
-  const fadeIn = c.fadeIn === null ? null : Math.min(c.fadeIn, c.length - offIn);
-  const left = c.length - offIn - (fadeIn ?? 0);
-  const offOut = Math.min(c.fadeOutOffset, left);
-  const fadeOut = c.fadeOut === null ? null : Math.min(c.fadeOut, left - offOut);
-  if (fadeIn === c.fadeIn && fadeOut === c.fadeOut && offIn === c.fadeInOffset && offOut === c.fadeOutOffset) return c;
-  return { ...c, fadeIn: fadeIn === null ? null : samples(fadeIn), fadeOut: fadeOut === null ? null : samples(fadeOut), fadeInOffset: samples(offIn), fadeOutOffset: samples(offOut) };
+/** After one edge of a clip moved outwards: it covers what it now lies over. A neighbour it was
+ *  already crossfaded with there keeps its overlap, so pulling that edge only makes the crossfade
+ *  longer; one it would swallow whole is covered. */
+function coverEdge(before: Project, r: Edit, clipId: string): Edit {
+  if (!r.ok) return r;
+  const was = findClip(before, clipId)!.clip;
+  const f = findClip(r.project, clipId)!;
+  const c = f.clip;
+  const spare = new Set<string>();
+  for (const o of f.track.clips) {
+    if (o.id === c.id) continue;
+    const met = o.start < clipEnd(was) && clipEnd(o) > was.start;
+    const inside = o.start >= c.start && clipEnd(o) <= clipEnd(c);
+    const wasInside = o.start >= was.start && clipEnd(o) <= clipEnd(was);
+    if (met && (!inside || wasInside)) spare.add(o.id);
+  }
+  const q = coverWith(r.project, f.ti, new Set([clipId]), spare);
+  return q === r.project ? r : { ...r, project: q };
 }
 
 /** The fields a new source may leave out: no family, aligned to the timeline, not yet synced. */
@@ -77,11 +70,12 @@ export function freeTrackName(p: Project, name: string): string {
 
 export function addTrack(p: Project, name: string): Edit {
   const [id, q] = takeId(p, "t");
-  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [], panPlus: PANPLUS_NEW };
+  const track: Track = { id, name, hue: q.tracks.length % 8, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, panPlus: PANPLUS_NEW };
   return done(bump({ ...q, tracks: [...q.tracks, track] }), id);
 }
 
-/** Put a whole source (or a window of it) on a channel. */
+/** Put a whole source (or a window of it) on a channel, over what lies there: `layOver` (swap.ts)
+ *  is the user's way; this one adds the clip and leaves the others as they are. */
 export function placeClip(p: Project, trackId: string, sourceId: string, start: number, sourceStart = 0, length?: number): Edit {
   const ti = p.tracks.findIndex((t) => t.id === trackId);
   if (ti < 0) return refuse("That channel is no longer in the project.");
@@ -108,25 +102,21 @@ export function moveClip(p: Project, clipId: string, start: number, toTrackId?: 
   if (start < 0) return refuse("Nothing can start before zero.");
   const found = findClip(p, clipId);
   if (!found) return refuse("That clip is no longer in the project.");
-  const moved: Clip = { ...found.clip, start: samples(start) };
-  if (toTrackId === undefined || toTrackId === found.track.id) {
-    return withClip(p, clipId, () => moved);
-  }
-  const to = p.tracks.findIndex((t) => t.id === toTrackId);
+  const to = toTrackId === undefined ? found.ti : p.tracks.findIndex((t) => t.id === toTrackId);
   if (to < 0) return refuse("That channel is no longer in the project.");
-  const from = { ...found.track, clips: found.track.clips.filter((c) => c.id !== clipId) };
-  let q = replaceTrack(p, found.ti, from);
-  const target = q.tracks[to]!;
-  q = replaceTrack(q, to, { ...target, clips: [...target.clips, moved] });
-  return done(bump(q));
+  return moveClips(p, [clipId], start - found.clip.start, to - found.ti);
 }
 
 /** A magic crossfade is made from its recipe; its edges, fades and gain are not handles (p. 30). */
 export const MAGIC_FIXED = "A magic crossfade keeps its area and has no fade or gain of its own. Undo it, or highlight another area and make it again.";
 
-/** Move a clip's left edge; the audio stays in time (p. 20). */
-
+/** Move a clip's left edge; the audio stays in time (p. 20). Pulled over the clip before it, it
+ *  covers that one. */
 export function trimStart(p: Project, clipId: string, start: number): Edit {
+  return coverEdge(p, trimStartOnly(p, clipId, start), clipId);
+}
+
+function trimStartOnly(p: Project, clipId: string, start: number): Edit {
   const bad = whole("The edge", start);
   if (bad) return refuse(bad);
   return withClip(p, clipId, (c) => {
@@ -143,8 +133,13 @@ export function trimStart(p: Project, clipId: string, start: number): Edit {
   });
 }
 
-/** Move a clip's right edge; the audio stays in time (p. 20). */
+/** Move a clip's right edge; the audio stays in time (p. 20). Pulled over the clip after it, it
+ *  covers that one. */
 export function trimEnd(p: Project, clipId: string, end: number): Edit {
+  return coverEdge(p, trimEndOnly(p, clipId, end), clipId);
+}
+
+function trimEndOnly(p: Project, clipId: string, end: number): Edit {
   const bad = whole("The edge", end);
   if (bad) return refuse(bad);
   const found = anyClip(p, clipId);
@@ -169,12 +164,11 @@ export function cutClip(p: Project, clipId: string, at: number): Edit {
   if (c.magic) return refuse("A crossfaded clip cannot be cut apart.");
   if (at <= c.start || at >= clipEnd(c)) return refuse(`The cut must fall inside ${c.name}.`);
   if (at - c.start < minClip(p) || clipEnd(c) - at < minClip(p)) return refuse(`Both pieces must be at least ${MIN_CLIP_MS} ms long.`);
-  const left = at - c.start;
   const [id, q] = takeId(p, "c");
   // The cut edges keep the default fade; resolve finds the join and gives it none (p. 23).
   // The left piece now ends at the cut; the tie at the clip's end goes with the right piece.
-  const a: Clip = fitFades({ ...c, length: samples(left), fadeOut: null, fadeOutOffset: samples(0), joinNext: null });
-  const b: Clip = fitFades({ ...c, id, start: samples(at), sourceStart: samples(c.sourceStart + left), length: samples(c.length - left), fadeIn: null, fadeInOffset: samples(0) });
+  const a = headOf(c, at);
+  const b = tailOf(c, at, id);
   const clips = found.track.clips.slice();
   clips.splice(found.ci, 1, a, b);
   return done(bump(inheritSets(replaceTrack(q, found.ti, { ...found.track, clips }), c.id, [id])), id);
@@ -236,50 +230,26 @@ export function removeArea(p: Project, first: number, last: number, from: number
   }
   if (to <= from) return refuse("The area is empty.");
   let q = p;
-  let touched = false;
-  const born: [string, string][] = [];
-  for (let ti = Math.max(0, first); ti <= Math.min(last, q.tracks.length - 1); ti++) {
-    const track = q.tracks[ti]!;
-    const next: Clip[] = [];
-    let n = q.nextId;
-    for (const c of track.clips) {
-      const end = clipEnd(c);
-      if (end <= from || c.start >= to) {
-        next.push(c);
-        continue;
-      }
-      touched = true;
-      if (c.start < from) next.push(fitFades({ ...c, length: samples(from - c.start), fadeOut: null, fadeOutOffset: samples(0) }));
-      if (end > to) {
-        const cut = to - c.start;
-        const keepLeft = c.start < from;
-        const id = keepLeft ? `c${n++}` : c.id;
-        if (id !== c.id) born.push([c.id, id]);
-        next.push(fitFades({ ...c, id, start: samples(to), sourceStart: samples(c.sourceStart + cut), length: samples(end - to), fadeIn: null, fadeInOffset: samples(0) }));
-      }
-    }
-    q = replaceTrack({ ...q, nextId: n }, ti, { ...track, clips: next });
-    // Takes in the area go too, cut at its edges like clips.
-    if (q.tracks[ti]!.takes.some((k) => k.start < to && clipEnd(k) > from)) {
-      touched = true;
-      q = cutTakes(q, ti, from, to);
-    }
-  }
-  if (!touched) return refuse("There is no audio in the area.");
-  for (const [from0, id] of born) q = inheritSets(q, from0, [id]);
+  for (let ti = Math.max(0, first); ti <= Math.min(last, p.tracks.length - 1); ti++) q = clearStretch(q, ti, from, to);
+  if (q === p) return refuse("There is no audio in the area.");
   return done(bump(q));
 }
 
 /**
  * Move (or copy, with ⌥) clips by the same amount of time and the same number of channels
- * (p. 20, Grab). Nothing goes before zero and nothing leaves the channels there are. Returns the
- * ids of the moved clips, or of the copies, which become the selection.
+ * (p. 20, Grab). Nothing goes before zero and nothing leaves the channels there are. Where they
+ * land they cover what lies there; a crossfade with a clip that stays is let go, and one between
+ * two clips that move together is kept (owner's notes, 2026-12-21). Returns the ids of the moved
+ * clips, or of the copies, which become the selection.
  */
 export function moveClips(p: Project, ids: readonly string[], dt: number, drow: number, copy = false): Edit & { readonly moved?: readonly string[] } {
   const bad = whole("The move", dt);
   if (bad) return refuse(bad);
+  if (ids.length === 0 || ids.some((id) => findClip(p, id) === null)) return refuse("That clip is no longer in the project.");
+  if (!copy && dt === 0 && drow === 0) return { ...done(p), moved: ids };
+  // A crossfade with a clip that stays goes first, so both have a clean edge.
+  if (!copy) for (const ti of new Set(ids.map((id) => findClip(p, id)!.ti))) p = releaseCrossfades(p, ti, new Set(ids));
   const found = ids.map((id) => findClip(p, id));
-  if (found.some((f) => f === null) || found.length === 0) return refuse("That clip is no longer in the project.");
   for (const f of found) {
     if (f!.clip.start + dt < 0) return refuse("Nothing can start before zero.");
     if (f!.ti + drow < 0 || f!.ti + drow >= p.tracks.length) return refuse("There is no channel there.");
@@ -305,6 +275,8 @@ export function moveClips(p: Project, ids: readonly string[], dt: number, drow: 
     moved.push(nc.id);
   }
   q = { ...q, nextId: n, tracks };
+  const top = new Set(moved);
+  for (const ti of new Set(found.map((f) => f!.ti + drow))) q = coverWith(q, ti, top);
   return { ok: true, project: bump(q), moved };
 }
 
@@ -320,6 +292,10 @@ export type FadePart = "outer" | "inner" | "body";
  * (fade-out), with silence before (after) it. Fades are not on the grid.
  */
 export function pullFade(p: Project, clipId: string, side: "in" | "out", part: FadePart, t: number): Edit {
+  return coverEdge(p, pullFadeOnly(p, clipId, side, part, t), clipId);
+}
+
+function pullFadeOnly(p: Project, clipId: string, side: "in" | "out", part: FadePart, t: number): Edit {
   const bad = whole("The fade's end", t);
   if (bad) return refuse(bad);
   const found = anyClip(p, clipId);
@@ -384,23 +360,11 @@ export function setFromArea(p: Project, first: number, last: number, from: numbe
 export function fxHostFromArea(p: Project, first: number, last: number, from: number, to: number, tier: number): Edit & { readonly tier?: number } {
   const cut = cutArea(p, first, last, from, to);
   if (!cut.ok) return cut;
-  // A clip piece that a take covers all the way is not heard there: what is heard is the take.
   const q = cut.project;
-  const heard = cut.ids.filter((id) => {
-    const f = findClip(q, id);
-    if (!f) return true;
-    const takes = f.track.takes.filter((k) => k.start < clipEnd(f.clip) && clipEnd(k) > f.clip.start).sort((a, b) => a.start - b.start);
-    let at: number = f.clip.start;
-    for (const k of takes) {
-      if (k.start > at) break;
-      at = Math.max(at, clipEnd(k));
-    }
-    return at < clipEnd(f.clip);
-  });
-  if (heard.length === 0) return refuse("The area holds no audio to process.");
-  // One clip or take exactly covered needs no cut: the caller opens its FX without an undo step.
-  if (heard.length === 1) return q === p ? refuse(`NOCUT:${heard[0]!}`) : done(bump(q), heard[0]!);
-  return makeSet(q, heard, tier, undefined, true);
+  if (cut.ids.length === 0) return refuse("The area holds no audio to process.");
+  // One clip exactly covered needs no cut: the caller opens its FX without an undo step.
+  if (cut.ids.length === 1) return q === p ? refuse(`NOCUT:${cut.ids[0]!}`) : done(bump(q), cut.ids[0]!);
+  return makeSet(q, cut.ids, tier);
 }
 
 /** Cut every clip an area touches at its edges; the ids of the pieces inside. */
@@ -427,46 +391,8 @@ function cutArea(p: Project, first: number, last: number, from: number, to: numb
       }
       inner.push(id);
     }
-    // A take plays over the clips beneath it, so FX on an area must reach the take too: it is
-    // cut at the area's edges in the same way, and its inside piece joins the selection (owner's
-    // notes, 2026-12-10: an effect can be rendered again over a rendered take).
-    for (const k of [...q.tracks[ti]!.takes]) {
-      const end = clipEnd(k);
-      if (end <= from || k.start >= to) continue;
-      let id = k.id;
-      if (k.start < from) {
-        const r = splitTake(q, ti, id, from);
-        if (!r.ok) return no(r.reason);
-        q = r.project;
-        id = r.id!;
-      }
-      if (end > to) {
-        const r = splitTake(q, ti, id, to);
-        if (!r.ok) return no(r.reason);
-        q = r.project;
-      }
-      inner.push(id);
-    }
   }
   return { ok: true, project: q, ids: inner };
-}
-
-/** Cut a take in two at `at`: the left piece keeps the id and the right one gets a new id, both
- *  inside the same fence; the pieces meet exactly, as a cut clip's do. */
-function splitTake(p: Project, ti: number, takeIdToCut: string, at: number): Edit {
-  const t = p.tracks[ti]!;
-  const ki = t.takes.findIndex((k) => k.id === takeIdToCut);
-  const k = t.takes[ki];
-  if (!k) return refuse("That take is no longer in the channel.");
-  if (at <= k.start || at >= clipEnd(k)) return refuse(`The cut must fall inside ${k.name}.`);
-  if (at - k.start < minClip(p) || clipEnd(k) - at < minClip(p)) return refuse(`Both pieces of ${k.name} must be at least ${MIN_CLIP_MS} ms long.`);
-  const left = at - k.start;
-  const [id, q] = takeId(p, "k");
-  const a = fitFades({ ...k, length: samples(left), fadeOut: null, fadeOutOffset: samples(0), joinNext: null });
-  const b = fitFades({ ...k, id, start: samples(at), sourceStart: samples(k.sourceStart + left), length: samples(k.length - left), fadeIn: null, fadeInOffset: samples(0) });
-  const takes = t.takes.slice();
-  takes.splice(ki, 1, a as typeof k, b as typeof k);
-  return done(bump(replaceTrack(q, ti, { ...q.tracks[ti]!, takes })), id);
 }
 
 /** Set (or clear, with null) the clip's anchor, the hit Snap places on the grid (p. 25). */
@@ -546,9 +472,40 @@ export function moveArea(p: Project, area: { first: number; last: number; from: 
   return moveClips(cut.project, cut.ids, dt, drow, copy);
 }
 
-/** The crossfade zone (Clip Desk demo): two clips that meet or overlap on one channel overlap by
- *  `2 × half` samples around the middle of their seam, and the overlap plays as a crossfade
- *  (resolve, rule 4). `half` 0 puts them edge to edge at the seam. One step. */
+/**
+ * The crossfade between two clips that meet or overlap on one channel runs from `from` to `to`:
+ * the second clip starts at `from` and the first ends at `to`, and the overlap plays as a
+ * crossfade (resolve, rule 4). Either edge moves on its own, in both directions, and the two at
+ * one place put the clips edge to edge there (owner's notes, 2026-12-21). An edge stops where the
+ * clip's file has no more audio, and leaves each clip its shortest length. One step.
+ */
+export function crossfadeBetween(p: Project, leftId: string, rightId: string, from: number, to: number): Edit & { readonly from?: number; readonly to?: number } {
+  const bad = whole("The crossfade's start", from) ?? whole("The crossfade's end", to);
+  if (bad) return refuse(bad);
+  if (to < from) return refuse("A crossfade cannot be shorter than nothing.");
+  const l = findClip(p, leftId);
+  const r = findClip(p, rightId);
+  if (!l || !r) return refuse("That clip is no longer in the project.");
+  if (l.ti !== r.ti) return refuse("Only clips on one channel can be crossfaded.");
+  if (l.clip.magic || r.clip.magic) return refuse(MAGIC_FIXED);
+  if (clipEnd(l.clip) < r.clip.start) return refuse(`${l.clip.name} and ${r.clip.name} do not meet. Snap one to the other first ([ or ]).`);
+  const least = minClip(p);
+  const ls = findSource(p, l.clip.source);
+  const endMost = Math.min(ls ? l.clip.start - l.clip.sourceStart + ls.length : clipEnd(l.clip), clipEnd(r.clip) - least);
+  const startLeast = Math.max(r.clip.start - r.clip.sourceStart, l.clip.start + least, 0);
+  const b = Math.max(startLeast, Math.min(to, endMost));
+  const a = Math.min(b, Math.max(startLeast, Math.min(from, endMost)));
+  if (b < l.clip.start + least || a > clipEnd(r.clip) - least) return refuse(`A clip must be at least ${MIN_CLIP_MS} ms long.`);
+  // The overlap is the crossfade: the user fades at the seam give way to it.
+  const left: Clip = headOf(l.clip, b);
+  const right: Clip = tailOf(r.clip, a, r.clip.id);
+  const clips = l.track.clips.map((c) => (c.id === leftId ? left : c.id === rightId ? right : c));
+  const q = replaceTrack(p, l.ti, { ...l.track, clips });
+  return { ...done(bump(a === b ? putOnTop(q, l.ti, new Set([rightId])) : q)), from: a, to: b };
+}
+
+/** A crossfade of `2 × half` samples around the middle of two clips' seam (X, and the first pull
+ *  on a seam): as long as the recordings on both sides allow. `half` 0 puts them edge to edge. */
 export function setCrossfade(p: Project, leftId: string, rightId: string, half: number): Edit & { readonly half?: number } {
   const bad = whole("The crossfade", half);
   if (bad) return refuse(bad);
@@ -556,21 +513,28 @@ export function setCrossfade(p: Project, leftId: string, rightId: string, half: 
   const l = findClip(p, leftId);
   const r = findClip(p, rightId);
   if (!l || !r) return refuse("That clip is no longer in the project.");
-  if (l.ti !== r.ti) return refuse("Only clips on one channel can be crossfaded.");
-  if (l.clip.magic || r.clip.magic) return refuse(MAGIC_FIXED);
   const mid = Math.round((clipEnd(l.clip) + r.clip.start) / 2);
   // Never longer than the spare recording on either side allows (the demo stops there too).
   const ls = findSource(p, l.clip.source);
   const roomL = ls ? ls.length - (l.clip.sourceStart + (mid - l.clip.start)) : half;
   const roomR = r.clip.sourceStart - (r.clip.start - mid);
   half = Math.max(0, Math.min(half, roomL, roomR, mid - l.clip.start - minClip(p), clipEnd(r.clip) - mid - minClip(p)));
-  const a = trimEnd(p, leftId, mid + half);
-  if (!a.ok) return refuse(`${l.clip.name} has no more audio for a crossfade that long: ${a.reason}`);
-  const b = trimStart(a.project, rightId, mid - half);
-  if (!b.ok) return refuse(`${r.clip.name} has no more audio for a crossfade that long: ${b.reason}`);
-  // The overlap is the crossfade: the user fades at the seam give way to it.
-  const q = withClip(b.project, leftId, (c) => ({ ...c, fadeOut: null, fadeOutOffset: samples(0) }));
-  if (!q.ok) return q;
-  const e = withClip(q.project, rightId, (c) => ({ ...c, fadeIn: null, fadeInOffset: samples(0) }));
-  return e.ok ? { ...e, half } : e;
+  const e = crossfadeBetween(p, leftId, rightId, mid - half, mid + half);
+  return e.ok ? { ok: true, project: e.project, half } : e;
+}
+
+/** Snap a clip to its neighbour (owner's notes, 2026-12-21: "snap a clip to the previous clip, or
+ *  the next clip, so they meet up"): the clips move together, by the same amount, until the first
+ *  of them starts where the clip before it ends (`dir` −1), or the last ends where the clip after
+ *  it starts (1). A clip that lies partly over its neighbour moves off it. */
+export function snapToNeighbour(p: Project, ids: readonly string[], dir: -1 | 1): Edit & { readonly moved?: readonly string[] } {
+  const found = ids.map((id) => findClip(p, id)).filter((f) => f !== null);
+  if (found.length === 0) return refuse("Select a clip first: click it.");
+  if (found.some((f) => f.ti !== found[0]!.ti)) return refuse("Select clips on one channel: each channel has its own neighbours.");
+  const edge = dir < 0 ? found.reduce((m, f) => (f.clip.start < m.start ? f.clip : m), found[0]!.clip) : found.reduce((m, f) => (clipEnd(f.clip) > clipEnd(m) ? f.clip : m), found[0]!.clip);
+  const others = found[0]!.track.clips.filter((c) => !ids.includes(c.id) && (dir < 0 ? c.start < edge.start : clipEnd(c) > clipEnd(edge)));
+  if (others.length === 0) return refuse(`There is no clip ${dir < 0 ? "before" : "after"} ${edge.name} on this channel.`);
+  const by = dir < 0 ? Math.max(...others.map(clipEnd)) - edge.start : Math.min(...others.map((c) => c.start as number)) - clipEnd(edge);
+  if (by === 0) return refuse(`${edge.name} already meets the clip ${dir < 0 ? "before" : "after"} it.`);
+  return moveClips(p, ids, by, 0);
 }

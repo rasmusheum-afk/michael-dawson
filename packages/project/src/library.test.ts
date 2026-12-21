@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addSource, addTrack, placeClip, setClipGainDb } from "./edits.ts";
-import { joinFamily } from "./comping.ts";
+import { joinFamily } from "./swap.ts";
 import { folderTotal, libraryList, libraryUses, takeOwner } from "./library.ts";
 import { createProject, type Edit, type Project } from "./model.ts";
 
@@ -48,7 +48,7 @@ describe("the Audio Library's uses (pp. 10–12)", () => {
     expect(libraryUses(p, "s")).toEqual([]);
   });
 
-  it("says whose takes a file is", () => {
+  it("says which channel a file is filed under", () => {
     const p = song();
     expect(takeOwner(p, "v2")).toBe("Vocal");
     expect(takeOwner(p, "k")).toBeNull();

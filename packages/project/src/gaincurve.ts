@@ -5,14 +5,13 @@
 import { done, findClip, refuse, type Edit, type GainCurveModule, type GainPoint, type Project } from "./model.ts";
 import { CLIP_GAIN_MAX_DB, CLIP_GAIN_MIN_DB } from "./edits.ts";
 import { hostOf, withHostModules } from "./effects.ts";
-import { findTake } from "./comping.ts";
 
-/** The timeline sample a host's gain points count from (format 41): a clip's or take's are samples
+/** The timeline sample a host's gain points count from (format 41): a clip's are samples
  *  of its recording, so they count from where its recording's first sample sits (its start less
  *  its source start) and move with it; a set's are timeline samples (0). A bug scan of revision 8
  *  found a clip's line stayed on the timeline when the clip moved. */
 export function gainCurveOrigin(p: Project, hostId: string): number {
-  const c = findClip(p, hostId)?.clip ?? findTake(p, hostId)?.take;
+  const c = findClip(p, hostId)?.clip;
   return c ? c.start - c.sourceStart : 0;
 }
 

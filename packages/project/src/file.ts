@@ -9,7 +9,8 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Track } from "./model.ts";
+import { bakeTakes } from "./bake.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
@@ -77,7 +78,7 @@ function source(v: unknown, i: number): Source {
   const length = pos(o.length, "A source length");
   const hit = o.hit === undefined ? undefined : pos(o.hit, "A file's hit");
   if (hit !== undefined && hit >= length) throw new Bad("A file's hit is after its end.");
-  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length, channels: int(o.channels, "A channel count"), family: o.family === null ? null : str(o.family, "A take family"), origin: int(o.origin, "A source's origin"), syncOffset: int(o.syncOffset, "A sync offset"), synced: bool(o.synced, "A synced flag"), ...(hit === undefined ? {} : { hit }) };
+  return { id: str(o.id, "A source id"), name: str(o.name, "A source name"), fingerprint: str(o.fingerprint, "A fingerprint"), length, channels: int(o.channels, "A channel count"), family: o.family === null ? null : str(o.family, "A take family"), origin: int(o.origin, "A source's origin"), syncOffset: int(o.syncOffset, "A sync offset"), synced: bool(o.synced, "A synced flag"), ...(o.stampedBy === undefined ? {} : { stampedBy: str(o.stampedBy, "A time stamp's clip") }), ...(o.of === undefined ? {} : { of: str(o.of, "A render's file") }), ...(hit === undefined ? {} : { hit }) };
 }
 
 function clip(v: unknown): Clip {
@@ -102,6 +103,7 @@ function clip(v: unknown): Clip {
     ...(o.original === true ? { original: true } : {}),
     ...(o.held !== undefined ? { held: held(o.held) } : {}),
     ...(o.autoGain === false ? { autoGain: false } : {}),
+    ...(o.over === undefined ? {} : { over: pos(o.over, "A clip's layer") }),
   };
 }
 
@@ -149,12 +151,6 @@ function clipSet(v: unknown): ClipSet {
   const tier = int(o.tier, "A set tier");
   if (tier < 2 || tier > 9) throw new Bad(`A set tier must be 2 to 9, got ${tier}.`);
   return { id: str(o.id, "A set id"), tier, name: str(o.name, "A set name"), ids: arr(o.ids, "A set's clips").map((x) => str(x, "A set member")), effects: arr(o.effects, "A set's effects").map(module), ...(o.original === true ? { original: true } : {}), ...(o.autoGain === false ? { autoGain: false } : {}) };
-}
-
-function take(v: unknown): Take {
-  const o = obj(v, "A take");
-  const f = obj(o.fence, "A take's fence");
-  return { ...clip(v), fence: { from: pos(f.from, "A fence start"), to: pos(f.to, "A fence end") }, win: int(o.win, "A take's window") };
 }
 
 function band(v: unknown): EqBand {
@@ -609,7 +605,6 @@ function track(v: unknown): Track {
     lanes: arr(o.lanes, "Lanes").map(lane),
     clips: arr(o.clips, "Clips").map(clip),
     family: o.family === null ? null : str(o.family, "A take family"),
-    takes: arr(o.takes, "Takes").map(take),
     ...(o.position === undefined ? {} : { position: position(o.position) }),
     ...(o.panPlus === undefined ? {} : { panPlus: panPlus(o.panPlus) }),
     ...(o.sendComp === undefined ? {} : { sendComp: sendComp(o.sendComp) }),
@@ -762,7 +757,7 @@ function from4(o: Obj): Obj {
   const withTies = (t: unknown) => {
     const x = obj(t, "A channel");
     const tie = (c: unknown) => ({ joinNext: null, magic: null, ...obj(c, "A clip") });
-    return { ...x, clips: arr(x.clips, "Clips").map(tie), takes: arr(x.takes, "Takes").map(tie) };
+    return { ...x, clips: arr(x.clips, "Clips").map(tie), takes: arr(x.takes ?? [], "Takes").map(tie) };
   };
   return { grid: STRAIGHT_GRID, ...o, format: 5, tracks: arr(o.tracks, "Channels").map(withTies), auxes: arr(o.auxes, "Auxes").map(withTies) };
 }
@@ -773,7 +768,7 @@ function from5(o: Obj): Obj {
   const withFx = (t: unknown) => {
     const x = obj(t, "A channel");
     const fx = (c: unknown) => ({ effects: [], ...obj(c, "A clip") });
-    return { ...x, clips: arr(x.clips, "Clips").map(fx), takes: arr(x.takes, "Takes").map(fx) };
+    return { ...x, clips: arr(x.clips, "Clips").map(fx), takes: arr(x.takes ?? [], "Takes").map(fx) };
   };
   return { ...o, format: 6, tracks: arr(o.tracks, "Channels").map(withFx), auxes: arr(o.auxes, "Auxes").map(withFx), sets: arr(o.sets, "Sets").map((x) => ({ effects: [], ...obj(x, "A set") })) };
 }
@@ -900,7 +895,7 @@ function from24(o: Obj): Obj {
   };
   const withKept = (t: unknown) => {
     const x = obj(t, "A channel");
-    return { ...x, clips: arr(x.clips, "Clips").map(kept), takes: arr(x.takes, "Takes").map(kept) };
+    return { ...x, clips: arr(x.clips, "Clips").map(kept), takes: arr(x.takes ?? [], "Takes").map(kept) };
   };
   return { ...o, format: 25, tracks: arr(o.tracks, "Channels").map(withKept), sets: arr(o.sets, "Sets").map(kept) };
 }
@@ -1168,7 +1163,36 @@ function from40(o: Obj): Obj {
   return { ...o, format: 41, tracks: arr(o.tracks, "Channels").map(track) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40 };
+/** Format 42 (owner's notes, 2026-12-21: takes "ARE clips"): what was put in over a channel as a
+ *  take becomes an ordinary clip of the channel, and what it covered is trimmed to its edges, so
+ *  the channel plays as it did (bake.ts). Auxes and groups hold no clips. */
+function from41(o: Obj): Obj {
+  const rate = int(o.rate, "The sample rate");
+  let nextId = int(o.nextId, "The next id");
+  const born: [string, string][] = [];
+  const bare = (v: unknown): Obj => {
+    const { takes: _t, ...x } = obj(v, "A channel");
+    return x;
+  };
+  const tracks = arr(o.tracks, "Channels").map((v) => {
+    const t = obj(v, "A channel");
+    const takes = arr(t.takes ?? [], "Takes");
+    if (takes.length === 0) return bare(v);
+    const b = bakeTakes(arr(t.clips, "Clips").map(clip), takes.map(clip), rate, nextId);
+    nextId = b.nextId;
+    born.push(...b.born);
+    return { ...bare(v), clips: b.clips };
+  });
+  const sets = arr(o.sets, "Sets").map((v) => {
+    const s = obj(v, "A set");
+    const ids = [...arr(s.ids, "A set's clips")];
+    for (const [old, id] of born) if (ids.includes(old)) ids.push(id);
+    return { ...s, ids };
+  });
+  return { ...o, format: 42, nextId, tracks, sets, auxes: arr(o.auxes, "Auxes").map(bare), ...(o.groups === undefined ? {} : { groups: arr(o.groups, "Group buses").map(bare) }) };
+}
+
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40, 41: from41 };
 
 function chordBlock(v: unknown): ChordBlock {
   const o = obj(v, "A chord");

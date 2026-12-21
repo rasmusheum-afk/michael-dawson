@@ -55,8 +55,8 @@ export function gainsBefore(t: Track, at: number, values: ReadonlyMap<string, Au
  *  where the song starts. */
 export function inputKeyAt(p: Project, t: Track, at: number, engineVersion: number, gains: InputGains = []): string {
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
-  const pieces = resolveTrack(t, p.rate).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
-  const fx = [...t.clips, ...t.takes].map((c) => clipFxKey(p, t, c, engineVersion));
+  const pieces = resolveTrack(t, p.rate, p.pool).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
+  const fx = t.clips.map((c) => clipFxKey(p, t, c, engineVersion));
   const before = t.modules.slice(0, at).filter((m) => !isRendered(m)).map(({ id: _id, ...rest }: Module) => rest);
   const ag = gains.map(([id, v]) => [id, v.db, v.sig]);
   return JSON.stringify({ v: engineVersion, rate: p.rate, from: projectStart(p), pieces, fx, utility: t.utility, before, ag });

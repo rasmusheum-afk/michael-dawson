@@ -1,12 +1,11 @@
 // Rendering a selection's FX into new audio (owner's notes, 2026-12-10). The channel is rendered
-// as it plays over the selection (clips and takes, gains, fades and crossfades, no channel chain),
+// as it plays over the selection (clips, gains, fades and crossfades, no channel chain),
 // with each member heard from its processed audio as it was tried, at the one auto-gain the
-// selection has (`fxGain`). The result is what the channel will play once the render is put in
-// as a take. A set's members on one channel run its effects wholesale (`fxGroupOf`): one render
-// from the first member's start to the last one's end and its tail, put in as one longer take
-// over the channel (owner's list, 2026-12-20).
+// selection has (`fxGain`). The result is what the channel will play once the render takes the
+// selection's place. A set's members on one channel run its effects wholesale (`fxGroupOf`): one render
+// from the first member's start to the last one's end and its tail, put in as one longer clip (owner's list, 2026-12-20).
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
-import { clipEnd, findClip, findTake, fxGroupOf, fxSourceId, hostOf, resolveTrack, withHostModules, withHostOriginal, type Clip, type Module, type Project, type Track } from "@md/project";
+import { clipEnd, findClip, fxGroupOf, fxSourceId, hostOf, resolveTrack, withHostModules, withHostOriginal, type Clip, type Module, type Project, type Track } from "@md/project";
 import { freeTrack, fxGain, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderClipFx } from "./clipfx.ts";
 
@@ -15,8 +14,8 @@ export interface RenderedFx {
   /** Timeline sample of the audio's first sample. */
   readonly origin: number;
   /** The selection's stretches on this channel. `joinIn` and `joinOut` say whether other audio
-   *  plays on across that edge: there the take crossfades with it (the default micro-fade);
-   *  elsewhere the render already holds the clip's own fade, so the take adds none. */
+   *  plays on across that edge: there the clip crossfades with it (the default micro-fade);
+   *  elsewhere the render already holds the clip's own fade, so the clip adds none. */
   readonly spans: readonly { readonly from: number; readonly to: number; readonly joinIn: boolean; readonly joinOut: boolean }[];
   /** One array per side (1 or 2), from `origin`, as long as the stretches reach. */
   readonly channels: readonly Float32Array<ArrayBuffer>[];
@@ -25,19 +24,14 @@ export interface RenderedFx {
   readonly gains: readonly number[];
 }
 
-/** The clips and takes a host runs on, with their channels. */
+/** The clips a host runs on, with their channels. */
 function members(p: Project, hostId: string): { track: Track; clip: Clip }[] {
   const set = p.sets.find((s) => s.id === hostId);
   const ids = set ? set.ids : [hostId];
   const out: { track: Track; clip: Clip }[] = [];
   for (const id of ids) {
     const c = findClip(p, id);
-    if (c) {
-      out.push({ track: c.track, clip: c.clip });
-      continue;
-    }
-    const k = findTake(p, id);
-    if (k) out.push({ track: k.track, clip: k.take });
+    if (c) out.push({ track: c.track, clip: c.clip });
   }
   return out;
 }
@@ -82,9 +76,9 @@ export function renderFxSelection(engine: Engine, p: Project, hostId: string, so
     const out: RenderedFx[] = [];
     for (const { track, clips } of byTrack.values()) {
       const own = new Set(clips.map((c) => c.id));
-      const others = resolveTrack(dryP.tracks.find((t) => t.id === track.id)!, p.rate).filter((x) => !own.has(x.clip));
+      const others = resolveTrack(dryP.tracks.find((t) => t.id === track.id)!, p.rate, p.pool).filter((x) => !own.has(x.clip));
       const plays = (t: number) => others.some((x) => x.start <= t && x.start + x.length > t);
-      const resolved = resolveTrack(track, p.rate);
+      const resolved = resolveTrack(track, p.rate, p.pool);
       // A set's members here run its effects wholesale, in their leader's render: at its gain.
       const gainOf = (c: Clip): number => {
         if (wetSrc.has(fxSourceId(c.id))) return fxGain(engine, p, c, wetSrc);

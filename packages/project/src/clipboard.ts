@@ -1,13 +1,11 @@
 // Copy, cut, paste and duplicate (draft p. 32, "Copy, cut, paste, duplicate and moving areas";
-// docs/spec/rooms/deck.md). A copy is the audio as it plays: the channel resolved (takes over
-// clips) and cut to the span, as a list of pieces with source, window and gain. A paste puts the
-// pieces in as takes with a fence equal to the pasted span, covering what is under them, so
-// everything pasted can be moved, resized, faded and taken out again without harming what it
-// covered. A paste keeps where the copy sat against the grid (owner's notes, 2026-12-10): it lands
+// docs/spec/rooms/deck.md). A copy is the audio as it plays: the channel resolved and cut to the
+// span, as a list of pieces with source, window and gain. A paste puts the pieces in as clips over
+// what lies there, which is trimmed to their edges (cover.ts), as a clip dropped there would. A paste keeps where the copy sat against the grid (owner's notes, 2026-12-10): it lands
 // as far from the eighth nearest the playhead as the copy was from its own eighth.
-import { cutTakes } from "./comping.ts";
+import { coverWith } from "./cover.ts";
 import { eighthLine, type Timed } from "./grid.ts";
-import { bump, clipEnd, done, refuse, replaceTrack, takeId, type Edit, type Module, type Project, type Take } from "./model.ts";
+import { bump, clipEnd, done, refuse, replaceTrack, takeId, type Clip, type Edit, type Module, type Project } from "./model.ts";
 import { heldIn, heldOut, resolveTrack, ms, DEFAULT_FADE_MS } from "./resolve.ts";
 import { samples } from "./samples.ts";
 
@@ -50,9 +48,9 @@ export function copyArea(p: Project, first: number, last: number, from: number, 
   let any = false;
   for (let ti = lo; ti <= hi; ti++) {
     const t = p.tracks[ti]!;
-    const all = [...t.clips, ...t.takes];
+    const all = t.clips;
     const row: CopiedPiece[] = [];
-    for (const pc of resolveTrack(t, p.rate)) {
+    for (const pc of resolveTrack(t, p.rate, p.pool)) {
       const end = pc.start + pc.length;
       if (end <= from || pc.start >= to) continue;
       const c = all.find((x) => x.id === pc.clip);
@@ -98,7 +96,7 @@ export function clipsExtent(p: Project, ids: readonly string[]): { first: number
   let from = Infinity;
   let to = -Infinity;
   p.tracks.forEach((t, ti) => {
-    for (const c of [...t.clips, ...t.takes]) {
+    for (const c of t.clips) {
       if (!ids.includes(c.id)) continue;
       first = Math.min(first, ti);
       last = Math.max(last, ti);
@@ -111,7 +109,7 @@ export function clipsExtent(p: Project, ids: readonly string[]): { first: number
 
 /**
  * Put a copy in at `at` with its top row on channel `ti`, keeping the channel spacing. Each piece
- * goes in as a take fenced by the pasted span; what lies under the span is covered, not changed.
+ * goes in as a clip and covers what lies beneath it; the rest of the span is left as it is.
  * Returns the pasted span so it can stay highlighted.
  */
 export function pasteAt(p: Project, cb: Clipboard, ti: number, at: number): Edit & { readonly area?: { from: number; to: number; first: number; last: number } } {
@@ -126,10 +124,9 @@ export function pasteAt(p: Project, cb: Clipboard, ti: number, at: number): Edit
   cb.rows.forEach((row, r) => {
     if (row.length === 0) return;
     const k = ti + r;
-    q = cutTakes(q, k, from, to);
-    const added: Take[] = [];
+    const added: Clip[] = [];
     for (const pc of row) {
-      const [id, next] = takeId(q, "k");
+      const [id, next] = takeId(q, "c");
       q = next;
       added.push({
         id,
@@ -148,13 +145,11 @@ export function pasteAt(p: Project, cb: Clipboard, ti: number, at: number): Edit
         joinNext: null,
         magic: null,
         effects: pc.effects,
-        fence: { from: samples(from), to: samples(to) },
-        win: 0,
         ...(pc.heldIn || pc.heldOut ? { held: { ...(pc.heldIn ? { in: samples(pc.sourceStart) } : {}), ...(pc.heldOut ? { out: samples(pc.sourceStart + pc.length) } : {}) } } : {}),
       });
     }
     const t = q.tracks[k]!;
-    q = replaceTrack(q, k, { ...t, takes: [...t.takes, ...added] });
+    q = coverWith(replaceTrack(q, k, { ...t, clips: [...t.clips, ...added] }), k, new Set(added.map((c) => c.id)));
   });
   return { ...done(bump(q)), area: { from, to, first: ti, last } };
 }

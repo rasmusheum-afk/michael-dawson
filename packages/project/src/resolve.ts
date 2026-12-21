@@ -7,18 +7,16 @@
 // logged in docs/spec/gaps.md.
 //  1. Clips become pieces. Two neighbouring clips of the same source whose source windows and
 //     timeline edges meet exactly are a join and get no fade, so a healed cut is bit-identical.
-//  2. Takes put into the channel override the clips, later takes on top. What lies beneath is cut
-//     at the take's edges; the piece that ends where the take begins keeps full level until the
-//     take's ramp starts and then crossfades with it for exactly that ramp, and the piece after it
-//     does the mirror image. A long fade on a take is a true crossfade, never a dip. Two takes of
-//     one source that meet exactly (a take cut in two) are a join, as in rule 1. A held edge (an
-//     FX render that already holds its clip's own fade there) cuts what lies beneath exactly
-//     there, with no ramp.
+//  2. Where two clips of other audio meet exactly and one lies on top (`over`: it was swapped,
+//     moved, pasted, recorded or rendered over what was there), the one beneath runs on under the
+//     top one's 10 ms ramp, as far as its file has audio, so the cut is a crossfade of exactly that
+//     ramp and not a dip. A fade set by the user on either edge, or a held edge (an FX render that
+//     already holds its clip's own fade there), is left as it is.
 //  3. Every other edge gets the default 10 ms fade; a user-set fade replaces it.
 //  4. Where two pieces overlap by more than 1 ms, the first's fade-out and the second's fade-in
 //     both become the overlap: a crossfade of exactly the overlap.
 //  5. A fade is a raised cosine; the fade-in of a crossfade uses its square root.
-import type { Clip, Project, Track } from "./model.ts";
+import type { Clip, Project, Source, Track } from "./model.ts";
 
 export const DEFAULT_FADE_MS = 10;
 export const CROSSFADE_MIN_MS = 1;
@@ -61,17 +59,20 @@ function joins(a: Clip, b: Clip): boolean {
   return a.source === b.source && a.sourceStart + a.length === b.sourceStart;
 }
 
-/** The pieces of one channel, ordered by start (then by clip order, which is fixed). */
-export function resolveTrack(track: Track, rate: number): Piece[] {
+/** The pieces of one channel, ordered by start (then by clip order, which is fixed). `pool` says
+ *  how far each file's audio reaches (rule 2). */
+export function resolveTrack(track: Track, rate: number, pool: readonly Source[]): Piece[] {
   const fade = ms(rate, DEFAULT_FADE_MS);
   const minOverlap = ms(rate, CROSSFADE_MIN_MS);
   // A fade offset leaves silence between the clip's edge and its ramp: the piece starts and ends
   // where the ramps do (p. 39). With no offsets this is the clip itself.
   const effective = (c: Clip): Clip => (c.fadeInOffset === 0 && c.fadeOutOffset === 0 ? c : { ...c, start: (c.start + c.fadeInOffset) as typeof c.start, sourceStart: (c.sourceStart + c.fadeInOffset) as typeof c.sourceStart, length: (c.length - c.fadeInOffset - c.fadeOutOffset) as typeof c.length });
-  const clips = overlayTakes(track.clips.map(effective), track.takes.map(effective), fade)
-    .map((c, i) => ({ c, i }))
-    .sort((x, y) => x.c.start - y.c.start || x.i - y.i)
-    .map((x) => x.c);
+  const order = (cs: Clip[]) =>
+    cs
+      .map((c, i) => ({ c, i }))
+      .sort((x, y) => x.c.start - y.c.start || x.i - y.i)
+      .map((x) => x.c);
+  const clips = runBeneath(order(track.clips.map(effective)), fade, pool);
   // Fades first, from joins and user settings.
   const fadeIn: number[] = [];
   const fadeOut: number[] = [];
@@ -118,61 +119,45 @@ export function resolveTrack(track: Track, rate: number): Piece[] {
   return pieces;
 }
 
-/**
- * Rule 2, worked out on clips before the other rules: each take, in order, cuts what lies beneath
- * it (clips and earlier takes) so that the part before it runs on to the end of the take's
- * fade-in ramp and the part after it starts where the take's fade-out ramp starts. Rule 4 then
- * makes each of those overlaps a crossfade of exactly the ramp, and rule 1 still finds the joins
- * of what was cut, so a take put in at a cut point never clicks.
- */
-function overlayTakes(clips: Clip[], takes: Clip[], fade: number): Clip[] {
-  let items = clips.filter((c) => c.length > 0);
-  for (const k of takes) {
-    if (k.length <= 0) continue;
-    const a = k.start;
-    const b = k.start + k.length;
-    // A held edge (a render that already holds its clip's own fade, owner's notes 2026-12-10), or
-    // one where another take of the same source carries on exactly (a take cut in two), cuts
-    // what lies beneath right at the edge, with no crossfade.
-    let fi = heldIn(k) || takes.some((j) => j !== k && j.length > 0 && joins(j, k)) ? 0 : Math.max(k.fadeIn ?? fade, fade);
-    let fo = heldOut(k) || takes.some((j) => j !== k && j.length > 0 && joins(k, j)) ? 0 : Math.max(k.fadeOut ?? fade, fade);
-    if (fi + fo > k.length) {
-      const total = fi + fo;
-      fi = Number((BigInt(fi) * BigInt(k.length)) / BigInt(total));
-      fo = k.length - fi;
-    }
-    const next: Clip[] = [];
-    for (const q of items) {
-      const end = q.start + q.length;
-      if (end <= a || q.start >= b) {
-        next.push(q);
-        continue;
-      }
-      if (q.start < a + fi) {
-        const stop = Math.min(end, a + fi);
-        next.push({ ...q, length: (stop - q.start) as typeof q.length, fadeOut: stop === end ? q.fadeOut : null, fadeOutOffset: (stop === end ? q.fadeOutOffset : 0) as typeof q.fadeOutOffset });
-      }
-      if (end > b - fo) {
-        const from = Math.max(q.start, b - fo);
-        const d = from - q.start;
-        // Only a part that does not start where the left part already covers it.
-        if (!(q.start < a + fi && from < a + fi)) next.push({ ...q, start: from as typeof q.start, sourceStart: (q.sourceStart + d) as typeof q.sourceStart, length: (end - from) as typeof q.length, fadeIn: d === 0 ? q.fadeIn : null, fadeInOffset: (d === 0 ? q.fadeInOffset : 0) as typeof q.fadeInOffset });
+/** Rule 2, worked out on clips before the other rules: at a cut where one clip lies on top, the
+ *  other is made longer by the ramp, so rule 4 makes that overlap the crossfade. `clips` are in
+ *  time order, and stay in it: a clip that starts earlier under its neighbour still starts after
+ *  the clip before it, as a ramp takes at most half of either clip. */
+function runBeneath(clips: Clip[], fade: number, pool: readonly Source[]): Clip[] {
+  if (!clips.some((c) => c.over)) return clips;
+  const out = clips.slice();
+  const at = new Map<number, number[]>();
+  clips.forEach((c, i) => at.set(c.start, [...(at.get(c.start) ?? []), i]));
+  clips.forEach((a, i) => {
+    for (const j of at.get(a.start + a.length) ?? []) {
+      const b = clips[j]!;
+      const oa = a.over ?? 0;
+      const ob = b.over ?? 0;
+      if (i === j || oa === ob || joins(a, b) || a.fadeOut || b.fadeIn || heldOut(a) || heldIn(b)) continue;
+      const half = Math.min(fade, a.length >> 1, b.length >> 1);
+      if (ob > oa) {
+        const have = (pool.find((s) => s.id === a.source)?.length ?? 0) - (a.sourceStart + a.length);
+        const n = Math.max(0, Math.min(half, have));
+        out[i] = { ...out[i]!, length: (out[i]!.length + n) as typeof a.length };
+      } else {
+        const known = pool.some((s) => s.id === b.source);
+        const n = known ? Math.min(half, b.sourceStart) : 0;
+        const q = out[j]!;
+        out[j] = { ...q, start: (q.start - n) as typeof q.start, sourceStart: (q.sourceStart - n) as typeof q.sourceStart, length: (q.length + n) as typeof q.length };
       }
     }
-    next.push(k);
-    items = next;
-  }
-  return items;
+  });
+  return out;
 }
 
 export function resolve(p: Project): Map<string, Piece[]> {
-  return new Map(p.tracks.map((t) => [t.id, resolveTrack(t, p.rate)]));
+  return new Map(p.tracks.map((t) => [t.id, resolveTrack(t, p.rate, p.pool)]));
 }
 
 /** The last sample any clip reaches. */
 export function projectLength(p: Project): number {
   let end = 0;
-  for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) end = Math.max(end, c.start + c.length);
+  for (const t of p.tracks) for (const c of t.clips) end = Math.max(end, c.start + c.length);
   return end;
 }
 
@@ -180,6 +165,6 @@ export function projectLength(p: Project): number {
  *  the empty pre-roll before bar 1 is not written as silence (owner's notes, 2026-12-09). */
 export function projectStart(p: Project): number {
   let start = Infinity;
-  for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) start = Math.min(start, c.start);
+  for (const t of p.tracks) for (const c of t.clips) start = Math.min(start, c.start);
   return start === Infinity ? 0 : start;
 }

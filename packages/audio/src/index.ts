@@ -9,3 +9,4 @@ export * from "./wav-read.ts";
 export * from "./peaks.ts";
 export * from "./ogg.ts";
 export * from "./monitor.ts";
+export * from "./halfspeed.ts";

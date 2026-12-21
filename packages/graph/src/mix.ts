@@ -20,7 +20,7 @@ export interface SourceAudio {
 
 /** Whether a channel is stereo by its own recordings and renders, processed caches aside. */
 export function stereoByAudio(project: Project, track: Track): boolean {
-  return [...track.clips, ...track.takes].some((c) => (project.pool.find((s) => s.id === c.source)?.channels ?? 1) > 1);
+  return track.clips.some((c) => (project.pool.find((s) => s.id === c.source)?.channels ?? 1) > 1);
 }
 
 /** The gain auto-gain gives a processed clip (owner's notes, 2026-12-10): one per selection,
@@ -57,9 +57,9 @@ export interface RenderedTrack {
 
 function isStereo(project: Project, track: Track, sources: ReadonlyMap<string, SourceAudio>): boolean {
   // A take counts too: a render put in over a mono clip may be stereo (a reverb makes it so).
-  if ([...track.clips, ...track.takes].some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1)) return true;
+  if (track.clips.some((c) => (sources.get(c.source)?.channels.length ?? 1) > 1)) return true;
   // A processed clip's cache, when it is heard, may be stereo (a reverb makes it so).
-  return [...track.clips, ...track.takes].some((c) => (sources.get(fxSourceId(c.id))?.channels.length ?? 1) > 1 && effectsOf(project, c).length > 0);
+  return track.clips.some((c) => (sources.get(fxSourceId(c.id))?.channels.length ?? 1) > 1 && effectsOf(project, c).length > 0);
 }
 
 /** Render one channel's clips over [from, from + length). Free the result with `freeTrack`. */
@@ -67,9 +67,9 @@ export function renderTrack(engine: Engine, project: Project, track: Track, sour
   const stereo = isStereo(project, track, sources);
   const l = engine.alloc(length);
   const r = stereo ? engine.alloc(length) : l;
-  const pieces = resolveTrack(track, project.rate);
+  const pieces = resolveTrack(track, project.rate, project.pool);
   // A clip with effects is heard from its cache, from where its audio starts (the clip layer).
-  const byId = new Map<string, Clip>([...track.clips, ...track.takes].map((c) => [c.id, c]));
+  const byId = new Map<string, Clip>(track.clips.map((c) => [c.id, c]));
   const processed = new Set<string>();
   for (const id of new Set(pieces.map((x) => x.clip))) {
     const c = byId.get(id);

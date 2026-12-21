@@ -1,10 +1,10 @@
 // FX as renders (owner's notes, 2026-12-10): the selection's draft effects are rendered into new
-// audio, put in as a take over exactly the selection; the original stays a take underneath; it
+// audio, put in as a clip over exactly the selection; ↑ ↓ swap the original back; it
 // can be rendered again over the result; auto-gain holds the selection as loud as it was, with one
 // gain over the whole selection, as the owner's LUFS compressor artifact does over a whole file.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, makeSet, putTake, resolveTrack, setFade, withHostAutoGain, placeClip, renderFxInto, setEqBands, stepTake, togglePolarity, type Edit, type Project } from "@md/project";
+import { addEffect, addSource, addTrack, createProject, fxHostFromArea, fxSourceId, hostOf, layOver, makeSet, resolveTrack, setFade, withHostAutoGain, placeClip, renderFxInto, setEqBands, swapEntries, swapIn, togglePolarity, type Edit, type Project } from "@md/project";
 import { freeTrack, fxGain, renderMix, renderTrack, type SourceAudio } from "./mix.ts";
 import { renderFxSelection } from "./fxrender.ts";
 import { renderClipFx } from "./clipfx.ts";
@@ -36,7 +36,7 @@ function setup() {
   return { p, clip: c.ok ? c.id! : "", sources };
 }
 
-/** Put a render in as the channel's take, with its audio loaded under the new source. */
+/** Put a render in as a clip of the channel, with its audio loaded under the new source. */
 function commit(p0: Project, host: string, sources: Map<string, SourceAudio>, autoGain = true, tag = "r") {
   const p = autoGain ? p0 : withHostAutoGain(p0, host, false);
   const made = renderFxSelection(engine, p, host, sources);
@@ -50,7 +50,7 @@ function commit(p0: Project, host: string, sources: Map<string, SourceAudio>, au
 }
 
 describe("FX rendered into the channel", () => {
-  it("polarity on an area renders −x over exactly the area; nothing says it is on afterwards; the original is a take", () => {
+  it("polarity on an area renders −x over exactly the area; nothing says it is on afterwards; the original swaps back in", () => {
     const { p, sources } = setup();
     const from = RATE / 2;
     const to = RATE;
@@ -62,10 +62,10 @@ describe("FX rendered into the channel", () => {
     const { q, ids } = commit(withFx, hostId, sources);
     expect(hostOf(q, hostId)?.modules ?? []).toEqual([]);
     expect(ids.length).toBe(1);
-    const take = q.tracks[0]!.takes.find((k) => k.id === ids[0])!;
+    const take = q.tracks[0]!.clips.find((k) => k.id === ids[0])!;
     expect([take.start, take.start + take.length]).toEqual([from, to]);
     const after = renderMix(engine, q, sources, 0, N);
-    // Inside the area, away from the take's short edge fades, every sample is the negative.
+    // Inside the area, away from the clip's short edge fades, every sample is the negative.
     const edge = RATE / 50;
     let worst = 0;
     for (let i = from + edge; i < to - edge; i++) worst = Math.max(worst, Math.abs(after.l[i]! + before.l[i]!));
@@ -74,10 +74,14 @@ describe("FX rendered into the channel", () => {
     for (let i = 0; i < from - edge; i++) worst = Math.max(worst, Math.abs(after.l[i]! - before.l[i]!));
     for (let i = to + edge; i < N; i++) worst = Math.max(worst, Math.abs(after.l[i]! - before.l[i]!));
     expect(worst).toBeLessThan(1e-6);
-    // ↑ goes back to the original.
-    const back = stepTake(q, 0, from, to, -1);
-    const orig = renderMix(engine, ok(back.edit), sources, 0, N);
-    expect(engine.hash(orig.l)).toBe(engine.hash(before.l));
+    // The unprocessed file is the first thing ↑ ↓ offer, at the same moment.
+    const st = { ti: 0, from, to };
+    const first = swapEntries(q, st)[0]!;
+    expect(first.source).toBe(p.pool[0]!.id);
+    const orig = renderMix(engine, ok(swapIn(q, st, first.source, first.zero)), sources, 0, N);
+    worst = 0;
+    for (let i = 0; i < N; i++) worst = Math.max(worst, Math.abs(orig.l[i]! - before.l[i]!));
+    expect(worst).toBeLessThan(1e-6);
   });
 
   it("an effect renders again over its own result: polarity twice is the original inside the area", () => {
@@ -88,7 +92,7 @@ describe("FX rendered into the channel", () => {
     let q = p;
     for (const tag of ["a", "b"]) {
       const host = fxHostFromArea(q, 0, 0, from, to, 1);
-      // The second time, the area is the take put in the first time.
+      // The second time, the area is the clip put in the first time.
       const hostId = host.ok ? host.id! : host.reason.slice(6);
       const base = host.ok ? host.project : q;
       q = commit(ok(togglePolarity(base, hostId)), hostId, sources, true, tag).q;
@@ -97,7 +101,7 @@ describe("FX rendered into the channel", () => {
     let worst = 0;
     for (let i = from + RATE / 50; i < to - RATE / 50; i++) worst = Math.max(worst, Math.abs(after.l[i]! - before.l[i]!));
     expect(worst).toBeLessThan(1e-6);
-    // Both renders are takes of the channel: the original and two more.
+    // Both renders are filed under the channel.
     expect(q.pool.filter((s) => s.family === q.tracks[0]!.family).length).toBe(2);
   });
 
@@ -126,47 +130,48 @@ describe("FX rendered into the channel", () => {
     q = ok(c2);
     const copy = c2.ok ? c2.id! : "";
     const { q: r } = commit(ok(togglePolarity(q, copy)), copy, sources);
-    const take = r.tracks[1]!.takes[0]!;
-    // Nothing plays across its edges, so the take adds no fade: the render holds the clip's own.
+    const take = r.tracks[1]!.clips[0]!;
+    // Nothing plays across its edges, so the clip adds no fade: the render holds the clip's own.
     expect(take.held).toEqual({ in: take.sourceStart, out: take.sourceStart + take.length });
     const mix = renderMix(engine, r, sources, 0, N);
     expect(mix.l.reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBe(0);
     void clip;
   });
 
-  it("a take's fade pulled to nothing keeps the micro-fade; only a render's held edge plays as it is", () => {
+  it("a clip's fade pulled to nothing keeps the micro-fade; only a render's held edge plays as it is", () => {
     const { p, sources } = setup();
     const s2 = addSource(p, { name: "Keys 2", fingerprint: "keys2", length: N as never, channels: 1, family: p.tracks[0]!.family ?? p.tracks[0]!.id, origin: 0, synced: true });
     let q = ok(s2);
-    const k = putTake(q, 0, RATE / 4, RATE, s2.ok ? s2.id! : "");
+    const k = layOver(q, 0, RATE / 4, RATE, s2.ok ? s2.id! : "", 0);
     q = ok(k);
     const kid = k.ok ? k.id! : "";
     const micro = RATE / 100;
-    const fadeOf = (x: Project) => resolveTrack(x.tracks[0]!, RATE).find((c) => c.clip === kid)!.fadeIn;
-    // A recorded take pulled to no fade still gets the default, so its edge cannot click.
+    const fadeOf = (x: Project) => resolveTrack(x.tracks[0]!, RATE, x.pool).find((c) => c.clip === kid)!.fadeIn;
+    // A clip pulled to no fade still gets the default, so its edge cannot click.
     const pulled = ok(setFade(q, kid, "in", 0));
     expect(fadeOf(pulled)).toBe(micro);
     // A render's held edge already holds the fade: none is added while the edge stays put.
-    const take = pulled.tracks[0]!.takes[0]!;
-    const held = { ...pulled, tracks: [{ ...pulled.tracks[0]!, takes: [{ ...take, held: { in: take.sourceStart } }] }] };
+    const take = pulled.tracks[0]!.clips.find((c) => c.id === kid)!;
+    const as = (c: Partial<typeof take>) => ({ ...pulled, tracks: [{ ...pulled.tracks[0]!, clips: pulled.tracks[0]!.clips.map((x) => (x.id === kid ? { ...x, ...c } : x)) }] });
+    const held = as({ held: { in: take.sourceStart } });
     expect(fadeOf(held)).toBe(0);
     // Trimmed, the edge moves off the held point and the micro-fade is back.
-    const trimmed = { ...held, tracks: [{ ...held.tracks[0]!, takes: [{ ...held.tracks[0]!.takes[0]!, start: (take.start + 100) as never, sourceStart: (take.sourceStart + 100) as never, length: (take.length - 100) as never }] }] };
+    const trimmed = as({ held: { in: take.sourceStart }, start: (take.start + 100) as never, sourceStart: (take.sourceStart + 100) as never, length: (take.length - 100) as never });
     expect(fadeOf(trimmed)).toBe(micro);
   });
 
-  it("F on an area inside a take changes nothing until something is rendered: the cut take joins exactly", () => {
+  it("F on an area inside a swapped-in clip changes nothing until something is rendered: the cut joins exactly", () => {
     const { p, sources } = setup();
     const s2 = addSource(p, { name: "Keys 2", fingerprint: "keys2", length: N as never, channels: 1, family: p.tracks[0]!.family ?? p.tracks[0]!.id, origin: 0, synced: true });
     let q = ok(s2);
     const b = new Float32Array(N);
     for (let i = 0; i < N; i++) b[i] = 0.2 * engine.sine(i, 660, RATE);
     sources.set(s2.ok ? s2.id! : "", { channels: [engine.load(b)] });
-    q = ok(putTake(q, 0, RATE / 4, (3 * RATE) / 2, s2.ok ? s2.id! : ""));
+    q = ok(layOver(q, 0, RATE / 4, (3 * RATE) / 2, s2.ok ? s2.id! : "", 0));
     const before = renderMix(engine, q, sources, 0, N);
     const host = fxHostFromArea(q, 0, 0, RATE / 2, RATE, 1);
     const cut = host.ok ? host.project : q;
-    expect(cut.tracks[0]!.takes.length).toBeGreaterThan(1);
+    expect(cut.tracks[0]!.clips.length).toBeGreaterThan(q.tracks[0]!.clips.length);
     const after = renderMix(engine, cut, sources, 0, N);
     expect(engine.hash(after.l)).toBe(engine.hash(before.l));
   });
@@ -182,7 +187,7 @@ describe("FX rendered into the channel", () => {
     // Rendered again on the copy, the audio is the same file, already in the Library at 0.
     const copy = c2.ok ? c2.id! : "";
     const second = commit(ok(togglePolarity(first.q, copy)), copy, sources, true, "same");
-    const take = second.q.tracks[1]!.takes[0]!;
+    const take = second.q.tracks[1]!.clips[0]!;
     expect([take.start, take.sourceStart, take.length]).toEqual([RATE, 0, N]);
   });
 
@@ -219,7 +224,7 @@ describe("FX rendered into the channel", () => {
     expect(off.gains[0]!).toBe(1);
   });
 
-  it("a reverb's tail after the clip is rendered too: the take runs to the tail's end and plays what was tried", () => {
+  it("a reverb's tail after the clip is rendered too: the clip runs to the tail's end and plays what was tried", () => {
     const { p, clip, sources } = setup();
     const withFx = ok(addEffect(p, clip, "reverb"));
     const t = withFx.tracks[0]!;
@@ -234,7 +239,7 @@ describe("FX rendered into the channel", () => {
     const heard = renderMix(engine, withFx, tried, 0, span);
     const { q, made } = commit(withFx, clip, sources);
     expect(made[0]!.spans).toEqual([{ from: 0, to: end, joinIn: false, joinOut: false }]);
-    const take = q.tracks[0]!.takes[0]!;
+    const take = q.tracks[0]!.clips[0]!;
     expect([take.start, take.start + take.length]).toEqual([0, end]);
     const after = renderMix(engine, q, sources, 0, span);
     let worst = 0;

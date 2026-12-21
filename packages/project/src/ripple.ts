@@ -6,7 +6,7 @@
 import { removeArea } from "./edits.ts";
 import { beatAt, beatTime, type Grid } from "./grid.ts";
 import { bakeNodes } from "./beats.ts";
-import { bump, done, refuse, type Clip, type Edit, type LanePoint, type Module, type Project, type Take, type Track } from "./model.ts";
+import { bump, done, refuse, type Clip, type Edit, type LanePoint, type Module, type Project, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 
 /** The span a ripple cut of [from, to) removes: rounded to the nearest beat lines. */
@@ -34,14 +34,9 @@ function shiftModule(m: Module, from: number, to: number): Module {
 function shiftStrip(t: Track, from: number, to: number): Track {
   const d = to - from;
   const later = <C extends Clip>(c: C): C => (c.start >= to ? { ...c, start: samples(c.start - d) } : c);
-  const fence = (k: Take): Take => {
-    const f = (x: number) => (x >= to ? x - d : x > from ? from : x);
-    return { ...k, fence: { from: samples(f(k.fence.from)), to: samples(f(k.fence.to)) } };
-  };
   return {
     ...t,
     clips: t.clips.map(later),
-    takes: t.takes.map(later).map(fence),
     lanes: t.lanes.map((l) => ({ ...l, passes: l.passes.map((ps) => shiftPoints(ps, from, to)) })),
     modules: t.modules.map((m) => shiftModule(m, from, to)),
     ...(t.position ? { position: { ...t.position, passes: t.position.passes.map((ps) => shiftPoints(ps, from, to)) } } : {}),

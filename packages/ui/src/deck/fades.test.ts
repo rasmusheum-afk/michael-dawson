@@ -23,7 +23,7 @@ describe("fades drawn as they play", () => {
     let p = two(0);
     const t = p.tracks[0]!;
     p = { ...p, tracks: [{ ...t, clips: [{ ...t.clips[0]!, fadeOut: RATE as never }, t.clips[1]!] }] };
-    const pieces = resolveTrack(p.tracks[0]!, RATE).filter((x) => x.clip === p.tracks[0]!.clips[0]!.id);
+    const pieces = resolveTrack(p.tracks[0]!, RATE, p.pool).filter((x) => x.clip === p.tracks[0]!.clips[0]!.id);
     expect(envelopeAt(pieces, RATE * 0.5)).toBe(1);
     expect(envelopeAt(pieces, RATE * 1.5)).toBeCloseTo(0.5, 3);
     expect(envelopeAt(pieces, RATE * 2 - 1)).toBeLessThan(0.001);
@@ -31,8 +31,8 @@ describe("fades drawn as they play", () => {
 
   it("finds a crossfade where two clips overlap, as long as the overlap, and none where they only touch", () => {
     const p = two(RATE / 10);
-    const xf = crossfadesOf(resolveTrack(p.tracks[0]!, RATE), RATE / 1000);
+    const xf = crossfadesOf(resolveTrack(p.tracks[0]!, RATE, p.pool), RATE / 1000);
     expect(xf).toEqual([{ from: RATE * 2 - RATE / 10, to: RATE * 2, root: true }]);
-    expect(crossfadesOf(resolveTrack(two(0).tracks[0]!, RATE), RATE / 1000)).toEqual([]);
+    expect(crossfadesOf(resolveTrack(two(0).tracks[0]!, RATE, two(0).pool), RATE / 1000)).toEqual([]);
   });
 });

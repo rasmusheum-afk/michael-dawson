@@ -4,7 +4,6 @@
 // on the set, and every member runs it. The cache is keyed by what the render reads, so moving
 // a clip keeps its cache and trimming it or changing an effect makes a new one.
 import { findClip, type Clip, type ClipSet, type Module, type Project, type Track } from "./model.ts";
-import { findTake } from "./comping.ts";
 import { resolveTrack } from "./resolve.ts";
 
 /** Modules a clip or set can hold in this phase (Phase 5: EQ and Reverb). */
@@ -35,7 +34,7 @@ export interface FxHost {
 }
 
 export function hostOf(p: Project, id: string): FxHost | null {
-  const c = findClip(p, id)?.clip ?? findTake(p, id)?.take;
+  const c = findClip(p, id)?.clip;
   if (c) return { kind: "clip", id, name: c.name, modules: c.effects, original: c.original === true, autoGain: c.autoGain !== false };
   const s = p.sets.find((x) => x.id === id);
   return s ? { kind: "set", id, name: s.name, modules: s.effects, original: s.original === true, autoGain: s.autoGain !== false } : null;
@@ -66,7 +65,7 @@ export function channelOfClip(p: Project, clipId: string): Track | undefined {
   let m = stripMemo.get(p);
   if (!m) {
     m = new Map();
-    for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) m.set(c.id, t);
+    for (const t of p.tracks) for (const c of t.clips) m.set(c.id, t);
     stripMemo.set(p, m);
   }
   return m.get(clipId);
@@ -89,7 +88,7 @@ export function fxSetOf(p: Project, clip: Clip): ClipSet | undefined {
  *  The member that plays first leads: its render holds the whole stretch, and the others play
  *  nothing of their own while it is ready. Null for a clip that runs its effects alone. */
 export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly leader: string; readonly ids: readonly string[] } | null {
-  const all = [...track.clips, ...track.takes];
+  const all = track.clips;
   const c = all.find((x) => x.id === clipId);
   if (!c || c.magic) return null;
   // A channel's own rendered modules make all its clips one stretch, as a set does.
@@ -99,7 +98,7 @@ export function fxGroupOf(p: Project, track: Track, clipId: string): { readonly 
   const mates = all.filter((x) => set.ids.includes(x.id) && !x.magic && (x.id === c.id || heardFx(p, x) === fx));
   if (mates.length < 2) return null;
   const first = new Map<string, number>();
-  for (const x of resolveTrack(track, p.rate)) if (mates.some((m) => m.id === x.clip)) first.set(x.clip, Math.min(first.get(x.clip) ?? Infinity, x.start));
+  for (const x of resolveTrack(track, p.rate, p.pool)) if (mates.some((m) => m.id === x.clip)) first.set(x.clip, Math.min(first.get(x.clip) ?? Infinity, x.start));
   const ids = mates.filter((m) => first.has(m.id)).map((m) => m.id);
   if (ids.length < 2 || !ids.includes(c.id)) return null;
   // Ties go to the member listed first in the set, so the leader never depends on paint order.
@@ -143,7 +142,7 @@ export function withHostAutoGain(p: Project, id: string, on: boolean): Project {
     return (on ? rest : { ...rest, autoGain: false }) as T;
   };
   if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? put(s) : s)) };
-  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)), takes: t.takes.map((k) => (k.id === id ? put(k) : k)) } : t));
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)) } : t));
   return { ...p, tracks };
 }
 
@@ -155,7 +154,7 @@ export function withHostOriginal(p: Project, id: string, original: boolean): Pro
     return (original ? { ...rest, original: true } : rest) as T;
   };
   if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? put(s) : s)) };
-  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)), takes: t.takes.map((k) => (k.id === id ? put(k) : k)) } : t));
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? put(c) : c)) } : t));
   return { ...p, tracks };
 }
 
@@ -163,7 +162,7 @@ export function withHostOriginal(p: Project, id: string, original: boolean): Pro
 export function withHostModules(p: Project, id: string, modules: readonly Module[]): Project {
   const set = (c: Clip): Clip => (c.id === id ? { ...c, effects: modules } : c);
   if (p.sets.some((s) => s.id === id)) return { ...p, sets: p.sets.map((s): ClipSet => (s.id === id ? { ...s, effects: modules } : s)) };
-  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) || t.takes.some((c) => c.id === id) ? { ...t, clips: t.clips.map(set), takes: t.takes.map((k) => (k.id === id ? { ...k, effects: modules } : k)) } : t));
+  const tracks = p.tracks.map((t): Track => (t.clips.some((c) => c.id === id) ? { ...t, clips: t.clips.map(set) } : t));
   return { ...p, tracks };
 }
 
@@ -200,5 +199,5 @@ export function fxRecipe(p: Project, clip: Clip): unknown | null {
 
 /** Every clip and take that runs effects, with its channel. */
 export function processedClips(p: Project): { clip: Clip; track: Track }[] {
-  return p.tracks.flatMap((t) => [...t.clips, ...t.takes].filter((c) => effectsOf(p, c).length > 0).map((clip) => ({ clip, track: t })));
+  return p.tracks.flatMap((t) => t.clips.filter((c) => effectsOf(p, c).length > 0).map((clip) => ({ clip, track: t })));
 }

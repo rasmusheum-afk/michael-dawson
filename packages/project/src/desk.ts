@@ -190,7 +190,7 @@ export function addChannel(p: Project): Edit {
 /** Add an aux strip from the green + (p. 12). */
 export function addAux(p: Project): Edit {
   const [id, q] = takeId(p, "a");
-  const aux: Track = { id, name: `Aux ${p.auxes.length + 1}`, hue: 7, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [] };
+  const aux: Track = { id, name: `Aux ${p.auxes.length + 1}`, hue: 7, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null };
   return done(bump({ ...q, auxes: [...q.auxes, aux] }), id);
 }
 
@@ -199,7 +199,7 @@ export function addAux(p: Project): Edit {
 export function addGroup(p: Project): Edit {
   const [id, q] = takeId(p, "g");
   const n = groupsOf(p).length + 1;
-  const g: Track = { id, name: `Group ${n}`, hue: 2, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null, takes: [] };
+  const g: Track = { id, name: `Group ${n}`, hue: 2, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [], sends: [], lanes: [], clips: [], family: null };
   return done(bump({ ...q, groups: [...groupsOf(q), g] }), id);
 }
 
@@ -911,7 +911,7 @@ export const CLIP_REVERB_MIX = 0.3;
 function oneRecording(p: Project, hostId: string): boolean {
   const set = p.sets.find((x) => x.id === hostId);
   if (!set) return true;
-  const all = p.tracks.flatMap((t) => [...t.clips, ...t.takes]);
+  const all = p.tracks.flatMap((t) => t.clips);
   const ms = set.ids.map((id) => all.find((c) => c.id === id)).filter((c) => c !== undefined);
   const one = ms[0];
   return !one || ms.every((c) => c.source === one.source && c.start - c.sourceStart === one.start - one.sourceStart);
@@ -924,7 +924,7 @@ export function addEffect(p: Project, hostId: string, kind: Module["kind"]): Edi
   const h = hostOf(p, hostId);
   if (!h) return refuse("That clip or set is no longer in the project.");
   if (h.kind === "clip") {
-    const all = [...p.tracks.flatMap((t) => [...t.clips, ...t.takes])];
+    const all = [...p.tracks.flatMap((t) => t.clips)];
     if (all.find((c) => c.id === hostId)?.magic) return refuse("A magic crossfade takes no effects. Put them on the clips either side, or on a set.");
   }
   // A set's Noise editor draws in timeline samples over the whole set (owner's notes, 2026-12-09),

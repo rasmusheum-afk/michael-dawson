@@ -37,7 +37,7 @@ function unit(p: Project, name: string, ids: readonly string[]): NormalizeUnit |
 /** The units (p. 34): ⌥ each channel whole; a set one unit; selected clips or a take each their
  *  own; an area each clip it touches, whole; otherwise the selected channel as one unit. */
 export function normalizeUnits(p: Project, sel: NormalizeSelection, everyChannel: boolean): NormalizeUnit[] | string {
-  const whole = (ti: number) => unit(p, p.tracks[ti]!.name, [...p.tracks[ti]!.clips, ...p.tracks[ti]!.takes].map((c) => c.id));
+  const whole = (ti: number) => unit(p, p.tracks[ti]!.name, p.tracks[ti]!.clips.map((c) => c.id));
   const out: (NormalizeUnit | null)[] = [];
   if (everyChannel) {
     p.tracks.forEach((_, ti) => out.push(whole(ti)));
@@ -48,7 +48,7 @@ export function normalizeUnits(p: Project, sel: NormalizeSelection, everyChannel
   } else if (sel.area) {
     const a = sel.area;
     for (let ti = Math.max(0, a.first); ti <= Math.min(a.last, p.tracks.length - 1); ti++) {
-      for (const c of [...p.tracks[ti]!.clips, ...p.tracks[ti]!.takes]) if (c.start < a.to && clipEnd(c) > a.from) out.push(unit(p, c.name, [c.id]));
+      for (const c of p.tracks[ti]!.clips) if (c.start < a.to && clipEnd(c) > a.from) out.push(unit(p, c.name, [c.id]));
     }
   } else {
     const ti = p.tracks.findIndex((t) => t.id === sel.selectedTrack);
@@ -73,5 +73,5 @@ export function applyNormalize(p: Project, changes: readonly { readonly ids: rea
   for (const c of changes) if (Math.abs(c.changeDb) >= NORMALIZE_ALREADY_DB) for (const id of c.ids) factor.set(id, dbToGain(c.changeDb));
   if (factor.size === 0) return refuse("Already there.");
   const f = <T extends Clip>(c: T): T => (factor.has(c.id) ? { ...c, gain: c.gain * factor.get(c.id)! } : c);
-  return done(bump({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map(f), takes: t.takes.map(f) })) }));
+  return done(bump({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map(f) })) }));
 }

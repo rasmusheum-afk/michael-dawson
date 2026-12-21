@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, createProject, makeSet, placeClip, putTake, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, makeSet, placeClip, type Edit, type Project } from "@md/project";
 import { EMPTY_VIEW } from "./geometry.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
 
@@ -47,16 +47,26 @@ describe("the context strip (p. 22)", () => {
     const v1 = { ...v, tier: 1 };
     expect(ctxChips(ctxTarget(p, v1), p, v1, null).map((x) => x[1])).toEqual(["FX", "Split at playhead", "Snap", "Quantize", "Sync", "Normalize", "Set 1 · tier 2"]);
   });
-  it("offers Take and Original back on a take, and Take and Punch in on an armed channel's area", () => {
-    const { p: base, src } = setup();
-    let p: Project = { ...base, tracks: base.tracks.map((t) => ({ ...t, family: "f" })), pool: base.pool.map((s) => ({ ...s, family: "f" })) };
-    p = ok(putTake(p, 0, 0, 24_000, src));
-    const k = p.tracks[0]!.takes[0]!.id;
-    const v = { ...EMPTY_VIEW, selectedClips: [k] };
-    expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toEqual(["fx", "sync", "normalize", "take", "original"]);
+  it("offers Swap where another file has audio, and Punch in on an armed channel's area", () => {
+    const { p: base, ids: c } = setup();
+    const p = ok(addSource(base, { name: "B", fingerprint: "b", length: 96_000 as never, channels: 1 }));
+    const v = { ...EMPTY_VIEW, selectedClips: [c[0]!] };
+    expect(ids(ctxChips(ctxTarget(p, v), p, v, null))).toContain("swap");
+    expect(ids(ctxChips(ctxTarget(base, v), base, v, null))).not.toContain("swap");
     const a = { ...EMPTY_VIEW, area: { from: 0, to: 9_600, first: 0, last: 0 } };
-    expect(ids(ctxChips(ctxTarget(p, a), p, a, 0))).toEqual(["snap", "normalize", "take", "split", "fx", "set", "punch"]);
+    expect(ids(ctxChips(ctxTarget(p, a), p, a, 0))).toEqual(["snap", "normalize", "swap", "split", "fx", "set", "punch"]);
     const across = { ...a, area: { ...a.area, last: 1 } };
     expect(ids(ctxChips(ctxTarget(p, across), p, across, 0))).toEqual(["split", "fx", "set"]);
+  });
+  it("offers Meet previous and Meet next, with their keys, where there is a clip to meet", () => {
+    const { p: base, src } = setup();
+    const two = placeClip(base, base.tracks[0]!.id, src, 240_000);
+    const p = ok(two);
+    const at = (id: string) => {
+      const v = { ...EMPTY_VIEW, selectedClips: [id] };
+      return ctxChips(ctxTarget(p, v), p, v, null).filter((x) => x[0].startsWith("meet")).map((x) => [x[1], x[2]]);
+    };
+    expect(at(two.ok ? two.id! : "")).toEqual([["Meet previous", "["]]);
+    expect(at(p.tracks[0]!.clips[0]!.id)).toEqual([["Meet next", "]"]]);
   });
 });

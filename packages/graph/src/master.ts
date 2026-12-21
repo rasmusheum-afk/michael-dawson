@@ -87,7 +87,7 @@ export function applyMasterChain(engine: Engine, p: Project, l: Float32Array<Arr
       // The Master Compressor is the Compressor's engine on the stereo bus (p. 72), run over the
       // whole song in blocks, in a chain of its own.
       const chains = new LiveChains(engine, p.rate);
-      const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [m], sends: [], lanes: [], clips: [], family: null, takes: [] };
+      const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [m], sends: [], lanes: [], clips: [], family: null };
       chains.sync({ ...p, tracks: [strip], auxes: [] });
       // The LUFS compressor is late by its lookahead: it runs that far past the end, and its
       // output is kept from there on, so the master stays on time and nothing is cut.

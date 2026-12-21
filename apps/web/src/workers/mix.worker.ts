@@ -149,7 +149,7 @@ const clipErrors = new Map<string, string>();
 function ensureClips(e: Engine, p: Project): void {
   const want = new Set<string>();
   for (const t of p.tracks) {
-    for (const c of [...t.clips, ...t.takes]) {
+    for (const c of t.clips) {
       const key = clipFxKey(p, t, c, e.version);
       if (key === null || !sources.has(c.source)) continue;
       const sid = fxSourceId(c.id);

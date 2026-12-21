@@ -1,15 +1,15 @@
 // The session: the one store (docs/spec/systems/grammar.md; rules/ui.md). Project state lives in
 // History and is what undo snapshots; view state (selection, zoom, heights, playhead) is kept
 // beside it and never undone (p. 34). Every change notifies the interface once.
-import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, hitIn, SNAP_RISE_DB, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
-import { Player, wavFile, type MonitorSetup } from "@md/audio";
+import { anchorOf, applyMagic, applyQuantize, applySync, magicKey, magicRead, magicSummary, MXF_NAME, planMagic, restyleMagic, magicCapRoom, type MxfEar, biggestMove, cannotFollow, fromTaps, judgeSync, NO_BEAT, REFINE_BEFORE_MS, REFINE_RANGE_MS, REFINE_SPAN_MS, phaseCentres, syncParts, syncsFile, syncTaps, syncTarget, syncWindow, type SyncScope, conformGrid, setTempo, setMeter, setKey, setSwing, setBarOne, FOLLOW_START_BPM, followChannel, followHint, hitIn, SNAP_RISE_DB, nextDoubt, planQuantize, planSnap, resetGrid, type Analysis, type FoundBeats } from "@md/features";
+import { Player, wavFile, type MonitorSetup, halfSpeed } from "@md/audio";
 
 /** The listening setups by name, for the status line. */
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { importChannels, handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, barBeatAt, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { importChannels, handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, barBeatAt, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, replaceTrack, createProject, takeName, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, layOver, swapEntries, swapIn, coverWith, snapToNeighbour, tidyStamps, type SwapStrip, type SwapEntry, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -137,6 +137,15 @@ interface MeqRefState {
   readonly clouds: Map<OutFormat, MeqAnalysis>;
 }
 
+/** A stretch of the song, in samples. */
+interface PlayRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** The shortest stretch that loops. */
+const MIN_LOOP_S = 0.05;
+
 interface SyncPlanned {
   readonly target: string;
   readonly scope: SyncScope;
@@ -144,7 +153,8 @@ interface SyncPlanned {
   readonly label: string;
   readonly w: { readonly from: number; readonly to: number };
   readonly ti: number;
-  readonly isTake: boolean;
+  /** Only the clip's own file moves: the channel plays others too. */
+  readonly ownFile: boolean;
   readonly area: { readonly row: number; readonly from: number; readonly to: number } | null;
   readonly selected: readonly string[];
 }
@@ -352,7 +362,7 @@ export class Session {
     }
     const p = this.project;
     const strips = allStrips(p);
-    const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((c) => c.id === id)?.name ?? id);
+    const clipNames = this.view.selectedClips.map((id) => p.tracks.flatMap((t) => t.clips).find((c) => c.id === id)?.name ?? id);
     const a = this.view.area;
     const sec = (n: number) => (n / p.rate).toFixed(2);
     const selection = this.room === "desk"
@@ -762,11 +772,13 @@ export class Session {
         q = t.project;
         tid = t.id!;
       }
-      const anyClips = q.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
+      const anyClips = q.tracks.some((x) => x.clips.length > 0);
       // Synced before the song's start, its audio from zero on is placed.
       const c = synced !== null ? placeClip(q, tid, sourceId, Math.max(0, synced), Math.max(0, -synced)) : placeClip(q, tid, sourceId, Math.max(0, Math.round(at ?? (anyClips ? projectStart(q) : barOneTime(q)))));
-      if (c.ok) clipId = c.id!;
-      return c;
+      if (!c.ok) return c;
+      clipId = c.id!;
+      // It covers what lies beneath it, as every clip put in place does.
+      return done(coverWith(c.project, c.project.tracks.findIndex((x) => x.id === tid), new Set([clipId])), clipId);
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#loadSource(sourceId, path, a.channels);
@@ -778,16 +790,9 @@ export class Session {
     this.#changed();
   }
 
-  /** Make a library file one of a channel's takes (pp. 30–31): lined up with its original (or
-   *  where it was synced), tried with ↑ ↓ on a stretch of the channel. One step. */
-  async libraryAsTake(path: string, trackId: string): Promise<void> {
-    if (!this.project.tracks.some((t) => t.id === trackId)) return this.say("Select a channel first: click its name. The file becomes one of its takes.", true);
-    return this.moveToChannel(path, trackId);
-  }
-
-  /** Move a library file into a channel's folder, as one of its takes (out of another channel's
-   *  folder first), or with `trackId` null out of its channel's folder (owner's notes,
-   *  2026-12-10). Nothing moves on disk. One step. */
+  /** File a library file under a channel (out of another channel's folder first), or with
+   *  `trackId` null out of its channel's folder (owner's notes, 2026-12-10 and 2026-12-21): the
+   *  arrow keys try a channel's own files first. Nothing moves on disk. One step. */
   async moveToChannel(path: string, trackId: string | null): Promise<void> {
     const base = path.split("/").pop()!;
     if (trackId === null) {
@@ -795,20 +800,20 @@ export class Session {
       const src = f ? this.project.pool.find((x) => x.fingerprint === f.fingerprint) : undefined;
       const owner = src?.family ? this.project.tracks.find((t) => t.family === src.family) : undefined;
       if (!src || !owner) {
-        const on = f ? libraryUses(this.project, f.fingerprint).find((u) => u.kind === "clip") : undefined;
+        const on = f ? libraryUses(this.project, f.fingerprint)[0] : undefined;
         return this.say(on ? `${base} plays on ${on.trackName}, so it stays in that channel's folder while a clip plays it.` : `${base} is not in a channel's folder.`, true);
       }
       const r = this.history.apply(`Out of ${owner.name}'s folder · ${base}`, (p) => leaveFamily(p, src.id), now());
       if (!r.ok) return this.say(r.reason, true);
       this.#prune();
-      return this.say(`${base} left ${owner.name}'s folder: ↑ ↓ there no longer try it. ⌘Z undoes.`);
+      return this.say(`${base} left ${owner.name}'s folder: ↑ ↓ on that channel now try it after the channel's own files. ⌘Z undoes.`);
     }
     const a = await this.#libraryAudio(path);
     if (!a.ok) return this.say(a.reason, true);
     const target = this.project.tracks.find((t) => t.id === trackId);
     if (!target) return this.say("That channel is no longer in the project.", true);
     let sourceId = "";
-    const r = this.history.apply(`Take of ${target.name} · ${base}`, (p) => {
+    const r = this.history.apply(`File under ${target.name} · ${base}`, (p) => {
       const s = addSource(p, { name: base.replace(/\.[^.]+$/, ""), fingerprint: a.fingerprint, length: a.frames as never, channels: a.channels.length });
       if (!s.ok) return s;
       sourceId = s.id!;
@@ -817,12 +822,12 @@ export class Session {
     if (!r.ok) return this.say(r.reason, true);
     this.#loadSource(sourceId, path, a.channels);
     const src = this.project.pool.find((x) => x.id === sourceId);
-    this.say(`${base} is now a take of ${target.name}${src?.synced ? ", where it was synced" : ""}: highlight a stretch on it and press ↓. ⌘Z undoes.`);
+    this.say(`${base} is filed under ${target.name}${src?.synced ? ", in time where it was synced" : ""}: highlight a stretch there and press ↓ to swap it in. ⌘Z undoes.`);
     this.#changed();
   }
 
   /** Add files to the Library without making a channel or a clip (owner's notes, 2026-12-10).
-   *  In a channel's folder they become its takes, in one step; elsewhere they are only copied into
+   *  In a channel's folder they are filed under that channel, in one step; elsewhere they are only copied into
    *  the library (into the open folder on disk), which changes nothing in the project. */
   async addToLibrary(list: readonly File[]): Promise<void> {
     if (list.length === 0) return;
@@ -845,7 +850,7 @@ export class Session {
     if (!target) {
       await this.refreshLibrary();
       const again = added.filter((x) => x.reused).length;
-      return this.say(`${again === added.length ? "Already in the Audio Library" : "Added to the Audio Library"}: ${one}, in no channel. Drag a file onto a channel's folder to make it a take, or onto the Deck to place it.`);
+      return this.say(`${again === added.length ? "Already in the Audio Library" : "Added to the Audio Library"}: ${one}, in no channel. Drag it onto the Deck to place it, or onto a channel's folder to have ↑ ↓ try it there first.`);
     }
     const audio: { name: string; fingerprint: string; frames: number; channels: readonly Float32Array[] }[] = [];
     for (const x of added) {
@@ -855,7 +860,7 @@ export class Session {
     }
     const ids = new Map<string, string>();
     const why: string[] = [];
-    const r = this.history.apply(added.length === 1 ? `Take of ${target.name} · ${one}` : `Takes of ${target.name} · ${one}`, (p) => {
+    const r = this.history.apply(`File under ${target.name} · ${one}`, (p) => {
       let q = p;
       for (const x of audio) {
         const base = x.name.split("/").pop()!;
@@ -880,11 +885,11 @@ export class Session {
       const id = ids.get(x.name);
       if (id) this.#loadSource(id, x.name, x.channels);
     }
-    this.say(`Added ${ids.size === 1 ? [...ids.keys()][0]!.split("/").pop()! : `${ids.size} files`} to ${target.name}'s takes: highlight a stretch on it and press ↓ to try ${ids.size === 1 ? "it" : "them"}.${why.length ? ` ${why[0]}` : ""} ⌘Z undoes.`, why.length > 0);
+    this.say(`Added ${ids.size === 1 ? [...ids.keys()][0]!.split("/").pop()! : `${ids.size} files`} to ${target.name}'s folder: highlight a stretch on the channel and press ↓ to swap in ${ids.size === 1 ? "it" : "them"}.${why.length ? ` ${why[0]}` : ""} ⌘Z undoes.`, why.length > 0);
   }
 
   /** Delete a file from the Library (owner's notes, 2026-12-10). Refused, changing nothing, while
-   *  a clip or a take plays it. A file the project holds (a channel's take, a synced file) leaves
+   *  a clip plays it. A file the project holds (one filed under a channel, a synced file) leaves
    *  it in one step; the file itself moves to the Library's Deleted folder, never destroyed, and
    *  ⌘Z puts both back. */
   async deleteLibraryFile(path: string): Promise<void> {
@@ -959,8 +964,8 @@ export class Session {
 
   /** Go →: the Deck scrolls and zooms to a use and selects it (p. 11). */
   goToUse(clipId: string): void {
-    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId));
-    const c = t ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === clipId));
+    const c = t ? t.clips.find((x) => x.id === clipId) : undefined;
     if (!t || !c) return this.say("That use is no longer in the project.", true);
     if (this.room !== "deck") this.setRoom("deck");
     // The Library is a window that can be moved aside: the use fills the whole Deck behind it.
@@ -970,16 +975,14 @@ export class Session {
 
   /** The library file behind a clip: its path, or null when it is not in the library. */
   fileOfClip(clipId: string): string | null {
-    const f = findClip(this.project, clipId);
-    const c = f ? f.clip : findTake(this.project, clipId)?.take;
+    const c = findClip(this.project, clipId)?.clip;
     return c ? this.files.get(c.source) ?? null : null;
   }
 
   /** Hovering a clip: "kick.wav · use 2 of 3" (p. 11). */
   clipTitle(clipId: string): string | null {
     const path = this.fileOfClip(clipId);
-    const f = findClip(this.project, clipId);
-    const c = f ? f.clip : findTake(this.project, clipId)?.take;
+    const c = findClip(this.project, clipId)?.clip;
     const src = c ? this.project.pool.find((x) => x.id === c.source) : undefined;
     if (!path || !src) return null;
     const uses = libraryUses(this.project, src.fingerprint);
@@ -995,7 +998,7 @@ export class Session {
     this.libraryFolder = at < 0 ? "" : path.slice(0, at);
     this.libraryPick = path;
     // Its channel's folder (owner's notes, 2026-12-10).
-    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
+    const t = this.project.tracks.find((x) => x.clips.some((c) => c.id === id));
     this.libraryPlace = t ? { kind: "channel", track: t.id } : { kind: "disk" };
     this.#libraryPlaced = true;
     this.toggleLibrary(true);
@@ -1005,10 +1008,10 @@ export class Session {
   selectAllUses(clipId?: string): void {
     const id = clipId ?? this.view.selectedClips[0];
     const f = id ? findClip(this.project, id) : null;
-    const c = f ? f.clip : id ? findTake(this.project, id)?.take : undefined;
+    const c = f?.clip;
     const src = c ? this.project.pool.find((x) => x.id === c.source) : undefined;
     if (!src) return this.say("Select a clip first: Select all uses picks every clip of its file.", true);
-    const uses = libraryUses(this.project, src.fingerprint).filter((u) => u.kind === "clip");
+    const uses = libraryUses(this.project, src.fingerprint);
     this.setView({ ...this.view, selectedClips: uses.map((u) => u.clip), area: null, tier: 1 });
     this.say(`${countText(uses.length, "use", "uses")} of ${src.name} selected.`);
   }
@@ -1016,7 +1019,7 @@ export class Session {
   // ---- The sync window (owner's notes, 2026-12-10) ----
   // A library file opened large: its timestamp set on a transient (found in a highlight) or by
   // hand, the place in the song it falls on typed or nudged while it plays over the mix. The file
-  // keeps that place: whenever it is used as a take, it is already lined up.
+  // keeps that place: whenever it is swapped in, it is already lined up.
 
   /** The file open in the sync window, or null. */
   syncing: SyncFile | null = null;
@@ -1808,7 +1811,17 @@ export class Session {
   #heardAt(): number {
     const ctx = this.#context!;
     const lat = (ctx.outputLatency || ctx.baseLatency || 0) * this.project.rate;
-    return Math.max(0, this.#playFrom + Math.round((ctx.currentTime - this.#playAt) * this.project.rate) - Math.round(lat));
+    return this.#at(ctx.currentTime - lat / this.project.rate);
+  }
+
+  /** How fast playback runs: 1, or 0.5 at half speed. */
+  #speed = 1;
+
+  /** The song position playing at a time on the audio clock: around the loop when there is one. */
+  #at(time: number): number {
+    const t = this.#playFrom + Math.round((time - this.#playAt) * this.project.rate * this.#speed);
+    const l = this.loopRange;
+    return Math.max(0, l && t >= l.to ? l.from + ((t - l.from) % (l.to - l.from)) : t);
   }
 
   /** An armed control moved during playback (its value: fader or send dB, pan −1 to +1), or the
@@ -1892,7 +1905,7 @@ export class Session {
     // windows close when the FX card moves to other audio, so the Noise editor never shows a
     // clip that is no longer the one selected.
     if (this.fxHost) {
-      const isClipHost = (id: string) => this.project.sets.some((x) => x.id === id) || this.project.tracks.some((t) => t.clips.some((c) => c.id === id) || t.takes.some((k) => k.id === id));
+      const isClipHost = (id: string) => this.project.sets.some((x) => x.id === id) || this.project.tracks.some((t) => t.clips.some((c) => c.id === id));
       const next = this.windows.filter((w) => w.strip === this.fxHost || !isClipHost(w.strip));
       if (next.length !== this.windows.length) this.setWindows(next);
     }
@@ -1989,7 +2002,7 @@ export class Session {
   #noiseClip(hostId: string): Clip | undefined {
     const set = this.project.sets.find((x) => x.id === hostId);
     const id = set ? set.ids[0] : hostId;
-    return this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+    return this.project.tracks.flatMap((t) => t.clips).find((x) => x.id === id);
   }
 
   /** The Noise editor's ruler: the playhead to a source sample of the clip; playing goes on from there. */
@@ -1999,10 +2012,7 @@ export class Session {
     // A set's editor is in timeline samples already.
     const inSet = this.project.sets.some((x) => x.id === hostId);
     const at = Math.max(0, inSet ? sourceSample : c.start + sourceSample - c.sourceStart);
-    const was = this.playing;
-    if (was) this.stop();
-    this.setView({ ...this.view, playhead: at });
-    if (was) void this.togglePlay();
+    this.seek(at);
   };
 
   /** PAN+'s binaural bounces per channel, with the key each was made from. A stale bounce is never
@@ -3228,7 +3238,7 @@ export class Session {
     const from = projectStart(p);
     const empty = (message: string): RiderLanesView => ({ state: "empty", message, view: null, from, rate });
     if (!t || !s) return empty("Smart-rider's lanes are drawn on channels.");
-    if (t.clips.length === 0 && t.takes.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
+    if (t.clips.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
     const have = this.#rideLanes.get(stripId);
     // The ride is made from the analysis: until it is in, the last lanes stay.
     if (!this.#rideFound(stripId)) return { state: "measuring", message: null, view: have?.view ?? null, from, rate };
@@ -3236,7 +3246,7 @@ export class Session {
     const key = `${this.graph.key(rideNode(stripId))}|${JSON.stringify({ ...s.m, bypass: false })}`;
     const failed = this.#rideLanesFailed.get(stripId);
     if (failed?.key === key) return { state: "empty", message: `The ride could not be measured: ${failed.message}`, view: have?.view ?? null, from, rate };
-    if (have?.key !== key && !this.#rideLanesAsked.has(stripId) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+    if (have?.key !== key && !this.#rideLanesAsked.has(stripId) && t.clips.every((c) => this.audio.has(c.source))) {
       this.#rideLanesAsked.set(stripId, key);
       this.#worker.postMessage({ type: "rideview", id: ++this.#job, strip: stripId, key, project: p } satisfies MixRequest);
     }
@@ -3266,7 +3276,7 @@ export class Session {
     const empty = (message: string): CompView => ({ state: "empty", message, view: null, from: 0, rate });
     if (!t && stripId === MASTER_ID) return this.#masterCompView(m);
     if (!t) return empty("On a group bus the lanes are not drawn yet; the transfer curve and every control work.");
-    if (t.clips.length === 0 && t.takes.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
+    if (t.clips.length === 0) return empty("The channel has no audio yet: its loudness is drawn here once it has some.");
     // What it hears depends on the measured auto-gains of the modules before it, as heard.
     const gains = gainsBefore(t, compSlot(t, m.id)?.at ?? 0, this.#autoGains);
     const inKey = compInputKey(p, t, m.id, this.engine.version, gains);
@@ -3275,7 +3285,7 @@ export class Session {
     const have = this.#compViews.get(m.id);
     const failed = this.#compFailed.get(m.id);
     if (failed?.key === key) return { state: "empty", message: `The loudness could not be measured: ${failed.message}`, view: have?.view ?? null, from: have?.from ?? 0, rate };
-    if (have?.key !== key && !this.#compAsked.has(m.id) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+    if (have?.key !== key && !this.#compAsked.has(m.id) && t.clips.every((c) => this.audio.has(c.source))) {
       this.#compAsked.set(m.id, key);
       // The worker reads the settings shown, a drag's included.
       const q = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? { ...x, modules: x.modules.map((y) => (y.id === m.id ? m : y)) } : x)) };
@@ -3291,12 +3301,12 @@ export class Session {
     const rate = p.rate;
     const inKey = masterCompInputKey(p, m.id, this.engine.version);
     if (inKey === null) return { state: "empty", message: "That compressor is no longer on the master.", view: null, from: 0, rate };
-    if (!p.tracks.some((t) => t.clips.length > 0 || t.takes.length > 0)) return { state: "empty", message: "The song has no audio yet: its loudness is drawn here once it has some.", view: null, from: 0, rate };
+    if (!p.tracks.some((t) => t.clips.length > 0)) return { state: "empty", message: "The song has no audio yet: its loudness is drawn here once it has some.", view: null, from: 0, rate };
     const key = `${inKey}|${compSettingsKey(m)}`;
     const have = this.#compViews.get(m.id);
     const failed = this.#compFailed.get(m.id);
     if (failed?.key === key) return { state: "empty", message: `The loudness could not be measured: ${failed.message}`, view: have?.view ?? null, from: have?.from ?? 0, rate };
-    if (have?.key !== key && !this.#compAsked.has(m.id) && p.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)))) {
+    if (have?.key !== key && !this.#compAsked.has(m.id) && p.tracks.every((t) => t.clips.every((c) => this.audio.has(c.source)))) {
       this.#compAsked.set(m.id, key);
       const q = putMasterModule(p, m as MasterModule);
       this.#worker.postMessage({ type: "compview", id: ++this.#job, strip: MASTER_ID, module: m.id, key, gains: [], project: q } satisfies MixRequest);
@@ -3339,7 +3349,7 @@ export class Session {
     const t = p.tracks.find((x) => x.id === stripId);
     this.xMatch = null;
     if (!t) return;
-    if (![...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) return;
+    if (!t.clips.every((c) => this.audio.has(c.source))) return;
     const gains = gainsBefore(t, t.modules.length, this.#autoGains);
     const key = JSON.stringify([inputKeyAt(p, t, t.modules.length, this.engine.version, gains), bypass]);
     this.#xAsked = { key, strip: stripId, bypass: bypass.join() };
@@ -3390,7 +3400,7 @@ export class Session {
     const t = p.tracks.find((x) => x.id === stripId);
     // What it hears depends on the measured auto-gains of the modules before it, as heard.
     const gains = t ? gainsBefore(t, eqSlot(t, moduleId)?.at ?? 0, g) : [];
-    const key = t && (t.clips.length > 0 || t.takes.length > 0) ? eqInputKey(p, t, moduleId, this.engine.version, gains) : null;
+    const key = t && t.clips.length > 0 ? eqInputKey(p, t, moduleId, this.engine.version, gains) : null;
     const v = t && key !== null ? { t, key, gains } : null;
     if (this.#eqInputMemo.size > 16) this.#eqInputMemo.clear();
     this.#eqInputMemo.set(`${stripId}|${moduleId}`, { p, g, v });
@@ -3400,7 +3410,7 @@ export class Session {
   /** Ask the worker for what the EQ's window lacks: its analyser and the wanted level series. */
   #askEqView(t: Track, moduleId: string, key: string, gains: [string, AutoGainValue][]): void {
     if (this.#eqAsked.has(moduleId)) return;
-    if (![...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) return;
+    if (!t.clips.every((c) => this.audio.has(c.source))) return;
     const have = this.#eqViews.get(moduleId);
     const same = have?.key === key;
     const spectrum = !same || have.spectrum === undefined;
@@ -3474,14 +3484,14 @@ export class Session {
   eqReadout = (stripId: string, moduleId: string): EqReadout | null => {
     const p = this.#soloed(this.heard);
     const t = p.tracks.find((x) => x.id === stripId);
-    if (!t || (t.clips.length === 0 && t.takes.length === 0) || !eqSlot(t, moduleId)) return null;
+    if (!t || t.clips.length === 0 || !eqSlot(t, moduleId)) return null;
     const at = eqReadoutStart(p, this.view.playhead);
     const upto = t.modules.slice(0, (eqSlot(t, moduleId)?.at ?? 0) + 1);
     // The measured auto-gains playback uses, the EQ's own included.
     const gains = gainsBefore(t, upto.length, this.#autoGains);
     const key = `${at}|${this.#clipsKey(t)}|${JSON.stringify(upto)}|${JSON.stringify(t.utility)}|${JSON.stringify(gains)}|${this.engine.version}`;
     const had = this.#eqReadouts.get(moduleId);
-    if (had?.key !== key && !this.#eqReadoutAsked.has(moduleId) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+    if (had?.key !== key && !this.#eqReadoutAsked.has(moduleId) && t.clips.every((c) => this.audio.has(c.source))) {
       this.#eqReadoutAsked.set(moduleId, key);
       this.#worker.postMessage({ type: "eqreadout", id: ++this.#job, strip: stripId, module: moduleId, key, at, gains, project: p } satisfies MixRequest);
     }
@@ -3496,7 +3506,7 @@ export class Session {
 
   /** What a channel's clips are, for what is measured from them. */
   #clipsKey(t: Track): string {
-    return JSON.stringify([...t.clips, ...t.takes].map((c) => [c.id, c.source, c.start, c.length, c.sourceStart, c.gain, c.fadeIn, c.fadeOut, c.effects.length]));
+    return JSON.stringify(t.clips.map((c) => [c.id, c.source, c.start, c.length, c.sourceStart, c.gain, c.fadeIn, c.fadeOut, c.effects.length]));
   }
 
   /** The EQ window's Listen (the Graph EQ artifact): playback plays the output's Mid, Side, Left
@@ -3543,12 +3553,13 @@ export class Session {
   }
 
   /** Move the playhead (the Reading and the events list); playing goes on from there. */
-  onSeek = (at: number): void => {
-    const was = this.playing;
-    if (was) this.stop();
-    this.setView({ ...this.view, playhead: Math.max(0, Math.round(at)) });
-    if (was) void this.togglePlay();
-  };
+  onSeek = (at: number): void => this.seek(at);
+
+  /** A finished highlight: the playhead goes to where it starts, unless something plays. */
+  highlighted(from: number): void {
+    if (this.playing) return;
+    this.seek(from);
+  }
 
   /** Hold B (the ride bypassed) or hold D (only what the ride removed) in the Smart-rider window
    *  (p. 69). View state, never an undo step. */
@@ -3636,7 +3647,7 @@ export class Session {
       audio.set(fxSourceId(id), { channels: w.bufs, ...(energy ? { energy } : {}) });
       playing.add(id);
     }
-    const project = { ...heard, tracks: heard.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => playing.has(c.id)), takes: t.takes.filter((c) => playing.has(c.id)) })) };
+    const project = { ...heard, tracks: heard.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => playing.has(c.id)) })) };
     return { project, audio };
   }
 
@@ -3676,8 +3687,8 @@ export class Session {
     const pics: NoisePicture[] = [];
     let stereo = false;
     for (const id of ids) {
-      const t = p.tracks.find((x) => x.clips.some((c) => c.id === id) || x.takes.some((c) => c.id === id));
-      const c = t ? [...t.clips, ...t.takes].find((x) => x.id === id) : undefined;
+      const t = p.tracks.find((x) => x.clips.some((c) => c.id === id));
+      const c = t ? t.clips.find((x) => x.id === id) : undefined;
       if (!t || !c) continue;
       const pieces = fxPieces(p, t, c.id);
       stereo ||= pieces.some((x) => (this.audio.get(x.source)?.channels.length ?? 1) > 1);
@@ -3757,7 +3768,7 @@ export class Session {
     const p = this.project;
     const t = p.tracks.find((x) => x.id === stripId);
     const s = t ? satSlot(t, moduleId) : null;
-    if (!t || !s || checkSat(m) || (t.clips.length === 0 && t.takes.length === 0)) return { state: "empty", loud: null, message: null };
+    if (!t || !s || checkSat(m) || t.clips.length === 0) return { state: "empty", loud: null, message: null };
     // What it hears depends on the measured auto-gains of the modules before it, as heard.
     const gains = gainsBefore(t, s.at, this.#autoGains);
     const inKey = satInputKey(p, t, moduleId, this.engine.version, gains);
@@ -3767,7 +3778,7 @@ export class Session {
     const settings = satLoudSettings(m);
     const key = `${inKey}|${JSON.stringify(settings)}`;
     const have = this.#satLouds.get(moduleId);
-    if (have?.key !== key && !this.#satLoudAsked.has(moduleId) && [...t.clips, ...t.takes].every((c) => this.audio.has(c.source))) {
+    if (have?.key !== key && !this.#satLoudAsked.has(moduleId) && t.clips.every((c) => this.audio.has(c.source))) {
       this.#satLoudAsked.set(moduleId, key);
       this.#worker.postMessage({ type: "satloud", id: ++this.#job, strip: stripId, module: moduleId, key, settings, gains, project: p } satisfies MixRequest);
     }
@@ -3785,7 +3796,7 @@ export class Session {
    *  no audio at the playhead. */
   satScope = (stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null => {
     const t = this.project.tracks.find((x) => x.id === stripId);
-    if (!t || checkSat(m) || (t.clips.length === 0 && t.takes.length === 0)) return null;
+    if (!t || checkSat(m) || t.clips.length === 0) return null;
     try {
       return satScope(this.engine, this.project, t, moduleId, m, this.audio, Math.max(0, this.view.playhead), 2_048);
     } catch {
@@ -3843,7 +3854,7 @@ export class Session {
       return { at: sp.from, length: sp.to - sp.from, origin: sp.from, tail, rate, stats: parts[0]?.stats ?? null, parts };
     }
     const c = this.#noiseClip(hostId);
-    const t = c && this.project.tracks.find((x) => x.clips.includes(c) || x.takes.some((y) => y === c));
+    const t = c && this.project.tracks.find((x) => x.clips.includes(c));
     const s = c && t ? spanOf(t, c) : null;
     if (!c || !s) return null;
     const stats = statsOf(c.id);
@@ -3906,7 +3917,7 @@ export class Session {
       parts.sort((a, b) => a.at - b.at);
     } else {
       const c = this.#noiseClip(hostId);
-      const t = c && p.tracks.find((x) => x.clips.includes(c) || x.takes.some((y) => y === c));
+      const t = c && p.tracks.find((x) => x.clips.includes(c));
       const s = c && t ? spanOf(t, c) : null;
       if (!c || !s) return null;
       span = chorusSpan(p, moduleId, s.from, s.end - s.from);
@@ -3982,8 +3993,8 @@ export class Session {
         look = st;
         from = this.#reverbFrom.get(`${clipId}:${moduleId}`) ?? null;
       }
-      const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
-      const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+      const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId)) : undefined;
+      const c = t && clipId ? t.clips.find((x) => x.id === clipId) : undefined;
       if (t && c) {
         const pieces = fxPieces(p, t, c.id);
         at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
@@ -4058,7 +4069,7 @@ export class Session {
       for (const m of ms) if (m.kind === "reverb" && m.quadReverb?.space.lib === "file" && m.quadReverb.space.file) want.set(m.quadReverb.space.file.fingerprint, m.quadReverb.space.file.name);
     };
     for (const a of p.auxes) add(a.modules);
-    for (const t of p.tracks) for (const c of [...t.clips, ...t.takes]) add(c.effects);
+    for (const t of p.tracks) for (const c of t.clips) add(c.effects);
     for (const x of p.sets) add(x.effects);
     return want;
   }
@@ -4168,8 +4179,8 @@ export class Session {
     let length = 0;
     let stereo = false;
     let matchDb: number | null = null;
-    const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId) || x.takes.some((c) => c.id === clipId)) : undefined;
-    const c = t && clipId ? [...t.clips, ...t.takes].find((x) => x.id === clipId) : undefined;
+    const t = clipId ? p.tracks.find((x) => x.clips.some((c) => c.id === clipId)) : undefined;
+    const c = t && clipId ? t.clips.find((x) => x.id === clipId) : undefined;
     if (t && c) {
       const pieces = fxPieces(p, t, c.id);
       at = pieces.length ? Math.min(...pieces.map((x) => x.start)) : c.start;
@@ -4214,7 +4225,7 @@ export class Session {
    *  closes the card. */
   fxKey(): void {
     const v = this.view;
-    const host = v.area ? null : this.#chipHost() ?? (v.selectedClips.length === 1 && findTake(this.project, v.selectedClips[0]!) ? v.selectedClips[0]! : null);
+    const host = v.area ? null : this.#chipHost();
     // F again on the same selection closes the card; F on a new selection moves the card to it.
     if (this.fxHost && (host === this.fxHost || (!v.area && v.selectedClips.length === 0))) return this.openFx(null);
     if (!v.area && v.selectedClips.length === 0) return this.say("Select clips, a set or an area first: FX works on the selection.", true);
@@ -4467,7 +4478,7 @@ export class Session {
       // Processed clips first: the worker renders in order, so an aux that hears a clip's cache
       // renders after it.
       for (const id of this.graph.staleClips()) {
-        const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+        const c = this.project.tracks.flatMap((t) => t.clips).find((x) => x.id === id);
         if (!c || !this.audio.has(c.source)) continue; // its audio is still loading; tried again when it arrives
         const key = this.graph.key(clipNode(id));
         if (this.#fxFailed.get(id) === key) continue;
@@ -4478,7 +4489,7 @@ export class Session {
       // Auto-gain's whole-song measure, once every channel's audio is in, after the processed
       // clips it hears and before the auxes, which hear the channels with it.
       const agKey = autoGainKey(this.project, this.engine.version);
-      if (agKey !== null && agKey !== this.#autoGainAsked && this.project.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)))) {
+      if (agKey !== null && agKey !== this.#autoGainAsked && this.project.tracks.every((t) => t.clips.every((c) => this.audio.has(c.source)))) {
         this.#autoGainAsked = agKey;
         this.#worker.postMessage({ type: "autogain", id: ++this.#job, key: agKey, project: this.project } satisfies MixRequest);
       }
@@ -4486,7 +4497,7 @@ export class Session {
       // in; the worker renders what it needs first (the binaural bounces among them).
       // PAN+'s window's figures while it is open: they bring the format's gains too, so the
       // format's own measure is not asked for as well.
-      const loaded = this.project.tracks.every((t) => [...t.clips, ...t.takes].every((c) => this.audio.has(c.source)));
+      const loaded = this.project.tracks.every((t) => t.clips.every((c) => this.audio.has(c.source)));
       const panKey = this.#panWanted();
       if (panKey !== null && loaded) {
         const format = formatsKey(this.project, this.engine.version);
@@ -4942,7 +4953,7 @@ export class Session {
 
   /** Drop selections that no longer exist (after undo, a delete or a switch). */
   #prune(): void {
-    const ids = new Set(this.project.tracks.flatMap((t) => [...t.clips, ...t.takes].map((c) => c.id)));
+    const ids = new Set(this.project.tracks.flatMap((t) => t.clips.map((c) => c.id)));
     const sel = this.view.selectedClips.filter((id) => ids.has(id));
     const area = this.view.area && this.view.area.last < this.project.tracks.length ? this.view.area : null;
     if (sel.length !== this.view.selectedClips.length || area !== this.view.area) this.view = { ...this.view, selectedClips: sel, area };
@@ -5590,7 +5601,7 @@ export class Session {
     if (ready.length > 0) {
       const ids: string[] = [];
       const one = ready.length === 1 ? ready[0]!.imp.file.name : `${ready.length} files`;
-      const r = this.history.apply(target ? `Import as take · ${target.name} · ${one}` : `Import · ${one}`, (p0) => {
+      const r = this.history.apply(target ? `Import into ${target.name}'s folder · ${one}` : `Import · ${one}`, (p0) => {
         let p = p0;
         ids.length = 0;
         for (const { imp, a, stem } of ready) {
@@ -5608,7 +5619,7 @@ export class Session {
           if (!t.ok) return t;
           // A new channel's audio starts with the song's other audio, so stems bounced from one
           // session stay lined up; in an empty song it starts at bar 1, after the pre-roll.
-          const anyClips = t.project.tracks.some((x) => x.clips.length > 0 || x.takes.length > 0);
+          const anyClips = t.project.tracks.some((x) => x.clips.length > 0);
           const c = placeClip(t.project, t.id!, s.id!, anyClips ? projectStart(t.project) : barOneTime(t.project));
           if (!c.ok) return c;
           p = c.project;
@@ -5622,10 +5633,10 @@ export class Session {
         const converted = ready.filter((x) => x.a.rate !== this.project.rate).length;
         if (ready.length === 1) {
           const { imp } = ready[0]!;
-          this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, now a take of ${target.name}: select a stretch on it and press ↓` : ""}. ⌘Z undoes.`);
+          this.say(`${imp.reused ? "Already in the Audio Library" : "Copied into the Audio Library"}: ${imp.file.name}${converted ? `, converted to ${this.project.rate / 1000} kHz` : ""}${target ? `, filed under ${target.name}: highlight a stretch there and press ↓ to swap it in` : ""}. ⌘Z undoes.`);
         } else {
           const reused = ready.filter((x) => x.imp.reused).length;
-          const where = target ? `as takes of ${target.name}: select a stretch on it and press ↓` : `onto ${ready.length} new channels`;
+          const where = target ? `into ${target.name}'s folder: highlight a stretch there and press ↓ to swap them in` : `onto ${ready.length} new channels`;
           this.say(`Imported ${ready.length} files ${where}${reused ? ` (${reused} already in the Audio Library)` : ""}${converted ? `, ${converted} converted to ${this.project.rate / 1000} kHz` : ""}${refused.length ? `. ${refused.length} could not be read: ${refused[0]}` : ""}. ⌘Z undoes.`, refused.length > 0);
         }
       }
@@ -5720,6 +5731,7 @@ export class Session {
     buf.copyToChannel(y, 0);
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = this.#speed;
     src.connect(ctx.destination);
     src.start(Math.max(ctx.currentTime, this.#playAt));
     this.#tone = src;
@@ -5782,79 +5794,78 @@ export class Session {
     this.#player?.setMonitor(this.monitor, formatOf(this.project) === "stereo" && !this.#panHold);
   }
 
-  /** Where Space starts (owner's list, 2026-12-19, a small toolbar button): "pause" plays on from
-   *  wherever playback last stopped (or the playhead was last put), "click" always goes back to
-   *  where the timeline was last clicked. Kept in this browser. */
-  playFrom: "pause" | "click" = (() => {
-    try {
-      return localStorage.getItem("md-play-from") === "click" ? "click" : "pause";
-    } catch {
-      return "pause";
-    }
-  })();
+  /** Where the timeline was last clicked: ⌘Space and ⇧Space play from there. */
   #clickAt: number | null = null;
+  /** How the last Play ran, so a click while playing goes on the same way from its new place. */
+  #ran: { readonly end: number; readonly mix: Project | undefined; readonly loop: PlayRange | undefined; readonly half: boolean } | null = null;
 
-  setPlayFrom(mode: "pause" | "click"): void {
-    this.playFrom = mode;
-    try {
-      localStorage.setItem("md-play-from", mode);
-    } catch {
-      /* the setting lasts for this visit */
-    }
-    this.say(mode === "click" ? "Space now plays from where you last clicked on the timeline." : "Space now plays on from where playback last stopped.");
-    this.#changed();
-  }
-
-  /** A click on the timeline or the ruler puts the playhead there; while playing, playback jumps
-   *  there at once (owner's list, 2026-12-19). */
-  async locate(t: number): Promise<void> {
+  /** A click on any timeline puts the playhead there (owner's notes, 2026-12-21): the Deck, its
+   *  ruler and lanes, and the timelines inside windows. While playing, playback goes on from
+   *  there at once: around the loop when the place is inside it, else on through the song. */
+  seek(t: number): void {
     const at = Math.max(0, Math.round(t));
     this.#clickAt = at;
-    if (!this.playing) return;
-    this.stop();
-    this.view = { ...this.view, playhead: at };
-    await this.togglePlay();
+    // A recording runs on: only the marker moves.
+    if (this.punching) return this.#changed();
+    const ran = this.playing ? this.#ran : null;
+    if (this.playing) this.stop();
+    this.setView({ ...this.view, playhead: at });
+    if (!ran) return;
+    const loop = ran.loop && at >= ran.loop.from && at < ran.loop.to ? ran.loop : undefined;
+    const end = loop ? loop.to : ran.mix && at < ran.end ? ran.end : this.#songEnd();
+    if (at < end) void this.#play(at, end, undefined, ran.mix, loop, ran.half);
   }
 
-  async togglePlay(): Promise<void> {
-    if (this.playing) return this.stop();
-    // Armed, Space records (owner's list, 2026-12-20); a take needs no audio in the project.
-    if (this.recArmed && this.recorder && !this.punching) return this.punch();
+  #songEnd(): number {
     let end = projectLength(this.project);
     for (const a of this.project.auxes) end = Math.max(end, this.auxAudio.get(a.id)?.l.length ?? 0);
-    if (this.playFrom === "click" && this.#clickAt !== null && this.#clickAt < end) this.view = { ...this.view, playhead: this.#clickAt };
-    let from = this.view.playhead;
-    if (end === 0) return this.say("There is nothing to play yet. Import audio first.", true);
-    // Past the end, Space plays from where the playhead was last set (owner's notes, 2026-12-10).
-    if (from >= end) {
-      from = this.#cue < end ? this.#cue : Math.min(barOneTime(this.project), projectStart(this.project));
-      this.view = { ...this.view, playhead: from };
-    }
-    this.#cue = from;
-    await this.#play(from, end);
+    return end;
   }
 
-  /** The stretch playing in a loop (⇧Space, or Play in an effect's window), or null. */
-  loopRange: { readonly from: number; readonly to: number } | null = null;
-
-  /** ⇧Space (owner's list, 2026-12-20): play the highlighted area, the selected clips or the
-   *  selected set in a loop until stopped. Stops when playing. */
-  async toggleLoop(): Promise<void> {
+  /**
+   * Space (owner's notes, 2026-12-21). While playing it stops, whatever is held with it. Stopped:
+   * - "resume" (Space): on from where the playhead is, which is where it was paused;
+   * - "click" (⌘Space, ⇧Space): from where the timeline was last clicked;
+   * - "half" (⌃Space): as Space, at half speed, an octave lower like a tape;
+   * - "second" (⌥Space): one second from where the timeline was last clicked.
+   * With clips or an area highlighted on the Deck, the first three play that and nothing else,
+   * over and over, starting where they would start when that is inside it.
+   */
+  async togglePlay(how: "resume" | "click" | "half" | "second" = "resume"): Promise<void> {
     if (this.playing) return this.stop();
-    const r = this.#selectionSpan();
-    if (!r) return this.say("Highlight an area or select a clip or a set first: ⇧Space plays it in a loop. Nothing changed.", true);
-    await this.playLoop(r, "the selection");
+    // Armed, Space records (owner's list, 2026-12-20); a take needs no audio in the project.
+    if (how === "resume" && this.recArmed && this.recorder && !this.punching) return this.punch();
+    const end = this.#songEnd();
+    if (end === 0) return this.say("There is nothing to play yet. Import audio first.", true);
+    const clicked = how === "click" || how === "second";
+    let from = clicked && this.#clickAt !== null ? this.#clickAt : this.view.playhead;
+    if (how === "second") {
+      if (from >= end) return this.say("The last click is past the end of the song: click where the second should start.", true);
+      this.view = { ...this.view, playhead: from };
+      this.#cue = from;
+      return this.#play(from, Math.min(end, from + this.project.rate));
+    }
+    const span = this.room === "deck" ? this.#selectionSpan() : null;
+    if (span && span.to - span.from >= Math.round(MIN_LOOP_S * this.project.rate)) return this.playLoop(span, from, how === "half");
+    // Past the end, Space plays from where the playhead was last set (owner's notes, 2026-12-10).
+    if (from >= end) from = this.#cue < end ? this.#cue : Math.min(barOneTime(this.project), projectStart(this.project));
+    this.view = { ...this.view, playhead: from };
+    this.#cue = from;
+    await this.#play(from, end, undefined, undefined, undefined, how === "half");
   }
+
+  /** The stretch playing in a loop, or null. */
+  loopRange: PlayRange | null = null;
 
   /** Play in an effect's window (owner's list, 2026-12-20): only the audio the effect will
-   *  process, the clip, take, set or highlighted part it holds, always in a loop. Rendering is
+   *  process, the clip, set or highlighted part it holds, always in a loop. Rendering is
    *  unchanged: it still keeps every tail. Stops when playing. */
-  async toggleFxPlay(): Promise<void> {
+  async toggleFxPlay(how: "resume" | "click" | "half" | "second" = "resume"): Promise<void> {
     if (this.playing) return this.stop();
     const host = this.fxHost ?? this.windows.find((w) => hostOf(this.project, w.strip))?.strip ?? null;
     const r = host ? this.#hostSpan(host) : null;
-    if (!r) return this.togglePlay();
-    await this.playLoop(r, hostOf(this.project, host!)?.name ?? "the selection");
+    if (!r || how === "second") return this.togglePlay(how);
+    await this.playLoop(r, how === "click" && this.#clickAt !== null ? this.#clickAt : this.view.playhead, how === "half");
   }
 
   /** The highlighted area, else the selected clips from the first start to the last end. */
@@ -5864,7 +5875,7 @@ export class Session {
     let from = Infinity;
     let to = -Infinity;
     for (const id of v.selectedClips) {
-      const c = findClip(this.project, id)?.clip ?? findTake(this.project, id)?.take;
+      const c = findClip(this.project, id)?.clip;
       if (!c) continue;
       from = Math.min(from, c.start);
       to = Math.max(to, c.start + c.length);
@@ -5872,27 +5883,33 @@ export class Session {
     return to > from ? { from, to } : null;
   }
 
-  /** Play [from, to) over and over until stopped, from its start. */
-  async playLoop(r: { readonly from: number; readonly to: number }, what: string): Promise<void> {
-    if (r.to - r.from < Math.round(0.05 * this.project.rate)) return this.say("That stretch is too short to loop: under 50 ms. Nothing changed.", true);
-    this.view = { ...this.view, playhead: r.from };
-    this.#cue = r.from;
-    await this.#play(r.from, r.to, undefined, undefined, r);
-    this.say(`Looping ${what}: ${(r.from / this.project.rate).toFixed(2)} s to ${(r.to / this.project.rate).toFixed(2)} s. Space or Esc stops.`);
+  /** Play [from, to) over and over until stopped, starting at `start` when that is inside it,
+   *  else at its beginning. */
+  async playLoop(r: PlayRange, start: number, half = false): Promise<void> {
+    if (r.to - r.from < Math.round(MIN_LOOP_S * this.project.rate)) return this.say("That stretch is too short to loop: under 50 ms. Nothing changed.", true);
+    const at = start >= r.from && start < r.to ? start : r.from;
+    this.view = { ...this.view, playhead: at };
+    this.#cue = at;
+    await this.#play(at, r.to, undefined, undefined, r, half);
   }
 
   /** Play from `from` to `end` (samples); playback stops by itself at the end. With `loop`, it
-   *  plays [loop.from, loop.to) over and over instead, from `from` (its start), until stopped. */
-  async #play(from: number, end: number, before?: () => void, mix?: Project, loop?: { readonly from: number; readonly to: number }): Promise<void> {
+   *  plays [loop.from, loop.to) over and over instead, from `start` inside it, until stopped. `half`
+   *  plays at half speed. */
+  async #play(start: number, end: number, before?: () => void, mix?: Project, loop?: PlayRange, half = false): Promise<void> {
     const player = await this.#ensurePlayer();
     if (!player) return;
     before?.();
     this.playing = true;
     this.#watchDropouts();
     this.loopRange = loop ?? null;
-    this.#playFrom = from;
+    this.#ran = { end, mix, loop, half };
+    this.#speed = half ? 0.5 : 1;
+    // Blocks are asked for from `from`: the start, or the beginning of the loop.
+    const from = loop ? loop.from : start;
+    this.#playFrom = start;
     this.#playAt = this.#context!.currentTime;
-    this.#startTone(from);
+    this.#startTone(start);
     this.#chains?.dispose();
     // Every chain object playback uses follows PAN+'s measure for the format; a new one glides in.
     const fresh = () => {
@@ -6225,7 +6242,7 @@ export class Session {
       const out = new Float32Array(n * 2);
       let done = 0;
       while (done < n) {
-        const pos = (at + done) % loopLen;
+        const pos = (at + done + start - from) % loopLen;
         const take = Math.min(n - done, loopLen - pos);
         const part = one(pos, take);
         const k = Math.min(declick, Math.floor(take / 2));
@@ -6240,11 +6257,11 @@ export class Session {
       }
       return out;
     };
-    void player.stream(loop ? looped : one, loop ? Number.MAX_SAFE_INTEGER : end - from);
+    const read = loop ? looped : one;
+    void player.stream(half ? halfSpeed(read) : read, loop ? Number.MAX_SAFE_INTEGER : (end - from) * (half ? 2 : 1));
     const tick = () => {
       if (!this.playing) return;
-      const elapsed = Math.round((this.#context!.currentTime - this.#playAt) * this.project.rate);
-      const t = loop ? loop.from + (elapsed % loopLen) : this.#playFrom + elapsed;
+      const t = this.#at(this.#context!.currentTime);
       if (loop) {
         // The meters of a loop are those of the block last rendered.
         while (this.#meterQueue.length > 1) this.#meterQueue.shift();
@@ -6472,11 +6489,10 @@ export class Session {
     if (!target) return "Click the clip you want to line up, then press T. (Or highlight the part to listen to.)";
     const found = syncParts(p, target, scope, v.selectedClips);
     if ("reason" in found) return found.reason;
-    const take = findTake(p, target);
-    const ti = take ? take.ti : findClip(p, target)!.ti;
+    const ti = findClip(p, target)!.ti;
     const w = syncWindow(p, anyClip(p, target)!, area && area.row === ti ? area : null);
     if ("reason" in w) return w.reason;
-    return { target, scope, parts: found.parts, label: found.label, w, ti, isTake: take !== null, area: scope === "selection" ? area : null, selected: v.selectedClips };
+    return { target, scope, parts: found.parts, label: found.label, w, ti, ownFile: scope === "channel" && syncsFile(p, target), area: scope === "selection" ? area : null, selected: v.selectedClips };
   }
 
   /** The project as one sync pass hears it: the band (every other channel), or the part alone. */
@@ -6484,7 +6500,7 @@ export class Session {
     const p = this.project;
     const own = p.tracks[plan.ti]!;
     if (which === "band") return { ...p, tracks: p.tracks.map((t, i) => (i === plan.ti ? { ...t, mute: true, solo: false } : t)) };
-    const alone = { ...own, mute: false, solo: false, gain: own.gain * gain, clips: plan.isTake ? [] : [...plan.parts], takes: plan.isTake ? plan.parts.map((c) => own.takes.find((k) => k.id === c.id)!) : [] };
+    const alone = { ...own, mute: false, solo: false, gain: own.gain * gain, clips: [...plan.parts] };
     return { ...p, tracks: p.tracks.map((t, i) => (i === plan.ti ? alone : { ...t, mute: true, solo: false })), auxes: [] };
   }
 
@@ -6562,7 +6578,7 @@ export class Session {
     if (!r.ok) return this.say(r.reason, true);
     this.#prune();
     const own = this.project.tracks[plan.ti]!;
-    const what = plan.isTake ? " It now lines up wherever it is used." : moved > 1 ? ` (${moved} clips on ${own.name})` : "";
+    const what = plan.ownFile ? " Its file now lines up wherever it is swapped in." : moved > 1 ? ` (${moved} clips on ${own.name})` : "";
     const msMove = (ans.shift / rate) * 1000;
     const amount = `${msMove >= 0 ? "+" : "−"}${Math.abs(msMove).toFixed(1)} ms`;
     if (ans.confidence === "low") this.say(`${label}: moved ${amount}${what}, but the beat was hard to hear (low confidence). ⌘Z undoes; press ⌥T to tap it in, or drag the audio into place.`, true);
@@ -6724,7 +6740,7 @@ export class Session {
     // Out-of-date clips render in the worker, 250 ms after the last change, so the page never
     // waits on a long clip. A clip whose audio is still loading waits for it to arrive.
     const ready = (id: string) => {
-      const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === id);
+      const c = this.project.tracks.flatMap((t) => t.clips).find((x) => x.id === id);
       return !!c && this.audio.has(c.source) && this.#fxFailed.get(id) !== this.graph.key(clipNode(id));
     };
     if (this.graph.staleClips().some(ready)) this.#scheduleRenders();
@@ -6744,7 +6760,7 @@ export class Session {
   /** A processed clip's render came back from the worker. */
   #onClipFx(m: Extract<MixReply, { type: "clipfx" }>): void {
     if (!this.graph.has(clipNode(m.clip)) || this.graph.key(clipNode(m.clip)) !== m.key) return; // changed since; a newer render follows
-    const c = this.project.tracks.flatMap((t) => [...t.clips, ...t.takes]).find((x) => x.id === m.clip);
+    const c = this.project.tracks.flatMap((t) => t.clips).find((x) => x.id === m.clip);
     if (m.message) {
       this.#fxFailed.set(m.clip, m.key);
       this.#fxFailWhy.set(m.clip, m.message);
@@ -6870,31 +6886,18 @@ export class Session {
     this.#playJoin(recipe);
   }
 
-  /** "How should they meet?" (Clip Desk artifact): offered after a trim leaves a clip overlapping
-   *  its neighbour by more than a micro-fade, or after a crossfade is dragged at a seam; gone as
-   *  soon as anything else changes. */
+  /** "How should they meet?" (Clip Desk artifact): offered after a crossfade is dragged at a seam;
+   *  gone as soon as anything else changes. */
   seam: Seam | null = null;
 
-  /** A trim or a crossfade drag was released on `clip` (and `other`, its partner at the seam). */
-  offerSeam(clip: string, other: string | null, by: "trim" | "crossfade"): void {
+  /** A crossfade drag was released between two clips. */
+  offerSeam(left: string, right: string): void {
     const p = this.project;
-    const f = findClip(p, clip);
-    if (!f) return;
-    const micro = Math.round((DEFAULT_FADE_MS / 1000) * p.rate);
-    const cl = [...f.track.clips].sort((a, b) => a.start - b.start);
-    for (let i = 0; i + 1 < cl.length; i++) {
-      const a = cl[i]!;
-      const b = cl[i + 1]!;
-      if (other ? a.id !== clip || b.id !== other : a.id !== clip && b.id !== clip) continue;
-      if (a.joinNext === b.id || a.magic || b.magic) continue;
-      // The overlap that plays: a fade pulled in leaves silence before (after) its ramp.
-      const overlap = clipEnd(a) - a.fadeOutOffset - (b.start + b.fadeInOffset);
-      if (overlap <= (by === "trim" ? micro : 0)) continue;
-      this.seam = { row: f.ti, left: a.id, right: b.id, dragged: by === "trim" ? clip : null, project: p };
-      if (by === "trim") this.say(`They overlap by ${Math.round((overlap / p.rate) * 1000)} ms, so they crossfade. Choose how they meet, or ⌘Z.`);
-      else this.#changed();
-      return;
-    }
+    const f = findClip(p, left);
+    const b = findClip(p, right);
+    if (!f || !b || f.clip.magic || b.clip.magic || clipEnd(f.clip) <= b.clip.start) return;
+    this.seam = { row: f.ti, left, right, project: p };
+    this.#changed();
   }
 
   /** The seam chip's area for the magic crossfade: the overlap and 0.35 s either side. */
@@ -6907,8 +6910,7 @@ export class Session {
     return { first: sm.row, last: sm.row, from: Math.max(0, Math.min(b.start, clipEnd(a)) - pad), to: Math.max(b.start, clipEnd(a)) + pad };
   }
 
-  /** Edge to edge (the seam chip): the dragged clip keeps its new edge and the other gives way;
-   *  after a crossfade drag both meet at the middle of the overlap. One step. */
+  /** Edge to edge (the seam chip): both clips meet at the middle of the overlap. One step. */
   seamEdgeToEdge(): void {
     const sm = this.seam;
     if (!sm || sm.project !== this.project) return;
@@ -6917,8 +6919,6 @@ export class Session {
       const a = findClip(q, sm.left)?.clip;
       const b = findClip(q, sm.right)?.clip;
       if (!a || !b) return { ok: false, reason: "Those clips are no longer in the channel." };
-      if (sm.dragged === a.id) return trimStart(q, b.id, clipEnd(a));
-      if (sm.dragged === b.id) return trimEnd(q, a.id, b.start);
       return setCrossfade(q, a.id, b.id, 0);
     }, now());
     if (!r.ok) return this.say(r.reason, true);
@@ -6930,7 +6930,7 @@ export class Session {
   seamKeep(): void {
     if (!this.seam) return;
     this.seam = null;
-    this.say("Crossfade kept. Drag across the seam (bottom of the clips) to change its length.");
+    this.say("Crossfade kept. Drag either of its ends, or its middle, to change it.");
   }
 
   /** Play the join with 1.2 s either side (p. 30). */
@@ -7010,7 +7010,7 @@ export class Session {
       // Each channel heard with only the chosen clips in it.
       parts = rows.map((i) => {
         const t = p.tracks[i]!;
-        return { ...t, clips: t.clips.filter((c) => ids.has(c.id)), takes: [] };
+        return { ...t, clips: t.clips.filter((c) => ids.has(c.id)) };
       });
       const set = selectionSet(p, v.selectedClips, v.tier);
       name = set ? set.name : picked.length === 1 ? picked[0]!.clip.name : `${picked.length} clips`;
@@ -7379,7 +7379,7 @@ export class Session {
     const v = this.view;
     const p = this.project;
     const ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
-    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then click Split on the context strip.", true);
+    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then press C.", true);
     const names = v.area ? "the highlighted area" : [...new Set(ids.map((id) => anyClip(p, id)!.name))].join(", ");
     let made: readonly string[] = [];
     const label = `Split · ${v.area ? "area" : names}`;
@@ -7488,10 +7488,24 @@ export class Session {
     return this.#markIn?.at ?? null;
   }
 
-  /** Where Space will start, when that is not the playhead itself: the last click on the timeline
-   *  in "from click" mode (the editing research, upgrade 2). Drawn as a marker on the ruler. */
+  /** Where ⌘Space will start, when that is not the playhead itself: the last click on a
+   *  timeline. Drawn as a marker on the ruler. */
   get returnAt(): number | null {
-    return this.playFrom === "click" ? this.#clickAt : null;
+    return this.#clickAt !== null && this.#clickAt !== this.view.playhead ? this.#clickAt : null;
+  }
+
+  /** [ and ]: the selected clips move until they meet the clip before or after them (owner's
+   *  notes, 2026-12-21). One step. */
+  meetNeighbour(dir: -1 | 1): void {
+    const ids = this.view.selectedClips;
+    const first = anyClip(this.project, ids[0] ?? "");
+    if (!first) return this.say(`Select a clip first: ${dir < 0 ? "[ moves it to meet the clip before it" : "] moves it to meet the clip after it"}.`, true);
+    const label = `Meet ${dir < 0 ? "previous" : "next"} · ${first.name}`;
+    const r = this.history.apply(label, (q) => snapToNeighbour(q, ids, dir), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.#prune();
+    this.say(`${label}: the two clips touch, with no gap and no overlap. ⌘Z undoes.`);
+    this.#changed();
   }
 
   makeSet(): void {
@@ -7555,13 +7569,6 @@ export class Session {
     if (set) this.setTier(set.tier);
   }
 
-  /** Original back on a take: every take inside its fence goes (p. 31). */
-  originalBack(takeId: string): void {
-    const k = findTake(this.project, takeId);
-    if (!k) return this.say("That take is no longer in the channel.", true);
-    this.edit(`Original back · ${k.track.name}`, (p) => originalBack(p, takeId));
-  }
-
   stopNaming(): void {
     this.namingSet = null;
     this.#changed();
@@ -7574,54 +7581,103 @@ export class Session {
     this.edit(`Break set · ${s.name}`, (p) => breakSet(p, s.id));
   }
 
-  /** The run of take presses on one strip, so it stays one undo step (p. 31). */
-  #takeRun: { readonly ti: number; readonly from: number; readonly to: number; readonly id: string; readonly after: Project } | null = null;
+  // ---- Swapping clips with ↑ ↓ (owner's notes, 2026-12-21) ----
+  // A highlighted stretch, or one selected clip, is filled from another file at the same place on
+  // the timeline: the channel's own files first, then the other channels', then the rest of the
+  // Library. Each press starts again from what was there, so a run of presses is one step and the
+  // first entry is exactly the audio the run began with.
+  #swapRun: { readonly base: Project; readonly strip: SwapStrip; readonly list: readonly (SwapEntry | { readonly name: string; readonly path: string })[]; readonly tried: Map<string, Source>; readonly index: number; readonly id: string | null; readonly after: Project } | null = null;
+  #swapping: Promise<void> = Promise.resolve();
 
-  /** The strip ↑ ↓ work on: a stretch highlighted on one channel, a selected clip, or a selected
-   *  take, whose strip is its fence (p. 30). Null with no strip: the arrows then scroll. */
-  takeStrip(): { ti: number; from: number; to: number } | null {
+  /** What ↑ ↓ swap: a stretch highlighted on one channel, or the one selected clip. Null with
+   *  neither: the arrows then scroll. */
+  swapStrip(): SwapStrip | null {
     const v = this.view;
-    const p = this.project;
-    if (v.area && v.area.first === v.area.last) return { ti: v.area.first, from: v.area.from, to: v.area.to };
-    if (v.selectedClips.length !== 1) return null;
-    const id = v.selectedClips[0]!;
-    const k = findTake(p, id);
-    if (k) return { ti: k.ti, from: k.take.fence.from, to: k.take.fence.to };
-    const c = findClip(p, id);
-    return c ? { ti: c.ti, from: c.clip.start, to: c.clip.start + c.clip.length } : null;
+    if (v.area) return v.area.first === v.area.last ? { ti: v.area.first, from: v.area.from, to: v.area.to } : null;
+    const f = v.selectedClips.length === 1 ? findClip(this.project, v.selectedClips[0]!) : null;
+    return f ? { ti: f.ti, from: f.clip.start, to: clipEnd(f.clip), clip: f.clip.id } : null;
   }
 
-  /** ↓ (1) or ↑ (−1): try the next or previous take for the strip, then play it (p. 31). Returns
-   *  false when there is no strip, so the arrows keep scrolling the page. */
-  stepTake(dir: 1 | -1, wide = false): boolean {
-    const st = this.takeStrip();
-    if (!st) return false;
-    const run = this.#takeRun;
-    const again = run !== null && run.ti === st.ti && run.from === st.from && run.to === st.to && run.after === this.project ? run.id : null;
-    const t = this.project.tracks[st.ti]!;
-    let entryName = "";
-    // ⌥↑ ↓ take the other channels' folders in too (owner's notes, 2026-12-10).
-    const r = this.history.applyRun(stepTake(this.project, st.ti, st.from, st.to, dir, wide).label || "Take", (p) => {
-      const step = stepTake(p, st.ti, st.from, st.to, dir, wide);
-      entryName = step.entry?.name ?? "";
-      return step.edit;
-    }, now(), again);
+  /** ↓ (1) or ↑ (−1): swap in the next or previous file. Returns false when nothing is
+   *  highlighted, so the arrows keep scrolling the page. */
+  stepSwap(dir: 1 | -1): boolean {
+    if (!this.swapStrip()) return false;
+    this.#swapping = this.#swapping.then(() => this.#swap(dir)).catch((err: unknown) => this.say(`That file could not be swapped in (${err instanceof Error ? err.message : String(err)}). Nothing changed.`, true));
+    return true;
+  }
+
+  async #swap(dir: 1 | -1): Promise<void> {
+    const now0 = this.swapStrip();
+    if (!now0) return;
+    let run = this.#swapRun;
+    const same = run && run.after === this.project && run.strip.ti === now0.ti && (run.strip.clip === undefined ? now0.clip === undefined && run.strip.from === now0.from && run.strip.to === now0.to : run.strip.clip === now0.clip);
+    if (!run || !same) {
+      if (now0.clip !== undefined && findClip(this.project, now0.clip)?.clip.magic) return this.say("A magic crossfade is made from the clips around it: swap one of those.", true);
+      if (!this.libraryTree) await this.refreshLibrary();
+      const base = this.project;
+      const inPool = new Set(base.pool.map((x) => x.fingerprint));
+      const rest = (this.libraryTree?.files ?? []).filter((x) => !inPool.has(x.fingerprint)).map((x) => ({ name: x.name.split("/").pop()!.replace(/\.[^.]+$/, ""), path: x.name }));
+      run = { base, strip: now0, list: [...swapEntries(base, now0), ...rest], tried: new Map(), index: 0, id: null, after: base };
+    }
+    const { base, strip, list, tried } = run;
+    const t = base.tracks[strip.ti]!;
+    if (list.length === 0) return this.say(`No other file has audio for this stretch of ${t.name}. Add files in the Library (I), or set where a file sits in the song with Sync there.`, true);
+    const index = (run.index + dir + list.length + 1) % (list.length + 1);
+    const e = index === 0 ? null : list[index - 1]!;
+    // A Library file the project does not hold yet is read first; its audio stays for the run.
+    let read: { readonly frames: number; readonly channels: readonly Float32Array[]; readonly fingerprint: string } | null = null;
+    if (e && "path" in e && !tried.has(e.path)) {
+      this.say(`Reading ${e.name}…`);
+      const got = await this.#libraryAudio(e.path);
+      if (!got.ok) {
+        // Left where it was, so the next press goes past the file that cannot be read.
+        this.#swapRun = { ...run, index };
+        return this.say(got.reason, true);
+      }
+      if (this.project !== run.after) return;
+      read = got;
+    }
+    let made = "";
+    const r = this.history.applyRun(e ? `Swap · ${e.name} on ${t.name}` : `Swap · ${t.name}`, (p) => {
+      if (!e) return done(base);
+      let q: Project = { ...base, nextId: p.nextId };
+      let source = "source" in e ? e.source : "";
+      let zero = "zero" in e ? e.zero : 0;
+      if ("path" in e) {
+        const had = tried.get(e.path);
+        if (had) q = { ...q, pool: [...q.pool, had] };
+        else {
+          const s = addSource(q, { name: e.name, fingerprint: read!.fingerprint, length: read!.frames as never, channels: read!.channels.length });
+          if (!s.ok) return s;
+          q = s.project;
+          tried.set(e.path, q.pool.find((x) => x.id === s.id)!);
+        }
+        source = tried.get(e.path)!.id;
+        zero = swapEntries(q, strip).find((x) => x.source === source)?.zero ?? strip.from;
+      }
+      const put = swapIn(q, strip, source, zero);
+      if (put.ok) made = put.id ?? "";
+      return put;
+    }, now(), run.id);
     this.#preview = null;
     if (!r.ok) {
-      this.say(r.reason, true);
-      return true;
+      this.#swapRun = { ...run, index };
+      return this.say(r.reason, true);
     }
-    this.#takeRun = r.id ? { ...st, id: r.id, after: this.project } : null;
-    this.view = { ...this.view, area: { from: st.from, to: st.to, first: st.ti, last: st.ti }, selectedClips: [], selectedTrack: t.id };
+    if (e && "path" in e && read) this.#loadSource(tried.get(e.path)!.id, e.path, read.channels);
+    this.#swapRun = { base, strip, list, tried, index, id: r.id ?? null, after: this.project };
+    this.view = { ...this.view, selectedTrack: t.id };
     this.#prune();
-    this.say(`${t.name}: ${entryName}. ⌘Z undoes.`);
-    // The strip is played from 0.3 s before it, for at most 6 s.
+    this.#scheduleRenders();
+    const c = made ? findClip(this.project, made)?.clip : undefined;
+    const short = c && (c.start > strip.from || clipEnd(c) < strip.to) ? ", for the part of the stretch it has audio for" : "";
+    this.say(e ? `${t.name}: ${e.name}${"channel" in e && e.channel && !e.own ? `, from ${e.channel}` : ""}${short}. ${index} of ${list.length}; ⌘Z undoes.` : `${t.name}: back to what was there.`);
+    // While playing, the swap is heard where playback is. Stopped, the stretch is played from
+    // 0.3 s before it, for at most 6 s.
+    if (this.playing) return;
     const rate = this.project.rate;
-    const from = Math.max(0, st.from - Math.round(0.3 * rate));
-    const end = Math.min(st.to, from + 6 * rate);
-    if (this.playing) this.stop();
-    void this.#play(from, end);
-    return true;
+    const from = Math.max(0, strip.from - Math.round(0.3 * rate));
+    void this.#play(from, Math.min(strip.to, from + 6 * rate));
   }
 
   copyTileSettings(strip: string, key: TileKey, name: string): void {
@@ -7923,10 +7979,9 @@ export class Session {
       const stem = take.name.replace(/\.wav$/, "");
       let sourceId = "";
       let clipId = "";
-      const fade = Math.min(Math.round((TAKE_FADE_MS / 1000) * rate), Math.floor(length / 2));
-      const res = this.history.apply("Record take", (p) => {
-        // The take joins the channel's family (named after the channel when it has none yet), is
-        // already synced, and sits where capture began (p. 31; build prompt §13).
+      const res = this.history.apply("Record", (p) => {
+        // The recording is filed under the channel, carries the time it was played at as its
+        // time stamp, and goes in as a clip like any other (owner's notes, 2026-12-21).
         const ti0 = p.tracks.findIndex((x) => x.id === job.track);
         if (ti0 < 0) return { ok: false, reason: "The armed channel is no longer in the project." };
         const family = p.tracks[ti0]!.family ?? job.track;
@@ -7934,15 +7989,9 @@ export class Session {
         const src = addSource(withFamily, { name: stem, fingerprint: imp.file.fingerprint, length: dec.audio.frames as never, channels: ch.length, family, origin: zero, synced: true });
         if (!src.ok) return src;
         sourceId = src.id!;
-        // It is put in as a take for exactly the captured stretch, over what was there, which stays
-        // underneath for Original back. Its ends crossfade with what is beneath (p. 23, rule 2).
-        const put = putTake(src.project, ti0, start, start + length, sourceId);
-        if (!put.ok) return put;
-        clipId = put.id!;
-        const fi = setFade(put.project, clipId, "in", fade);
-        if (!fi.ok) return fi;
-        const fo = setFade(fi.project, clipId, "out", fade);
-        return fo.ok ? { ...fo, id: clipId } : fo;
+        const put = layOver(src.project, ti0, start, start + length, sourceId, zero);
+        if (put.ok) clipId = put.id!;
+        return put;
       }, now());
       if (!res.ok) return this.say(`${res.reason} The recording is kept in the Library.`, true);
       this.#loadSource(sourceId, imp.file.name, ch);

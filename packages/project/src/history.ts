@@ -10,6 +10,7 @@
 // the edit, ours = the project now, theirs = the project just before it. Switching it back on is
 // the mirror. The switch is itself one step ("Switched off: Trim · Bass"), so ⌘Z undoes it.
 import { tidySets } from "./sets.ts";
+import { tidyStamps } from "./swap.ts";
 import { merge3 } from "./merge.ts";
 import type { Edit, Project } from "./model.ts";
 
@@ -19,7 +20,7 @@ export type Category = "Edits" | "Timing" | "Takes" | "Fades & level" | "Crossfa
 const PATTERNS: readonly [RegExp, Category][] = [
   [/^(Magic crossfade|Crossfade|Edge to edge)/, "Crossfades"],
   [/^(Snap|Quantize|Sync|Conform|Grid|Slip)/, "Timing"],
-  [/^Take/, "Takes"],
+  [/^(Swap|Take)/, "Takes"],
   [/^(Fade|Clip gain|Gain|Normalize|Mute|Unmute|Solo|Unsolo|Fader|Utility)/, "Fades & level"],
   [/^(Make set|Break set|Set|Group)/, "Groups"],
 ];
@@ -131,7 +132,8 @@ export class History {
 
   #record(label: string, nextRaw: Project, now: number, listed = true): Entry {
     // Every recorded edit tidies the sets: gone clips leave them, sets of one dissolve (p. 33).
-    const next = tidySets(nextRaw);
+    // Files whose time stamp follows their first use follow it (swap.ts).
+    const next = tidyStamps(tidySets(nextRaw));
     const entry: Entry = { id: `h${++this.#count}`, label, category: categoryOf(label), time: now, before: this.#present, listed, channels: changedChannels(this.#present, next) };
     this.#done.push(entry);
     this.#undone = [];
@@ -174,7 +176,7 @@ export class History {
         return { ok: true, label };
       }
       this.#done.push(entry);
-      this.#present = r.project;
+      this.#present = tidyStamps(tidySets(r.project));
       this.#high = Math.max(this.#high, r.project.nextId);
       return { ok: true, label, id: entry.id };
     }

@@ -127,7 +127,7 @@ describe("clip gain in FX", () => {
     const back = parseProjectFile(JSON.stringify(file));
     if (!back.ok) throw new Error(back.reason);
     const q = back.value.project;
-    expect(q.format).toBe(41);
+    expect(q.format).toBe(42);
     const m = q.tracks[0]!.clips[0]!.effects[0] as { points: readonly GainPoint[] };
     // Each point shifted by where the recording starts; the one before it is kept there.
     expect(m.points).toEqual(timeline.map((x) => ({ ...x, at: x.at - start })));

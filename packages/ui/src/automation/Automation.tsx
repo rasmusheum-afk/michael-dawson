@@ -7,7 +7,7 @@
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { addLane, laneParam, moduleParams, paramRef, paramText, type ParamSpec, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
-import { COLUMN_W, gridLines, snapToEighth, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
+import { COLUMN_W, gridLines, snapToLine, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
 import type { RiderView } from "../desk/Desk.tsx";
 import { TICK_H } from "../desk/RiderBody.tsx";
@@ -473,7 +473,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     const sel = picked.has(d.on) ? [...picked] : [d.on];
     const lead = d.base[d.on]!;
     let dt = e.shiftKey ? 0 : tAt(p, view, x) - tAt(p, view, d.x);
-    if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) dt = snapToEighth(p, lead.at + dt) - lead.at;
+    if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) dt = snapToLine(p, view.pps, lead.at + dt) - lead.at;
     const ddb = dbOfY(y(lead.db) + py - d.y) - lead.db;
     const shifted = sel.map((i) => ({ at: samples(Math.max(0, d.base[i]!.at + dt)), db: clampDb(sc.round(d.base[i]!.db + ddb)) }));
     const keep = e.altKey ? d.base : d.base.filter((_, i) => !sel.includes(i));
@@ -487,7 +487,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
     if (d.on === null && !d.moved) {
       // A click on empty space adds a point there (the magnet holds it to the eighths).
       const raw = Math.max(0, tAt(p, view, x));
-      const at = e.metaKey || e.ctrlKey ? raw : snapToEighth(p, raw);
+      const at = e.metaKey || e.ctrlKey ? raw : snapToLine(p, view.pps, raw);
       const db = clampDb(dbOfY(py));
       commit("Add point", [...d.base, { at: samples(at), db }]);
       props.onPick(null);
@@ -530,7 +530,7 @@ function LaneRow(props: AutomationProps & { row: Row; width: number; pick: Pick 
       props.onPick(null);
     } else if (e.key === "Enter") {
       own();
-      const at = snapToEighth(p, view.playhead);
+      const at = snapToLine(p, view.pps, view.playhead);
       commit("Add point", [...base, { at: samples(Math.max(0, at)), db: laneDbAt(base, at) ?? controlValue(row.strip, row.lane) }]);
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey) {
       own();
@@ -756,7 +756,7 @@ function SetOverlay(props: AutomationProps & { n: number; rows: readonly Row[]; 
   // The magnet holds the earliest point in the stretch to the eighths, as a dragged point is held.
   const inSpan = span ? rows.flatMap((r) => pointsOf(r.lane).filter((q) => q.at >= span.from && q.at <= span.to).map((q) => q.at as number)) : [];
   const lead = span ? (inSpan.length ? Math.min(...inSpan) : span.from) : 0;
-  const snapDt = (dt: number, meta: boolean) => (meta || !span ? dt : snapToEighth(p, lead + dt) - lead);
+  const snapDt = (dt: number, meta: boolean) => (meta || !span ? dt : snapToLine(p, view.pps, lead + dt) - lead);
   const move = (dt: number, label: string) => {
     if (!span || dt === 0) return;
     const why = props.onEdit(`${label} · Lane set ${n}`, (q) => moveLaneSetPoints(q, n, span.from, span.to, dt));
@@ -957,7 +957,7 @@ function BinauralRow(props: AutomationProps & { strip: Track; width: number }) {
     const { x, y: py } = local(e);
     const lead = base[d.on]!;
     let at = e.shiftKey ? lead.at : Math.max(0, lead.at + tAt(p, view, x) - tAt(p, view, d.x));
-    if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) at = snapToEighth(p, at);
+    if (!e.shiftKey && !(e.metaKey || e.ctrlKey)) at = snapToLine(p, view.pps, at);
     const az = AZ_AT(AZ_Y(lead.az) + py - d.y);
     return base.map((q, i) => (i === d.on ? { ...q, at: samples(at), az } : q)).sort((a, b) => a.at - b.at);
   };
@@ -977,7 +977,7 @@ function BinauralRow(props: AutomationProps & { strip: Track; width: number }) {
     const { x, y: py } = local(e);
     if (d.on === null && !d.moved) {
       const raw = Math.max(0, tAt(p, view, x));
-      const at = samples(e.metaKey || e.ctrlKey ? raw : snapToEighth(p, raw));
+      const at = samples(e.metaKey || e.ctrlKey ? raw : snapToLine(p, view.pps, raw));
       commit("Add point", [...base, { ...placeAt(base, at), az: AZ_AT(py), at }]);
       return;
     }
@@ -997,7 +997,7 @@ function BinauralRow(props: AutomationProps & { strip: Track; width: number }) {
       commit("Delete point", base.filter((_, i) => i !== pick));
     } else if (e.key === "Enter") {
       own();
-      const at = samples(Math.max(0, snapToEighth(p, view.playhead)));
+      const at = samples(Math.max(0, snapToLine(p, view.pps, view.playhead)));
       commit("Add point", [...base, { ...placeAt(base, at), at }]);
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && base.length) {
       own();

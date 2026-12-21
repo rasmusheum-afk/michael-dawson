@@ -17,13 +17,15 @@ export type Zone =
   | { readonly kind: "trim"; readonly clip: string; readonly side: "start" | "end" }
   | { readonly kind: "select"; readonly clip: string | null; readonly row: number }
   | { readonly kind: "grab"; readonly clip: string; readonly row: number }
-  | { readonly kind: "slip"; readonly clip: string; readonly row: number }
   /** The lower half of a highlighted area (Clip Desk's grabber on the highlight): drag to lift
    *  the stretch out and move it; ⌥ copies, ⇧ keeps the time. */
   | { readonly kind: "area-grab"; readonly row: number }
-  /** The bottom of a seam where two clips meet or overlap (Clip Desk's crossfade zone): drag
-   *  across it to overlap them as a crossfade, back to the middle for edge to edge. */
-  | { readonly kind: "xfade"; readonly left: string; readonly right: string; readonly row: number };
+  /** The bottom of a seam where two clips meet or overlap (the crossfade cursor): the only place a
+   *  drag makes a crossfade. `part` is what it holds: the seam of two clips that only meet, which
+   *  opens to whichever side it is pulled, or one end of a crossfade, or all of it. */
+  | { readonly kind: "xfade"; readonly left: string; readonly right: string; readonly row: number; readonly part: XfadePart };
+
+export type XfadePart = "seam" | "start" | "end" | "body";
 
 export const EDGE_PX = 5;
 export const TRIM_PX = 7;
@@ -52,9 +54,8 @@ export const HINTS: Record<Zone["kind"], string> = {
   trim: "Drag to trim: the edge moves, the clip and its audio stay where they are. ⌘ turns the magnet off.",
   select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
   grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
-  slip: "Drag to slide this take's audio into line; the take stays where it is. ↑ ↓ tries other takes.",
   "area-grab": "Drag to lift the highlighted stretch out and move it. ⌥ copies, ⇧ keeps the time, ⌘ turns the magnet off.",
-  xfade: "Drag across the seam to crossfade these two clips. Drag back to the middle for edge to edge.",
+  xfade: "Drag to either side to crossfade these two clips.",
 };
 
 /** The fade zone names the part under the pointer (p. 39). */
@@ -62,6 +63,14 @@ export const FADE_HINTS: Record<FadePart, string> = {
   outer: "Drag the fade's outer end: outwards grows the clip, inwards starts the fade later.",
   inner: "Drag the square inwards to make or lengthen the fade; its inner end sets the length.",
   body: "Drag the fade's ramp to slide it; its length stays.",
+};
+
+/** The crossfade zone names what a drag holds. */
+export const XFADE_HINTS: Record<XfadePart, string> = {
+  seam: "Drag to either side to crossfade these two clips from their seam.",
+  start: "Drag the crossfade's start in either direction. Onto its end: the clips meet with a cut.",
+  end: "Drag the crossfade's end in either direction. Onto its start: the clips meet with a cut.",
+  body: "Drag to slide the whole crossfade; its length stays.",
 };
 
 /** The Clip Desk demo's drawn cursors: a white outline round a dark stroke, so each reads on
@@ -88,7 +97,6 @@ export const CURSORS: Record<Zone["kind"], string> = {
   trim: CUR.trimR,
   select: "text",
   grab: "grab",
-  slip: "ew-resize",
   "area-grab": "grab",
   xfade: CUR.xf,
 };
@@ -97,6 +105,7 @@ export const CURSORS: Record<Zone["kind"], string> = {
 export function cursorFor(z: Zone): string {
   if (z.kind === "trim") return z.side === "start" ? CUR.trimL : CUR.trimR;
   if (z.kind === "fade" && z.part === "body") return "move";
+  if (z.kind === "xfade" && z.part === "body") return "move";
   return CURSORS[z.kind];
 }
 
@@ -135,15 +144,19 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
       if (l.joinNext === r.id) continue;
       const lx = xOf(p, v, Math.min(r.start, end)) - XFADE_REACH_PX;
       const rx = xOf(p, v, Math.max(r.start, end)) + XFADE_REACH_PX;
-      if (x >= lx && x <= rx) return { kind: "xfade", left: l.id, right: r.id, row };
+      if (x < lx || x > rx) continue;
+      const a = xOf(p, v, r.start);
+      const b = xOf(p, v, end);
+      // Once the overlap is an audible crossfade its two ends and its middle are held apart.
+      const part: XfadePart = end - r.start <= Math.round(0.001 * p.rate) ? "seam" : b - a > 2 * XFADE_REACH_PX && x > a + XFADE_REACH_PX && x < b - XFADE_REACH_PX ? "body" : x - a <= b - x ? "start" : "end";
+      return { kind: "xfade", left: l.id, right: r.id, row, part };
     }
   }
 
   // The topmost clip under the pointer: the one placed last (drawn last).
-  // Takes put into the channel lie on top of its clips (p. 21).
   // A magic crossfade the pointer is inside wins over a neighbour's trim margin, so it is never
   // trimmed through the clip beside it.
-  const all = [...track.clips, ...track.takes].reverse();
+  const all = [...track.clips].reverse();
   const inside = (c: (typeof all)[number], m: number) => {
     const b = clipBox(p, v, row, c);
     return x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 && y <= b.y1;
@@ -197,6 +210,5 @@ export function zoneAt(p: Project, v: DeckView, x: number, y: number): Zone {
 
   const mid = (b.y0 + b.y1) / 2;
   if (y < mid) return { kind: "select", clip: hit.id, row };
-  // A take's lower half drags its audio into line rather than moving it (p. 21).
-  return track.takes.some((k) => k.id === hit.id) ? { kind: "slip", clip: hit.id, row } : { kind: "grab", clip: hit.id, row };
+  return { kind: "grab", clip: hit.id, row };
 }

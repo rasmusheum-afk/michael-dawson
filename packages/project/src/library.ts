@@ -1,7 +1,7 @@
 // The Audio Library's uses (draft pp. 10–12, "Audio clip manager"; docs/spec/panels/audio-library.md).
-// Files and uses are separate: a library file is listed once, and every clip or take that plays
+// Files and uses are separate: a library file is listed once, and every clip that plays
 // it is a use, with what was done to it recorded on the use. Nothing here touches a file.
-import { syncSource } from "./comping.ts";
+import { folderSources, sourceZero, stampOf, syncSource } from "./swap.ts";
 import { MODULE_NAMES } from "./desk.ts";
 import { barAndBeat, barName, barStart, beatAt, beatTime, meterOfBar, type Timed } from "./grid.ts";
 import { bump, done, findSource, refuse, type Clip, type Edit, type Project, type Source, type Track } from "./model.ts";
@@ -22,8 +22,6 @@ export interface LibraryUse {
   readonly clip: string;
   readonly track: string;
   readonly trackName: string;
-  /** A clip on the channel, or a take put in over it. */
-  readonly kind: "clip" | "take";
   readonly start: number;
   readonly length: number;
   /** What was done to the use: "trimmed", "−3.0 dB", "fade in", "+ EQ" and so on. */
@@ -54,15 +52,14 @@ export function libraryUses(p: Project, fingerprint: string): LibraryUse[] {
   const ids = new Set(p.pool.filter((s) => s.fingerprint === fingerprint).map((s) => s.id));
   const out: LibraryUse[] = [];
   for (const t of p.tracks) {
-    const all: [Clip, "clip" | "take"][] = [...t.clips.map((c) => [c, "clip"] as [Clip, "clip"]), ...t.takes.map((c) => [c, "take"] as [Clip, "take"])];
-    for (const [c, kind] of all.sort((a, b) => a[0].start - b[0].start)) {
-      if (ids.has(c.source)) out.push({ clip: c.id, track: t.id, trackName: t.name, kind, start: c.start, length: c.length, edits: useEdits(p, c) });
+    for (const c of [...t.clips].sort((a, b) => a.start - b.start)) {
+      if (ids.has(c.source)) out.push({ clip: c.id, track: t.id, trackName: t.name, start: c.start, length: c.length, edits: useEdits(p, c) });
     }
   }
   return out;
 }
 
-/** The channel whose takes the file belongs to, or null (pp. 30–31). */
+/** The channel the file is filed under, or null (pp. 30–31). */
 export function takeOwner(p: Project, fingerprint: string): string | null {
   const fam = p.pool.find((s) => s.fingerprint === fingerprint && s.family !== null)?.family;
   if (!fam) return null;
@@ -111,36 +108,30 @@ export function countText(n: number, one: string, many: string): string {
 
 // ---- Channel folders (owner's notes, 2026-12-10; docs/spec/panels/audio-library.md) ----
 // Each channel on the Deck has one folder in the Library, with its name and colour: the files on
-// the channel and the files that are its takes. A file in no channel's folder is "Not in a
+// the channel and the files filed there to be swapped in. A file in no channel's folder is "Not in a
 // channel". The folders are the project's view of the library: nothing moves on disk.
 
 export interface ChannelFolder {
   readonly track: Track;
   readonly ti: number;
-  /** The files the channel's clips play (its originals), in timeline order of first use. */
-  readonly originals: readonly Source[];
-  /** Its takes: the files of its family, and any other file put in over it, in pool order. */
-  readonly takes: readonly Source[];
+  /** The files the channel's clips play, in timeline order of first use. */
+  readonly playing: readonly Source[];
+  /** The other files filed under it, in pool order: ↑ ↓ swaps them in. */
+  readonly ready: readonly Source[];
 }
 
 export function channelFolders(p: Project): ChannelFolder[] {
   return p.tracks.map((track, ti) => {
-    const seen = new Set<string>();
-    const originals: Source[] = [];
+    const playing: Source[] = [];
     for (const c of [...track.clips].sort((a, b) => a.start - b.start)) {
       const s = c.magic ? undefined : findSource(p, c.source);
-      if (!s || seen.has(s.id)) continue;
-      seen.add(s.id);
-      originals.push(s);
+      if (s && !playing.includes(s)) playing.push(s);
     }
-    const put = new Set(track.takes.map((k) => k.source));
-    const takes = p.pool.filter((s) => !seen.has(s.id) && ((track.family !== null && s.family === track.family) || put.has(s.id)));
-    return { track, ti, originals, takes };
+    return { track, ti, playing, ready: folderSources(p, track).filter((s) => !playing.includes(s)) };
   });
 }
 
-/** Whether a file is in a channel's folder: a clip or a take plays it, or it is one of a
- *  channel's takes. */
+/** Whether a file is in a channel's folder: a clip there plays it, or it is filed there. */
 export function inChannel(p: Project, fingerprint: string): boolean {
   const mine = p.pool.filter((s) => s.fingerprint === fingerprint);
   if (mine.some((s) => s.family !== null && p.tracks.some((t) => t.family === s.family))) return true;
@@ -150,12 +141,6 @@ export function inChannel(p: Project, fingerprint: string): boolean {
 /** The library files in no channel's folder, in name order. */
 export function looseFiles(p: Project, files: readonly LibraryEntry[]): LibraryEntry[] {
   return files.filter((f) => !inChannel(p, f.fingerprint));
-}
-
-/** Where a file's first sample sits on the song's timeline: its origin less its sync offset
- *  (p. 23). A take put in from it takes its audio from there. */
-export function sourceZero(s: Source): number {
-  return s.origin - s.syncOffset;
 }
 
 /** The file's timestamp (owner's notes, 2026-12-10): the point in it, a transient or one set by
@@ -170,27 +155,25 @@ export function setSourceHit(p: Project, sourceId: string, hit: number): Edit {
 }
 
 /** Line a file up with the song (owner's notes, 2026-12-10): its first sample sits at `zero`
- *  from now on, so whenever it is used as a take it is already in place, and the takes already
- *  put in from it slide with it. It is marked synced. One step. */
+ *  from now on, so whenever it is swapped in it is already in place, and the clips that sat at
+ *  its old time stamp follow (`syncSource`). Its time stamp is set for good. One step. */
 export function alignSource(p: Project, sourceId: string, zero: number): Edit {
   const s = findSource(p, sourceId);
   if (!s) return refuse("That file is no longer in the project.");
   if (!Number.isSafeInteger(zero)) return refuse(`The place must be a whole number of samples, got ${zero}.`);
   if (zero + s.length <= 0) return refuse(`That puts all of ${s.name} before the song starts.`);
   if (zero === sourceZero(s) && s.synced) return refuse(`${s.name} already sits there.`);
-  return syncSource(p, s.id, zero - sourceZero(s));
+  return syncSource(p, s.id, zero - (stampOf(p, s) ?? sourceZero(s)));
 }
 
 /** Take a file out of the project (owner's notes, 2026-12-10: a file can be removed from the
- *  Library). Refused while a clip or a take plays it: those go first. One step. */
+ *  Library). Refused while a clip plays it: those go first. One step. */
 export function removeSource(p: Project, sourceId: string): Edit {
   const s = findSource(p, sourceId);
   if (!s) return refuse("That file is no longer in the project.");
   const uses = libraryUses(p, s.fingerprint);
-  const clips = uses.filter((u) => u.kind === "clip");
-  const where = (us: readonly LibraryUse[]) => [...new Set(us.map((u) => u.trackName))].join(", ");
-  if (clips.length) return refuse(`${s.name} plays in ${countText(clips.length, "clip", "clips")} on ${where(clips)}. Delete those first, then the file.`);
-  if (uses.length) return refuse(`${s.name} plays as a take on ${where(uses)} in ${countText(uses.length, "place", "places")}. Put the original back there first (↑ ↓), then delete the file.`);
+  const where = [...new Set(uses.map((u) => u.trackName))].join(", ");
+  if (uses.length) return refuse(`${s.name} plays in ${countText(uses.length, "clip", "clips")} on ${where}. Delete those first, then the file.`);
   return done(bump({ ...p, pool: p.pool.filter((x) => x.id !== s.id) }));
 }
 

@@ -5,10 +5,10 @@
 import { GainLine } from "./GainLine.tsx";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { freshWheel, wheelIntent } from "./wheel.ts";
-import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
-import { bandH, COLUMN_W, fillWith, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, rowsHeight, scrollRows, snapToEighth, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
+import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, crossfadeBetween, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
+import { bandH, COLUMN_W, RULER_H, scrollPx, scrollRange, zoomAt, zoomStep, ZOOM_BUTTON, rowAt, rowH, rowY, rowsHeight, scrollRows, snapToLine, magnetStart, tAt, topH, xOf, ROW_H, type DeckView } from "./geometry.ts";
 import { paintDeck, readPalette, type PaintInput } from "./paint.ts";
-import { cursorFor, FADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
+import { cursorFor, FADE_HINTS, XFADE_HINTS, HINTS, zoneAt, type Zone } from "./zones.ts";
 import { edgeTarget } from "./edges.ts";
 import { ctxChips, ctxTarget } from "./context.ts";
 import { MagicCard } from "./MagicCard.tsx";
@@ -83,9 +83,11 @@ export interface DeckProps {
    *  crossfade drag, offered until anything else changes. */
   readonly seam?: Seam | null;
   /** A trim or a crossfade drag was released: the room offers the seam chip if clips now overlap. */
-  onSeam?(clip: string, other: string | null, by: "trim" | "crossfade"): void;
+  onSeam?(left: string, right: string): void;
   /** A click put the playhead here: while playing, playback jumps there. */
   onLocate?(t: number): void;
+  /** A highlight was finished: where it starts. */
+  onHighlight?(from: number): void;
   /** Processed clips whose cache is out of date (drawn hatched). */
   readonly fxStale?: ReadonlySet<string>;
   /** A floating card over the canvas (the Effects card). */
@@ -122,13 +124,11 @@ export interface Flash {
   readonly dur: number;
 }
 
-/** The seam chip's two clips (left ends inside right), which one a trim dragged, and the project
- *  it was offered for: any change since hides it. */
+/** The seam chip's two clips (left ends inside right) and the project it was offered for: any change since hides it. */
 export interface Seam {
   readonly row: number;
   readonly left: string;
   readonly right: string;
-  readonly dragged: string | null;
   readonly project: Project;
 }
 
@@ -183,7 +183,7 @@ function Strip(props: DeckProps & { width: number; height: number }) {
   // The seam chip replaces the strip while it is offered (Clip Desk artifact).
   const seam = props.seam && props.seam.project === p && !naming ? seamOf(p, props.seam) : null;
   if (!seam && (t.kind === "none" || (chips.length === 0 && !naming))) return null;
-  const rows = seam ? [seam.row] : t.kind === "clips" ? t.rows : t.kind === "take" ? [t.row] : t.kind === "area" ? [t.first, t.last] : [];
+  const rows = seam ? [seam.row] : t.kind === "clips" ? t.rows : t.kind === "area" ? [t.first, t.last] : [];
   const top = Math.min(...rows);
   const bottom = Math.max(...rows);
   let y = rowY(p, v, top) - 4 - STRIP_H;
@@ -305,6 +305,8 @@ function NameField(props: { name: string; onName(name: string | null): void }) {
 }
 
 const DRAG_PX = 3;
+/** How near a grid line a click must be for the playhead to land on it. */
+const CLICK_MAGNET_PX = 5;
 const CHANNEL_PX = 36; // vertical movement that moves clips to another channel (p. 20)
 const GAIN_DB_PER_PX = 0.12;
 
@@ -460,7 +462,7 @@ export function Deck(props: DeckProps) {
       return;
     }
     // With ⇧ the click itself edits the selection on release (see click()).
-    if ((zone.kind === "grab" || zone.kind === "slip") && !e.shiftKey && !view.selectedClips.includes(zone.clip)) {
+    if (zone.kind === "grab" && !e.shiftKey && !view.selectedClips.includes(zone.clip)) {
       // In a tier above 1 a clip is picked up with its whole set (p. 33).
       const picked = withMates(committed, [zone.clip], view.tier);
       props.onView({ ...view, selectedClips: picked, area: null });
@@ -498,23 +500,11 @@ export function Deck(props: DeckProps) {
         setDraft(r.project);
         d.select = r.moved ?? ids;
       }
-    } else if (z.kind === "slip") {
-      // The take stays; its audio slides under it, free of the grid: the manual fine-tuning for
-      // sync (p. 31).
-      const k = anyClip(p, z.clip)!;
-      const by = Math.round(dt);
-      d.label = `Slide audio · ${k.name}`;
-      d.edit = (q) => slipTake(q, z.clip, by);
-      const r = d.edit(p);
-      if (r.ok) {
-        setDraft(r.project);
-        setReadout(`Slide audio · ${by >= 0 ? "+" : "−"}${Math.abs(Math.round((by / p.rate) * 1000))} ms`);
-      } else setReadout(r.reason);
     } else if (z.kind === "trim") {
       const c = anyClip(p, z.clip)!;
       const edge = z.side === "start" ? c.start : c.start + c.length;
       // The magnet holds clip edges too; ⌘ frees them, and an edge stops at its limit (p. 21).
-      const target = edgeTarget(p, z.clip, z.side, edge + dt, magnet);
+      const target = edgeTarget(p, view.pps, z.clip, z.side, edge + dt, magnet);
       if (!target) return;
       const at = target.at;
       setGhost(target.snapped ? at : null);
@@ -563,8 +553,8 @@ export function Deck(props: DeckProps) {
       // Drag highlights an area, down across channels for more of them (p. 20).
       const a = tAt(p, view, Math.min(d.x, x));
       const b = tAt(p, view, Math.max(d.x, x));
-      const from = magnet ? snapToEighth(p, a) : a;
-      const to = magnet ? snapToEighth(p, b) : b;
+      const from = magnet ? snapToLine(p, view.pps, a) : a;
+      const to = magnet ? snapToLine(p, view.pps, b) : b;
       const r1 = z.row;
       const r2 = Math.max(0, rowAt(p, view, Math.max(topH(p, view), Math.min(y, rowY(p, view, p.tracks.length) - 1))));
       setDraftView({ ...view, area: to > from ? { from: Math.max(0, from), to, first: Math.min(r1, r2), last: Math.max(r1, r2) } : null, selectedClips: [] });
@@ -572,7 +562,7 @@ export function Deck(props: DeckProps) {
       // The grabber on the highlight (Clip Desk demo): lift the stretch out and move it.
       const a = view.area;
       let delta = e.shiftKey ? 0 : dt;
-      if (magnet && !e.shiftKey) delta = snapToEighth(p, a.from + dt) - a.from;
+      if (magnet && !e.shiftKey) delta = snapToLine(p, view.pps, a.from + dt) - a.from;
       const startRow = rowAt(p, view, d.y);
       const nowRow = rowAt(p, view, Math.max(topH(p, view), Math.min(y, rowY(p, view, p.tracks.length) - 1)));
       const drow = Math.abs(y - d.y) > CHANNEL_PX && nowRow >= 0 ? nowRow - startRow : 0;
@@ -585,21 +575,26 @@ export function Deck(props: DeckProps) {
         d.select = r.moved ?? [];
       } else setReadout(r.reason);
     } else if (z.kind === "xfade") {
-      // The crossfade zone (Clip Desk demo): the distance from the seam's middle is half the overlap.
+      // The crossfade's ends move on their own, in both directions, and its middle slides it
+      // (owner's notes, 2026-12-21); a seam opens to the side it is pulled.
       const l = anyClip(p, z.left)!;
       const r0 = anyClip(p, z.right)!;
-      const mid = Math.round((clipEnd(l) + r0.start) / 2);
-      const half = Math.max(0, Math.round(Math.abs(tAt(p, view, x) - mid)));
-      const r = setCrossfade(p, z.left, z.right, half);
-      const got = r.ok ? (r.half ?? half) : half;
+      const start = r0.start;
+      const end = Math.max(start, clipEnd(l));
+      const by = Math.round(dt);
+      const from = z.part === "start" ? Math.min(end, start + by) : z.part === "end" ? start : z.part === "body" ? start + by : Math.min(start, start + by);
+      const to = z.part === "start" ? end : z.part === "end" ? Math.max(start, end + by) : z.part === "body" ? end + by : Math.max(start, start + by);
+      const r = crossfadeBetween(p, z.left, z.right, from, to);
+      const got = r.ok ? r.to! - r.from! : to - from;
       d.label = got === 0 ? `Edge to edge · ${l.name} · ${r0.name}` : `Crossfade · ${l.name} · ${r0.name}`;
-      d.edit = (q) => setCrossfade(q, z.left, z.right, half);
+      d.edit = (q) => crossfadeBetween(q, z.left, z.right, from, to);
       if (r.ok) {
         setDraft(r.project);
-        setReadout(got === 0 ? "Edge to edge." : `Crossfade ${((2 * got) / p.rate * 1000).toFixed(0)} ms${got < half ? " (all the spare audio there is)" : ""}.`);
+        const short = r.from !== from || r.to !== to;
+        setReadout(got === 0 ? "Edge to edge." : `Crossfade ${((got / p.rate) * 1000).toFixed(0)} ms${short ? " (as far as the recordings reach)" : ""}.`);
       } else setReadout(r.reason);
     } else if (z.kind === "area-edge" && view.area) {
-      const t = magnet ? snapToEighth(p, tAt(p, view, x)) : tAt(p, view, x);
+      const t = magnet ? snapToLine(p, view.pps, tAt(p, view, x)) : tAt(p, view, x);
       const minLen = Math.round(0.02 * p.rate); // an area keeps at least 20 ms (p. 19)
       const a = view.area;
       const next = z.side === "start" ? { ...a, from: Math.max(0, Math.min(t, a.to - minLen)) } : { ...a, to: Math.max(t, a.from + minLen) };
@@ -615,9 +610,8 @@ export function Deck(props: DeckProps) {
     if (d.moved && d.edit) {
       const refusal = props.onEdit(d.label, d.edit, d.select);
       if (refusal) props.onSay(refusal, true);
-      // Overlapping clips are asked how they should meet (Clip Desk artifact, the seam chip).
-      else if (d.zone.kind === "trim") props.onSeam?.(d.zone.clip, null, "trim");
-      else if (d.zone.kind === "xfade") props.onSeam?.(d.zone.left, d.zone.right, "crossfade");
+      // A crossfade just made is asked how the clips should meet (Clip Desk artifact, the seam chip).
+      else if (d.zone.kind === "xfade") props.onSeam?.(d.zone.left, d.zone.right);
       // After a highlight is moved or copied it is gone, as in the demo; the pieces are selected.
       else if (d.zone.kind === "area-grab") props.onView({ ...view, area: null, selectedClips: [...(d.select ?? [])] });
     } else if (d.moved && draftView && d.zone.kind === "select" && e.shiftKey && draftView.area) {
@@ -627,7 +621,9 @@ export function Deck(props: DeckProps) {
       props.onView({ ...view, area: null, selectedClips: union(view.selectedClips, withMates(committed, touched, view.tier)) });
     } else if (d.moved && draftView) {
       props.onView(draftView);
-    } else if (!d.moved) click(d.zone, x, e.shiftKey);
+      // The playhead goes to where a new highlight starts, so Space plays it from there.
+      if (d.zone.kind === "select" && draftView.area) props.onHighlight?.(draftView.area.from);
+    } else if (!d.moved) click(d.zone, x, e.shiftKey, !free(e));
     void y;
     setDraft(null);
     setDraftView(null);
@@ -635,13 +631,22 @@ export function Deck(props: DeckProps) {
     setReadout(null);
   }
 
-  function click(z: Zone, x: number, shift: boolean) {
+  /** The playhead goes where the timeline is clicked, whatever is under the pointer (owner's notes,
+   *  2026-12-21): onto a grid line when one is a few pixels away, unless ⌘ has the magnet off. */
+  function clickedAt(x: number, magnet: boolean): number {
     const t = Math.max(0, tAt(committed, view, x));
+    if (!magnet) return t;
+    const line = snapToLine(committed, view.pps, t);
+    return Math.abs(xOf(committed, view, line) - x) <= CLICK_MAGNET_PX ? line : t;
+  }
+
+  function click(z: Zone, x: number, shift: boolean, magnet: boolean) {
+    if (z.kind === "none" && committed.tracks.length === 0) return;
+    const t = clickedAt(x, magnet);
     if (z.kind === "ruler") {
       props.onView({ ...view, playhead: t });
       props.onLocate?.(t);
-    }
-    else if (z.kind === "select" || z.kind === "grab" || z.kind === "slip") {
+    } else if (z.kind === "select" || z.kind === "grab") {
       const track = committed.tracks[z.row]?.id ?? null;
       const clip = z.clip;
       // ⇧-click while a set of this tier is the selection edits the set itself (p. 33).
@@ -659,6 +664,12 @@ export function Deck(props: DeckProps) {
       const all = picked.every((c) => view.selectedClips.includes(c));
       const sel = clip === null ? (shift ? view.selectedClips : []) : shift ? (all ? view.selectedClips.filter((c) => !picked.includes(c)) : union(view.selectedClips, picked)) : picked;
       props.onView({ ...view, selectedClips: sel, selectedTrack: track, area: null, playhead: t });
+      props.onLocate?.(t);
+    } else {
+      // An edge, a corner, the gain pill, a seam or the highlight itself: the clip is picked, and
+      // the highlight stays.
+      const clip = "clip" in z && z.clip ? z.clip : null;
+      props.onView({ ...view, ...(clip ? { selectedClips: withMates(committed, [clip], view.tier), area: null } : {}), playhead: t });
       props.onLocate?.(t);
     }
   }
@@ -693,7 +704,7 @@ export function Deck(props: DeckProps) {
     return true;
   }
 
-  const hint = readout ?? laneHint ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : HINTS[hover.kind]);
+  const hint = readout ?? laneHint ?? (hover.kind === "fade" ? FADE_HINTS[hover.part] : hover.kind === "xfade" ? XFADE_HINTS[hover.part] : HINTS[hover.kind]);
   const rowsBottom = rowY(project, shown, project.tracks.length);
   const lanes = {
     project,
@@ -768,11 +779,6 @@ export function Deck(props: DeckProps) {
                   <button className="md-mini md-rec" aria-pressed={props.recArmed === t.id} aria-label={`Arm ${t.name} for recording`} data-guide="record-arm" onClick={(e) => { e.stopPropagation(); props.onArmRecord!(t.id); }}>R</button>
                 )}
               </div>
-              {(() => {
-                // The reminder that ↑ ↓ tries the channel's other takes (p. 19).
-                const n = t.family === null ? 0 : project.pool.filter((x) => x.family === t.family).length;
-                return n > 0 ? <div data-testid={`takes-${i}`} data-guide="takes-label" style={{ color: "var(--md-text-3)", fontSize: "calc(11px * var(--md-type, 1))", marginTop: 3, whiteSpace: "nowrap" }}>{n} {n === 1 ? "take" : "takes"} · ↑ ↓</div> : null;
-              })()}
             </div>
           ))}
           </div>
@@ -803,9 +809,10 @@ export function Deck(props: DeckProps) {
               const z = zoneAt(committed, view, x, y);
               if (z.kind === "ruler" || (z.kind === "select" && z.clip === null)) props.onView({ ...view, t0: 0, pps: -1 }); // -1 asks the room to fit
               else if ("clip" in z && z.clip) {
-                // Double-click a clip: zoom until it fills the view (p. 17).
-                const c = anyClip(committed, z.clip);
-                if (c) props.onView(fillWith(committed, view, c.start, c.length, size.w));
+                // Double-click a clip: the whole of it is highlighted, to swap with ↑ ↓, move or loop
+                // (owner's notes, 2026-12-21).
+                const ti = committed.tracks.findIndex((t) => t.clips.some((c) => c.id === z.clip));
+                props.onView({ ...view, area: null, selectedClips: withMates(committed, [z.clip], view.tier), ...(ti >= 0 ? { selectedTrack: committed.tracks[ti]!.id } : {}) });
               }
             }}
           />

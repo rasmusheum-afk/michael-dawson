@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 41;
+export const PROJECT_FORMAT = 42;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -19,7 +19,7 @@ export interface Source {
   /** Length at the project rate. */
   readonly length: Samples;
   readonly channels: number;
-  /** The take family it belongs to (p. 30), or null. */
+  /** The channel folder it is filed under in the Library (a channel's `family`), or null. */
   readonly family: string | null;
   /** The timeline sample where the source's sample 0 sits: 0 for an imported file (sources are
    *  aligned to the timeline, p. 23), where capture began for a recorded take. A whole number of
@@ -27,7 +27,15 @@ export interface Source {
   readonly origin: number;
   /** How much later than the band the whole take was played (p. 23); a take's window adds it. */
   readonly syncOffset: number;
+  /** Its time stamp (origin less sync offset) was set in the Library, or by the recording or the
+   *  render that made it: it no longer follows a use (swap.ts). */
   readonly synced: boolean;
+  /** The clip whose place set the time stamp: the file's first use (format 42; swap.ts). The
+   *  stamp follows it while every clip of the file agrees with it. Absent before a first use. */
+  readonly stampedBy?: string;
+  /** A render: the file it was made from. It carries that file's time stamp, and the two always
+   *  stand in for each other when a stretch is swapped (format 42). */
+  readonly of?: string;
   /** The file's timestamp in the sync window (owner's notes, 2026-12-10; format 39): a source
    *  sample, a transient found in a highlight or a point set by hand, that is lined up with the
    *  song. Absent until one is set. */
@@ -75,6 +83,10 @@ export interface Clip {
    *  matched to the clip's own loudness, so an effect never seems better only for being louder.
    *  On unless false. */
   readonly autoGain?: boolean;
+  /** Which of two clips that meet lies on top (format 42): the higher number. The other runs on
+   *  beneath the top one's short edge ramp when its file has the audio, so the cut neither clicks
+   *  nor dips. Absent is 0, and two equal clips each fade on their own. */
+  readonly over?: number;
 }
 
 /** One of the two clips a magic crossfade joined, as it was (p. 30). */
@@ -945,11 +957,9 @@ export interface Track {
   /** Automation lanes on this strip. */
   readonly lanes: readonly Lane[];
   readonly clips: readonly Clip[];
-  /** The take family this channel uses (p. 30), or null. */
+  /** The channel's folder in the Library: files with this `family` are filed under it. Null
+   *  while no file was filed there. */
   readonly family: string | null;
-  /** Takes put into the channel, later ones on top: they override the clips beneath when the
-   *  channel is resolved, so Original back is always possible (p. 30). */
-  readonly takes: readonly Take[];
   /** PAN+'s binaural place and its recorded motion (pp. 71–72). Absent: linked to the pan. */
   readonly position?: Position;
   /** PAN+'s panner after the owner's PAN+ artifact (format 30): every new channel has it. Absent
@@ -1065,14 +1075,6 @@ export interface SendComp {
 
 /** The global format (build prompt §7): what is heard and what Export bounces. */
 export type OutFormat = "mono" | "stereo" | "binaural";
-
-/** A take put into a channel (p. 23): a clip in every respect the user sees, plus its fence, the
- *  stretch that was selected when it went in (used by Original back), and its window, how far its
- *  audio was dragged from where the family's sync put it. */
-export interface Take extends Clip {
-  readonly fence: { readonly from: Samples; readonly to: Samples };
-  readonly win: number;
-}
 
 /** How the Maximizer's detector and release move (p. 76: one choice, no millisecond knobs). */
 export type MaxTiming = "tight" | "natural" | "slow";

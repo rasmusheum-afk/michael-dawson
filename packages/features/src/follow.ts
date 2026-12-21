@@ -40,7 +40,7 @@ export function followHint(p: Project): readonly number[] | null {
 export function cannotFollow(p: Project, ti: number): string | null {
   const t = p.tracks[ti];
   if (!t) return "Import audio first: Grid to beat listens to a channel.";
-  if (t.clips.length === 0 && t.takes.length === 0) return `That channel has no audio to follow. Pick ${p.tracks[0]!.name}.`;
+  if (t.clips.length === 0) return `That channel has no audio to follow. Pick ${p.tracks[0]!.name}.`;
   return null;
 }
 

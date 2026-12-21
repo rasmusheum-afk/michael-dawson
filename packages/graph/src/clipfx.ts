@@ -156,8 +156,8 @@ function bounds(pieces: readonly Piece[]): { from: number; end: number } {
 export function fxEnd(p: Project, sources: ReadonlyMap<string, SourceAudio>): number {
   let end = projectLength(p);
   for (const t of p.tracks) {
-    const pieces = resolveTrack(t, p.rate);
-    for (const c of [...t.clips, ...t.takes]) {
+    const pieces = resolveTrack(t, p.rate, p.pool);
+    for (const c of t.clips) {
       const fx = sources.get(fxSourceId(c.id));
       if (!fx || fx.channels.length === 0 || effectsOf(p, c).length === 0) continue;
       const mine = pieces.filter((x) => x.clip === c.id);
@@ -171,7 +171,7 @@ export function fxEnd(p: Project, sources: ReadonlyMap<string, SourceAudio>): nu
 
 /** The pieces a clip resolves into on its channel. */
 export function clipPieces(p: Project, track: Track, clipId: string): Piece[] {
-  return resolveTrack(track, p.rate).filter((x) => x.clip === clipId);
+  return resolveTrack(track, p.rate, p.pool).filter((x) => x.clip === clipId);
 }
 
 /** The pieces a processed clip's render reads: its own, or for the leader of a set's members on
@@ -182,7 +182,7 @@ export function fxPieces(p: Project, track: Track, clipId: string): Piece[] {
   if (!g) return clipPieces(p, track, clipId);
   if (g.leader !== clipId) return [];
   const ids = new Set(g.ids);
-  return resolveTrack(track, p.rate).filter((x) => ids.has(x.clip));
+  return resolveTrack(track, p.rate, p.pool).filter((x) => ids.has(x.clip));
 }
 
 /** The set whose effects hold this module, if any: its Noise editor works in timeline samples

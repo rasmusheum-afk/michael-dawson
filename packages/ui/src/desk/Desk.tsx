@@ -779,7 +779,7 @@ export function Desk(props: DeskProps) {
           // The master's shared-recipe modules (the Master Compressor) open the channel module's window.
           const shared = masterModulesFor(project).filter((x): x is Extract<typeof x, Module> => x.kind === "comp") as Module[];
           if (!shared.some((x) => x.id === w.key)) return null;
-          const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: masterOf(project).gain, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: shared, sends: [], lanes: [], clips: [], family: null, takes: [] };
+          const strip: Track = { id: MASTER_ID, name: "Master", hue: 0, gain: masterOf(project).gain, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: shared, sends: [], lanes: [], clips: [], family: null };
           return <ModuleWindow key={`${w.strip}:${w.key}`} {...props} win={w} track={strip} label="M" aux={false} />;
         }
         const t = ti >= 0 ? project.tracks[ti] : ai >= 0 ? project.auxes[ai] : groupsOf(project)[gi];

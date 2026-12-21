@@ -144,7 +144,7 @@ export function renderOnBus(engine: Engine, project: Project, bus: Track, m: Mod
   const n = l.length;
   const src = `bus:${bus.id}:${m.id}`;
   const clip: Clip = { id: `busclip:${bus.id}`, name: bus.name, source: src, sourceStart: samples(0), start: samples(0), length: samples(n), gain: 1, fadeIn: samples(0), fadeOut: samples(0), fadeInOffset: samples(0), fadeOutOffset: samples(0), anchor: null, joinNext: null, magic: null, effects: [m] };
-  const track: Track = { ...bus, clips: [clip], takes: [], modules: [], sends: [], lanes: [] };
+  const track: Track = { ...bus, clips: [clip], modules: [], sends: [], lanes: [] };
   const q: Project = { ...project, tracks: [track], sets: [], pool: [...project.pool, { id: src, name: bus.name, fingerprint: src, length: samples(n), channels: 2 } as Project["pool"][number]] };
   const s = new Map(sources);
   s.set(src, { channels: [l, r] });

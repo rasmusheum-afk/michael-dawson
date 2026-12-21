@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, createProject, cutClip, findTake, placeClip, putTake, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, cutClip, placeClip, layOver, tidyStamps, type Edit, type Project } from "@md/project";
 import type { Analysis } from "./snap.ts";
-import { applySync, fromTaps, judgeSync, phaseCentres, syncParts, syncTaps, syncWindow, type SyncWindow } from "./sync.ts";
+import { applySync, fromTaps, judgeSync, phaseCentres, syncParts, syncsFile, syncTaps, syncWindow, type SyncWindow } from "./sync.ts";
 
 const RATE = 48_000;
 const BEAT = 28_800;
@@ -106,13 +106,17 @@ describe("Sync (pp. 26–27)", () => {
     expect([head.start, head.sourceStart, head.length]).toEqual([0, 960, RATE * 10 - 960]);
   });
 
-  it("syncs a put-in take's source, so it lines up wherever it is used", () => {
-    let { p, source } = setup(0);
-    p = ok(putTake(p, 0, 48_000, 96_000, source));
-    const take = p.tracks[0]!.takes[0]!;
-    const q = ok(applySync(p, take.id, 480, "channel", []));
-    expect(findTake(q, take.id)!.take.sourceStart).toBe(take.sourceStart - 480);
-    expect(q.pool[0]!.syncOffset).toBe(-480);
-    expect(q.pool[0]!.synced).toBe(true);
+  it("on a channel that plays several files, moves the clip's own file and keeps the others", () => {
+    let { p, clip } = setup(0);
+    const s = addSource(p, { name: "Bass 2", fingerprint: "b2", length: (RATE * 10) as never, channels: 1 });
+    const laid = layOver(ok(s), 0, 48_000, 96_000, s.ok ? s.id! : "", 0);
+    p = tidyStamps(ok(laid));
+    const k = laid.ok ? laid.id! : "";
+    expect([syncsFile(p, k), syncParts(p, k, "channel", []) as object]).toMatchObject([true, { parts: [{ id: k }], label: "Bass 2" }]);
+    const q = ok(applySync(p, k, 480, "channel", []));
+    expect(q.tracks[0]!.clips.find((c) => c.id === k)).toMatchObject({ start: 48_000, sourceStart: 48_000 - 480 });
+    expect(q.tracks[0]!.clips.find((c) => c.id === clip)).toMatchObject({ start: 0, length: 48_000 });
+    // The file is in time wherever it is swapped in from now on.
+    expect(q.pool.find((x) => x.name === "Bass 2")).toMatchObject({ origin: 480, synced: true });
   });
 });

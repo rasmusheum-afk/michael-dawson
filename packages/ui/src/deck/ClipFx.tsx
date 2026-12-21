@@ -140,7 +140,7 @@ export function FxWindows(props: FxWindowsProps) {
           onDiscard: fx.onDiscard,
           onAutoGain: fx.onAutoGain,
         };
-        const track: Track = { id: h.id, name: h.name, hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: h.modules, sends: [], lanes: [], clips: [], family: null, takes: [] };
+        const track: Track = { id: h.id, name: h.name, hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: h.modules, sends: [], lanes: [], clips: [], family: null };
         return (
           <ModuleWindow
             key={`${w.strip}:${w.key}`}

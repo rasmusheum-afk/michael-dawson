@@ -238,10 +238,12 @@ function baseAt(p: Timed, t: number): number {
 /** Where the lines fall inside a beat at a subdivision (p. 25, "Lines at each zoom"): the
  *  eighth at the swing, sixteenths at half that, at the swing, and halfway from the swing to the
  *  next beat. */
-export function subdivisions(swing: number, subs: 1 | 2 | 4): number[] {
+export function subdivisions(swing: number, subs: 1 | 2 | 4 | 8): number[] {
   if (subs === 1) return [0];
   if (subs === 2) return [0, swing];
-  return [0, swing / 2, swing, swing + (1 - swing) / 2];
+  if (subs === 4) return [0, swing / 2, swing, swing + (1 - swing) / 2];
+  const late = (1 - swing) / 4;
+  return [0, swing / 4, swing / 2, (3 * swing) / 4, swing, swing + late, swing + 2 * late, swing + 3 * late];
 }
 
 export type LineChoice = "nearest" | "earlier" | "later";
@@ -250,10 +252,15 @@ export type LineChoice = "nearest" | "earlier" | "later";
  *  whole samples, never before zero. Eighths are the magnet's resolution (p. 21); on a grid
  *  that swings, the off-beat eighth sits at the swing. */
 export function eighthLine(p: Timed, t: number, choice: LineChoice = "nearest"): number {
+  return gridLine(p, t, choice, 2);
+}
+
+/** The same for the lines of any subdivision of the beat. */
+export function gridLine(p: Timed, t: number, choice: LineChoice, subs: 1 | 2 | 4 | 8): number {
   const k = Math.floor(beatAt(p, t));
   const lines: number[] = [];
   for (let b = k - 1; b <= k + 2; b++) {
-    for (const f of subdivisions(swingAt(p, b), 2)) {
+    for (const f of subdivisions(swingAt(p, b), subs)) {
       const x = Math.round(beatTime(p, b + f));
       if (x >= 0) lines.push(x);
     }

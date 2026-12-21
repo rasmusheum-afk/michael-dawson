@@ -111,7 +111,7 @@ describe("moving several clips", () => {
     const { p, clip } = oneClip();
     const m = moveClips(p, [clip], 500, 0);
     expect(m.ok && findClip(m.project, clip)!.clip.start).toBe(1_500);
-    const c = moveClips(p, [clip], 0, 0, true);
+    const c = moveClips(p, [clip], findClip(p, clip)!.clip.length, 0, true);
     expect(c.ok && c.project.tracks[0]!.clips).toHaveLength(2);
     expect(c.ok && c.moved).toEqual(["c4"]);
     expect(moveClips(p, [clip], -2_000, 0)).toEqual({ ok: false, reason: "Nothing can start before zero." });
@@ -269,13 +269,13 @@ describe("split and merge (owner's notes, 2026-12-09)", () => {
 });
 
 describe("the area grabber and the crossfade zone (Clip Desk demo)", () => {
-  it("moves a highlighted stretch as one step and leaves the rest", async () => {
+  it("moves a highlighted stretch as one step, over what lies where it lands, and leaves the rest", async () => {
     const { moveArea } = await import("./edits.ts");
     const { p } = oneClip();
     const m = moveArea(p, { first: 0, last: 0, from: 11_000, to: 21_000 }, 30_000, 0);
     if (!m.ok) throw new Error(m.reason);
     const cs = m.project.tracks[0]!.clips.map((c) => [c.start, c.sourceStart, c.length]).sort((a, b) => a[0]! - b[0]!);
-    expect(cs).toEqual([[1_000, 0, 10_000], [21_000, 20_000, 28_000], [41_000, 10_000, 10_000]]);
+    expect(cs).toEqual([[1_000, 0, 10_000], [21_000, 20_000, 20_000], [41_000, 10_000, 10_000]]);
   });
   it("overlaps two pieces around their seam, and back to edge to edge", async () => {
     const { setCrossfade, splitClips } = await import("./edits.ts");

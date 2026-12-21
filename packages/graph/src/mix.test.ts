@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addSource, addTrack, createProject, cutClip, findClip, healCut, moveClip, placeClip, pullFade, putTake, setFade, setFromArea, stepTake, trimEnd, trimStart, type Edit, type Project } from "@md/project";
+import { addSource, addTrack, createProject, crossfadeBetween, cutClip, findClip, healCut, moveClip, placeClip, pullFade, layOver, clipsOf, setFade, setFromArea, trimEnd, trimStart, type Edit, type Project } from "@md/project";
 import { clickBeats, renderMix, type SourceAudio } from "./mix.ts";
 import { resolveTrack } from "@md/project";
 
@@ -86,7 +86,7 @@ describe("rendering the mix", () => {
       { ...c, id: "b1", start: E as never, sourceStart: E as never, length: (RATE * 2 - E) as never, joinNext: null },
     ];
     const q: Project = { ...p, tracks: [{ ...p.tracks[0]!, clips }] };
-    const pieces = resolveTrack(q.tracks[0]!, RATE);
+    const pieces = resolveTrack(q.tracks[0]!, RATE, q.pool);
     expect(pieces.map((x) => [x.clip, x.fadeIn, x.fadeOut])).toEqual([[clip, pieces[0]!.fadeIn, 0], ["m1", 0, 0], ["b1", 0, pieces[2]!.fadeOut]]);
     expect(bits(renderMix(engine, q, tied, 0, RATE * 2).l)).toBe(bits(renderMix(engine, p, sources, 0, RATE * 2).l));
   });
@@ -142,7 +142,7 @@ describe("overlaps", () => {
     p = ok(placeClip(p, track, src, 48_000, 48_000, 48_000));
     const take = p.tracks[0]!.clips[1]!.id;
     p = ok(setFade(p, take, "in", 24_000));
-    const pieces = resolveTrack(p.tracks[0]!, RATE);
+    const pieces = resolveTrack(p.tracks[0]!, RATE, p.pool);
     expect(pieces.map((x) => [x.fadeIn, x.fadeOut])).toEqual([[480, 24_000], [24_000, 480]]);
     const out = renderMix(engine, p, sources, 0, RATE * 2).l;
     // The level is read as the peak of each 100 Hz cycle (480 samples), from before the fade to after it.
@@ -186,7 +186,7 @@ describe("overlaps", () => {
     let p = ok(trimEnd(base, base.tracks[0]!.clips[0]!.id, 48_000));
     p = ok(placeClip(p, track, src, 10_000, 10_000, 5_000));
     p = ok(placeClip(p, track, src, 40_000, 40_000, 20_000));
-    const pieces = resolveTrack(p.tracks[0]!, RATE);
+    const pieces = resolveTrack(p.tracks[0]!, RATE, p.pool);
     const third = pieces.find((x) => x.start === 40_000)!;
     const first = pieces.find((x) => x.start === 0)!;
     expect(third.fadeIn).toBe(8_000);
@@ -205,8 +205,8 @@ describe("overlaps", () => {
     expect(bits(b)).toBe(bits(a));
   });
 
-  describe("takes put into a channel (pp. 30–31)", () => {
-    // The family's take is the same material at the same place, so any dip would be the fades'.
+  describe("clips swapped into a channel (owner's notes, 2026-12-21)", () => {
+    // The other file is the same material at the same place, so any dip would be the fades'.
     function withFamily() {
       const { p: base, sources } = setup();
       const orig = base.pool[0]!;
@@ -224,52 +224,41 @@ describe("overlaps", () => {
       return peak;
     };
 
-    it("a long fade on a take is a true crossfade with the clip beneath: no dip", () => {
+    it("a crossfade made at each end is a true crossfade: no dip", () => {
       const { p: base, sources, take } = withFamily();
-      let p = ok(putTake(base, 0, 48_000, 72_000, take));
-      const k = p.tracks[0]!.takes[0]!.id;
-      p = ok(setFade(p, k, "in", 12_000));
-      p = ok(setFade(p, k, "out", 12_000));
+      const p1 = ok(layOver(base, 0, 48_000, 72_000, take, 0));
+      const cs = [...p1.tracks[0]!.clips].sort((x, y) => x.start - y.start).map((c) => c.id);
+      const p2 = ok(crossfadeBetween(p1, cs[0]!, cs[1]!, 44_000, 54_000));
+      const p = ok(crossfadeBetween(p2, cs[1]!, cs[2]!, 66_000, 78_000));
       const out = renderMix(engine, p, sources, 0, RATE * 2).l;
       const at = peaks(out);
       const steady = at(19_200);
       for (let c = 40_320; c < 86_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
     });
 
-    it("neighbouring takes of one recording meet as a join: no fade between them and no dip", () => {
+    it("neighbouring clips of one recording meet as a join: no fade between them and no dip", () => {
       const { p: base, sources, take } = withFamily();
-      let p = ok(putTake(base, 0, 24_000, 48_000, take));
-      p = ok(putTake(p, 0, 48_000, 72_000, take));
-      const pieces = resolveTrack(p.tracks[0]!, RATE);
-      // Their source windows meet exactly, so they play as one take: 10 ms at the outer edges only.
-      expect(pieces.filter((x) => x.clip.startsWith("k")).map((x) => [x.fadeIn, x.fadeOut])).toEqual([[480, 0], [0, 480]]);
+      let p = ok(layOver(base, 0, 24_000, 48_000, take, 0));
+      p = ok(layOver(p, 0, 48_000, 72_000, take, 0));
+      const pieces = resolveTrack(p.tracks[0]!, RATE, p.pool);
+      // Their source windows meet exactly, so they play as one clip: 10 ms at the outer edges only.
+      expect(pieces.filter((x) => clipsOf(p, take).some((c) => c.clip.id === x.clip)).sort((x, y) => x.start - y.start).map((x) => [x.fadeIn, x.fadeOut])).toEqual([[480, 0], [0, 480]]);
       const out = renderMix(engine, p, sources, 0, RATE * 2).l;
       const at = peaks(out);
       const steady = at(9_600);
       for (let c = 20_160; c < 76_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
     });
 
-    it("a take put in at a cut point, or ending at one, crossfades with no click and no dip", () => {
+    it("a clip put in at a cut point, or ending at one, crossfades with no click and no dip", () => {
       const { p: base, sources, take } = withFamily();
       const clip = base.tracks[0]!.clips[0]!.id;
       let p = ok(cutClip(base, clip, 48_000));
-      p = ok(putTake(p, 0, 48_000, 72_000, take)); // starts at the cut
-      p = ok(putTake(p, 0, 12_000, 48_000, take)); // ends at it
+      p = ok(layOver(p, 0, 48_000, 72_000, take, 0)); // starts at the cut
+      p = ok(layOver(p, 0, 12_000, 48_000, take, 0)); // ends at it
       const out = renderMix(engine, p, sources, 0, RATE * 2).l;
       const at = peaks(out);
       const steady = at(2_400);
       for (let c = 4_800; c < 80_000; c += 480) expect(at(c), `cycle at ${c}`).toBeGreaterThanOrEqual(steady * 0.999);
-    });
-
-    it("Back to the original sounds bit-identical to never having taken", () => {
-      const { p: base, sources } = withFamily();
-      const down = stepTake(base, 0, 24_000, 48_000, 1);
-      expect(down.label).toBe("Take: Bass take 2");
-      const back = stepTake(ok(down.edit), 0, 24_000, 48_000, -1);
-      expect(back.label).toBe("Back to the original");
-      const a = renderMix(engine, ok(back.edit), sources, 0, RATE * 2).l;
-      const b = renderMix(engine, base, sources, 0, RATE * 2).l;
-      expect(bits(a)).toBe(bits(b));
     });
   });
 });

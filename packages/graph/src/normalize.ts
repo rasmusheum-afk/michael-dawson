@@ -1,5 +1,5 @@
 // Normalize's measurement (draft p. 34): a unit is rendered through the same path as playback,
-// fades and takes included, over the span from its earliest start to its latest end, with only
+// fades included, over the span from its earliest start to its latest end, with only
 // its members sounding. Loudness is the engine's gated integrated measure (K-weighted channel
 // powers summed); peak is the largest absolute sample of the mono sum.
 import type { Engine, EngineBuffer } from "@md/engine-wasm";
@@ -12,8 +12,8 @@ export function measureUnit(engine: Engine, project: Project, sources: ReadonlyM
   const n = unit.to - unit.from;
   if (n <= 0) return -200;
   const rendered = project.tracks
-    .filter((t) => t.clips.some((c) => unit.ids.includes(c.id)) || t.takes.some((k) => unit.ids.includes(k.id)))
-    .map((t) => renderTrack(engine, project, { ...t, clips: t.clips.filter((c) => unit.ids.includes(c.id)), takes: t.takes.filter((k) => unit.ids.includes(k.id)) }, sources, unit.from, n));
+    .filter((t) => t.clips.some((c) => unit.ids.includes(c.id)))
+    .map((t) => renderTrack(engine, project, { ...t, clips: t.clips.filter((c) => unit.ids.includes(c.id)) }, sources, unit.from, n));
   try {
     if (rendered.length === 0) return -200;
     // One channel's unit is measured as it is; a set across channels is summed by the engine.

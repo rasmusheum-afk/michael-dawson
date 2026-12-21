@@ -48,7 +48,7 @@ const TWO_SIDED: readonly Module["kind"][] = ["reverb", "chorus", "delay"];
  *  or one whose effects make it two-sided (owner's notes, 2026-12-10: a reverb makes a mono clip
  *  stereo, "the channel being stereo then"). */
 export function isStereoChannel(p: Project, t: Track): boolean {
-  return [...t.clips, ...t.takes].some((c) => (p.pool.find((s) => s.id === c.source)?.channels ?? 1) > 1 || effectsOf(p, c).some((m) => TWO_SIDED.includes(m.kind)));
+  return t.clips.some((c) => (p.pool.find((s) => s.id === c.source)?.channels ?? 1) > 1 || effectsOf(p, c).some((m) => TWO_SIDED.includes(m.kind)));
 }
 
 /** A PAN+ channel's position (its place, linked or not, and its recorded passes). The place is

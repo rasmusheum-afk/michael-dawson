@@ -1,7 +1,7 @@
 // Deck geometry (draft pp. 16–19; docs/spec/rooms/deck.md). Every y comes from rowH and rowY;
 // no code counts rows by multiplication. Time maps to x with X(t) = (t − t0) × pps, here with t
 // in samples: x = (t − t0) / rate × pps.
-import { barAndBeat, barName, barOfBeat, beatAt, beatTime, chordsOf, eighthLine, melodiesOf, projectLength, subdivisions, swingAt, type Project, type Timed } from "@md/project";
+import { barAndBeat, barName, barOfBeat, beatAt, beatTime, chordsOf, gridLine, melodiesOf, projectLength, subdivisions, swingAt, type Project, type Timed } from "@md/project";
 
 export const RULER_H = 24;
 export const ROW_H = 66;
@@ -166,11 +166,16 @@ export interface GridLine {
   readonly index: number;
 }
 
+/** How many lines each beat has at a zoom: beats, then eighths, sixteenths and thirty-seconds. */
+export function lineSubs(pps: number): 1 | 2 | 4 | 8 {
+  return pps >= 1_040 ? 8 : pps >= 520 ? 4 : pps >= 170 ? 2 : 1;
+}
+
 /** Grid lines visible between two times, with their kind (p. 17: density follows zoom). The
  *  lines read the project's grid, so they follow the music once it has been followed, and the
  *  sub-beat lines sit at the swing (p. 25). Zoom thresholds are for the straight grid's beat. */
 export function gridLines(p: Timed, pps: number, from: number, to: number): GridLine[] {
-  const subs = pps >= 520 ? 4 : pps >= 170 ? 2 : 1;
+  const subs = lineSubs(pps);
   const out: GridLine[] = [];
   const k0 = Math.floor(beatAt(p, Math.max(0, from)));
   for (let k = k0; ; k++) {
@@ -189,9 +194,12 @@ export function gridLines(p: Timed, pps: number, from: number, to: number): Grid
   return out;
 }
 
-/** The magnet's grid: eighths (p. 21). The nearest eighth to t, in whole samples. */
-export function snapToEighth(p: Timed, t: number): number {
-  return eighthLine(p, t);
+/** The magnet's grid: the lines the Deck draws at this zoom, and eighths when it draws only beats
+ *  (p. 21; owner's notes, 2026-12-21: clips can be cut along subdivisions). Zoom in for finer
+ *  lines. The nearest one to t, in whole samples. */
+export function snapToLine(p: Timed, pps: number, t: number): number {
+  const subs = lineSubs(pps);
+  return gridLine(p, t, "nearest", subs === 1 ? 2 : subs);
 }
 
 /** "2.3 · 3.60 s": bar.beat (with + past the beat) and seconds, for the time readout (p. 15). */
@@ -299,7 +307,7 @@ export const CLIP_MAGNET_PX = 10;
 
 /** The magnet for a dragged clip: its start or end goes onto the nearest edge of another clip on
  *  any channel when one is within CLIP_MAGNET_PX; otherwise its start goes onto the nearest
- *  eighth of the grid. Returns the snapped start and what it snapped to. */
+ *  grid line. Returns the snapped start and what it snapped to. */
 export function magnetStart(p: Project, pps: number, moving: readonly string[], start: number, length: number): { start: number; to: "clip" | "grid" } {
   const reach = (CLIP_MAGNET_PX / pps) * p.rate;
   const skip = new Set(moving);
@@ -321,5 +329,5 @@ export function magnetStart(p: Project, pps: number, moving: readonly string[], 
     }
   }
   if (best !== null) return { start: Math.round(best), to: "clip" };
-  return { start: snapToEighth(p, start), to: "grid" };
+  return { start: snapToLine(p, pps, start), to: "grid" };
 }

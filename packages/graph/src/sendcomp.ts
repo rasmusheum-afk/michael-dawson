@@ -18,8 +18,8 @@ export function sendCompKey(p: Project, t: Track, engineVersion: number): string
   const c = sendCompOf(t);
   if (c.mode === "off" || c.locked || t.sends.length === 0 || !p.tracks.includes(t)) return null;
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
-  const pieces = resolveTrack(t, p.rate).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
-  const fx = [...t.clips, ...t.takes].map((cl) => clipFxKey(p, t, cl, engineVersion));
+  const pieces = resolveTrack(t, p.rate, p.pool).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
+  const fx = t.clips.map((cl) => clipFxKey(p, t, cl, engineVersion));
   const live = t.modules.filter((m) => !isRendered(m)).map(({ id: _id, ...rest }) => rest);
   const sends = t.sends.map((s) => ({ ...s, lane: lanePoints(t, { target: "send", aux: s.aux }) }));
   const auxes = p.auxes.filter((a) => t.sends.some((s) => s.aux === a.id)).map((a) => ({ id: a.id, modules: a.modules.map(({ id: _id, ...rest }) => rest), utility: a.utility, gain: a.gain, pan: a.pan, mute: a.mute, fader: activePoints(a), panLane: lanePoints(a, PAN) }));

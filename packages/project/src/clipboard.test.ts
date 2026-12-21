@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSource, addTrack, createProject, cutClip, placeClip, removeTake, resolveTrack, type Edit, type Project } from "./index.ts";
+import { addSource, addTrack, createProject, cutClip, placeClip, type Edit, type Project } from "./index.ts";
 import { clipsExtent, copyArea, pasteAt, pastePoint } from "./clipboard.ts";
 
 function ok<T extends Edit>(e: T): Project {
@@ -30,12 +30,11 @@ describe("copy and paste (p. 32)", () => {
     expect(c.clipboard.rows[0]![0]).toMatchObject({ sourceStart: R, start: 0, length: 2 * R, fadeIn: null, fadeOut: null });
     const e = pasteAt(p, c.clipboard, 0, 6 * R);
     const q = ok(e);
-    const k = q.tracks[0]!.takes[0]!;
-    expect(k).toMatchObject({ start: 6 * R, sourceStart: R, length: 2 * R, fence: { from: 6 * R, to: 8 * R } });
+    const k = q.tracks[0]!.clips.find((x) => x.start === 6 * R)!;
+    expect(k).toMatchObject({ start: 6 * R, sourceStart: R, length: 2 * R });
     expect(e.ok && e.area).toEqual({ from: 6 * R, to: 8 * R, first: 0, last: 0 });
-    // The clips under the paste are untouched; removing the take gives the original back.
-    expect(q.tracks[0]!.clips).toEqual(p.tracks[0]!.clips);
-    expect(resolveTrack(ok(removeTake(q, k.id)).tracks[0]!, R)).toEqual(resolveTrack(p.tracks[0]!, R));
+    // The paste is a clip; the one beneath is trimmed to its edges (owner's notes, 2026-12-21).
+    expect([...q.tracks[0]!.clips].sort((x, y) => x.start - y.start).map((x) => [x.start / R, x.length / R])).toEqual([[0, 2], [2, 4], [6, 2], [8, 2]]);
   });
   it("a multi-channel copy keeps its spacing and refuses when it would run off the channels", () => {
     const p = setup();
@@ -44,12 +43,12 @@ describe("copy and paste (p. 32)", () => {
     expect(c.clipboard.rows.map((r) => r.length)).toEqual([1, 1]);
     expect(c.clipboard.rows[1]![0]).toMatchObject({ start: R, sourceStart: 0, length: R });
     const q = ok(pasteAt(p, c.clipboard, 1, 4 * R));
-    expect(q.tracks[1]!.takes).toHaveLength(1);
-    expect(q.tracks[2]!.takes[0]).toMatchObject({ start: 5 * R, length: R });
+    expect(q.tracks[1]!.clips.some((x) => x.start === 4 * R && x.length === 2 * R)).toBe(true);
+    expect(q.tracks[2]!.clips[0]).toMatchObject({ start: 5 * R, length: R });
     const no = pasteAt(p, c.clipboard, 2, 0);
     expect(no.ok).toBe(false);
   });
-  it("copying a pasted span copies the take alone, not the crossfade tails of what it covers", () => {
+  it("copying a pasted span copies the pasted clip alone, not the crossfade tails of what it covers", () => {
     const p = setup();
     const c = copyArea(p, 0, 0, R, 2 * R);
     if (!c.ok) throw new Error(c.reason);

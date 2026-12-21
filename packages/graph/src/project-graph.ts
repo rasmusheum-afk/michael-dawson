@@ -27,9 +27,9 @@ export const scNode = (stripId: string) => `sc:${stripId}`;
 function channelRecipe(p: Project, t: Track): unknown {
   const sources = [...new Set(t.clips.map((c) => c.source))].map((id) => p.pool.find((s) => s.id === id)?.fingerprint ?? id);
   // Each clip's and take's effects, a set's included, so a set edit marks what the channel feeds.
-  const fx = [...t.clips, ...t.takes].map((c) => effectsOf(p, c));
+  const fx = t.clips.map((c) => effectsOf(p, c));
   // The pan and its lane reach the sends (tapped after the pan); the fader's lane does not.
-  return { rate: p.rate, clips: t.clips, takes: t.takes, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), mute: t.mute };
+  return { rate: p.rate, clips: t.clips, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), mute: t.mute };
 }
 
 export class ProjectGraph {
@@ -49,7 +49,7 @@ export class ProjectGraph {
     const g = new RenderGraph(this.#engineVersion);
     for (const t of p.tracks) g.add({ id: chNode(t.id), recipe: channelRecipe(p, t), upstream: [] });
     for (const t of p.tracks) {
-      for (const c of [...t.clips, ...t.takes]) {
+      for (const c of t.clips) {
         const key = clipFxKey(p, t, c, this.#engineVersion);
         if (key !== null) g.add({ id: clipNode(c.id), recipe: key, upstream: [] });
       }

@@ -143,7 +143,7 @@ describe.each([44_100, 48_000])("the Master Compressor at %i Hz", (rate) => {
     // The same recipe through a channel chain in 128-frame blocks gives the same samples, as
     // late as its lookahead (a channel makes that up as it reads its clips ahead).
     const comp = p.master!.modules[0]!;
-    const strip = { id: "x", name: "x", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [comp as never], sends: [], lanes: [], clips: [], family: null, takes: [] };
+    const strip = { id: "x", name: "x", hue: 0, gain: 1, pan: 0, mute: false, solo: false, utility: { db: 0, bypass: false }, modules: [comp as never], sends: [], lanes: [], clips: [], family: null };
     const chains = new LiveChains(engine, rate);
     chains.sync({ ...p, tracks: [strip], auxes: [] });
     const l = new Float32Array(n);
