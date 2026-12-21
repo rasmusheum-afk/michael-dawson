@@ -32,6 +32,40 @@ describe("Desk edits", () => {
     expect(h.project.tracks[0]!.modules).toBe(before);
   });
 
+  it("whatever renders over the whole strip stays before every live module, on an aux and on a channel", async () => {
+    // A bug scan of revision 8: only the first rendered module was checked, so a Chorus, Delay
+    // or Bloom could be drawn after a live EQ while it was heard before it.
+    const { addAux } = await import("./desk.ts");
+    const x = addAux(createProject(48_000));
+    let q = ok(x);
+    const aux = x.ok ? x.id! : "";
+    for (const k of ["reverb", "chorus", "eq", "comp"] as const) q = ok(addModule(q, aux, k));
+    const kinds = (r: Project, id: string) => (r.tracks.find((t) => t.id === id) ?? r.auxes.find((a) => a.id === id))!.modules.map((m) => m.kind);
+    expect(kinds(q, aux)).toEqual(["reverb", "chorus", "eq", "comp"]);
+    const id = (r: Project, s: string, k: string) => (r.tracks.find((t) => t.id === s) ?? r.auxes.find((a) => a.id === s))!.modules.find((m) => m.kind === k)!.id;
+    // The Chorus may change places with the Reverb, but never go after the EQ or the Compressor.
+    expect(kinds(ok(moveModule(q, aux, id(q, aux, "chorus"), 0)), aux)).toEqual(["chorus", "reverb", "eq", "comp"]);
+    for (const to of [2, 3]) {
+      const r = moveModule(q, aux, id(q, aux, "chorus"), to);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toBe("On an aux, Reverb, Chorus, Delay and Bloom render first, over the whole song: EQ, Compressor and Saturation come after them.");
+    }
+    // Nor may a live module go before one of them.
+    expect(moveModule(q, aux, id(q, aux, "eq"), 1).ok).toBe(false);
+    expect(kinds(ok(moveModule(q, aux, id(q, aux, "comp"), 2)), aux)).toEqual(["reverb", "chorus", "comp", "eq"]);
+    // A channel: its Chorus and Delay render over its clips before its live modules.
+    const { p, t } = strip();
+    let c = p;
+    for (const k of ["eq", "chorus", "delay", "comp"] as const) c = ok(addModule(c, t, k));
+    expect(kinds(c, t)).toEqual(["chorus", "delay", "eq", "comp"]);
+    expect(kinds(ok(moveModule(c, t, id(c, t, "delay"), 0)), t)).toEqual(["delay", "chorus", "eq", "comp"]);
+    const r = moveModule(c, t, id(c, t, "chorus"), 2);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("On a channel, Chorus and Delay render first, over all its clips: the other modules come after them.");
+    expect(moveModule(c, t, id(c, t, "comp"), 0).ok).toBe(false);
+    expect(kinds(ok(moveModule(c, t, id(c, t, "comp"), 2)), t)).toEqual(["chorus", "delay", "comp", "eq"]);
+  });
+
   it("refuses with a reason and changes nothing", () => {
     const { p, t } = strip();
     for (const r of [setFaderDb(p, t, 9), setPan(p, t, 2), setUtility(p, t, { db: 40 }), renameChannel(p, t, "  "), setFaderDb(p, "nope", 0)]) {

@@ -3,7 +3,7 @@
 // why and changes nothing. Ranges the draft leaves open are logged in docs/spec/gaps.md.
 import { addTrack } from "./edits.ts";
 import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
-import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
+import { CHANNEL_RENDERED, CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type ShaperModule, type ShaperPoint, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_DROP_MS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
@@ -991,7 +991,7 @@ export function setModuleBypass(p: Project, trackId: string, moduleId: string, b
 
 /** Move a module to position `to` among the added modules (owner's decision, 2026-12-06). */
 export function moveModule(p: Project, trackId: string, moduleId: string, to: number): Edit {
-  return withTrack(p, trackId, (t) => {
+  return withTrack(p, trackId, (t, aux) => {
     const from = t.modules.findIndex((m) => m.id === moduleId);
     if (from < 0) return "That module is no longer on this strip.";
     if (!Number.isInteger(to) || to < 0 || to >= t.modules.length) return `A module can go in positions 1 to ${t.modules.length}.`;
@@ -999,11 +999,12 @@ export function moveModule(p: Project, trackId: string, moduleId: string, to: nu
     const modules = t.modules.slice();
     const [m] = modules.splice(from, 1);
     modules.splice(to, 0, m!);
-    // On an aux the Reverb renders over the whole song first; the live modules can only follow it.
-    if (p.auxes.some((a) => a.id === trackId)) {
-      const rv = modules.findIndex((x) => isRendered(x));
-      if (rv > 0 && modules.slice(0, rv).some((x) => !isRendered(x))) return "On an aux the Reverb renders first: EQ, Compressor and Saturation come after it.";
-    }
+    // What renders over the whole strip runs before the live modules, so it is drawn before them:
+    // an aux's Reverb, Chorus, Delay and Bloom, a channel's Chorus and Delay. Every one of them
+    // comes before every live module (a bug scan of revision 8 found only the first was checked).
+    const first = (x: Module) => (aux ? isRendered(x) : CHANNEL_RENDERED.includes(x.kind));
+    const live = modules.findIndex((x) => !first(x));
+    if (live >= 0 && modules.slice(live).some(first)) return aux ? "On an aux, Reverb, Chorus, Delay and Bloom render first, over the whole song: EQ, Compressor and Saturation come after them." : "On a channel, Chorus and Delay render first, over all its clips: the other modules come after them.";
     return { ...t, modules };
   });
 }

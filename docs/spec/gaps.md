@@ -1625,3 +1625,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   match, X's match, sidechain keys, PAN+'s measures, a Metrics or Master EQ reference) waited
   for ever. The new worker is now given everything the old one held, and all of those are asked
   again (`v8-fixes.spec.ts`).
+- **Module order on a strip.** Moving a module checked only the first of an aux's rendered
+  modules, so its Chorus, Delay or Bloom could be drawn after a live EQ while it was heard
+  before it, and a channel's Chorus and Delay were not checked at all. Every module that renders
+  over the whole strip (an aux's Reverb, Chorus, Delay and Bloom; a channel's Chorus and Delay)
+  now stays before every live module, and a move that would break that is refused with the
+  reason (`desk.test.ts`). An order saved by revision 8 against this is kept as it is (the sound
+  never followed it); the first move that puts it right is allowed.
