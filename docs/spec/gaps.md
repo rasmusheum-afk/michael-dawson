@@ -1580,3 +1580,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   hatched, devices and rates, missing audio, saving, lost work, solo, automation, sidechain,
   refusals, export level, Library preview, text size, late recordings), each leading with the
   likely cause and then what to try.
+- **Every old project in the test suite** (owner's list). Built: `tests/fixtures/revisions/`,
+  one project from each delivered revision (1 to 7), saved by that revision's own build from its
+  zip in the project's builds folder, and `v8-old-projects.spec.ts` opens, plays and exports each
+  in `pnpm e2e`. The sources do not say what the projects should contain; they hold the smallest
+  that exercises the file: two channels, a module and the Library. Open: richer old projects
+  (takes, sets, lanes) would need each old build driven further.
