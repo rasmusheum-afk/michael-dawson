@@ -354,6 +354,18 @@ export function setMotionPass(p: Project, stripId: string, active: number): Edit
   return withPosition(p, stripId, (pos) => (Number.isInteger(active) && active >= -1 && active < pos.passes.length ? { ...pos, active } : "That pass is not on the position lane."));
 }
 
+/** Delete one recorded Motion pass (owner's list for version 8: "Passes in movement-automation in
+ *  PAN+ Binaural should be deletable"). The passes after it move up one; the active pass stays the
+ *  same pass, and deleting the active one leaves the pass before it playing (or none). */
+export function deleteMotionPass(p: Project, stripId: string, index: number): Edit {
+  return withPosition(p, stripId, (pos) => {
+    if (!Number.isInteger(index) || index < 0 || index >= pos.passes.length) return "That pass is not on the position lane.";
+    const passes = pos.passes.filter((_, i) => i !== index);
+    const active = pos.active === index ? Math.min(index, passes.length) - 1 : pos.active > index ? pos.active - 1 : pos.active;
+    return { ...pos, passes, active };
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Group pan over strip pan (owner's list, 2026-12-19: "If strip sent to group, and group is given
 // panning or binaural settings, group pan or binaural overrides strip pan or binaural").

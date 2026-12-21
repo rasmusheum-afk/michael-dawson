@@ -138,6 +138,7 @@ interface Exports {
   md_fold_energy(l: number, r: number, n: number, fold: number, out: number): void;
   md_keep_gain(eT: number, eA: number): number;
   md_panplus_az(p: number, mode: number, range: number, restAz: number, restPan: number): number;
+  md_panplus_pan(az: number, mode: number, range: number, restAz: number, restPan: number): number;
   md_bin_weights(stereo: number, t: number, m: number, s: number, b: number, out: number): void;
   md_switch_fade(old: number, neu: number, n: number, from: number, at: number, rate: number): void;
   md_switch_len(rate: number): number;
@@ -2329,6 +2330,11 @@ export class Engine {
    *  the channel rests, within the pan range in degrees. */
   panPlusAz(p: number, mode: 1 | 2, range: number, restAz: number, restPan: number): number {
     return this.#x.md_panplus_az(p, mode, range, restAz, restPan);
+  }
+
+  /** The pan a binaural angle gives under Link, the way back from `panPlusAz`. */
+  panPlusPan(az: number, mode: 1 | 2, range: number, restAz: number, restPan: number): number {
+    return this.#x.md_panplus_pan(az, mode, range, restAz, restPan);
   }
 
   /** The Binaural format's weights for a channel: its fold's (with the √½ that reaches both ears),

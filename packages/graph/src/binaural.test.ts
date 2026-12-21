@@ -187,7 +187,7 @@ describe("PAN+ on the graph", () => {
   });
 
   // The review found the export cut at the song's end, so the room's tail was lost.
-  it("runs the Binaural export on past the song by the room's tail", () => {
+  it("runs the Binaural export on past the song by the render's reach, with no room (version 8)", () => {
     const rate = 48_000;
     const { p, strip, sources } = setup(rate, "binaural", 30);
     const bin = new Map([[strip, renderBinaural(engine, p, p.tracks[0]!, sources)]]);
@@ -196,9 +196,13 @@ describe("PAN+ on the graph", () => {
     expect(bin.get(strip)!.l.length).toBe(song + reach);
     expect(exportEnd(p, new Map(), sources, bin)).toBe(song + reach);
     expect(exportEnd(ok(setFormat(p, "stereo")), new Map(), sources, bin)).toBe(song);
-    // What follows the song is the room ringing on.
-    const after = renderMix(engine, p, sources, song, reach, { binaural: bin });
-    expect(power(after.l, 0, 4800) + power(after.r, 0, 4800)).toBeGreaterThan(1e-9);
+    // The room is always out (owner's list for version 8): nothing rings on a quarter second on.
+    expect(binauralParams(p, p.tracks[0]!).room).toBe(0);
+    const late = Math.round(rate / 4);
+    if (reach > late) {
+      const after = renderMix(engine, p, sources, song + late, reach - late, { binaural: bin });
+      expect(power(after.l, 0, after.l.length) + power(after.r, 0, after.r.length)).toBeLessThan(1e-12);
+    }
   });
 
   // The review found each channel's room seeded by its place in the list (the artifact's 11 + i),
@@ -223,7 +227,7 @@ describe("PAN+ on the graph", () => {
 
   // Owner's list, 2026-12-20: Doppler for a moving source. A new channel has it on and reaches
   // further (the sound can arrive later than it started); an older channel's key is unchanged.
-  it("passes Doppler to the engine for a new channel and leaves older channels' settings as they were", () => {
+  it("passes Doppler to the engine for new and older channels alike, and the room for none (version 8)", () => {
     const rate = 48_000;
     let p = createProject(rate);
     p = ok(addTrack(p, "New"));
@@ -231,7 +235,10 @@ describe("PAN+ on the graph", () => {
     expect(fresh.doppler).toBe(true);
     expect(fresh.room).toBe(0);
     const { p: old } = setup(rate, "binaural", 30);
-    expect(binauralParams(old, old.tracks[0]!)).not.toHaveProperty("doppler");
+    expect(binauralParams(old, old.tracks[0]!).doppler).toBe(true);
+    expect(binauralParams(old, old.tracks[0]!).room).toBe(0);
+    const off = { ...old, tracks: old.tracks.map((t) => ({ ...t, panPlus: { ...t.panPlus!, doppler: false } })) };
+    expect(binauralParams(off, off.tracks[0]!)).not.toHaveProperty("doppler");
     expect(engine.binauralReach(rate, fresh)).toBeGreaterThan(engine.binauralReach(rate, { ...fresh, doppler: false }));
   });
 

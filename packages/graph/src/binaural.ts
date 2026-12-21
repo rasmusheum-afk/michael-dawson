@@ -38,11 +38,15 @@ export function binauralKey(p: Project, given: Track, engineVersion: number): st
  *  defaults). Every channel's room tail has the project's one seed (the artifact's 11), where the
  *  artifact seeds its channel i with 11 + i: one room for the whole mix, as one reverb is, so two
  *  channels that cancel in Stereo cancel in Binaural too, and moving a channel in the list never
- *  changes its sound. */
+ *  changes its sound.
+ *
+ *  Version 8 (owner's list): the room is always out, on every channel, old or new, with or without
+ *  PAN+ settings ("let's cut Room as we'll leave this up to the user", revision 7), and Doppler is
+ *  on unless a channel turned it off. */
 export function binauralParams(_p: Project, t: Track): BinauralParams {
   const pp = t.panPlus;
-  if (!pp) return { ...BINAURAL_DEFAULTS };
-  return { itd: pp.itd, ild: pp.ild, head: pp.head, pinna: pp.pinna, fb: pp.fb, colour: pp.colour, room: pp.room, roomSize: pp.roomSize, anchor: pp.anchor, cues: pp.cues, sphere: pp.sphere, spread: pp.spread, seed: BINAURAL_DEFAULTS.seed, ...(pp.doppler ? { doppler: true } : {}) };
+  if (!pp) return { ...BINAURAL_DEFAULTS, room: 0, doppler: true };
+  return { itd: pp.itd, ild: pp.ild, head: pp.head, pinna: pp.pinna, fb: pp.fb, colour: pp.colour, room: 0, roomSize: pp.roomSize, anchor: pp.anchor, cues: pp.cues, sphere: pp.sphere, spread: pp.spread, seed: BINAURAL_DEFAULTS.seed, ...(pp.doppler !== false ? { doppler: true } : {}) };
 }
 
 /** The path a channel's binaural render and stand-in follow: `pathOf`, except that a PAN+

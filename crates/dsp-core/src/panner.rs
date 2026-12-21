@@ -217,6 +217,18 @@ pub fn lane_az(p: f64, mode: u32, range: f64, rest_az: f64, rest_pan: f64) -> f6
     }
 }
 
+/// The pan a binaural angle gives under Link, the way back from `lane_az` (owner's list for version
+/// 8: a source moving from the right ear to the left in Binaural is a left-right pan in Stereo, if
+/// and only if linked). `mode` 1 (linked) puts the pan where the angle is, within the pan range; 2
+/// (offset) moves the pan by as much as the angle's pan moved from where the channel rests.
+pub fn az_pan(az: f64, mode: u32, range: f64, rest_az: f64, rest_pan: f64) -> f64 {
+    if mode == 2 {
+        clamp(rest_pan + p_of_az(az, range) - p_of_az(rest_az, range), -1.0, 1.0)
+    } else {
+        p_of_az(az, range)
+    }
+}
+
 /// The artifact's `binWeights` in the Binaural format: (fold, stereo, render). A mono channel's
 /// Binaural amount `t` splits its pan in the head from its render at one power; a stereo channel's
 /// blend (`m`, `s`, `b`, any scale) splits its fold, its stereo and its render. The fold's weight
@@ -238,6 +250,23 @@ pub fn bin_weights(stereo: bool, t: f64, m: f64, s: f64, b: f64) -> (f64, f64, f
 mod tests {
     extern crate std;
     use super::*;
+
+    #[test]
+    fn az_pan_undoes_lane_az() {
+        for &range in &[30.0, 60.0, 90.0] {
+            for k in 0..21 {
+                let p = -1.0 + 0.1 * k as f64;
+                let az = lane_az(p, 1, range, 0.0, 0.0);
+                assert!((az_pan(az, 1, range, 0.0, 0.0) - p).abs() < 1e-12);
+            }
+        }
+        // Right ear to left ear: the pan runs from right to left.
+        assert!(az_pan(90.0, 1, 90.0, 0.0, 0.0) > 0.999);
+        assert!(az_pan(-90.0, 1, 90.0, 0.0, 0.0) < -0.999);
+        // Offset keeps its distance from where it rests.
+        let off = az_pan(30.0, 2, 90.0, 0.0, 0.2);
+        assert!((off - (0.2 + 0.5)).abs() < 1e-12);
+    }
     use std::vec;
     use std::vec::Vec;
 

@@ -290,3 +290,24 @@ describe("the binaural position lane on the Automation page (owner's list, 2026-
     expect(setMotionPoints(p, id, []).ok).toBe(false);
   });
 });
+
+describe("version 8: a Motion pass can be deleted", () => {
+  it("deletes the pass, keeps the active one, and refuses a pass that is not there", async () => {
+    const m = await import("./index.ts");
+    let p = m.createProject(48_000);
+    const a = m.addTrack(p, "Voice");
+    if (!a.ok) throw new Error(a.reason);
+    p = a.project;
+    const id = a.id!;
+    const pass = (az: number) => [{ az, el: 0, dist: 1.2, at: 0 as never }];
+    p = { ...p, tracks: p.tracks.map((t) => ({ ...t, position: { linked: false, place: { az: 0, el: 0, dist: 1.2 }, passes: [pass(10), pass(20), pass(30)], active: 2 } })) };
+    const d = m.deleteMotionPass(p, id, 0);
+    if (!d.ok) throw new Error(d.reason);
+    const pos = d.project.tracks[0]!.position!;
+    expect(pos.passes.map((x) => x[0]!.az)).toEqual([20, 30]);
+    expect(pos.active).toBe(1);
+    const e = m.deleteMotionPass(d.project, id, 1);
+    expect(e.ok && e.project.tracks[0]!.position!.active).toBe(0);
+    expect(m.deleteMotionPass(p, id, 5).ok).toBe(false);
+  });
+});

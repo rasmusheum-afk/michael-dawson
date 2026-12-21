@@ -6,7 +6,7 @@
 // one step when it lets go; ⌘ moves it alone, outside Link; ⌥ is fine.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  beatAt, beatTime, isStereoChannel, placeAt, placeOf, positionOf, setMotionPass, setPan, setPanPlus, setPanPlusPosition, setPanPlusWidth, setPlace, PAIR_SPREAD, PAN,
+  beatAt, beatTime, deleteMotionPass, isStereoChannel, placeAt, placeOf, positionOf, setMotionPass, setPan, setPanPlus, setPanPlusPosition, setPanPlusWidth, setPlace, PAIR_SPREAD, PAN,
   type Edit, type OutFormat, type PanPlus, type Place, type PlacePoint, type Project, type Track,
 } from "@md/project";
 import { automated } from "./automated.ts";
@@ -498,12 +498,6 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
           <button className="md-pp-btn md-pp-sm" data-testid="pan-to-mono" title="Back in the middle of the head, as in a mono bounce: no placement" onClick={() => p.onEdit(`Mono · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, { t: 0 }))}>Back to the middle (mono)</button>
         </div>
       )}
-      {pp.room > 0.01 && (
-        <div className="md-pp-crow" data-testid="pan-old-room">
-          <span className="md-pp-cnote">This channel has a room from an older version ({pct(pp.room)}). PAN+ no longer adds one: put a Reverb on an aux instead.</span>
-          <button className="md-pp-btn md-pp-sm" onClick={() => p.onEdit(`Take out the room · Pan+ · ${t.name}`, (x) => setPanPlus(x, t.id, { room: 0 }))}>Take out the room</button>
-        </div>
-      )}
       <details className="md-pp-detail" data-guide="pan-detail">
         <summary>Detail</summary>
         <div className="md-pp-adv">
@@ -532,12 +526,11 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
           <div className="md-pp-advg" role="group" aria-labelledby={`${id}-spc`}>
             <h4 id={`${id}-spc`}>Distance and tone</h4>
             <div className="md-pp-knobs">
-              {pp.room > 0.01 && <PanKnob label="Room size" tag="B" value={pp.roomSize} min={0} max={1} step={0.01} def={0.4} fmt={(v) => `${(4 + 10 * v).toFixed(0)} m`} {...set("Room size", (v) => ({ roomSize: v }))} />}
               <PanKnob label="Bass anchor" tag="B" value={anchor} min={40} max={400} log step={1} def={40} fmt={(v) => (v <= 41 ? "Off" : `${v.toFixed(0)} Hz`)} {...set("Bass anchor", (v) => ({ anchor: v <= 41 ? 0 : v }))} />
             </div>
             <div className="md-pp-crow">
               <button className="md-pp-btn md-pp-sm" aria-pressed={pp.cues} title="Quieter and duller with distance, louder and wider ears when close" onClick={() => p.onEdit(`Distance cues ${pp.cues ? "off" : "on"} · Pan+ · ${tq.name}`, (x) => setPanPlus(x, tq.id, { cues: !pp.cues }))}>Distance cues</button>
-              <button className="md-pp-btn md-pp-sm" aria-pressed={pp.doppler ?? false} data-testid="pan-doppler" title="While the position moves, the sound plays faster as it nears each ear and slower as it leaves, from the distances in metres" onClick={() => p.onEdit(`Doppler ${pp.doppler ? "off" : "on"} · Pan+ · ${tq.name}`, (x) => setPanPlus(x, tq.id, { doppler: !pp.doppler }))}>Doppler</button>
+              <button className="md-pp-btn md-pp-sm" aria-pressed={pp.doppler !== false} data-testid="pan-doppler" title="While the position moves, the sound plays faster as it nears each ear and slower as it leaves, from the distances in metres" onClick={() => p.onEdit(`Doppler ${pp.doppler !== false ? "off" : "on"} · Pan+ · ${tq.name}`, (x) => setPanPlus(x, tq.id, { doppler: pp.doppler === false }))}>Doppler</button>
             </div>
           </div>
         </div>
@@ -560,8 +553,16 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
           <option value={-1}>None: rests in place</option>
           {pos.passes.map((x, i) => <option key={i} value={i}>Pass {i + 1} ({x.length} points)</option>)}
         </select>
+        <button
+          className="md-pp-btn md-pp-sm"
+          data-testid="pan-pass-delete"
+          disabled={pos.active < 0}
+          aria-label={pos.active < 0 ? "Delete pass: choose a recorded pass first" : `Delete pass ${pos.active + 1}, ${t.name}`}
+          title="Deletes the pass that is playing, as one step: ⌘Z brings it back"
+          onClick={() => pos.active >= 0 && p.onEdit(`Delete pass ${pos.active + 1} · Pan+ · ${t.name}`, (x) => deleteMotionPass(x, t.id, pos.active))}
+        >Delete pass</button>
       </div>
-      {motion && !view?.playing && <p className="md-pp-cnote">Play, then drag the puck to record. Letting go glides back to the path over half a second. The pass is the Binaural position lane in Automation{pp.doppler ? ", and with Doppler on its movement bends the pitch" : ""}.</p>}
+      {motion && !view?.playing && <p className="md-pp-cnote">Play, then drag the puck to record. Letting go glides back to the path over half a second. The pass is the Binaural position lane in Automation{pp.doppler !== false ? ", and with Doppler on its movement bends the pitch" : ""}.</p>}
       {state && (dragging || rec) ? (
         <p className="md-pp-cnote" role="status" data-testid="pan-state" data-state="hatched">While you move the puck the stand-in plays, a preview of the time and level differences between the ears; the binaural render follows when you let go.</p>
       ) : state ? (

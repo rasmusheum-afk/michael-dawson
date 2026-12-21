@@ -2405,6 +2405,12 @@ pub extern "C" fn md_panplus_az(p: f64, mode: u32, range: f64, rest_az: f64, res
     panner::lane_az(p, mode, range, rest_az, rest_pan)
 }
 
+/// The pan a binaural angle gives under Link, the way back from `md_panplus_az`.
+#[no_mangle]
+pub extern "C" fn md_panplus_pan(az: f64, mode: u32, range: f64, rest_az: f64, rest_pan: f64) -> f64 {
+    panner::az_pan(az, mode, range, rest_az, rest_pan)
+}
+
 /// The Binaural format's weights for a channel: writes the fold's, the stereo's and the render's
 /// to `out[0..3]` (a mono channel from its Binaural amount `t`, a stereo one from its blend).
 ///

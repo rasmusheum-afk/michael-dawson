@@ -11,7 +11,7 @@ import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderAux } from "./aux.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
-import { addPanned, stereoPanKey } from "./panner.ts";
+import { addPanned, panLaneKey, stereoPanKey } from "./panner.ts";
 
 /** What the solve reads: null when compensation is off, locked, or the channel sends nowhere. */
 export function sendCompKey(p: Project, t: Track, engineVersion: number): string | null {
@@ -23,7 +23,7 @@ export function sendCompKey(p: Project, t: Track, engineVersion: number): string
   const live = t.modules.filter((m) => !isRendered(m)).map(({ id: _id, ...rest }) => rest);
   const sends = t.sends.map((s) => ({ ...s, lane: lanePoints(t, { target: "send", aux: s.aux }) }));
   const auxes = p.auxes.filter((a) => t.sends.some((s) => s.aux === a.id)).map((a) => ({ id: a.id, modules: a.modules.map(({ id: _id, ...rest }) => rest), utility: a.utility, gain: a.gain, pan: a.pan, mute: a.mute, fader: activePoints(a), panLane: lanePoints(a, PAN) }));
-  return JSON.stringify({ v: engineVersion, rate: p.rate, pieces, fx, utility: t.utility, live, gain: t.gain, fader: activePoints(t), pan: t.pan, panLane: lanePoints(t, PAN), panner: stereoPanKey(p, t), sends, auxes, mode: c.mode, strength: c.strength });
+  return JSON.stringify({ v: engineVersion, rate: p.rate, pieces, fx, utility: t.utility, live, gain: t.gain, fader: activePoints(t), pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), sends, auxes, mode: c.mode, strength: c.strength });
 }
 
 /** Solve a channel's compensation over the whole song. */
