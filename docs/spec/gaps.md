@@ -1632,3 +1632,7 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   now stays before every live module, and a move that would break that is refused with the
   reason (`desk.test.ts`). An order saved by revision 8 against this is kept as it is (the sound
   never followed it); the first move that puts it right is allowed.
+- **Bring channels… and an aux's sidechain.** An aux brought along kept its Compressor's
+  sidechain from a channel left behind, as the other project's id, which could name a different
+  channel here. It is let go as a channel's is, and follows a channel that is brought too
+  (`importproject.test.ts`).

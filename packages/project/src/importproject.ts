@@ -75,23 +75,25 @@ export function importChannels(p: Project, from: Project, channelIds: readonly s
   for (const id of inner) if (!ids.has(id)) fresh(id);
   for (const s of sources) if (!ids.has(s.id)) fresh(s.id);
   const brought = new Set(chosen.map((t) => t.id));
+  // A sidechain from a channel that stays behind is let go, on a brought aux's Compressor too (a
+  // bug scan of revision 8: an aux kept the other project's channel id, which could name a
+  // different channel here), and so is a Volume shaper's trigger channel.
+  const letGo = (ms: Track["modules"]): Track["modules"] => ms.map((m) => {
+    if (m.kind === "comp" && m.design === "loom" && m.key !== undefined && !brought.has(m.key)) {
+      const { key: _key, ...c } = m;
+      return c;
+    }
+    if (m.kind === "shaper") return { ...m, sources: m.sources.filter((x) => brought.has(x)) };
+    return m;
+  });
   const tracks = chosen.map((t0): Track => {
     const { out, ...rest } = t0;
-    // A sidechain from a channel that stays behind is let go.
-    const modules = rest.modules.map((m) => {
-      if (m.kind === "comp" && m.design === "loom" && m.key !== undefined && !brought.has(m.key)) {
-        const { key: _key, ...c } = m;
-        return c;
-      }
-      if (m.kind === "shaper") return { ...m, sources: m.sources.filter((x) => brought.has(x)) };
-      return m;
-    });
     const g = out !== undefined ? groupIds.get(out) : undefined;
     // The group is set after the ids are made new: it already names a strip of this project.
-    const t = remap({ ...rest, modules } as Track, ids);
+    const t = remap({ ...rest, modules: letGo(rest.modules) } as Track, ids);
     return g ? { ...t, out: g } : t;
   });
   const pool = sources.map((s) => remap(s, ids));
-  const auxes = newAuxes.map((a) => remap(a, ids));
+  const auxes = newAuxes.map((a) => remap({ ...a, modules: letGo(a.modules) }, ids));
   return done(bump({ ...q, pool: [...q.pool, ...pool], tracks: [...q.tracks, ...tracks], auxes: [...q.auxes, ...auxes] }), tracks[0]!.id);
 }

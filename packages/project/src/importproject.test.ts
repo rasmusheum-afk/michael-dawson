@@ -72,6 +72,31 @@ describe("import from another project", () => {
     expect(comp.kind === "comp" && comp.design === "loom" && comp.key).toBe(kick.id);
   });
 
+  it("a brought aux's sidechain from a channel left behind is let go, and one from a brought channel follows it", () => {
+    // A bug scan of revision 8: the aux kept the other project's channel id, which here could
+    // name a different channel.
+    const { p: src0, ids } = other();
+    const aux = src0.auxes[0]!.id;
+    let src = ok(addModule(src0, aux, "comp"));
+    const comp = src.auxes[0]!.modules.find((m) => m.kind === "comp")!.id;
+    src = ok(setCompKey(src, aux, comp, ids[0]!));
+    // Here, a channel already has the id the Kick had there.
+    let here = createProject(48_000);
+    while (!here.tracks.some((t) => t.id === ids[0])) here = ok(addTrack(here, `Ch ${here.tracks.length + 1}`));
+    const keyOf = (r: Project) => {
+      const m = r.auxes[0]!.modules.find((x) => x.kind === "comp")!;
+      return m.kind === "comp" && m.design === "loom" ? m.key : undefined;
+    };
+    // Vox brings the aux; the Kick stays behind: the aux's sidechain is let go.
+    const r = ok(importChannels(here, src, [ids[2]!], "Song B"));
+    expect(r.auxes.map((a) => a.name)).toEqual(["Aux 1"]);
+    expect(keyOf(r)).toBeUndefined();
+    // With the Kick brought too, the sidechain follows the brought Kick.
+    const r2 = ok(importChannels(here, src, [ids[0]!, ids[2]!], "Song B"));
+    expect(keyOf(r2)).toBe(r2.tracks.find((t) => t.name === "Kick" && t.id !== ids[0])!.id);
+    expect(parseProject(JSON.parse(JSON.stringify(r2))).ok).toBe(true);
+  });
+
   it("refuses in words, changing nothing", () => {
     const { p: src, ids } = other();
     expect(importChannels(createProject(44_100), src, [ids[0]!], "Song B")).toEqual({ ok: false, reason: "Song B runs at 48000 Hz and this project at 44100 Hz: channels come in only between projects at the same rate." });
