@@ -3114,7 +3114,8 @@ export class Session {
     if (!t || !m || m.kind !== "shaper") return null;
     const rate = p.rate;
     const bucket = Math.floor(this.view.playhead / Math.round(rate / 20));
-    const k = `${stripId}|${moduleId}|${bucket}`;
+    // The page's audio counts too: a clip's processed render can land with the project unchanged.
+    const k = `${stripId}|${moduleId}|${bucket}|${this.peaksVersion}`;
     if (this.#shaperMemo && this.#shaperMemo.k === k && this.#shaperMemo.p === p) return this.#shaperMemo.v;
     const none = (message: string): ShaperView => ({ at: null, side: null, chan: null, message });
     let v: ShaperView;
@@ -3146,14 +3147,16 @@ export class Session {
   /** The channels the Volume shaper's window reads around the playhead. While playing it asks 20
    *  times a second, so they are rendered 10 s ahead at a time and sliced: a bug scan of revision
    *  8 found 3.5 s of every channel it reads rendered on the page's thread every 50 ms, which
-   *  competes with playback for the page. A new project renders them again. */
-  #shaperReads = new Map<string, { readonly p: Project; readonly from: number; readonly data: Float32Array }>();
+   *  competes with playback for the page. A new project, or new audio in the page (a processed
+   *  clip's render landing, a file decoded), renders them again. */
+  #shaperReads = new Map<string, { readonly p: Project; readonly pv: number; readonly from: number; readonly data: Float32Array }>();
   /** How many times the window's channels were rendered (read by the test of the above). */
   shaperRenders = 0;
   #shaperRead(p: Project, ids: readonly string[], from: number, len: number): Float32Array {
     const key = ids.join(",");
     const have = this.#shaperReads.get(key);
-    if (have && have.p === p && from >= have.from && from + len <= have.from + have.data.length) return have.data.slice(from - have.from, from - have.from + len);
+    const pv = this.peaksVersion;
+    if (have && have.p === p && have.pv === pv && from >= have.from && from + len <= have.from + have.data.length) return have.data.slice(from - have.from, from - have.from + len);
     this.shaperRenders++;
     const n = len + Math.round(10 * p.rate);
     const out = new Float32Array(n);
@@ -3168,8 +3171,8 @@ export class Session {
         freeTrack(this.engine, r);
       }
     }
-    for (const [k, v] of this.#shaperReads) if (v.p !== p) this.#shaperReads.delete(k);
-    this.#shaperReads.set(key, { p, from, data: out });
+    for (const [k, v] of this.#shaperReads) if (v.p !== p || v.pv !== pv) this.#shaperReads.delete(k);
+    this.#shaperReads.set(key, { p, pv, from, data: out });
     return out.slice(0, len);
   }
 

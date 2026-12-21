@@ -65,4 +65,19 @@ test("drag Kick onto Pad's Compressor keys it; the Volume shaper takes Kick the 
   await page.waitForTimeout(2000);
   await page.keyboard.press("Space");
   expect((await renders()) - before).toBeLessThanOrEqual(4);
+  // New audio in the page with the project unchanged (a clip's processed render landing, a file
+  // decoded) is read again, not kept from before it came (the engine review of the fix above):
+  // Kick's audio swapped for silence leaves the window with no trigger.
+  type T = { mdSession: { project: { tracks: { id: string; name: string; clips: { source: string }[]; modules: { id: string; kind: string }[] }[] }; audio: Map<string, unknown>; engine: { load(x: Float32Array): unknown }; peaksVersion: number; shaperView(strip: string, module: string): { at: number | null; message: string | null } | null } };
+  const seen = await page.evaluate(() => {
+    const s = (window as unknown as T).mdSession;
+    const pad = s.project.tracks.find((t) => t.name === "Pad")!;
+    const sh = pad.modules.find((m) => m.kind === "shaper")!;
+    const before = s.shaperView(pad.id, sh.id);
+    s.audio.set(s.project.tracks.find((t) => t.name === "Kick")!.clips[0]!.source, { channels: [s.engine.load(new Float32Array(3 * 48_000))] });
+    s.peaksVersion++;
+    return { before, after: s.shaperView(pad.id, sh.id) };
+  });
+  expect(seen.before?.at).not.toBeNull();
+  expect(seen.after).toMatchObject({ at: null, message: "no trigger in the last 2 s" });
 });

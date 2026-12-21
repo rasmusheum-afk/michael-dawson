@@ -1658,10 +1658,25 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   A clip's or take's points are now samples of its recording, as a clip's Bloom lanes and Noise
   areas are, so the line moves with the clip and stays on the same audio when it is trimmed; a
   set's line stays on the timeline across its clips, as a set's Noise areas do. This is project
-  format 41: an older project's points are brought over from where each clip sits now, so it is
-  heard exactly as before. Reading where the sources are silent: a point left before the
-  recording's first sample (only after a move in revision 8, and never heard) becomes the line's
-  level at that sample, rounded to 0.1 dB (`gaincurve.test.ts`, `v8-clipgain.spec.ts`).
+  format 41: an older project's points are shifted by where each clip sits now, so it is heard
+  exactly as before, to the sample; a point that lands before the recording's first sample (only
+  after a move in revision 8) is kept there, where it still shapes the line into the clip.
+  Clips that run a set's effects (or a channel's Chorus and Delay) as one stretch are told apart
+  by their lines where they sit on the timeline: two pieces of one cut clip run one render while
+  their lines meet, and each its own once one is moved away (it would otherwise play the other's
+  line); pieces that ran as one stretch in format 40 still do (`gaincurve.test.ts`,
+  `v8-clipgain.spec.ts`). Found by the engine review of this fix: the first version of it
+  rounded and straightened the line at a point it moved to sample 0, and rendered a moved piece
+  on its neighbour's line.
+- **Open, for the owner: a clip's own Bloom lanes in one stretch.** The same review found that a
+  clip's own Bloom lanes (samples of its recording, as clip gain's now are) are read from the
+  first piece's place when pieces of one cut clip run a set's effects as one stretch, so a piece
+  moved away plays its neighbour's lane. It predates revision 8, and putting it right changes
+  how such projects sound, so it waits for the ENGINE_VERSION decision.
+- **The Volume shaper's window after new audio.** It kept channels rendered before a clip's
+  processed render landed or a file was decoded (the project unchanged) for up to 10 s while
+  playing, and until the playhead moved when stopped. It reads them again when the page's audio
+  changes (`v8-sidechain.spec.ts`).
 - **The focus after a key on a lane.** On a busy machine, → on a swing node could throw the focus
   to the lane's name, and a key typed at a bar could end on the key before it, so the next key
   went somewhere else. A key that lands between a draw (the pointer's reading, say) and that
