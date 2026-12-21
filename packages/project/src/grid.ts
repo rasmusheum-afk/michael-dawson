@@ -278,6 +278,13 @@ export function barBeat(p: Timed, t: number): string {
   return `${barName(bar)}.${beat}`;
 }
 
+/** "2.3+", the bar and beat of a time with a plus when it falls past the beat's line (an
+ *  off-beat), as the lanes and the position readout write it: for a place a clip lands on. */
+export function barBeatAt(p: Timed, t: number): string {
+  const { bar, beat, past } = barAndBeat(p, t);
+  return `${barName(bar)}.${beat}${past ? "+" : ""}`;
+}
+
 /** A bar's number as shown: a true minus sign before the pre-roll's bars. */
 export function barName(bar: number): string {
   return bar < 0 ? `−${-bar}` : String(bar);

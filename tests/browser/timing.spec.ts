@@ -32,10 +32,11 @@ test("hold G shows where the hit lands, releasing snaps the hit (not the edge) o
   await page.keyboard.up("g");
   await expect(page.getByTestId("status")).toHaveText("Snap cancelled. Nothing changed.");
   expect((await session(page)).undo).toBe("Import · Stabs.wav");
-  // ⌥G: the later line, 0.3 s. Holding changes nothing yet.
+  // ⌥G: the later line, 0.3 s, the and of beat 1 ("1.1+", as the lanes say it; the bug scan of
+  // revision 8 found it said "1.1"). Holding changes nothing yet.
   await page.keyboard.down("Alt");
   await page.keyboard.down("g");
-  await expect(page.getByTestId("status")).toHaveText(/^Snap later to 1\.1: \+18\d ms\. Release G to apply, Esc cancels\.$/);
+  await expect(page.getByTestId("status")).toHaveText(/^Snap later to 1\.1\+: \+18\d ms\. Release G to apply, Esc cancels\.$/);
   expect((await session(page)).clips[0]!.start).toBe(BAR1);
   await page.keyboard.up("g");
   await page.keyboard.up("Alt");

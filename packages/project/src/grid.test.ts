@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barBeat, barOneTime, beatAt, tempoAround, beatTime, eighthLine, STRAIGHT_GRID, subdivisions, tempoAt, type Grid } from "./grid.ts";
+import { barBeat, barBeatAt, barOneTime, beatAt, tempoAround, beatTime, eighthLine, STRAIGHT_GRID, subdivisions, tempoAt, type Grid } from "./grid.ts";
 import { createProject } from "./model.ts";
 import { parseProject } from "./file.ts";
 
@@ -25,6 +25,10 @@ describe("the grid", () => {
     expect(beatTime(g, 1)).toBe(24_000);
     expect(barBeat(g, 3 * 24_000)).toBe("1.1");
     expect(barBeat(g, 7 * 24_000)).toBe("2.2");
+    // A place past the beat's line (the and of a beat) says so, as the lanes do: the bug scan of
+    // revision 8 found a clip nudged onto an off-beat said "to 1.1".
+    expect(barBeatAt(g, 3 * 24_000)).toBe("1.1");
+    expect(barBeatAt(g, 3 * 24_000 + 12_000)).toBe("1.1+");
     expect(barBeat(g, 0)).toBe("0.1");
     expect(tempoAround(g, 50_000)).toBe(120);
   });

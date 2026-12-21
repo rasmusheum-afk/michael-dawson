@@ -286,7 +286,8 @@ test("editing upgrades: ⌥→ nudges a grid step and ⌥⌘← 1 ms, Trim end h
   const eighth = 0.3 * R; // 100 bpm
   expect((await clip()).start).toBe(BAR1 + eighth);
   expect(await sess(page, (s) => s.history.undoLabel)).toBe("Nudge · Gtr");
-  await expect(page.getByTestId("status")).toHaveText(/^Nudge · Gtr: to 1\.1\+? \(\+300 ms, one grid step\)/);
+  // On the and of beat 1, it says so as the lanes do (the bug scan of revision 8 found "to 1.1").
+  await expect(page.getByTestId("status")).toHaveText(/^Nudge · Gtr: to 1\.1\+ \(\+300 ms, one grid step\)/);
   await page.keyboard.press("Alt+ControlOrMeta+ArrowLeft");
   expect((await clip()).start).toBe(BAR1 + eighth - 48);
   await page.keyboard.press("ControlOrMeta+z");
