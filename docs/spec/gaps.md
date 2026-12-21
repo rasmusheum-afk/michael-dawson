@@ -1511,3 +1511,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   (a mono channel panned away from the centre is a stereo stem, its placement being part of it);
   stems are WAV only and in the format heard; the Export panel's range is the whole song. Files
   go into one chosen folder, named after the strip and bit depth, never overwriting.
+- **Handoff bundle (version 8).** The planned Project bundle is built as a folder (not a zip):
+  every strip's stem from bar 1's sample (audio before bar 1 is left out of the stems, as the
+  owner asked for bar 1), a format-1 MIDI file from bar 1 (tempo written at every beat where it
+  changes, each metre change, the chord lane as bass plus chord tones held for each block with its
+  symbol as a marker; extensions and the key are not written), Notes.txt (where bar 1 is and the
+  notes bank), the project file and the original audio found in the Library by fingerprint.
+  Browsers without a folder picker are refused in words.

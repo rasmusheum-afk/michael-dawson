@@ -1004,6 +1004,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             targets={stemTargets(p)}
             stems={s.exportStems}
             onSaveStems={() => void s.saveStems()}
+            onSaveBundle={() => void s.saveBundle()}
             onClose={() => s.toggleExport()}
           />
         )}

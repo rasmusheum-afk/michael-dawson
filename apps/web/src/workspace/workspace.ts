@@ -376,6 +376,17 @@ export class Workspace {
     return (await this.files()).find((f) => f.fingerprint === fingerprint) ?? (await this.deleted()).find((f) => f.fingerprint === fingerprint) ?? null;
   }
 
+  /** A library file's bytes as a File, or null when it is not there (the handoff bundle). */
+  async read(name: string): Promise<File | null> {
+    try {
+      const at = name.lastIndexOf("/");
+      const dir = await this.#folder(at < 0 ? "" : name.slice(0, at), false);
+      return await (await dir.getFileHandle(name.slice(at + 1))).getFile();
+    } catch {
+      return null;
+    }
+  }
+
   /** Read and decode a library file at the project rate. */
   async decode(name: string, rate: number): Promise<{ ok: true; audio: WavAudio } | { ok: false; reason: string }> {
     let bytes: ArrayBuffer;

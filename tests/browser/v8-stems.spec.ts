@@ -63,3 +63,33 @@ test("Export Stems: every strip ticked, one render, mono files for centred mono 
   const frames = files.map((f) => (f.bytes - 44) / (3 * f.channels));
   expect(new Set(frames.map((x) => Math.round(x))).size).toBe(1);
 });
+
+test("Export Handoff bundle: stems from bar 1, the MIDI file, the notes, the project file and the originals, in a new folder", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([{ name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(2, 80) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Bass");
+  await page.getByRole("button", { name: "Export" }).click();
+  const panel = page.getByRole("dialog", { name: "Export" });
+  await panel.getByTestId("export-what-bundle").check();
+  await panel.getByTestId("export-render").click();
+  await expect(panel.getByTestId("save-bundle")).toBeVisible({ timeout: 30_000 });
+  await panel.getByTestId("save-bundle").click();
+  await expect(panel.getByRole("status")).toContainText("Saved the handoff bundle in stems-test/Untitled handoff", { timeout: 10_000 });
+  const tree = await page.evaluate(async () => {
+    const list = async (d: FileSystemDirectoryHandle, at: string): Promise<string[]> => {
+      const out: string[] = [];
+      for await (const [name, h] of (d as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+        if (h.kind === "directory") out.push(...(await list(h as FileSystemDirectoryHandle, `${at}${name}/`)));
+        else out.push(`${at}${name}`);
+      }
+      return out;
+    };
+    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("stems-test")).getDirectoryHandle("Untitled handoff");
+    const mid = new Uint8Array(await (await (await dir.getFileHandle("Untitled.mid")).getFile()).arrayBuffer());
+    const notes = await (await (await dir.getFileHandle("Notes.txt")).getFile()).text();
+    return { files: (await list(dir, "")).sort(), head: String.fromCharCode(...mid.subarray(0, 4)), notes };
+  });
+  expect(tree.files).toEqual(["Audio/Bass.wav", "Notes.txt", "Stems/Bass 24-bit.wav", "Untitled.json", "Untitled.mid"]);
+  expect(tree.head).toBe("MThd");
+  expect(tree.notes).toContain("Bar 1 starts at sample");
+});

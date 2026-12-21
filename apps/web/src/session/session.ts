@@ -9,7 +9,7 @@ const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix 
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -43,7 +43,7 @@ export interface ExportState {
   readonly note: string;
   readonly saving: boolean;
   /** Version 8: the Mix, or Stems (one file per channel, group bus and aux). */
-  readonly what: "mix" | "stems";
+  readonly what: "mix" | "stems" | "bundle";
   /** The strips left unticked for Stems: every strip is ticked unless the user unticks it. */
   readonly stemsOff: readonly string[];
   /** The stems rendered, for the project version they were made from. */
@@ -1244,10 +1244,11 @@ export class Session {
       this.exportState = { ...st, note: "There is nothing to export yet. Import audio first." };
       return this.#changed();
     }
-    if (st.what === "stems") {
+    if (st.what === "stems" || st.what === "bundle") {
       // Stems in one pass (version 8): every ticked strip, from the song's first sample to the end
       // of its longest tail, in the format heard, before the master.
-      const ids = stemTargets(this.project).map((t) => t.id).filter((id) => !st.stemsOff.includes(id));
+      // The handoff bundle's stems are every strip, from bar 1's sample (version 8).
+      const ids = stemTargets(this.project).map((t) => t.id).filter((id) => st.what === "bundle" || !st.stemsOff.includes(id));
       if (ids.length === 0) {
         this.exportState = { ...st, note: "Tick at least one channel, group bus or aux to make its stem." };
         return this.#changed();
@@ -1255,7 +1256,7 @@ export class Session {
       const id = ++this.#job;
       const fp = this.project;
       this.exportState = { ...st, results: {}, stems: null, version: this.project.version, note: "", job: { id, mix: formatOf(fp), done: 0, total: 1, started: performance.now(), queue: [] } };
-      this.#worker.postMessage({ type: "stems", id, project: fp, compensation: [...this.compFor(fp)], from: projectStart(fp), ids, bits: st.bits, seed: 1 } satisfies MixRequest);
+      this.#worker.postMessage({ type: "stems", id, project: fp, compensation: [...this.compFor(fp)], from: st.what === "bundle" ? barOneTime(fp) : projectStart(fp), ids, bits: st.bits, seed: 1 } satisfies MixRequest);
       return this.#changed();
     }
     if (st.mixes.length === 0) {
@@ -1402,6 +1403,70 @@ export class Session {
     } catch (err) {
       const aborted = err instanceof DOMException && err.name === "AbortError";
       this.exportState = { ...this.exportState, saving: false, note: aborted ? "Not saved: no folder was chosen." : `The browser refused to write the stems (${err instanceof Error ? err.message : String(err)}). Press Save to choose another folder.` };
+    }
+    this.#changed();
+  }
+
+  /** Save the handoff bundle (version 8): into a folder the user picks, a new folder named after
+   *  the song holding the stems from bar 1's sample, a MIDI file with the tempo, metre and chord
+   *  lanes, the notes as text, the project file and the original audio it uses. Never overwrites:
+   *  the bundle's folder gets a number when the name is taken. */
+  async saveBundle(): Promise<void> {
+    const stems = this.exportStems;
+    if (!stems || stems.length === 0) return;
+    const picker = (window as unknown as { showDirectoryPicker?: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    if (!picker) {
+      this.exportState = { ...this.exportState, note: "This browser cannot write a folder, so the bundle cannot be saved here. Export the stems one by one, or use Chrome or Edge." };
+      return this.#changed();
+    }
+    const song = (this.projectName ?? "Untitled").replace(/[\\/:*?"<>|]/g, "-");
+    const bits = this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`;
+    this.exportState = { ...this.exportState, saving: true };
+    this.#changed();
+    try {
+      let startIn: FileSystemDirectoryHandle | "music" = "music";
+      if (this.workspace?.kind === "folder") startIn = await this.workspace.root.getDirectoryHandle("Renders", { create: true }).catch(() => "music" as const);
+      const parent = await picker({ id: "md-bundle", mode: "readwrite", startIn });
+      let folder = `${song} handoff`;
+      for (let n = 2; await parent.getDirectoryHandle(folder).then(() => true, () => false); n++) folder = `${song} handoff ${n}`;
+      const dir = await parent.getDirectoryHandle(folder, { create: true });
+      const write = async (d: FileSystemDirectoryHandle, name: string, data: Blob) => {
+        const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+        try {
+          await w.write(data);
+          await w.close();
+        } catch (err) {
+          await w.abort().catch(() => undefined);
+          throw err;
+        }
+      };
+      const stemDir = await dir.getDirectoryHandle("Stems", { create: true });
+      for (const s of stems) await write(stemDir, `${s.name} ${bits}.wav`, new Blob([s.file], { type: "audio/wav" }));
+      const p = this.project;
+      await write(dir, `${song}.mid`, new Blob([handoffMidi(p, song)], { type: "audio/midi" }));
+      if (!this.notes.length) await this.#loadNotes();
+      const notes = [`${song}`, "", barOneWords(p), `Stems: ${stems.length}, each starting on that sample, ${bits} WAV.`, `Tempo, metre and chords: ${song}.mid, from bar 1.`, "", "Notes", "", ...(this.notes.length ? this.notes.map((n) => `${n.when}\n${n.text}\n`) : ["(none written)"])].join("\n");
+      await write(dir, "Notes.txt", new Blob([notes], { type: "text/plain" }));
+      await write(dir, `${song}.json`, new Blob([JSON.stringify(projectFile(song, this.versionNumber, this.versionNote, now(), p))], { type: "application/json" }));
+      // The original audio the project uses, as it is in the Library (never changed).
+      let originals = 0;
+      if (this.workspace) {
+        const audioDir = await dir.getDirectoryHandle("Audio", { create: true });
+        const seen = new Set<string>();
+        for (const src of p.pool) {
+          if (seen.has(src.fingerprint)) continue;
+          seen.add(src.fingerprint);
+          const f = await this.workspace.byFingerprint(src.fingerprint);
+          const file = f ? await this.workspace.read(f.name) : null;
+          if (!file) continue;
+          await write(audioDir, f!.name.split("/").pop()!, file);
+          originals++;
+        }
+      }
+      this.exportState = { ...this.exportState, saving: false, note: `Saved the handoff bundle in ${parent.name}/${folder}: ${stems.length} stems from bar 1, ${song}.mid, Notes.txt, the project file and ${originals} original ${originals === 1 ? "file" : "files"}.` };
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      this.exportState = { ...this.exportState, saving: false, note: aborted ? "Not saved: no folder was chosen." : `The browser refused to write the bundle (${err instanceof Error ? err.message : String(err)}). Press Save to choose another folder.` };
     }
     this.#changed();
   }
