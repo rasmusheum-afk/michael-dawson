@@ -408,7 +408,7 @@ export class LiveChains {
 /** Put a live module into a chain's slot. `early`: the strip is a group bus, whose lateness is
  *  not made up, so a module that would be late runs on time instead. */
 export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early = false): void {
-  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither") return;
+  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve") return;
   if (m.kind === "eq") {
     e.chainEq(c, slot, m.bypass);
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.

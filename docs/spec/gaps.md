@@ -1488,3 +1488,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   when triggers overlap. The window is SVG, not a canvas painter, because it is a small editor of
   points rather than a timeline; logged against the canvas rule. Beat ticks come from the tempo
   lane; subdivisions are drawn at quarter beats only.
+- **Clip gain in FX (version 8).** Built as a clip tool on the FX card ("Clip gain") whose
+  recipe is points in timeline samples with an optional bow per segment (a quadratic Bézier
+  between two points, laid out in 2 ms steps for the engine's gain lane). Range is the clip gain
+  pill's, −24 to +12 dB. Auto-gain never undoes it. The line is an SVG layer over the Deck's
+  canvas (handles need focus and screen-reader names), logged against the canvas-painter rule;
+  it shows only while the clip's FX card is open.

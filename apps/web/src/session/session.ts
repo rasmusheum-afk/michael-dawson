@@ -4008,6 +4008,8 @@ export class Session {
     }, now());
     if (!r.ok) return this.say(r.reason, true);
     this.#changed();
+    // Clip gain is drawn on the clip itself, not in a window (owner's list for version 8).
+    if (kind === "gaincurve") return this.say(`A clip gain line is over ${h.name}, flat at 0 dB. Double-click it to add a point, drag a point to shape it, ⌥-drag a segment to bow it. Render puts it in; Discard takes it off.`);
     this.openFxWindow(id);
     this.say(`Trying ${name} on ${h.name.toLowerCase().startsWith(h.kind) ? "" : `${h.kind} `}${h.name}. Render puts it in; Discard takes it off.`);
   }

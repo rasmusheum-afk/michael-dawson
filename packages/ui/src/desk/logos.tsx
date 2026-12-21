@@ -56,6 +56,8 @@ export const LOGO: Record<LogoKey, ReactNode> = {
   reverse: <><path d="M20 12H5" /><path d="M10 7l-5 5 5 5" /></>,
   dither: <><path d="M3 18h3v-3h3v-3h3v-3h3v-3h3" /></>,
   // Version 8: the Volume shaper, a pumping envelope under a trigger.
+  // Version 8: clip gain, a line with two points over a waveform.
+  gaincurve: <><path d="M3 16c3-6 5 2 8-4s5 2 8-3" opacity=".55" /><path d="M3 12l6-4 6 6 6-6" /><circle cx="9" cy="8" r="1.6" /><circle cx="15" cy="14" r="1.6" /></>,
   shaper: <><path d="M3 5v3M10 5v3M17 5v3" opacity=".6" /><path d="M3 9l1 9c2 0 4-8 6-9l1 9c2 0 4-8 6-9l1 9h3" /></>,
 };
 
@@ -97,6 +99,7 @@ export const LIVERY: Record<LogoKey, Livery> = {
   metrics: { h: 38, s: 90, p: "scan", graphite: true },
   delay: { h: 326, s: 85, p: "dots" },
   shaper: { h: 52, s: 95, p: "bars" },
+  gaincurve: { h: 282, s: 62, p: "bars", light: true },
   tape: { h: 30, s: 40, p: "stripes" },
   polarity: { h: 0, s: 0, p: "ticks" },
   reverse: { h: 200, s: 30, p: "ticks" },

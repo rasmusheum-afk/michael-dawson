@@ -137,7 +137,7 @@ function noiseRun(engine: Engine, rate: number, input: readonly EngineBuffer[], 
  *  Tamer artifact's 800. */
 export const SPECTRAL_COLS = 800;
 export { SPECTRAL_ROWS };
-import { followSchedule, fxGroupOf, type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
+import { followSchedule, gainCurveLane, fxGroupOf, type BloomLoom, melodiesOf, type PitchModule, type NoiseModule, type ChorusModule, type ChorusQuad, type ClipSet, chorusNote, gridBpm, tempoAt, measureDetector, measureWindowMs, beatAt, chordSpans, chordsIn, effectsOf, fxSourceId, projectLength, resolveTrack, type Clip, type Module, type Piece, type Project, type ReverbModule, type SpectralModule, type DelayModule, type DelayTime, type Track, spectralThresholdDb, DELAY_MAX_MS, beatTime } from "@md/project";
 import { stereoByAudio, type SourceAudio } from "./mix.ts";
 import { renderQuadReverbWet, renderReverb, reverbLook, reverbTail, type ReverbLook } from "./reverb.ts";
 
@@ -313,6 +313,8 @@ export function clipFxKey(p: Project, track: Track, clip: Clip, engineVersion: n
     // clip sits and the set's pieces matter.
     ...(fx.some((m) => m.kind === "noise" && setOfModule(p, m.id)) ? { t0: at, sn: fx.flatMap((m) => { const s = m.kind === "noise" ? setOfModule(p, m.id) : null; const sp = s ? setPieces(p, s) : null; return sp ? [sp.pieces.map((x) => [fp(x.source), x.sourceStart, x.start, x.length, x.gain, x.fadeIn, x.fadeOut, x.fadeInShape])] : []; }) } : {}),
     // The Pitch guide reads the melody lane under the clip, relative to where the clip starts.
+    // Clip gain's points are timeline samples: where the clip sits matters.
+    ...(fx.some((m) => m.kind === "gaincurve") ? { gt0: at } : {}),
     ...(fx.some((m) => m.kind === "pitch") ? { ml: fx.flatMap((m) => (m.kind === "pitch" ? [guideNotes(p, m, at, bounds(pieces).end - at)] : [])) } : {}),
     // Chorus runs its LFOs and rotors on timeline time: where the clip sits matters, and a synced
     // Chorus reads the tempo map over the clip and its tail.
@@ -612,6 +614,12 @@ export function renderClipFx(engine: Engine, p: Project, track: Track, clip: Cli
         const ms = (x: number) => Math.round((x * p.rate) / 1000);
         engine.tape(l, ms(m.startMs), ms(m.stopMs));
         if (r) engine.tape(r, ms(m.startMs), ms(m.stopMs));
+        continue;
+      }
+      if (m.kind === "gaincurve") {
+        // Clip gain (version 8): its points are timeline samples; the buffer starts at `from`.
+        flush();
+        if (m.points.length) engine.gainLane(l, r, from, gainCurveLane(m.points, p.rate));
         continue;
       }
       if (m.kind === "reverse") {

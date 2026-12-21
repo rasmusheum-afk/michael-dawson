@@ -14,6 +14,7 @@ export * from "./history.ts";
 export * from "./resolve.ts";
 export * from "./desk.ts";
 export * from "./effects.ts";
+export * from "./gaincurve.ts";
 export * from "./fxrender.ts";
 export * from "./lanes.ts";
 export * from "./file.ts";

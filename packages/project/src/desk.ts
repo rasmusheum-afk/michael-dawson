@@ -49,7 +49,7 @@ export function newBandQ(kind: BandKind): number {
 /** The drawn default order of added modules (the Desk demo's ORDER). */
 const DEFAULT_ORDER: readonly Module["kind"][] = ["chorus", "delay", "bloom", "eq", "comp", "rider", "sat", "shaper", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither", shaper: "Volume shaper" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither", shaper: "Volume shaper", gaincurve: "Clip gain" };
 
 /** What the + slot offers (owner's list, 2026-12-19: "Make EQ, compression and saturation
  *  available on both strips, groups and auxiliaries"): EQ, Compressor and Saturation everywhere,
@@ -69,7 +69,7 @@ const AUX_ORDER: readonly Module["kind"][] = ["reverb", "chorus", "delay", "bloo
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither";
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve";
 }
 
 export function dbToGain(db: number): number {
@@ -378,6 +378,8 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "tape") return { id, kind, bypass: false, startMs: 0, stopMs: 0 } satisfies TapeModule;
   if (kind === "polarity") return { id, kind, bypass: false };
   if (kind === "reverse") return { id, kind, bypass: false };
+  // Clip gain starts flat: no points, 0 dB all along.
+  if (kind === "gaincurve") return { id, kind, bypass: false, points: [] };
   if (kind === "dither") return { id, kind, bypass: false, bits: 16, seed: seed % 1_000_000 + 1 } satisfies DitherModule;
   if (kind === "delay") return { id, kind, bypass: false, ...DELAY_DEFAULTS } satisfies DelayModule;
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;

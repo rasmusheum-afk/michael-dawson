@@ -852,6 +852,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           markIn={s.markIn}
           loop={s.loopRange}
           fxStale={s.fxStale}
+          gainHost={s.fxHost}
           // The FX card steps aside while its effect's window is open: Render and Discard are in
           // the window's header (one menu at a time, owner's notes, 2026-12-10).
           overlay={s.fxHost && !s.windows.some((w) => w.strip === s.fxHost) ? (

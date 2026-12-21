@@ -2,6 +2,7 @@
 // A file holds the recipe, never audio. Anything read from disk is narrowed here into the
 // model's types; an older format is brought forward by its migration; a file from a newer
 // app is refused in plain words and nothing changes.
+import { checkGainCurve } from "./gaincurve.ts";
 import { History, type Entry } from "./history.ts";
 import { GRID_BPM_MAX, GRID_BPM_MIN, KEY_NAMES, METER_BEATS_MAX, STRAIGHT_GRID, SWING_MAX, SWING_MIN, type Grid, type KeyChange, type Meter, type MeterChange, type SwingNode, type TempoNode } from "./grid.ts";
 import { checkSendComp } from "./sendcomp.ts";
@@ -190,9 +191,18 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "reverse", "dither", "shaper"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "reverse", "dither", "shaper", "gaincurve"] as const, "A module kind");
   if (kind === "polarity") return { id, kind, bypass };
   if (kind === "reverse") return { id, kind, bypass };
+  if (kind === "gaincurve") {
+    const points = arr(o.points, "A clip gain's points").map((x) => {
+      const q = obj(x, "A clip gain point");
+      return { at: pos(q.at, "A clip gain point's time"), db: num(q.db, "A clip gain point's gain"), ...(q.bend !== undefined ? { bend: num(q.bend, "A clip gain point's bow") } : {}) };
+    });
+    const why = checkGainCurve(points);
+    if (why) throw new Bad(why);
+    return { id, kind, bypass, points };
+  }
   if (kind === "tape") {
     const m = { id, kind, bypass, startMs: num(o.startMs, "The tape start"), stopMs: num(o.stopMs, "The tape stop") };
     const why = checkTape(m);

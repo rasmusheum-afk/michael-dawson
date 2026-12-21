@@ -822,6 +822,24 @@ export interface DitherModule {
   readonly seed: number;
 }
 
+/** One point of a clip's gain curve (version 8, "clip-gain in FX"): a timeline sample and a gain
+ *  in dB. `bend`, −1 to 1, bows the segment after the point (the Bézier-style handle): 0 is a
+ *  straight line in dB, positive rises late, negative rises early. */
+export interface GainPoint {
+  readonly at: Samples;
+  readonly db: number;
+  readonly bend?: number;
+}
+
+/** Clip gain drawn as a line over the clip (owner's list for version 8): flat until points are
+ *  added, rendered into the clip like every FX. Not a lane: it never shows in Automation. */
+export interface GainCurveModule {
+  readonly id: string;
+  readonly kind: "gaincurve";
+  readonly bypass: boolean;
+  readonly points: readonly GainPoint[];
+}
+
 /** One point of the Volume shaper's envelope: `t` ms after the trigger, `v` the share of the
  *  depth taken off (0 none, 1 all of it). Straight between points, as the Bézier tool's handles
  *  are drawn flat in this version. */
@@ -855,7 +873,7 @@ export interface ShaperModule {
   readonly curve?: readonly ShaperPoint[];
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | ReverseModule | DitherModule | ShaperModule;
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | ReverseModule | DitherModule | ShaperModule | GainCurveModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

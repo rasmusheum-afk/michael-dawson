@@ -77,7 +77,7 @@ export function FxCard(props: FxCardProps) {
             {h.modules.map((m) => (
               <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0" }}>
                 <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>Trying</span>
-                {m.kind === "polarity" || m.kind === "reverse" ? <b style={{ fontSize: 12 }}>{MODULE_NAMES[m.kind]}</b> : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
+                {m.kind === "gaincurve" ? <span style={{ fontSize: 12 }}><b>Clip gain</b> <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>on the clip: double-click the line for a point</span></span> : m.kind === "polarity" || m.kind === "reverse" ? <b style={{ fontSize: 12 }}>{MODULE_NAMES[m.kind]}</b> : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
               </li>
             ))}
           </ol>
@@ -100,6 +100,7 @@ export function FxCard(props: FxCardProps) {
             <button className="md-btn" data-testid="fx-add-tape-stop" style={{ padding: "2px 10px" }} onClick={() => props.onTape?.("stop")} title="Over the whole selection, speed and pitch fall to rest, as a tape machine stopping.">Tape stop</button>
           </>
         )}
+        <button className="md-btn" data-testid="fx-add-gaincurve" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("gaincurve")} title="A gain line over the selection, flat to start: add points, shape it, then Render.">Clip gain</button>
         <button className="md-btn" data-testid="fx-add-reverse" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("reverse")} title="Renders the selection backwards, in its place.">Reverse</button>
         <button className="md-btn" data-testid="fx-add-polarity" style={{ padding: "2px 10px" }} onClick={() => props.onAdd("polarity")} aria-label="Ø Polarity" aria-description="Renders the selection with every sample's sign flipped, in its place." title="Renders the selection with every sample's sign flipped, in its place.">Ø Polarity</button>
       </div>}

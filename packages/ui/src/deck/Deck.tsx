@@ -2,6 +2,7 @@
 // one canvas. One smart tool: the zone under the pointer decides the drag. A drag previews on a
 // draft project and becomes one named undo step when released (p. 34). The magnet is on by
 // default; ⌘ (Ctrl on Windows and Linux) turns it off while held (p. 19).
+import { GainLine } from "./GainLine.tsx";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { freshWheel, wheelIntent } from "./wheel.ts";
 import { anyClip, barAndBeat, barName, DEFAULT_FADE_MS, clipEnd, moveClips, moveArea, setCrossfade, selectionSet, setCounts, tiersShown, toggleMember, withMates, pullFade, setFade, setClipGainDb, slipTake, trimEnd, trimStart, type Clip, type CountedNote, type Edit, type Project } from "@md/project";
@@ -89,6 +90,8 @@ export interface DeckProps {
   readonly fxStale?: ReadonlySet<string>;
   /** A floating card over the canvas (the Effects card). */
   readonly overlay?: ReactNode;
+  /** The clip or set whose clip gain line is drawn over it while its FX card is open. */
+  readonly gainHost?: string | null;
   onMagicStep?(id: string, change: { readonly steps?: { readonly pitch: boolean; readonly phase: boolean; readonly blend: boolean }; readonly capMs?: number } | null): void;
 }
 
@@ -848,6 +851,7 @@ export function Deck(props: DeckProps) {
             />
           )}
           {props.tapping && <TapStrip {...props} />}
+          {props.gainHost && !draft && <GainLine project={committed} view={view} width={size.w} host={props.gainHost} onEdit={(l, e) => props.onEdit(l, e)} onSay={props.onSay} />}
           {props.overlay}
         </div>
       </div>

@@ -11,11 +11,11 @@ import { resolveTrack } from "./resolve.ts";
 export const CLIP_EFFECTS: readonly Module["kind"][] = ["noise", "pitch", "eq", "spectral", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
 
 /** The clip's small tools picked from chips on the context strip, not from the Effects card. */
-export const CLIP_TOOLS: readonly Module["kind"][] = ["tape", "reverse", "polarity"];
+export const CLIP_TOOLS: readonly Module["kind"][] = ["tape", "reverse", "polarity", "gaincurve"];
 
 /** The fixed order of a clip chain: the Noise editor first, then the channel's order (EQ,
  *  Compressor, Reverb). */
-const ORDER: readonly Module["kind"][] = ["noise", "pitch", "reverse", "tape", "polarity", "eq", "spectral", "comp", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
+const ORDER: readonly Module["kind"][] = ["gaincurve", "noise", "pitch", "reverse", "tape", "polarity", "eq", "spectral", "comp", "sat", "bloom", "chorus", "delay", "reverb", "dither"];
 
 /** The source id of a processed clip's audio: a cache, never in the pool. */
 export function fxSourceId(clipId: string): string {
@@ -45,7 +45,8 @@ export function hostOf(p: Project, id: string): FxHost | null {
  *  tape edge's level follows its speed; a reversed, inverted or dithered clip is as loud as it was.
  *  Saturation matches itself (its own Auto-gain in its window, after the Saturator demo). */
 export const LEVEL_KEPT: readonly Module["kind"][] = ["tape", "reverse", "polarity", "dither"];
-export const AUTO_GAIN_SKIPS: readonly Module["kind"][] = [...LEVEL_KEPT, "sat"];
+// Clip gain is a level the user drew: auto-gain never undoes it.
+export const AUTO_GAIN_SKIPS: readonly Module["kind"][] = [...LEVEL_KEPT, "sat", "gaincurve"];
 
 /** Whether a host's effects are heard: one is not bypassed and its original is not chosen. */
 function heard(h: { readonly effects: readonly Module[]; readonly original?: boolean }): boolean {

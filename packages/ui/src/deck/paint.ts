@@ -46,7 +46,7 @@ export function readPalette(el: Element): Palette {
 }
 
 /** Each effect's badge on a processed clip. */
-const BADGES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "CO", reverb: "RV", noise: "NE", rider: "SR", pitch: "PI", bloom: "BL", sat: "SA", chorus: "CH", spectral: "SP", delay: "DL", tape: "TP", polarity: "Ø", reverse: "◂◂", dither: "DI", shaper: "VS" };
+const BADGES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "CO", reverb: "RV", noise: "NE", rider: "SR", pitch: "PI", bloom: "BL", sat: "SA", chorus: "CH", spectral: "SP", delay: "DL", tape: "TP", polarity: "Ø", reverse: "◂◂", dither: "DI", shaper: "VS", gaincurve: "CG" };
 
 export interface PaintInput {
   readonly project: Project;
