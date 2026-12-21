@@ -22,6 +22,7 @@ import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorde
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest, StemFile } from "../workers/mix.worker.ts";
 import type { SearchPlace } from "@md/ui";
+import { failureText, rawOf, storageFailure, type FailureDetail, type FailureKind } from "./failures.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
 import { refBlender, type RefPlay } from "./refblend.ts";
@@ -303,6 +304,10 @@ export class Session {
     this.#worker = new MixWorker();
     this.#worker.postMessage({ type: "init", module } satisfies MixRequest);
     this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+    this.#worker.onerror = (e) => {
+      e.preventDefault();
+      this.#workerDied(e.message);
+    };
   }
 
   /** The notes bank (owner, 2026-12-07): a window of its own over any room, listing every note
@@ -1257,18 +1262,9 @@ export class Session {
    *  History stay; what the project needs is rendered again from its recipes, and until then it
    *  plays as it does while a render is out of date. One action, not an undo step: it changes
    *  no recipe. */
-  async clearCache(): Promise<void> {
-    if (this.exportState.job) {
-      this.say("The cache cannot be cleared while an export renders: the export reads it. Cancel the export or wait for it.", true);
-      return;
-    }
-    if (this.#punch || [...this.#ride.values()].some((spans) => spans.some((x) => x.length))) {
-      this.say("The cache cannot be cleared while a take or a ride records: stop first.", true);
-      return;
-    }
-    const before = await this.refreshCache();
-    const was = this.playing;
-    if (was) this.stop();
+  /** Drop every render and ask for them again from the recipes (Clear cache, and a renderer
+   *  that stopped). Originals, the project and History are untouched. */
+  #resetRenders(): void {
     for (const sid of this.#fxKeys.keys()) {
       const old = this.audio.get(sid);
       if (old) for (const b of old.channels) this.engine.free(b);
@@ -1303,6 +1299,68 @@ export class Session {
     this.graph.sync(this.project);
     this.#scheduleRenders();
     this.#checkMaster();
+  }
+
+  /** The background renderer stopped (version 8: errors that say what to do): a new one takes
+   *  its place, is given the audio again, and every render is asked for again. */
+  #workerDied(raw?: string): void {
+    if (this.#restarting) return;
+    this.#restarting = true;
+    try {
+      this.#worker.terminate();
+    } catch {
+      // already gone
+    }
+    if (this.exportState.job) this.exportState = { ...this.exportState, job: null, note: "The export stopped with the renderer. Nothing was written. Press Render again." };
+    this.#worker = new MixWorker();
+    this.#worker.postMessage({ type: "init", module: this.module } satisfies MixRequest);
+    this.#worker.onmessage = (e: MessageEvent<MixReply>) => this.#onRendered(e.data);
+    this.#worker.onerror = (e) => {
+      e.preventDefault();
+      this.#workerDied(e.message);
+    };
+    for (const src of this.project.pool) {
+      const a = this.audio.get(src.id);
+      if (a) this.#worker.postMessage({ type: "source", id: src.id, channels: a.channels.map((b) => this.engine.read(b)) } satisfies MixRequest);
+    }
+    this.#resetRenders();
+    this.#restarting = false;
+    this.fail("worker-died", raw ? { raw } : {});
+  }
+  #restarting = false;
+
+  /** Say a failure in words: what happened, what MD kept, the one thing to try. */
+  fail(kind: FailureKind, detail: FailureDetail = {}): void {
+    this.lastFailure = kind;
+    this.say(failureText(kind, detail), true);
+    this.#changed();
+  }
+  lastFailure: FailureKind | null = null;
+
+  /** For the failure-path test: walk one failure as it happens, through its real handler. */
+  simulateFailure(kind: FailureKind): void {
+    if (kind === "worker-died") return this.#workerDied("simulated");
+    if (kind === "interface-unplugged" || kind === "audio-engine" || kind === "sample-rate") {
+      if (this.playing) this.stop();
+      return this.fail(kind, kind === "sample-rate" ? { was: this.project.rate, now: this.project.rate === 48_000 ? 44_100 : 48_000 } : {});
+    }
+    if (kind === "storage-full" || kind === "storage-refused") return this.fail(kind, { what: "the autosave" });
+    this.fail(kind);
+  }
+
+  async clearCache(): Promise<void> {
+    if (this.exportState.job) {
+      this.say("The cache cannot be cleared while an export renders: the export reads it. Cancel the export or wait for it.", true);
+      return;
+    }
+    if (this.#punch || [...this.#ride.values()].some((spans) => spans.some((x) => x.length))) {
+      this.say("The cache cannot be cleared while a take or a ride records: stop first.", true);
+      return;
+    }
+    const before = await this.refreshCache();
+    const was = this.playing;
+    if (was) this.stop();
+    this.#resetRenders();
     const r = await this.refreshCache();
     const freed = Math.max(0, before.pageBytes + before.workerBytes - r.pageBytes - r.workerBytes);
     this.say(`${was ? "Playback stopped. " : ""}Cache cleared: ${(freed / 1048576).toFixed(1)} MB of renders freed. What the project uses is rendered again from its recipes; the originals and History are untouched.`);
@@ -5021,7 +5079,7 @@ export class Session {
       this.#remember();
       this.#changed();
     } catch (err) {
-      this.say(`Autosave could not write (${err instanceof Error ? err.message : String(err)}). Save with ⌘S.`, true);
+      this.fail(storageFailure(err), { what: "the autosave", raw: rawOf(err) });
     }
   }
 
@@ -5453,9 +5511,24 @@ export class Session {
       // With an input armed, play on the recorder's context, so both count the same frames.
       this.#context = this.recorder?.context ?? new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
       this.#player = await Player.create({ context: this.#context, workletUrl: EngineClient.workletUrl(), module: this.module, shared: self.crossOriginIsolated, channels: 2 });
+      // Version 8: device and engine failures, said in words.
+      this.#player.onError = (raw) => {
+        if (this.playing) this.stop();
+        this.#player = null;
+        this.fail("audio-engine", { raw });
+      };
+      const ctx = this.#context;
+      ctx.addEventListener("statechange", () => {
+        // The output went away under a playing song (an interface unplugged, or the system took it).
+        if (this.playing && (ctx.state as string) !== "running" && ctx.state !== "closed") {
+          this.stop();
+          this.fail("interface-unplugged");
+        }
+      });
     }
     this.#applyMonitor();
     await this.#context!.resume();
+    if (this.#context!.sampleRate !== this.project.rate) this.fail("sample-rate", { was: this.project.rate, now: this.#context!.sampleRate });
     return this.#player;
   }
 
@@ -7556,7 +7629,8 @@ export class Session {
             } else if (this.inputOpen) this.#changed();
           },
           lost: () => {
-            this.say("The input disappeared. What was recorded is kept in the Library.", true);
+            const name = this.recorder?.input.label;
+            this.fail("input-lost", name ? { what: name } : {});
             this.recorder = null;
             this.recArmed = null;
           },

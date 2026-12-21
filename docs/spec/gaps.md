@@ -1537,3 +1537,12 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   window, previewing and saving, and proves the counter by holding the page's thread for 1.5 s.
   Headless Chromium's audio clock stands in for a real interface; the owner should check on
   their own machine (docs/to-try.md).
+- **Failures in words (version 8).** Eight failure paths have their own words
+  (`apps/web/src/session/failures.ts`): output gone (the context stops running while playing),
+  input gone (the track ends), sample-rate mismatch (the context's rate is not the project's),
+  disk full and write refused (autosave), the renderer stopping (the worker's error event: a new
+  one is started, given the audio and asked for every render again), the audio engine stopping
+  (the worklet's processor error), and sound blocked by the browser. Browsers do not report a
+  device's rate change mid-session; MD checks the rate whenever playback starts. The browser
+  test walks each path through `simulateFailure`, which calls the same handlers; real unplugging
+  is for the owner to check (docs/to-try.md).

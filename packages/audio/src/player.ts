@@ -68,10 +68,15 @@ export class Player {
     monitor.output.connect(s.context.destination);
     const player = new Player(s.context, node, ringBuffer ? new Ring(ringBuffer, capacity) : null, s.shared, channels);
     player.#monitor = monitor;
+    // The worklet threw (version 8: failures in words): the owner of the player is told.
+    node.onprocessorerror = () => player.onError?.("The audio worklet stopped with an error.");
     return player;
   }
 
   #monitor: Monitor | null = null;
+
+  /** Called when the audio engine in the worklet stops with an error. */
+  onError: ((raw: string) => void) | null = null;
 
   /** Listen through a setup (Flat, a speaker or a room); `stereo` turns crossfeed on. */
   setMonitor(setup: MonitorSetup, stereo: boolean): void {
