@@ -207,6 +207,9 @@ export interface CompLoomModule {
   readonly kind: "comp";
   readonly bypass: boolean;
   readonly design: "loom";
+  /** External sidechain (version 8, p. 50): the channel whose sound drives the detector, by id.
+   *  Absent: the compressor hears its own input. */
+  readonly key?: string;
   /** −60 to 0 LUFS (dBFS for RMS and peak). */
   readonly threshold: number;
   /** 1 to 20. */
@@ -819,7 +822,40 @@ export interface DitherModule {
   readonly seed: number;
 }
 
-export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | ReverseModule | DitherModule;
+/** One point of the Volume shaper's envelope: `t` ms after the trigger, `v` the share of the
+ *  depth taken off (0 none, 1 all of it). Straight between points, as the Bézier tool's handles
+ *  are drawn flat in this version. */
+export interface ShaperPoint {
+  readonly t: number;
+  readonly v: number;
+}
+
+/** The Volume shaper (version 8, the owner's list): a channel's level taken down each time one or
+ *  more other channels (its sidechain) rise above a threshold, along an envelope drawn by hand or
+ *  made from Attack, Decay, Sustain and Release. Rendered as a gain after the channel's chain,
+ *  like Smart-rider's ride; 10 ms of look-ahead so it is in place as the trigger hits. */
+export interface ShaperModule {
+  readonly id: string;
+  readonly kind: "shaper";
+  readonly bypass: boolean;
+  /** The channels that trigger it, by id (none: it waits for one). */
+  readonly sources: readonly string[];
+  /** Trigger threshold on the sources' summed peak, dBFS (−60 to 0). */
+  readonly threshold: number;
+  /** How far down at the envelope's deepest, dB (0 to 48). */
+  readonly depthDb: number;
+  readonly attackMs: number;
+  readonly decayMs: number;
+  /** The share of the depth held after Decay, 0 to 1. */
+  readonly sustain: number;
+  /** Sustain is held this long before Release, ms. */
+  readonly holdMs: number;
+  readonly releaseMs: number;
+  /** Drawn by hand: replaces the ADSR shape while set. */
+  readonly curve?: readonly ShaperPoint[];
+}
+
+export type Module = EqModule | CompModule | ReverbModule | NoiseModule | RiderModule | PitchModule | BloomModule | SatModule | ChorusModule | SpectralModule | DelayModule | TapeModule | PolarityModule | ReverseModule | DitherModule | ShaperModule;
 
 /** One send from a channel to an aux (pp. 69–71): its level, tapped after the inserts and
  *  before the fader. */

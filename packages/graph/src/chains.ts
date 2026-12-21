@@ -427,12 +427,21 @@ export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early =
     e.chainAutoGain(c, slot, false);
     return;
   }
+  if (m.kind === "shaper") {
+    // The Volume shaper is a gain after the chain (keyed.ts): its slot passes the sound on.
+    e.chainEq(c, slot, true);
+    e.chainAutoGain(c, slot, false);
+    return;
+  }
   if (m.design === "loom") {
     // The LUFS compressor and gate (owner's artifact, 2026-12-10). On a group bus it runs on time
     // without lookahead: a group's lateness is not made up yet. With auto-gain on, its manual
     // makeup is not heard (the artifact greys it out); auto-gain matches instead.
-    e.chainCompLoom(c, slot, m.bypass, m.autoGain === true ? { ...m, makeupDb: 0 } : m, early);
-    e.chainAutoGain(c, slot, m.autoGain === true);
+    // Keyed from another channel (version 8), its gain is worked out from that channel's sound
+    // and applied after the chain (keyed.ts); its slot passes the sound on.
+    const keyed = m.key !== undefined;
+    e.chainCompLoom(c, slot, m.bypass || keyed, m.autoGain === true && !keyed ? { ...m, makeupDb: 0 } : m, early);
+    e.chainAutoGain(c, slot, m.autoGain === true && !keyed);
     return;
   }
   e.chainComp(c, slot, m.bypass, m.attackMs, m.releaseMs, m.outDb, measureWindowMs(m), measureDetector(m));

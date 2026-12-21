@@ -78,10 +78,11 @@ test("the add menu lists Main and Extra: a dim item says where it goes, on marks
   await page.getByRole("button", { name: "Add module to Channel 1" }).click();
   const menu = page.getByRole("menu", { name: "Add module to Channel 1" });
   // Version 8: only what a channel holds is shown (EQ, Compressor, Smart-rider, Saturation, Chorus,
-  // Delay), the last one used first under Recent.
+  // Delay, and the Volume shaper), the last one used first under Recent.
   await expect(menu.getByRole("group", { name: "Recent" }).getByRole("menuitem")).toHaveCount(1);
   await expect(menu.getByRole("group", { name: "Main" }).getByRole("menuitem")).toHaveCount(2);
-  await expect(menu.getByRole("group", { name: "Extra" }).getByRole("menuitem")).toHaveCount(3);
+  await expect(menu.getByRole("group", { name: "Extra" }).getByRole("menuitem")).toHaveCount(4);
+  await expect(menu.getByRole("menuitem", { name: "Volume shaper", exact: true })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "EQ, already on this strip" })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: /^Reverb/ })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Chorus", exact: true })).toBeEnabled();

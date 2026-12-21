@@ -8,11 +8,11 @@ import { checkSendComp } from "./sendcomp.ts";
 import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./master.ts";
 import { checkRider } from "./rider.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type Source, type Take, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type Send, type SendComp, type ShaperModule, type Source, type Take, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
-import { checkBand, checkSendShape, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, PITCH_DEFAULTS, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, checkSendShape, checkShaper, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, PITCH_DEFAULTS, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -190,12 +190,22 @@ function module(v: unknown): Module {
   const o = obj(v, "A module");
   const id = str(o.id, "A module id");
   const bypass = bool(o.bypass, "A module's bypass");
-  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "reverse", "dither"] as const, "A module kind");
+  const kind = oneOf(o.kind, ["eq", "comp", "reverb", "noise", "rider", "pitch", "bloom", "sat", "chorus", "spectral", "delay", "tape", "polarity", "reverse", "dither", "shaper"] as const, "A module kind");
   if (kind === "polarity") return { id, kind, bypass };
   if (kind === "reverse") return { id, kind, bypass };
   if (kind === "tape") {
     const m = { id, kind, bypass, startMs: num(o.startMs, "The tape start"), stopMs: num(o.stopMs, "The tape stop") };
     const why = checkTape(m);
+    if (why) throw new Bad(why);
+    return m;
+  }
+  if (kind === "shaper") {
+    const m: ShaperModule = {
+      id, kind, bypass, sources: arr(o.sources, "The Volume shaper's sidechain").map((x) => str(x, "A sidechain channel")),
+      threshold: num(o.threshold, "The trigger threshold"), depthDb: num(o.depthDb, "Depth"), attackMs: num(o.attackMs, "Attack"), decayMs: num(o.decayMs, "Decay"), sustain: num(o.sustain, "Sustain"), holdMs: num(o.holdMs, "Hold"), releaseMs: num(o.releaseMs, "Release"),
+      ...(o.curve !== undefined ? { curve: arr(o.curve, "The drawn envelope").map((q) => { const x = obj(q, "An envelope point"); return { t: num(x.t, "An envelope point's time"), v: num(x.v, "An envelope point's depth") }; }) } : {}),
+    };
+    const why = checkShaper(m);
     if (why) throw new Bad(why);
     return m;
   }
@@ -358,6 +368,7 @@ function module(v: unknown): Module {
       windowMs: num(o.windowMs, "The measuring window"), detector: oneOf(o.detector, COMP_DETECTORS, "What the compressor reads"),
       mix: num(o.mix, "Dry/wet"), makeupDb: num(o.makeupDb, "Manual makeup"),
       ...(o.autoGain === true ? { autoGain: true } : {}),
+      ...(o.key !== undefined ? { key: str(o.key, "The sidechain's channel") } : {}),
     };
     const why = checkCompLoom(m);
     if (why) throw new Bad(why);

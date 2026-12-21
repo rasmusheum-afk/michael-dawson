@@ -1550,3 +1550,7 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-out { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
 .md-sendto { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 0; }
 .md-sendto span { font: 600 10.5px var(--md-mono); color: color-mix(in srgb, var(--md-green) 65%, #fff); border: 1px solid color-mix(in srgb, var(--md-green) 70%, transparent); background: color-mix(in srgb, var(--md-green) 12%, transparent); border-radius: 999px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+/* Version 8: the channel that keys a Compressor or a Volume shaper, named on its tile. */
+.md-mod { position: relative; }
+.md-keyname { position: absolute; left: 4px; right: 4px; bottom: 1px; font: 600 9px/1.2 var(--md-mono); color: var(--a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; pointer-events: none; text-shadow: 0 0 3px var(--plate); }
+@keyframes md-fadein { from { opacity: 0; } to { opacity: 1; } }

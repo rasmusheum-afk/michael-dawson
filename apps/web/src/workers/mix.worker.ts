@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -59,6 +59,7 @@ export type MixRequest =
   | { readonly type: "metrics"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly vocal: string | null; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   /** Master Metrics' reference track, read as the mix is: its channels at the project's rate, folded
    *  to one for the Mono format. */
+  | { readonly type: "keyed"; readonly id: number; readonly key: string; readonly project: Project }
   | { readonly type: "xmatch"; readonly id: number; readonly key: string; readonly project: Project; readonly strip: string; readonly bypass: readonly string[]; readonly gains: [string, AutoGainValue][]; readonly at: number }
   | { readonly type: "mixloud"; readonly id: number; readonly key: string; readonly project: Project; readonly ref: string; readonly channels: readonly Float32Array<ArrayBuffer>[] }
   | { readonly type: "metricsref"; readonly id: number; readonly ref: string; readonly rate: number; readonly channels: readonly Float32Array<ArrayBuffer>[]; readonly mono: boolean }
@@ -104,6 +105,7 @@ export type MixReply =
   | { readonly type: "meqref"; readonly ref: string; readonly format: OutFormat; readonly analysis: MeqAnalysis | null; readonly message?: string }
   /** `start`: the project sample the reading's first segment begins at. */
   | { readonly type: "metrics"; readonly key: string; readonly format: OutFormat; readonly song: MetricsSong | null; readonly start: number; readonly message?: string }
+  | { readonly type: "keyed"; readonly key: string; readonly gains: [string, LanePoint[]][]; readonly message?: string }
   | { readonly type: "xmatch"; readonly key: string; readonly at: number; readonly db: number | null; readonly message?: string }
   | { readonly type: "mixloud"; readonly key: string; readonly ref: string; readonly mix: number | null; readonly refLufs: number | null; readonly refPeak: number; readonly message?: string }
   | { readonly type: "metricsref"; readonly ref: string; readonly mono: boolean; readonly song: MetricsSong | null; readonly message?: string }
@@ -302,7 +304,7 @@ async function runMaster(e: Engine, m: Extract<MixRequest, { type: "master" }>):
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, m.project);
     const binaural = ensureBins(e, m.project);
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
     ensureAutoGains(e, m.project, rides, compensation);
@@ -332,7 +334,7 @@ async function runMetrics(e: Engine, m: Extract<MixRequest, { type: "metrics" }>
     const p = m.project;
     ensureClips(e, p);
     ensureRides(e, p);
-    const rides = ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, p);
     const binaural = ensureBins(e, p);
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, p);
     ensureAutoGains(e, p, rides, compensation);
@@ -414,7 +416,7 @@ async function runMixLoud(e: Engine, m: Extract<MixRequest, { type: "mixloud" }>
     const refLufs = rl ? lufsOf(rl, rr ?? rl) : null;
     ensureClips(e, p);
     ensureRides(e, p);
-    const rides = ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, p);
     const binaural = ensureBins(e, p);
     const compensation = ensureSolves(e, p);
     ensureAutoGains(e, p, rides, compensation);
@@ -461,6 +463,41 @@ function runXMatch(e: Engine, m: Extract<MixRequest, { type: "xmatch" }>): void 
   }
 }
 
+/** Smart-rider's rides with each channel's sidechain gain added (version 8: a keyed Compressor
+ *  and the Volume shaper), worked out once per key. */
+const keyedCache = new Map<string, { readonly key: string; readonly pts: LanePoint[] | null }>();
+function keyedOf(e: Engine, p: Project): Map<string, LanePoint[]> {
+  const out = new Map<string, LanePoint[]>();
+  for (const t of p.tracks) {
+    const key = keyedKey(p, t, e.version);
+    if (key === null) {
+      keyedCache.delete(t.id);
+      continue;
+    }
+    let got = keyedCache.get(t.id);
+    if (got?.key !== key) {
+      got = { key, pts: keyedGains(e, p, t, sources) };
+      keyedCache.set(t.id, got);
+    }
+    if (got.pts) out.set(t.id, got.pts);
+  }
+  return out;
+}
+function ridesAll(e: Engine, p: Project): Map<string, LanePoint[]> {
+  return withKeyed(ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found]))), keyedOf(e, p));
+}
+
+/** The sidechain gains for the page's playback (version 8), by channel, with their key. */
+function runKeyed(e: Engine, m: Extract<MixRequest, { type: "keyed" }>): void {
+  try {
+    ensureClips(e, m.project);
+    const k = keyedOf(e, m.project);
+    self.postMessage({ type: "keyed", key: m.key, gains: [...k] } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "keyed", key: m.key, gains: [], message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -472,7 +509,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, m.project);
     const binaural = ensureBins(e, m.project);
     // The compensation heard is the one exported, frozen solves included (p. 71).
     const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
@@ -589,7 +626,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "keyed" ? "keyed" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -628,7 +665,7 @@ function clearCaches(e: Engine): void {
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
+type Job = Extract<MixRequest, { type: "keyed" | "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -661,6 +698,7 @@ function drain(): void {
   else if (m.type === "metricsref") runMetricsRef(engine, m);
   else if (m.type === "mixloud") void runMixLoud(engine, m);
   else if (m.type === "xmatch") runXMatch(engine, m);
+  else if (m.type === "keyed") runKeyed(engine, m);
   else if (m.type === "metrics") {
     // Metrics reads the whole song (and renders the vocal feed): the queue goes on after it.
     void runMetrics(engine, m).then(() => setTimeout(drain, 0));
@@ -698,7 +736,7 @@ async function runFormats(e: Engine, m: Extract<MixRequest, { type: "formats" }>
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, m.project);
     const binaural = ensureBins(e, m.project);
     const compensation = ensureSolves(e, m.project);
     ensureAutoGains(e, m.project, rides, compensation);
@@ -718,7 +756,7 @@ async function runPanPlus(e: Engine, m: Extract<MixRequest, { type: "panplus" }>
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, m.project);
     const binaural = ensureBins(e, m.project);
     const compensation = ensureSolves(e, m.project);
     ensureAutoGains(e, m.project, rides, compensation);
@@ -740,7 +778,7 @@ function runAutoGain(e: Engine, m: Extract<MixRequest, { type: "autogain" }>): v
   try {
     ensureClips(e, m.project);
     ensureRides(e, m.project);
-    const rides = ridesOf(m.project, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const rides = ridesAll(e, m.project);
     const values = ensureAutoGains(e, m.project, rides, ensureSolves(e, m.project));
     self.postMessage({ type: "autogain", key: m.key, values: [...values] } satisfies MixReply);
   } catch (err) {
@@ -809,7 +847,7 @@ async function runMasterCompView(e: Engine, m: Extract<MixRequest, { type: "comp
     if (!comp || key === null || !q) throw new Error("That compressor is no longer on the master.");
     if (compInput?.key !== key) {
       compInput = null;
-      const rides = ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+      const rides = ridesAll(e, p);
       const binaural = ensureBins(e, p);
       const compensation = ensureSolves(e, p);
       ensureAutoGains(e, p, rides, compensation);

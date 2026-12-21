@@ -7,9 +7,10 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import type { ShaperView } from "./ShaperBody.tsx";
 import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
-  masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
+  setCompKey, setShaper, masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, moveStrip, setHue, HUE_NAMES, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type MelodyNote, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
 } from "@md/project";
@@ -563,6 +564,8 @@ export interface DeskProps {
   delayView?(hostId: string, moduleId: string): DelayView | null;
   /** Saturation's curve, harmonics and latency for a set of its settings. */
   satView?(m: Omit<SatModule, "id" | "kind" | "bypass">): SatView | null;
+  /** The Volume shaper's last trigger and the two sounds around it (version 8). */
+  shaperView?(stripId: string, moduleId: string): ShaperView | null;
   /** Saturation's oscilloscope: the strip at the playhead into and out of the module. */
   satScope?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): { input: Float32Array; output: Float32Array } | null;
   /** Saturation's loudness line in and out, and its peak, for the settings shown. */
@@ -626,7 +629,7 @@ const TILE_NAME: Record<"U" | Module["kind"] | "pan" | "send", string> = { U: "U
 /** The add-module lists after the artifact's (Main, Extra): what each strip can hold here, and
  *  where the rest go, in words. The master has its own list (MasterStrip). */
 const MAIN: readonly Module["kind"][] = ["eq", "comp", "rider"];
-const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "delay", "reverb"];
+const EXTRA: readonly Module["kind"][] = ["noise", "pitch", "spectral", "sat", "bloom", "chorus", "delay", "shaper", "reverb"];
 
 /** The last three modules added from a + (owner's list for version 8: "Recent modules first"),
  *  newest first; kept on this computer between sessions. */
@@ -928,11 +931,23 @@ function Strip(p: StripProps) {
   };
 
   const STATE_WORDS: Record<RenderState, string> = { hatched: "out of date", progress: "rendering", outlined: "draft", solid: "" };
+  const keyable = (m: Module) => (m.kind === "comp" && m.design === "loom") || m.kind === "shaper";
+  const nameOf = (id: string) => p.project.tracks.find((x) => x.id === id)?.name ?? "a channel";
+  const keyNames = (m: Module): string | null => (m.kind === "comp" && m.design === "loom" && m.key ? nameOf(m.key) : m.kind === "shaper" && m.sources.length ? m.sources.map(nameOf).join(", ") : null);
+  const keyFrom = (m: Module, src: string) => {
+    if (!p.project.tracks.some((x) => x.id === src)) return p.onRefuse?.("A sidechain comes from a channel: drag a channel's strip onto the tile.");
+    if (src === t.id) return p.onRefuse?.("A channel cannot key its own module: drag another channel's strip onto it.");
+    if (m.kind === "shaper") {
+      if (m.sources.includes(src)) return p.onRefuse?.(`${nameOf(src)} already triggers this Volume shaper.`);
+      p.onEdit(`Sidechain · ${nameOf(src)} → Volume shaper · ${t.name}`, (q) => setShaper(q, t.id, m.id, { sources: [...m.sources, src] }));
+    } else p.onEdit(`Sidechain · ${nameOf(src)} → Compressor · ${t.name}`, (q) => setCompKey(q, t.id, m.id, src));
+  };
   const tile = (key: string, kind: "U" | Module["kind"] | "pan" | "send", m: Module | null, off: boolean, sub?: string, state?: RenderState) => {
     const lv = liveryOf(kind);
     const l = { name: TILE_NAME[kind] };
     const words = state ? STATE_WORDS[state] : "";
-    const name = `${l.name}${sub ? `, ${sub}` : ""}${off ? ", bypassed" : ""}${words ? `, ${words}` : ""}`;
+    const kn = m ? keyNames(m) : null;
+    const name = `${l.name}${sub ? `, ${sub}` : ""}${kn ? `, keyed from ${kn}` : ""}${off ? ", bypassed" : ""}${words ? `, ${words}` : ""}`;
     const dy = dragY && m && dragY.id === m.id ? dragY.dy : 0;
     return (
       <button
@@ -962,8 +977,20 @@ function Strip(p: StripProps) {
         onPointerMove={tileMove}
         onPointerUp={tileUp(key, m)}
         onKeyDown={tileKey(key, m)}
+        // Sidechain in one gesture (version 8, p. 50): drop another channel's strip on the
+        // Compressor's tile to key it, or on the Volume shaper's to add it as a trigger.
+        onDragOver={m && keyable(m) ? (e) => { if (e.dataTransfer.types.includes(STRIP_DRAG)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "link"; } } : undefined}
+        onDrop={m && keyable(m) ? (e) => {
+          const src = e.dataTransfer.getData(STRIP_DRAG);
+          if (!src) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDropAt(null);
+          keyFrom(m, src);
+        } : undefined}
       >
         <Logo>{LOGO[kind]}</Logo>
+        {m && keyNames(m) && <span className="md-keyname" data-testid={`key-${m.id}`} aria-hidden="true">← {keyNames(m)}</span>}
       </button>
     );
   };
@@ -1019,7 +1046,7 @@ function Strip(p: StripProps) {
       // Moving the focus into a strip selects it too, so ↑ ↓, 0, M, S and U work on what has it.
       onFocus={() => p.selected !== t.id && p.onSelect(t.id)}
     >
-      <div className="md-head" draggable data-guide="strip-drag" title="Drag to move this strip (⌥ ← → with the strip focused)" onDragStart={(e) => { e.dataTransfer.setData(STRIP_DRAG, t.id); e.dataTransfer.effectAllowed = "move"; }} style={{ cursor: "grab" }}>
+      <div className="md-head" draggable data-guide="strip-drag" title="Drag to move this strip (⌥ ← → with the strip focused)" onDragStart={(e) => { e.dataTransfer.setData(STRIP_DRAG, t.id); e.dataTransfer.effectAllowed = "linkMove"; }} style={{ cursor: "grab" }}>
         <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {p.label}
           <button

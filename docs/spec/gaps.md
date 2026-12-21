@@ -1475,3 +1475,16 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Master EQ "+ Add a track" (version 8).** The menu now ends with Choose a file…, which copies the file into the References folder (the same audio already in the Library is reused, never copied twice) and shows it.
 - **Loudness-matched X (version 8).** Built where X already compares: a module window on a channel (EQ, Compressor, Saturation; the Original side) and the master chain (Master EQ's and the Maximizer's Original). A channel's Original is brought to the processed sound's loudness over the 3 s from where X was pressed (short-term), the whole song when that stretch is silent, within ±18 dB, measured in the mix worker; the gain sits on the strip's Utility while it plays and the status line says "Compare matched by +6.0 LU". The master chain's Original plays at the master render's integrated loudness. D (the difference) is never matched. Open: module windows on group buses and auxes, clip modules' X (Saturation's own match stays), and windows whose X is their own (Reverb, Noise, Spectral, Pitch) are not matched yet.
 - **The Send window (version 8).** Each send a channel has now shows, under its level: Pre-fader or Post-fader (pre stays the default, as every send so far was tapped before the fader; post follows the fader and its lane but not Smart-rider's ride), Stereo or Mono, a high-pass (20 Hz = off, up to 2 kHz) and a low-pass (20 kHz = off, down to 500 Hz), 24 dB per octave, run after the channel's own modules for that aux only, and for a stereo send a mid-side balance and for both a left-right balance, −100 % to +100 % (only the mid, only the left …). All six are new optional fields on a send in format 40; a send without them plays as before and keeps its render key. Open: a send from a group bus (still none), and a send's own settings in Automation.
+- **Sidechain by drag (version 8, p. 50).** The draft names the gesture but not where the key is
+  tapped or how the keyed gain reaches the sound. Reading: the key is the source channel's dry clips
+  (before its modules and fader), summed; the keyed Compressor's gain is computed offline from that
+  key and applied after the channel's chain at the fader, like a ride, so rendering stays pure. A
+  keyed Compressor is bypassed in the live chain so it does not compress twice. Only one key per
+  Compressor; dropping a second channel replaces it (one undo step).
+- **Volume shaper (version 8).** Not in the draft. Built from the owner's list: yellow, triggered by
+  one or more channels, ADSR dials or a drawn envelope (straight segments between points; the
+  list says Bézier, curved handles are left open), 10 ms lookahead (the envelope starts 10 ms before
+  the detected hit, read as the "fade in"), re-arms 3 dB under the threshold, deepest envelope wins
+  when triggers overlap. The window is SVG, not a canvas painter, because it is a small editor of
+  points rather than a timeline; logged against the canvas rule. Beat ticks come from the tempo
+  lane; subdivisions are drawn at quarter beats only.

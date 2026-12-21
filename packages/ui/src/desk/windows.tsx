@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { barBottom, besideStrip, frameFor, useMovable } from "./movable.ts";
 import { LIVERY } from "./logos.tsx";
+import { ShaperBody } from "./ShaperBody.tsx";
 import { auxNode, sendNode } from "@md/graph";
 import {
   FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, setSendShape, SEND_HP_RANGE, SEND_LP_RANGE, type Send, type ReverbModule,
@@ -274,6 +275,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && (m.loom ? <BloomLoomBody {...p} m={{ ...m, loom: m.loom }} /> : <BloomBody {...p} m={m} />)}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}
+        {m?.kind === "shaper" && <ShaperBody {...p} m={m} />}
         {m?.kind === "chorus" && (m.quad ? <ChorusQuadBody {...p} m={{ ...m, quad: m.quad }} /> : <ChorusBody {...p} m={m} />)}
         {m?.kind === "spectral" && <SpectralBody {...p} m={m} />}
         {m?.kind === "delay" && <DelayBody {...p} m={m} />}

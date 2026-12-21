@@ -55,6 +55,8 @@ export const LOGO: Record<LogoKey, ReactNode> = {
   polarity: <><circle cx="12" cy="12" r="7" /><path d="M6 18L18 6" /></>,
   reverse: <><path d="M20 12H5" /><path d="M10 7l-5 5 5 5" /></>,
   dither: <><path d="M3 18h3v-3h3v-3h3v-3h3v-3h3" /></>,
+  // Version 8: the Volume shaper, a pumping envelope under a trigger.
+  shaper: <><path d="M3 5v3M10 5v3M17 5v3" opacity=".6" /><path d="M3 9l1 9c2 0 4-8 6-9l1 9c2 0 4-8 6-9l1 9h3" /></>,
 };
 
 /** The plus and the cross. */
@@ -94,6 +96,7 @@ export const LIVERY: Record<LogoKey, Livery> = {
   maximizer: { h: 38, s: 90, p: "stripes", graphite: true },
   metrics: { h: 38, s: 90, p: "scan", graphite: true },
   delay: { h: 326, s: 85, p: "dots" },
+  shaper: { h: 52, s: 95, p: "bars" },
   tape: { h: 30, s: 40, p: "stripes" },
   polarity: { h: 0, s: 0, p: "ticks" },
   reverse: { h: 200, s: 30, p: "ticks" },

@@ -728,6 +728,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           <Desk
             project={p}
             satView={s.satView}
+            shaperView={s.shaperView}
             satScope={s.satScope}
             satLoud={s.satLoud}
             masterState={s.masterState}
@@ -893,6 +894,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             bloomView={s.bloomView}
             bloomLoomView={s.bloomLoomView}
             satView={s.satView}
+            shaperView={s.shaperView}
             chorusView={s.chorusView}
             chorusQuadView={s.chorusQuadView}
             reverbQuadView={s.reverbQuadView}

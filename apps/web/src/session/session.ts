@@ -8,9 +8,9 @@ import { Player, wavFile, type MonitorSetup } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
-import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK } from "@md/ui";
+import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -2686,9 +2686,95 @@ export class Session {
       // progress included): a stale analysis is never heard.
       if (got && rideKey(p, t, this.engine.version) === got.key) ev.set(t.id, got);
     }
-    const out = ridesOf(p, ev, (id, m, a) => this.#curveOf(id, m, a, p.rate));
+    const rides = ridesOf(p, ev, (id, m, a) => this.#curveOf(id, m, a, p.rate));
+    // Version 8: each channel's sidechain gain (a keyed Compressor, the Volume shaper), made in
+    // the mix worker; one only heard while it fits the project heard.
+    const keyed = new Map<string, RideLanePoint[]>();
+    const keys: [string, string][] = [];
+    for (const t of p.tracks) {
+      const k = keyedKey(p, t, this.engine.version);
+      if (k === null) continue;
+      keys.push([t.id, k]);
+      const got = this.#keyed.get(t.id);
+      if (got?.key === k && got.pts) keyed.set(t.id, got.pts);
+    }
+    const all = JSON.stringify(keys);
+    if (keys.some(([id, k]) => this.#keyed.get(id)?.key !== k) && this.#keyedAsked !== all) {
+      this.#keyedAsked = all;
+      this.#keyedKeys = new Map(keys);
+      this.#worker.postMessage({ type: "keyed", id: ++this.#job, key: all, project: p } satisfies MixRequest);
+    }
+    const out = keyed.size ? withKeyed(rides, keyed) : rides;
     this.#ridesFor = [p, this.#rideVersion, out];
     return out;
+  }
+
+  /** The Volume shaper's window (version 8): the last trigger at or before the playhead (within
+   *  2 s), and the sidechain's and the channel's own sound from 10 ms before it, display only.
+   *  Worked out again only when the project or the playhead's 50 ms moves. */
+  #shaperMemo: { readonly k: string; readonly p: Project; readonly v: ShaperView } | null = null;
+  shaperView = (stripId: string, moduleId: string): ShaperView | null => {
+    const p = this.project;
+    const t = p.tracks.find((x) => x.id === stripId);
+    const m = t?.modules.find((x) => x.id === moduleId);
+    if (!t || !m || m.kind !== "shaper") return null;
+    const rate = p.rate;
+    const bucket = Math.floor(this.view.playhead / Math.round(rate / 20));
+    const k = `${stripId}|${moduleId}|${bucket}`;
+    if (this.#shaperMemo && this.#shaperMemo.k === k && this.#shaperMemo.p === p) return this.#shaperMemo.v;
+    const none = (message: string): ShaperView => ({ at: null, side: null, chan: null, message });
+    let v: ShaperView;
+    if (m.sources.length === 0) v = none("no trigger channel yet");
+    else {
+      const span = 2 * rate;
+      const from = Math.max(0, this.view.playhead + Math.round(0.01 * rate) - span);
+      const len = span + Math.round(1.5 * rate);
+      const read = (ids: readonly string[]): Float32Array => {
+        const out = new Float32Array(len);
+        for (const id of ids) {
+          const tr = p.tracks.find((x) => x.id === id);
+          if (!tr) continue;
+          const r = renderTrack(this.engine, p, tr, this.audio, from, len);
+          try {
+            const a = this.engine.read(r.l);
+            for (let i = 0; i < len; i++) out[i] = out[i]! + a[i]!;
+          } finally {
+            freeTrack(this.engine, r);
+          }
+        }
+        return out;
+      };
+      try {
+        const side = read(m.sources);
+        const trig = shaperTriggers(this.engine, { from, l: side.slice(0, span), r: null }, rate, m.threshold);
+        const last = trig.length ? trig[trig.length - 1]! : null;
+        if (last === null) v = none("no trigger in the last 2 s");
+        else {
+          const at = from + Math.round((last * rate) / 1000);
+          const a = at - from - Math.round(0.01 * rate);
+          const chan = read([stripId]);
+          v = { at, side: side.slice(Math.max(0, a)), chan: chan.slice(Math.max(0, a)), message: null };
+        }
+      } catch (err) {
+        v = none(err instanceof Error ? err.message : String(err));
+      }
+    }
+    this.#shaperMemo = { k, p, v };
+    return v;
+  };
+
+  #keyed = new Map<string, { readonly key: string; readonly pts: RideLanePoint[] | null }>();
+  #keyedAsked: string | null = null;
+  #keyedKeys = new Map<string, string>();
+
+  #onKeyed(m: Extract<MixReply, { type: "keyed" }>): void {
+    if (this.#keyedAsked !== m.key) return;
+    this.#keyedAsked = null;
+    if (m.message) this.say(`A sidechain could not be worked out: ${m.message}. The channel plays without it.`, true);
+    const got = new Map(m.gains);
+    for (const [id, key] of this.#keyedKeys) this.#keyed.set(id, { key, pts: got.get(id) ?? null });
+    this.#rideVersion++;
+    this.#changed();
   }
 
   /** What the Smart-rider window shows (pp. 68–69). */
@@ -4075,6 +4161,7 @@ export class Session {
     if (m.type === "metricsref") return this.#onMetricsRef(m);
     if (m.type === "mixloud") return this.#onMixLoud(m);
     if (m.type === "xmatch") return this.#onXMatch(m);
+    if (m.type === "keyed") return this.#onKeyed(m);
     if (m.type === "failed") {
       // Not asked again at this recipe; its window says why.
       if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {

@@ -4,7 +4,7 @@
 import { addTrack } from "./edits.ts";
 import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type ShaperModule, type ShaperPoint, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_DROP_MS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
@@ -47,9 +47,9 @@ export function newBandQ(kind: BandKind): number {
 }
 
 /** The drawn default order of added modules (the Desk demo's ORDER). */
-const DEFAULT_ORDER: readonly Module["kind"][] = ["chorus", "delay", "bloom", "eq", "comp", "rider", "sat", "reverb"];
+const DEFAULT_ORDER: readonly Module["kind"][] = ["chorus", "delay", "bloom", "eq", "comp", "rider", "sat", "shaper", "reverb"];
 
-export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither" };
+export const MODULE_NAMES: Readonly<Record<Module["kind"], string>> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", noise: "Noise editor", rider: "Smart-rider", pitch: "Pitch", bloom: "Bloom", sat: "Saturation", chorus: "Chorus", spectral: "Spectral Attenuator", delay: "Delay", tape: "Tape start/stop", polarity: "Polarity", reverse: "Reverse", dither: "Dither", shaper: "Volume shaper" };
 
 /** What the + slot offers (owner's list, 2026-12-19: "Make EQ, compression and saturation
  *  available on both strips, groups and auxiliaries"): EQ, Compressor and Saturation everywhere,
@@ -61,7 +61,7 @@ export function modulesFor(aux: boolean, group = false): readonly Module["kind"]
   // channel strips; those plus Reverb and Bloom on group buses and auxes. Groups' rendered
   // modules and Smart-rider on a bus are not built yet (docs/spec/gaps.md, Revision 8).
   if (group) return ["eq", "comp", "sat"];
-  return aux ? ["reverb", "eq", "comp", "sat", "chorus", "delay", "bloom"] : ["eq", "comp", "rider", "sat", "chorus", "delay"];
+  return aux ? ["reverb", "eq", "comp", "sat", "chorus", "delay", "bloom"] : ["eq", "comp", "rider", "sat", "chorus", "delay", "shaper"];
 }
 
 /** An aux's drawn order: its rendered Reverb first, then the live modules that hear it. */
@@ -383,8 +383,77 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   if (kind === "spectral") return { id, kind, bypass: false, ...SPECTRAL_DEFAULTS } satisfies SpectralModule;
   // A new Chorus is the owner's Quad Chorus (format 32); the settings before it stay for older ones.
   if (kind === "chorus") return { id, kind, bypass: false, ...CHORUS_DEFAULTS, doubler: { ...CHORUS_DEFAULTS.doubler, seed: seed % 1_000_000 + 1 }, choir: { ...CHORUS_DEFAULTS.choir, seed: seed % 1_000_000 + 1 }, quad: chorusQuadFor(seed) } satisfies ChorusModule;
+  if (kind === "shaper") return { id, kind, bypass: false, ...SHAPER_DEFAULTS, sources: [] } satisfies ShaperModule;
   // A new Compressor is the LUFS compressor and gate (owner's artifact, 2026-12-10).
-  return { id, kind, bypass: false, design: "loom", ...COMP_LOOM_DEFAULTS } satisfies CompLoomModule;
+  return { id, kind: "comp", bypass: false, design: "loom", ...COMP_LOOM_DEFAULTS } satisfies CompLoomModule;
+}
+
+/** A new Volume shaper (version 8): a classic sidechain pump. Down 12 dB in 5 ms as the trigger
+ *  hits, back over 200 ms, nothing held. */
+export const SHAPER_DEFAULTS = { threshold: -24, depthDb: 12, attackMs: 5, decayMs: 0, sustain: 1, holdMs: 0, releaseMs: 200 } as const;
+export const SHAPER_RANGES = { threshold: [-60, 0], depthDb: [0, 48], attackMs: [0, 200], decayMs: [0, 2000], sustain: [0, 1], holdMs: [0, 2000], releaseMs: [0, 4000] } as const;
+
+/** Why a Volume shaper's settings cannot be kept, in words, or null. */
+export function checkShaper(m: Omit<ShaperModule, "id" | "kind" | "bypass">): string | null {
+  const within = (v: number, [lo, hi]: readonly [number, number]) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!within(m.threshold, SHAPER_RANGES.threshold)) return "The trigger threshold goes from −60 to 0 dBFS.";
+  if (!within(m.depthDb, SHAPER_RANGES.depthDb)) return "Depth goes from 0 to 48 dB.";
+  if (!within(m.attackMs, SHAPER_RANGES.attackMs)) return "Attack goes from 0 to 200 ms.";
+  if (!within(m.decayMs, SHAPER_RANGES.decayMs)) return "Decay goes from 0 to 2000 ms.";
+  if (!within(m.sustain, SHAPER_RANGES.sustain)) return "Sustain goes from 0 to 100 % of the depth.";
+  if (!within(m.holdMs, SHAPER_RANGES.holdMs)) return "Hold goes from 0 to 2000 ms.";
+  if (!within(m.releaseMs, SHAPER_RANGES.releaseMs)) return "Release goes from 0 to 4000 ms.";
+  if (m.curve) {
+    if (m.curve.length < 2 || m.curve.length > 32) return "A drawn envelope has 2 to 32 points.";
+    let last = -1;
+    for (const q of m.curve) {
+      if (!(q.t > last) || q.t > 8000) return "A drawn envelope's points go left to right, within 8 seconds.";
+      if (!(q.v >= 0 && q.v <= 1)) return "A drawn envelope's points go from none to the whole depth.";
+      last = q.t;
+    }
+  }
+  return null;
+}
+
+/** The Volume shaper's envelope as points: drawn, or made from its ADSR (0 at the trigger, the
+ *  whole depth after Attack, Sustain after Decay, held, then back to 0 over Release). */
+export function shaperShape(m: Omit<ShaperModule, "id" | "kind" | "bypass">): ShaperPoint[] {
+  if (m.curve) return [...m.curve];
+  const a = m.attackMs;
+  const d = a + m.decayMs;
+  const h = d + m.holdMs;
+  const pts: ShaperPoint[] = [{ t: 0, v: 0 }, { t: Math.max(a, 0.001), v: 1 }];
+  if (m.decayMs > 0) pts.push({ t: d, v: m.sustain });
+  if (m.holdMs > 0) pts.push({ t: h, v: m.decayMs > 0 ? m.sustain : 1 });
+  pts.push({ t: h + Math.max(m.releaseMs, 0.001) + (pts[pts.length - 1]!.t === h ? 0 : 0), v: 0 });
+  return pts.filter((q, i) => i === 0 || q.t > pts[i - 1]!.t);
+}
+
+/** Change a Volume shaper's settings, one step. */
+export type ShaperPatch = Partial<Omit<ShaperModule, "id" | "kind" | "bypass" | "curve">> & { readonly curve?: readonly ShaperPoint[] | undefined };
+export function setShaper(p: Project, stripId: string, moduleId: string, patch: ShaperPatch): Edit {
+  return withModule(p, stripId, moduleId, (m) => {
+    if (m.kind !== "shaper") return "That module is not a Volume shaper.";
+    const merged: Record<string, unknown> = { ...m, ...patch };
+    if (patch.curve === undefined) delete merged.curve;
+    if (patch.curve === undefined && !("curve" in patch) && m.curve) merged.curve = m.curve;
+    const next = merged as unknown as ShaperModule;
+    if (next.sources.some((s) => s === stripId)) return "A channel cannot trigger its own Volume shaper.";
+    if (next.sources.some((s) => !p.tracks.some((t) => t.id === s))) return "A Volume shaper is triggered by channels only.";
+    return checkShaper(next) ?? next;
+  });
+}
+
+/** Set or clear a Compressor's external sidechain (p. 50; version 8: drag a channel onto its tile). */
+export function setCompKey(p: Project, stripId: string, moduleId: string, key: string | null): Edit {
+  if (key !== null && !p.tracks.some((t) => t.id === key)) return refuse("A sidechain comes from a channel.");
+  if (key === stripId) return refuse("A channel cannot key its own Compressor: drag another channel onto it.");
+  return withModule(p, stripId, moduleId, (m) => {
+    if (m.kind !== "comp" || m.design !== "loom") return "Only the Compressor takes a sidechain.";
+    if ((m.key ?? null) === key) return m;
+    const { key: _k, ...rest } = m;
+    return key === null ? rest : { ...rest, key };
+  });
 }
 
 /** Bloom's defaults (p. 58's dials and the Bloom demo). */
