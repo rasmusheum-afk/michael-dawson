@@ -59,6 +59,7 @@ export type MixRequest =
   | { readonly type: "metrics"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly vocal: string | null; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   /** Master Metrics' reference track, read as the mix is: its channels at the project's rate, folded
    *  to one for the Mono format. */
+  | { readonly type: "mixloud"; readonly id: number; readonly key: string; readonly project: Project; readonly ref: string; readonly channels: readonly Float32Array<ArrayBuffer>[] }
   | { readonly type: "metricsref"; readonly id: number; readonly ref: string; readonly rate: number; readonly channels: readonly Float32Array<ArrayBuffer>[]; readonly mono: boolean }
   | { readonly type: "cancel"; readonly id: number }
   /** How much the worker keeps: its engine's memory and the renders it holds. */
@@ -102,6 +103,7 @@ export type MixReply =
   | { readonly type: "meqref"; readonly ref: string; readonly format: OutFormat; readonly analysis: MeqAnalysis | null; readonly message?: string }
   /** `start`: the project sample the reading's first segment begins at. */
   | { readonly type: "metrics"; readonly key: string; readonly format: OutFormat; readonly song: MetricsSong | null; readonly start: number; readonly message?: string }
+  | { readonly type: "mixloud"; readonly key: string; readonly ref: string; readonly mix: number | null; readonly refLufs: number | null; readonly refPeak: number; readonly message?: string }
   | { readonly type: "metricsref"; readonly ref: string; readonly mono: boolean; readonly song: MetricsSong | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
@@ -386,6 +388,56 @@ function runMetricsRef(e: Engine, m: Extract<MixRequest, { type: "metricsref" }>
   }
 }
 
+/** The reference player's match (version 8, owner's list: "one hold switches the monitor from
+ *  the mix to the reference, matched in loudness"): the gated integrated loudness of the mix as
+ *  heard (after the master chain when it has one), from the song's first clip to its end, and
+ *  of the reference, with the reference's largest sample. */
+async function runMixLoud(e: Engine, m: Extract<MixRequest, { type: "mixloud" }>): Promise<void> {
+  exporting++;
+  const lufsOf = (l: Float32Array, r: Float32Array): number => {
+    const bl = e.load(l);
+    const br = e.load(r);
+    try {
+      return e.integratedLoudness(bl, br, m.project.rate);
+    } finally {
+      e.free(bl);
+      e.free(br);
+    }
+  };
+  try {
+    const p = m.project;
+    const [rl, rr] = m.channels;
+    let refPeak = 0;
+    for (const c of m.channels) for (let i = 0; i < c.length; i++) refPeak = Math.max(refPeak, Math.abs(c[i]!));
+    const refLufs = rl ? lufsOf(rl, rr ?? rl) : null;
+    ensureClips(e, p);
+    ensureRides(e, p);
+    const rides = ridesOf(p, new Map([...rideEvents].map(([id, r]) => [id, r.found])));
+    const binaural = ensureBins(e, p);
+    const compensation = ensureSolves(e, p);
+    ensureAutoGains(e, p, rides, compensation);
+    const auxes = renderAllAuxes(e, p, sources);
+    const formats = await ensureFormats(e, p, auxes, rides, binaural, compensation);
+    const master = await ensureMaster(e, p, auxes, rides, binaural, compensation, formats);
+    let mix: number | null = null;
+    if (master) mix = lufsOf(master.l.subarray(master.start ?? 0), master.r.subarray(master.start ?? 0));
+    else {
+      const end = exportEnd(p, auxes, sources, binaural);
+      if (end > 0) {
+        const start = Math.min(projectStart(p), end - 1);
+        const pre = await renderRange(e, p, sources, auxes, start, end, undefined, rides, binaural, compensation, { premaster: true, formats });
+        if (pre) mix = lufsOf(pre.l, pre.r);
+      }
+    }
+    self.postMessage({ type: "mixloud", key: m.key, ref: m.ref, mix: mix !== null && mix > -199 ? mix : null, refLufs: refLufs !== null && refLufs > -199 ? refLufs : null, refPeak, ...(mix === null || mix <= -199 ? { message: "the mix is silent" } : {}) } satisfies MixReply);
+  } catch (err) {
+    self.postMessage({ type: "mixloud", key: m.key, ref: m.ref, mix: null, refLufs: null, refPeak: 0, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  } finally {
+    exporting--;
+    if (exporting === 0) for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+  }
+}
+
 /** While an export runs nothing else touches the caches it reads; changes wait for its end. */
 let exporting = 0;
 const deferred: MixRequest[] = [];
@@ -514,7 +566,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -553,7 +605,7 @@ function clearCaches(e: Engine): void {
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
+type Job = Extract<MixRequest, { type: "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -584,6 +636,7 @@ function drain(): void {
   else if (m.type === "autogain") runAutoGain(engine, m);
   else if (m.type === "meqref") runMeqRef(engine, m);
   else if (m.type === "metricsref") runMetricsRef(engine, m);
+  else if (m.type === "mixloud") void runMixLoud(engine, m);
   else if (m.type === "metrics") {
     // Metrics reads the whole song (and renders the vocal feed): the queue goes on after it.
     void runMetrics(engine, m).then(() => setTimeout(drain, 0));

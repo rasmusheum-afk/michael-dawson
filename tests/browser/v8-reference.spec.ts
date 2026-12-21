@@ -1,0 +1,54 @@
+import { expect, test, type Page } from "@playwright/test";
+import { sineWav } from "./support/wav.ts";
+
+// Version 8, the owner's list: "A reference track. A player for files in AudioLibrary/References/:
+// one hold switches the monitor from the mix to the reference, matched in loudness, skipping the
+// master chain, with Master Metrics reading both."
+
+type W = { mdSession: { refHeld: boolean; playing: boolean; reference: { label: string | null; gainDb: number | null } } };
+const ref = (page: Page) => page.evaluate(() => { const s = (window as unknown as W).mdSession; return { held: s.refHeld, playing: s.playing, label: s.reference.label, gain: s.reference.gainDb }; });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+  });
+});
+
+test("a reference is chosen from the top bar, copied into References, and E held plays it matched to the mix", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Mix.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Mix");
+  // Without a reference, E says what to do and changes nothing.
+  await page.locator("body").click({ position: { x: 5, y: 300 } });
+  await page.keyboard.down("e");
+  await expect(page.getByTestId("status")).toContainText("Pick a reference first");
+  await page.keyboard.up("e");
+  expect((await ref(page)).held).toBe(false);
+  // Choose a file: copied into the References folder and picked.
+  await page.getByTestId("ref-button").click();
+  await expect(page.getByRole("menu", { name: "Reference track" })).toContainText("The References folder is empty.");
+  await page.getByTestId("ref-file").setInputFiles([{ name: "Hit.wav", mimeType: "audio/wav", buffer: sineWav(3, 440, 48_000, 0.2) }]);
+  await expect(page.getByTestId("status")).toContainText("Copied Hit.wav into the Library's References folder");
+  await expect(page.getByTestId("ref-button")).toHaveText("Ref: Hit");
+  // The menu now lists it.
+  await page.getByTestId("ref-button").click();
+  await expect(page.getByRole("menuitemradio", { name: "Hit.wav" })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  // Play, hold E: the reference plays in the mix's place, matched; let go: the mix again.
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(async () => (await ref(page)).playing).toBe(true);
+  await page.keyboard.down("e");
+  await expect.poll(async () => (await ref(page)).held).toBe(true);
+  await expect(page.getByTestId("status")).toContainText(/matched to the mix by [+−]?\d+\.\d dB/, { timeout: 20_000 });
+  const g = (await ref(page)).gain!;
+  // The reference is 0.2 against the mix's louder sine: it is raised.
+  expect(g).toBeGreaterThan(0);
+  await expect(page.getByTestId("ref-button")).toHaveText("◉ Ref: Hit");
+  await page.keyboard.up("e");
+  await expect.poll(async () => (await ref(page)).held).toBe(false);
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await ref(page)).playing).toBe(false);
+});

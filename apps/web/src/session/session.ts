@@ -1976,7 +1976,7 @@ export class Session {
 
   /** Read a reference track at the project's rate (its first 5 minutes), keep its audio for Hear
    *  and have the mix worker read it as the mix is read. */
-  async #loadMetRef(name: string, fingerprint: string): Promise<void> {
+  async #loadMetRef(name: string, fingerprint: string, path = `References/${name}`): Promise<void> {
     const label = (name.split("/").pop() ?? name).replace(/\.[^.]+$/, "").slice(0, 28) || "Reference";
     const rate = this.project.rate;
     const r: MetRefState = { id: fingerprint, label, rate, audio: null, songs: new Map(), asked: new Set(), err: "", note: "" };
@@ -1987,7 +1987,7 @@ export class Session {
     let dec: Awaited<ReturnType<Workspace["decode"]>>;
     try {
       const w = this.workspace ?? (this.workspace = await Workspace.private());
-      dec = await w.decode(`References/${name}`, rate);
+      dec = await w.decode(path, rate);
     } catch (err) {
       dec = { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
@@ -2015,6 +2015,7 @@ export class Session {
    *  the mix heard is folded (the Mono format or Hold for mono). A reference read at another rate
    *  is never played. */
   #refPlay(heard: Project): RefPlay | null {
+    if (this.refHeld) return this.#refHoldPlay(heard);
     if (this.#metHear !== "ref" || !this.#metricsOpen()) return null;
     const r = this.#metRef;
     if (!r?.audio || r.rate !== heard.rate) return null;
@@ -2024,6 +2025,112 @@ export class Session {
     if (!got || !song) return null;
     return { l: r.audio.l, r: r.audio.r, start: got.start, gainDb: this.#refGain(got.song, song), mono: formatOf(heard) === "mono" };
   }
+
+  // ---- The reference player (version 8, owner's list) ----
+  // One reference at a time, the same one Master Metrics reads. Holding E plays it in the mix's
+  // place, from the song's start, matched to the mix's integrated loudness and never through the
+  // master chain. The match is measured in the mix worker; the last one is kept while the next is
+  // made, so a hold after an edit is never silent.
+
+  /** E is down: the monitor plays the reference (view state, never a step). */
+  refHeld = false;
+  #mixLoud: { readonly key: string; readonly ref: string; readonly mix: number | null; readonly refLufs: number | null; readonly refPeak: number } | null = null;
+  #mixLoudAsked: string | null = null;
+  #mixLoudMemo: { readonly p: Project; readonly key: string } | null = null;
+
+  #mixLoudKey(p: Project): string {
+    if (this.#mixLoudMemo?.p === p) return this.#mixLoudMemo.key;
+    const { version: _v, nextId: _n, ho: _h, ...rest } = p;
+    const key = JSON.stringify([this.engine.version, rest, this.#metRef?.id ?? ""]);
+    this.#mixLoudMemo = { p, key };
+    return key;
+  }
+
+  /** Hold E: hear the reference. Refused in words without one; measured first when needed. */
+  setRefHeld = (on: boolean): void => {
+    if (on === this.refHeld) return;
+    if (on) {
+      const r = this.#metRef;
+      if (!r) return this.say("Pick a reference first: Reference, on the top bar, lists the Library's References folder.", true);
+      if (r.err) return this.say(`The reference could not be read: ${r.err}`, true);
+      if (!r.audio) return this.say("The reference is still being read.", true);
+      this.#askMixLoud();
+      if (this.#refHoldGain() === null) this.say("Measuring the mix's loudness to match the reference…");
+    }
+    this.refHeld = on;
+    this.#changed();
+  };
+
+  #askMixLoud(): void {
+    const r = this.#metRef;
+    if (!r?.audio) return;
+    const p = this.project;
+    const key = this.#mixLoudKey(p);
+    if (this.#mixLoud?.key === key || this.#mixLoudAsked === key) return;
+    this.#mixLoudAsked = key;
+    const channels = [r.audio.l.slice(), r.audio.r.slice()];
+    this.#worker.postMessage({ type: "mixloud", id: ++this.#job, key, project: p, ref: r.id, channels } satisfies MixRequest, channels.map((c) => c.buffer));
+  }
+
+  #onMixLoud(m: Extract<MixReply, { type: "mixloud" }>): void {
+    if (this.#mixLoudAsked === m.key) this.#mixLoudAsked = null;
+    if (m.mix === null || m.refLufs === null) {
+      if (this.refHeld) this.say(`The reference cannot be matched: ${m.message ?? (m.refLufs === null ? "the reference is silent" : "the mix is silent")}. Nothing changed.`, true);
+      return;
+    }
+    this.#mixLoud = { key: m.key, ref: m.ref, mix: m.mix, refLufs: m.refLufs, refPeak: m.refPeak };
+    const db = this.#refHoldGain() ?? 0;
+    if (this.refHeld) this.say(`Reference: ${this.#metRef?.label ?? ""}, matched to the mix by ${db > 0 ? "+" : db < 0 ? "−" : ""}${Math.abs(db).toFixed(1)} dB.`);
+    this.#changed();
+  }
+
+  /** The reference's gain to the mix's loudness, held under 0.97 at its largest sample; null
+   *  before a match for this reference. */
+  #refHoldGain(): number | null {
+    const m = this.#mixLoud;
+    const r = this.#metRef;
+    if (!m || !r || m.ref !== r.id || m.mix === null || m.refLufs === null) return null;
+    const room = m.refPeak > 0 ? 20 * Math.log10(0.97 / m.refPeak) : 24;
+    return Math.round(Math.min(m.mix - m.refLufs, room) * 10) / 10;
+  }
+
+  #refHoldPlay(heard: Project): RefPlay | null {
+    const r = this.#metRef;
+    const db = this.#refHoldGain();
+    if (!r?.audio || r.rate !== heard.rate || db === null) return null;
+    return { l: r.audio.l, r: r.audio.r, start: projectStart(this.project), gainDb: db, mono: formatOf(heard) === "mono" };
+  }
+
+  /** The top bar's Reference: its name, the match and the References folder's tracks. */
+  get reference(): { readonly label: string | null; readonly busy: boolean; readonly err: string; readonly gainDb: number | null; readonly files: readonly { readonly name: string; readonly fingerprint: string }[] } {
+    if (!this.#meqFilesRead) this.#meqFilesRead = this.#readReferences();
+    const r = this.#metRef;
+    return { label: r?.label ?? null, busy: !!r && !r.audio && !r.err, err: r?.err ?? "", gainDb: this.#refHoldGain(), files: this.#meqFiles.map((x) => ({ name: x.name, fingerprint: x.fingerprint })) };
+  }
+
+  /** Pick a reference from the References folder, or none. */
+  pickReference = (name: string | null, fingerprint = ""): void => {
+    this.onMetricsRef(name === null ? { k: "clear" } : { k: "pick", name, fingerprint });
+    if (name !== null) this.say(`Reference: ${(name.split("/").pop() ?? name).replace(/\.[^.]+$/, "")}. Hold E to hear it in place of the mix.`);
+  };
+
+  /** Choose a file for the reference: copied into the References folder (or the same audio
+   *  already in the Library reused), said so, and picked. */
+  chooseReferenceFile = async (file: File): Promise<void> => {
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      const got = await w.import(file, "References");
+      if (!got.ok) return this.say(got.reason, true);
+      this.say(got.reused ? `${got.file.name} is already in the Library: it is the reference now. Hold E to hear it.` : `Copied ${file.name} into the Library's References folder: it is the reference now. Hold E to hear it.`);
+      await this.#readReferences();
+      this.#metMessage = null;
+      void this.#loadMetRef(got.file.name.replace(/^References\//, ""), got.file.fingerprint, got.file.name);
+      this.#metVer++;
+      this.#changed();
+    } catch (err) {
+      this.say(`The file could not be copied into the References folder: ${err instanceof Error ? err.message : String(err)}. Nothing was written.`, true);
+    }
+  };
 
   /** The reference's level-matched gain for a pair of readings, kept while they stay (playback
    *  asks every block). */
@@ -3914,6 +4021,7 @@ export class Session {
     if (m.type === "meqref") return this.#onMeqRef(m);
     if (m.type === "metrics") return this.#onMetrics(m);
     if (m.type === "metricsref") return this.#onMetricsRef(m);
+    if (m.type === "mixloud") return this.#onMixLoud(m);
     if (m.type === "failed") {
       // Not asked again at this recipe; its window says why.
       if (this.graph.has(auxNode(m.aux)) && this.graph.key(auxNode(m.aux)) === m.key) {

@@ -264,6 +264,12 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         else s.discardRide();
         return;
       }
+      if (e.code === "KeyE" && !cmd && !e.altKey && !e.shiftKey) {
+        // E is a hold (version 8): the monitor plays the reference in the mix's place.
+        e.preventDefault();
+        if (!e.repeat) s.setRefHeld(true);
+        return;
+      }
       if (e.code === "KeyA" && !cmd && !e.altKey) {
         // A is a hold: with it down, clicking a control arms its lane (pp. 78–79).
         s.setAHeld(true);
@@ -582,9 +588,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.code === "KeyA") s.setAHeld(false);
+      if (e.code === "KeyE") s.setRefHeld(false);
       if (e.code === "KeyG" && s.snapGhost) s.snapRelease();
     };
-    const onBlur = () => s.setAHeld(false);
+    const onBlur = () => {
+      s.setAHeld(false);
+      s.setRefHeld(false);
+    };
     // Space is caught before anything under the focus sees it, so no button, box, select or
     // window's own handler takes it; only a field you type in keeps it.
     const typing = (t: EventTarget | null) => {
@@ -660,6 +670,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="help-button" data-testid="help-button" onClick={() => s.toggleFaq(!s.faqOpen)} aria-pressed={s.faqOpen} aria-keyshortcuts="Shift+H" title="Help and FAQ: every answer, with search (⇧H). H shows what anything is.">Help</button>
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
         <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders, their uses and takes (I)">Library</button>
+        <RefButton s={s} />
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Record</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <button className="md-btn" data-guide="settings" onClick={() => s.toggleSettings()} aria-pressed={s.settingsOpen}>Settings</button>
@@ -1214,5 +1225,48 @@ function ProjectsPanel({ s }: { s: Session }) {
         </ul>
       </div>
     </div>
+  );
+}
+
+/** The reference player's button on the top bar (version 8): which track is the reference, a
+ *  menu of the Library's References folder with Choose a file… and None, and whether E is held.
+ *  Holding the button plays the reference as holding E does. */
+function RefButton({ s }: { s: Session }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pick = useRef<HTMLInputElement>(null);
+  const ref = s.reference;
+  const close = () => {
+    setOpen(false);
+    btn.current?.focus();
+  };
+  return (
+    <span style={{ position: "relative" }}>
+      <button
+        ref={btn}
+        className={`md-btn${s.refHeld ? " md-on" : ""}`}
+        data-guide="reference"
+        data-testid="ref-button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-keyshortcuts="E"
+        aria-label={ref.label ? `Reference: ${ref.label}${s.refHeld ? ", playing in place of the mix" : ""}. Hold E to hear it. Change` : "Reference: none. Pick one"}
+        title={ref.label ? `Hold E to hear ${ref.label} in place of the mix, matched in loudness${ref.gainDb !== null ? ` (${ref.gainDb > 0 ? "+" : ref.gainDb < 0 ? "−" : ""}${Math.abs(ref.gainDb).toFixed(1)} dB)` : ""}, without the master chain` : "A reference track to compare the mix with: hold E to hear it"}
+        onClick={() => setOpen(!open)}
+      >
+        {s.refHeld ? "◉ " : ""}Ref{ref.label ? `: ${ref.label}` : ""}{ref.busy ? "…" : ""}
+      </button>
+      {open && (
+        <div className="md-menu md-glass" role="menu" aria-label="Reference track" tabIndex={-1} style={{ position: "absolute", top: 34, left: 0, minWidth: 220, zIndex: 60 }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+          <div className="md-menu-head">References folder</div>
+          {ref.files.length ? ref.files.map((f) => (
+            <button key={f.fingerprint} role="menuitemradio" aria-checked={ref.label !== null && f.name.replace(/\.[^.]+$/, "").endsWith(ref.label)} onClick={() => { close(); s.pickReference(f.name, f.fingerprint); }}>{f.name}</button>
+          )) : <p className="md-mq-menunote">The References folder is empty.</p>}
+          <button role="menuitem" data-testid="ref-choose" onClick={() => pick.current?.click()}>Choose a file…</button>
+          {ref.label && <button role="menuitem" onClick={() => { close(); s.pickReference(null); }}>None</button>}
+        </div>
+      )}
+      <input ref={pick} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg" hidden data-testid="ref-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) { close(); void s.chooseReferenceFile(f); } }} />
+    </span>
   );
 }
