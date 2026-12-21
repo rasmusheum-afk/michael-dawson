@@ -58,15 +58,20 @@ export function SwingLane(props: LaneBodyProps) {
   const h = row.h;
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<Drag | null>(null);
-  /** The node the keys moved or the one after a removed node, by its sample: it takes the focus
-   *  after the change, so the keys stay on the lane (Delete never reaches the clips). */
-  const refocus = useRef<number | null>(null);
+  /** The node the keys moved or the one after a removed node, by its sample, and the project the
+   *  keys changed: it takes the focus once the change is drawn, so the keys stay on the lane
+   *  (Delete never reaches the clips). */
+  const refocus = useRef<{ at: number; from: Project } | null>(null);
   useEffect(() => {
-    const t = refocus.current;
-    if (t === null) return;
+    const r = refocus.current;
+    if (r === null) return;
+    const el = ref.current?.parentElement?.querySelector<HTMLElement>(`[data-at="${r.at}"]`);
+    // An effect still pending from an earlier draw (the pointer's reading, say) runs before the
+    // change is drawn when a key lands between them, as it often does on a busy machine: a moved
+    // node is not there yet, so this waits for the project the keys made (the bug scan of
+    // revision 8 found the focus thrown to the lane's name).
+    if (!el && r.from === p) return;
     refocus.current = null;
-    const box = ref.current?.parentElement;
-    const el = box?.querySelector<HTMLElement>(`[data-at="${t}"]`);
     if (el) el.focus();
     else focusLaneName("swing");
   });
@@ -231,7 +236,7 @@ export function SwingLane(props: LaneBodyProps) {
   function remove(i: number, n: SwingNode, byKey = false) {
     const all = swingNodesOf(p);
     if (!act(props, `Remove swing node · ${pct(n.swing)}`, (q) => removeSwingNode(q, i), `The swing node at ${at(p, n.at)} is gone. ⌘Z undoes.`)) return;
-    if (byKey) refocus.current = (all[i + 1] ?? all[i - 1])?.at ?? -1;
+    if (byKey) refocus.current = { at: (all[i + 1] ?? all[i - 1])?.at ?? -1, from: p };
   }
 
   function nodeKey(e: RKeyboardEvent<HTMLButtonElement>, i: number, n: SwingNode) {
@@ -259,7 +264,7 @@ export function SwingLane(props: LaneBodyProps) {
     e.stopPropagation();
     if (!act(props, label, edit)) return;
     // The node keeps the focus where it went, and the view follows it there.
-    refocus.current = to;
+    refocus.current = { at: to, from: p };
     const x = xOf(p, v, to);
     if (x < 8 || x > width - 8) props.onView(scrollPx(p, v, x - width / 2, width));
   }

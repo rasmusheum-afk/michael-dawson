@@ -1662,3 +1662,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   heard exactly as before. Reading where the sources are silent: a point left before the
   recording's first sample (only after a move in revision 8, and never heard) becomes the line's
   level at that sample, rounded to 0.1 dB (`gaincurve.test.ts`, `v8-clipgain.spec.ts`).
+- **The focus after a key on a lane.** On a busy machine, → on a swing node could throw the focus
+  to the lane's name, and a key typed at a bar could end on the key before it, so the next key
+  went somewhere else. A key that lands between a draw (the pointer's reading, say) and that
+  draw's effects was handled against the drawing from before the change. Both now wait for the
+  change to be drawn. Found by the full e2e run (1 failure in 288), then reproduced every time by
+  sending the key from the draw's own DOM change (`musical-lanes.spec.ts`). The other lanes move
+  the focus only to a neighbour that is already drawn, so they were not affected.

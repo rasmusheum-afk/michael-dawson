@@ -69,6 +69,9 @@ export function BlockLane(props: LaneBodyProps & { readonly kind: BlockKind; rea
     done.current = false;
   }, [typing]);
   useEffect(() => {
+    // An effect still pending from an earlier draw runs before the typed block is drawn when the
+    // key lands between them (often, on a busy machine): it waits until the field has gone.
+    if (refocusAt.current !== null && typing) return;
     const t = refocusAt.current;
     refocusAt.current = null;
     const id = refocus.current ?? (t === null ? null : ([...blocks].reverse().find((b) => b.at <= t) ?? blocks[0])?.id ?? null);

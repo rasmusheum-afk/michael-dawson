@@ -323,3 +323,48 @@ test("a MIDI melody gets a melody lane of its own: a piano roll when open, label
   await page.keyboard.press("Escape");
   expect((await page.getByTestId(`lane-head-melody:${id}`).boundingBox())!.height).toBeCloseTo(14, 0);
 });
+
+/** Move the pointer over `over` (page coordinates) and press `key` on `on` at the moment the
+ *  move's draw lands, before that draw's effects run: a busy machine lands a key there now and
+ *  then (the bug scan of revision 8 found it in a full run). Events made in the page, sent from the
+ *  draw's own DOM change, hit that moment every time; real input only hits it by chance. */
+async function keyAsTheLaneRedraws(page: Page, over: string, at: { x: number; y: number }, on: string, key: string) {
+  await page.evaluate(async ([over, x, y, on, key]) => {
+    const target = document.querySelector<HTMLElement>(`[data-testid="${on}"]`)!;
+    const surface = document.querySelector<HTMLElement>(`[data-testid="${over}"]`)!;
+    await new Promise<void>((done) => {
+      const mo = new MutationObserver(() => {
+        mo.disconnect();
+        target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
+        done();
+      });
+      mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      surface.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: "mouse" }));
+    });
+  }, [over, at.x, at.y, on, key] as const);
+}
+
+test("a key that lands while the lanes redraw for the pointer still leaves the focus where it went: a moved swing node, a typed key", async ({ page }) => {
+  await load(page, 12, [0.1]);
+  const canvas = (await page.getByTestId("deck-canvas").boundingBox())!;
+  await page.getByTestId("lane-swing").click();
+  const lane = (await page.getByTestId("lane-body-swing").boundingBox())!;
+  const x = lane.x + (await timeX(page, BAR1 + Math.round(0.25 * 48_000)));
+  await page.mouse.move(x, lane.y + 40);
+  await page.mouse.click(x, lane.y + 17);
+  await page.getByTestId("swing-node-0").focus();
+  // The pointer's reading redraws the lane; → lands before that draw's effects have run.
+  await keyAsTheLaneRedraws(page, "swing-lane-body", { x: x + 30, y: lane.y + 40 }, "swing-node-0", "ArrowRight");
+  expect((await state(page)).undo).toBe("Move swing node · 1.2+");
+  await expect(page.getByTestId("swing-node-0")).toBeFocused();
+  // A key typed at bar 3 ends on its own block, not on the key before it.
+  await page.mouse.click(canvas.x + (await timeX(page, BAR1 + Math.round(4.8 * 48_000))) + 2, canvas.y + 12);
+  await page.getByTestId("lane-key").click();
+  await page.getByTestId("grid-key").selectOption("A minor");
+  await page.getByTestId("key-add").click();
+  await page.getByTestId("key-input").fill("F#");
+  const ch = (await page.getByTestId("channel-0").boundingBox())!;
+  await keyAsTheLaneRedraws(page, "deck-canvas", { x: canvas.x + canvas.width / 3, y: ch.y + ch.height / 2 }, "key-input", "Enter");
+  expect((await state(page)).undo).toBe("Key F♯ major · bar 3");
+  await expect(page.getByTestId("key-block-1")).toBeFocused();
+});
