@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+import { sineWav } from "./support/wav.ts";
+
+// Version 8, the owner's list: "Stems in one pass … a checkbox list of channels, group buses and
+// auxes, all ticked by default, every file starting on the same sample and running to the end of
+// the longest tail. A mono source writes a mono file."
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    // The folder picker answers with a folder in the browser's private storage.
+    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
+      const root = await navigator.storage.getDirectory();
+      return root.getDirectoryHandle("stems-test", { create: true });
+    };
+  });
+  await page.goto("/?spike");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+    await root.removeEntry("stems-test", { recursive: true }).catch(() => undefined);
+  });
+});
+
+test("Export Stems: every strip ticked, one render, mono files for centred mono channels, all the same length", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([
+    { name: "Bass.wav", mimeType: "audio/wav", buffer: sineWav(2, 80) },
+    { name: "Keys.wav", mimeType: "audio/wav", buffer: sineWav(1, 440) },
+  ]);
+  await expect(page.getByTestId("channel-1")).toContainText("Keys");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "New aux" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  const panel = page.getByRole("dialog", { name: "Export" });
+  await panel.getByTestId("export-what-stems").check();
+  const boxes = panel.getByTestId("export-stems").getByRole("checkbox");
+  await expect(boxes).toHaveCount(3);
+  for (const b of await boxes.all()) await expect(b).toBeChecked();
+  // Opus and the range are not offered for stems.
+  await expect(panel.getByText("Opus")).toHaveCount(0);
+  await expect(panel.getByText("Highlighted area")).toHaveCount(0);
+  await panel.getByTestId("export-render").click();
+  const rows = panel.getByTestId("export-stem-readings").locator("tbody tr");
+  await expect(rows).toHaveCount(3, { timeout: 30_000 });
+  await expect(rows.nth(0)).toContainText("Bass");
+  await expect(rows.nth(0)).toContainText("mono");
+  await expect(page.getByTestId("opening")).toBeHidden({ timeout: 4000 });
+  await page.screenshot({ path: "test-results/stems.png" });
+  await panel.getByTestId("save-stems").click();
+  await expect(panel.getByRole("status")).toContainText("Saved 3 stems in stems-test", { timeout: 10_000 });
+  const files = await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("stems-test");
+    const out: { name: string; channels: number; bytes: number }[] = [];
+    for await (const [name, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) {
+      const b = new DataView(await (await h.getFile()).arrayBuffer());
+      out.push({ name, channels: b.getUint16(22, true), bytes: b.byteLength });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  });
+  expect(files.map((f) => f.name)).toEqual(["Aux 1 24-bit.wav", "Bass 24-bit.wav", "Keys 24-bit.wav"]);
+  expect(files.find((f) => f.name.startsWith("Bass"))!.channels).toBe(1);
+  // Same length: the mono ones are half the bytes of a stereo one would be, the frames match.
+  const frames = files.map((f) => (f.bytes - 44) / (3 * f.channels));
+  expect(new Set(frames.map((x) => Math.round(x))).size).toBe(1);
+});

@@ -8,7 +8,7 @@ import { Player, wavFile, type MonitorSetup } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { chainBypassed, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
@@ -20,7 +20,7 @@ const NOISE_VIEW = { cols: 560, rows: 160, fmin: 20, fmax: 22_000 } as const;
 import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
-import type { ExportResult, MixReply, MixRequest } from "../workers/mix.worker.ts";
+import type { ExportResult, MixReply, MixRequest, StemFile } from "../workers/mix.worker.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
 import { refBlender, type RefPlay } from "./refblend.ts";
@@ -42,6 +42,12 @@ export interface ExportState {
   readonly version: number;
   readonly note: string;
   readonly saving: boolean;
+  /** Version 8: the Mix, or Stems (one file per channel, group bus and aux). */
+  readonly what: "mix" | "stems";
+  /** The strips left unticked for Stems: every strip is ticked unless the user unticks it. */
+  readonly stemsOff: readonly string[];
+  /** The stems rendered, for the project version they were made from. */
+  readonly stems: readonly StemFile[] | null;
 }
 
 const MIX_NAMES: Readonly<Record<OutFormat, string>> = { mono: "Mono", stereo: "Stereo", binaural: "Binaural" };
@@ -1199,7 +1205,7 @@ export class Session {
   }
 
   exportOpen = false;
-  exportState: ExportState = { range: "whole", bits: 24, format: "wav", mixes: ["stereo"], job: null, results: {}, version: -1, note: "", saving: false };
+  exportState: ExportState = { range: "whole", bits: 24, format: "wav", mixes: ["stereo"], job: null, results: {}, version: -1, note: "", saving: false, what: "mix", stemsOff: [], stems: null };
 
   toggleExport(): void {
     this.exportOpen = !this.exportOpen;
@@ -1210,15 +1216,20 @@ export class Session {
     this.#changed();
   }
 
-  setExport(patch: Partial<Pick<ExportState, "range" | "bits" | "format" | "mixes">>): void {
+  setExport(patch: Partial<Pick<ExportState, "range" | "bits" | "format" | "mixes" | "what" | "stemsOff">>): void {
     // A new choice needs a new render: the old readings no longer apply.
-    this.exportState = { ...this.exportState, ...patch, results: {}, note: "" };
+    this.exportState = { ...this.exportState, ...patch, results: {}, stems: null, note: "" };
     this.#changed();
   }
 
   /** Renders made from an older project are not offered: they no longer say what the project is. */
   get exportResults(): ExportState["results"] {
     return this.exportState.version === this.project.version ? this.exportState.results : {};
+  }
+
+  /** The stems rendered, while they still match the project. */
+  get exportStems(): readonly StemFile[] | null {
+    return this.exportState.version === this.project.version ? this.exportState.stems : null;
   }
 
   /** Render the Mix offline in the worker, with progress; nothing is written yet. */
@@ -1231,6 +1242,20 @@ export class Session {
     }
     if (projectLength(this.project) === 0) {
       this.exportState = { ...st, note: "There is nothing to export yet. Import audio first." };
+      return this.#changed();
+    }
+    if (st.what === "stems") {
+      // Stems in one pass (version 8): every ticked strip, from the song's first sample to the end
+      // of its longest tail, in the format heard, before the master.
+      const ids = stemTargets(this.project).map((t) => t.id).filter((id) => !st.stemsOff.includes(id));
+      if (ids.length === 0) {
+        this.exportState = { ...st, note: "Tick at least one channel, group bus or aux to make its stem." };
+        return this.#changed();
+      }
+      const id = ++this.#job;
+      const fp = this.project;
+      this.exportState = { ...st, results: {}, stems: null, version: this.project.version, note: "", job: { id, mix: formatOf(fp), done: 0, total: 1, started: performance.now(), queue: [] } };
+      this.#worker.postMessage({ type: "stems", id, project: fp, compensation: [...this.compFor(fp)], from: projectStart(fp), ids, bits: st.bits, seed: 1 } satisfies MixRequest);
       return this.#changed();
     }
     if (st.mixes.length === 0) {
@@ -1269,9 +1294,13 @@ export class Session {
     this.#changed();
   }
 
-  #onExport(m: Extract<MixReply, { type: "progress" | "exported" }>): void {
+  #onExport(m: Extract<MixReply, { type: "progress" | "exported" | "stems" }>): void {
     const st = this.exportState;
     if (!st.job || st.job.id !== m.id) return;
+    if (m.type === "stems") {
+      this.exportState = m.stems ? { ...st, job: null, stems: m.stems } : { ...st, job: null, note: m.message ? `The stems could not be rendered: ${m.message}` : "Export cancelled. Nothing was written." };
+      return this.#changed();
+    }
     if (m.type === "progress") {
       this.exportState = { ...st, job: { ...st.job, done: m.done, total: m.total } };
     } else if (!m.result) {
@@ -1323,6 +1352,56 @@ export class Session {
     } catch (err) {
       const aborted = err instanceof DOMException && err.name === "AbortError";
       this.exportState = { ...this.exportState, saving: false, note: aborted ? "Not saved: no place was chosen." : `The browser refused to write the file (${err instanceof Error ? err.message : String(err)}). Press Save to choose another place.` };
+    }
+    this.#changed();
+  }
+
+  /** Save the stems: ask for a folder, then write one WAV per stem into it. A name already there
+   *  gets a number, so nothing is overwritten. Without a folder picker, each goes through the
+   *  browser's downloads. */
+  async saveStems(): Promise<void> {
+    const stems = this.exportStems;
+    if (!stems || stems.length === 0) return;
+    const bits = this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`;
+    const fileName = (s: StemFile) => `${s.name} ${bits}.wav`;
+    const picker = (window as unknown as { showDirectoryPicker?: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    this.exportState = { ...this.exportState, saving: true };
+    this.#changed();
+    try {
+      if (!picker) {
+        for (const s of stems) {
+          const url = URL.createObjectURL(new Blob([s.file], { type: "audio/wav" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = fileName(s);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        }
+        this.exportState = { ...this.exportState, saving: false, note: `Saved ${stems.length} stems through the browser's downloads.` };
+        return this.#changed();
+      }
+      let startIn: FileSystemDirectoryHandle | "music" = "music";
+      if (this.workspace?.kind === "folder") startIn = await this.workspace.root.getDirectoryHandle("Renders", { create: true }).catch(() => "music" as const);
+      const dir = await picker({ id: "md-stems", mode: "readwrite", startIn });
+      const written: string[] = [];
+      for (const s of stems) {
+        let name = fileName(s);
+        for (let n = 2; await dir.getFileHandle(name).then(() => true, () => false); n++) name = `${s.name} ${bits} ${n}.wav`;
+        const handle = await dir.getFileHandle(name, { create: true });
+        const w = await handle.createWritable();
+        try {
+          await w.write(new Blob([s.file], { type: "audio/wav" }));
+          await w.close();
+        } catch (err) {
+          await w.abort().catch(() => undefined);
+          throw err;
+        }
+        written.push(name);
+      }
+      this.exportState = { ...this.exportState, saving: false, note: `Saved ${written.length} stems in ${dir.name}: ${written.join(", ")}.` };
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      this.exportState = { ...this.exportState, saving: false, note: aborted ? "Not saved: no folder was chosen." : `The browser refused to write the stems (${err instanceof Error ? err.message : String(err)}). Press Save to choose another folder.` };
     }
     this.#changed();
   }
@@ -4172,7 +4251,7 @@ export class Session {
       window.clearTimeout(this.#cacheTimer);
       this.#cacheTimer = window.setTimeout(() => void this.refreshCache(), 500);
     }
-    if (m.type === "progress" || m.type === "exported") return this.#onExport(m);
+    if (m.type === "progress" || m.type === "exported" || m.type === "stems") return this.#onExport(m);
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "compview") return this.#onCompView(m);

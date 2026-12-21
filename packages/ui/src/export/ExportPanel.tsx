@@ -23,7 +23,19 @@ interface ExportReading {
   readonly range: string;
 }
 
+interface StemReading {
+  readonly id: string;
+  readonly name: string;
+  readonly frames: number;
+  readonly channels: 1 | 2;
+  readonly lufs: number;
+  readonly truePeak: number;
+  readonly hash: string;
+}
+
 export interface ExportPanelState {
+  readonly what: "mix" | "stems";
+  readonly stemsOff: readonly string[];
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
   readonly format: "wav" | "opus";
@@ -42,7 +54,11 @@ export interface ExportPanelProps {
   readonly rate: number;
   readonly hasSelection: boolean;
   readonly now: number;
-  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "opus"; mixes?: readonly Mix[] }): void;
+  /** Every strip a stem can be made of (version 8), and the stems rendered. */
+  readonly targets: readonly { readonly id: string; readonly kind: "channel" | "group" | "aux"; readonly name: string }[];
+  readonly stems: readonly StemReading[] | null;
+  onSaveStems(): void;
+  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "opus"; mixes?: readonly Mix[]; what?: "mix" | "stems"; stemsOff?: readonly string[] }): void;
   onRender(): void;
   onCancel(): void;
   onSave(mix: Mix): void;
@@ -79,17 +95,40 @@ export function ExportPanel(p: ExportPanelProps) {
     >
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Export</b>
-        <span className="md-chip">{st.mixes.map((m) => MIXES.find((x) => x.id === m)!.name).join(" + ") || "No mix ticked"} · {st.format === "opus" ? "Opus" : "WAV"}</span>
+        <span className="md-chip">{st.what === "stems" ? `Stems · ${p.targets.filter((t) => !st.stemsOff.includes(t.id)).length} of ${p.targets.length} · WAV` : `${st.mixes.map((m) => MIXES.find((x) => x.id === m)!.name).join(" + ") || "No mix ticked"} · ${st.format === "opus" ? "Opus" : "WAV"}`}</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-label="Close Export" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody md-export-body">
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy} data-guide="export-what">
+          <legend>What</legend>
+          <label><input type="radio" name="md-what" data-testid="export-what-mix" checked={st.what === "mix"} onChange={() => p.onChoice({ what: "mix" })} /> Mix</label>
+          <label><input type="radio" name="md-what" data-testid="export-what-stems" checked={st.what === "stems"} onChange={() => p.onChoice({ what: "stems", format: "wav" })} /> Stems</label>
+        </fieldset>
+        {st.what === "stems" && (
+          <fieldset disabled={busy} data-guide="export-stems" data-testid="export-stems">
+            <legend>Stems</legend>
+            {(["channel", "group", "aux"] as const).map((k) => {
+              const list = p.targets.filter((t) => t.kind === k);
+              if (list.length === 0) return null;
+              return (
+                <div key={k} role="group" aria-label={k === "channel" ? "Channels" : k === "group" ? "Group buses" : "Auxes"} style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
+                  <span className="md-lbl" style={{ width: "100%" }}>{k === "channel" ? "Channels" : k === "group" ? "Group buses" : "Auxes"}</span>
+                  {list.map((t) => (
+                    <label key={t.id}><input type="checkbox" data-testid={`stem-${t.id}`} checked={!st.stemsOff.includes(t.id)} onChange={(e) => p.onChoice({ stemsOff: e.target.checked ? st.stemsOff.filter((x) => x !== t.id) : [...st.stemsOff, t.id] })} /> {t.name}</label>
+                  ))}
+                </div>
+              );
+            })}
+            <span className="md-hint">One WAV for each strip ticked, all from the song's first sample to the end of the longest tail, before the master. A channel's stem goes straight out, without its group bus; a mono channel in the centre writes a mono file.</span>
+          </fieldset>
+        )}
+        {st.what === "mix" && <fieldset disabled={busy}>
           <legend>Range</legend>
           <label><input type="radio" name="md-range" checked={st.range === "whole"} onChange={() => p.onChoice({ range: "whole" })} /> Whole project</label>
           <label title={p.hasSelection ? "" : "Highlight an area on the Deck first"}><input type="radio" name="md-range" checked={st.range === "selection"} disabled={!p.hasSelection} onChange={() => p.onChoice({ range: "selection" })} /> Highlighted area</label>
-        </fieldset>
-        <fieldset disabled={busy} data-guide="export-mixes">
+        </fieldset>}
+        {st.what === "mix" && <fieldset disabled={busy} data-guide="export-mixes">
           <legend>Mixes</legend>
           {MIXES.map((m) => (
             <label key={m.id} title={m.hint}>
@@ -98,13 +137,13 @@ export function ExportPanel(p: ExportPanelProps) {
             </label>
           ))}
           <span className="md-hint">One file for each mix ticked. Each renders the whole chain in that format.</span>
-        </fieldset>
-        <fieldset disabled={busy} data-guide="export-format">
+        </fieldset>}
+        {st.what === "mix" && <fieldset disabled={busy} data-guide="export-format">
           <legend>Format</legend>
           <label><input type="radio" name="md-format" checked={st.format === "wav"} onChange={() => p.onChoice({ format: "wav" })} /> WAV</label>
           <label><input type="radio" name="md-format" checked={st.format === "opus"} onChange={() => p.onChoice({ format: "opus" })} /> Opus</label>
           {st.format === "opus" && <span className="md-hint">160 kbps in an Ogg file, encoded by the browser. The readings and the hash are the render's, before encoding.</span>}
-        </fieldset>
+        </fieldset>}
         {st.format === "wav" && <fieldset disabled={busy}>
           <legend>Bit depth</legend>
           {([16, 24, 32] as const).map((b) => (
@@ -114,13 +153,13 @@ export function ExportPanel(p: ExportPanelProps) {
         </fieldset>}
         {st.job && (
           <div className="md-row">
-            <span className="md-lbl">{MIXES.find((x) => x.id === st.job!.mix)!.name}</span>
-            <progress max={st.job.total} value={st.job.done} aria-label={`Rendering the ${MIXES.find((x) => x.id === st.job!.mix)!.name} mix`} />
+            <span className="md-lbl">{st.what === "stems" ? "Stems" : MIXES.find((x) => x.id === st.job!.mix)!.name}</span>
+            <progress max={st.job.total} value={st.job.done} aria-label={st.what === "stems" ? "Rendering the stems" : `Rendering the ${MIXES.find((x) => x.id === st.job!.mix)!.name} mix`} />
             <span className="md-val">{left === null ? "starting…" : `${Math.ceil(left)} s left`}{st.job.queue.length ? `, then ${st.job.queue.map((q) => MIXES.find((x) => x.id === q)!.name).join(" and ")}` : ""}</span>
             <button className="md-btn" onClick={p.onCancel}>Cancel</button>
           </div>
         )}
-        {MIXES.filter((m) => p.results[m.id]).map((m) => {
+        {st.what === "mix" && MIXES.filter((m) => p.results[m.id]).map((m) => {
           const r = p.results[m.id]!;
           return (
             <div key={m.id} className="md-readings" data-testid={`export-readings-${m.id}`}>
@@ -134,7 +173,21 @@ export function ExportPanel(p: ExportPanelProps) {
             </div>
           );
         })}
-        {!st.job && <button className="md-btn md-primary" disabled={st.mixes.length === 0} onClick={p.onRender}>{Object.keys(p.results).length ? "Render again" : "Render"}</button>}
+        {st.what === "stems" && p.stems && (
+          <div className="md-readings" data-testid="export-stem-readings">
+            <table style={{ fontSize: 12, borderCollapse: "collapse", width: "100%", whiteSpace: "nowrap" }}>
+              <thead><tr><th style={{ textAlign: "left" }}>Stem</th><th>Channels</th><th>Loudness</th><th>True peak</th></tr></thead>
+              <tbody>
+                {p.stems.map((s) => (
+                  <tr key={s.id} data-testid={`stem-reading-${s.id}`}><td>{s.name}</td><td style={{ textAlign: "center" }}>{s.channels === 1 ? "mono" : "stereo"}</td><td style={{ textAlign: "right" }}>{fmt(s.lufs, "LUFS")}</td><td style={{ textAlign: "right" }}>{fmt(s.truePeak, "dBTP")}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="md-hint">Each {p.stems[0] ? secs(p.stems[0].frames, p.rate) : ""} long, from the same sample. Export never changes loudness.</p>
+            <button className="md-btn md-primary" data-testid="save-stems" disabled={st.saving} onClick={p.onSaveStems}>Save {p.stems.length} stems…</button>
+          </div>
+        )}
+        {!st.job && <button className="md-btn md-primary" data-testid="export-render" disabled={st.what === "mix" ? st.mixes.length === 0 : p.targets.every((t) => st.stemsOff.includes(t.id))} onClick={p.onRender}>{Object.keys(p.results).length || p.stems ? "Render again" : "Render"}</button>}
         {st.note && <p role="status" className="md-export-note">{st.note}</p>}
       </div>
     </div>

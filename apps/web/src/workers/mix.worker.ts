@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, sameSides, stemFileNames, stemProject, stemTargets, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -47,6 +47,7 @@ export type MixRequest =
   | { readonly type: "formats"; readonly id: number; readonly key: string; readonly project: Project }
   /** PAN+'s window: the format's gains, Hold for mono's, and the figures of every bounce. */
   | { readonly type: "panplus"; readonly id: number; readonly key: string; readonly project: Project }
+  | { readonly type: "stems"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly ids: readonly string[]; readonly bits: 16 | 24 | 32; readonly seed: number }
   | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
@@ -81,6 +82,18 @@ export interface ExportResult {
   readonly hash: string;
 }
 
+/** One stem written (version 8): the strip, its file and its readings. */
+export interface StemFile {
+  readonly id: string;
+  readonly name: string;
+  readonly file: Uint8Array<ArrayBuffer>;
+  readonly frames: number;
+  readonly channels: 1 | 2;
+  readonly lufs: number;
+  readonly truePeak: number;
+  readonly hash: string;
+}
+
 export type MixReply =
   /** `looks`: what each Reverb after the Quad Reverb artifact on the aux draws in its window, by
    *  module id. */
@@ -111,7 +124,8 @@ export type MixReply =
   | { readonly type: "metricsref"; readonly ref: string; readonly mono: boolean; readonly song: MetricsSong | null; readonly message?: string }
   | { readonly type: "progress"; readonly id: number; readonly done: number; readonly total: number }
   | { readonly type: "stats"; readonly id: number; readonly engineBytes: number; readonly cacheBytes: number }
-  | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string };
+  | { readonly type: "exported"; readonly id: number; readonly result: ExportResult | null; readonly message?: string }
+  | { readonly type: "stems"; readonly id: number; readonly stems: readonly StemFile[] | null; readonly message?: string };
 
 declare const self: DedicatedWorkerGlobalScope;
 let engine: Engine | null = null;
@@ -562,6 +576,64 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
   }
 }
 
+/** Stems in one pass (version 8): every ticked strip from the same sample to the end of the
+ *  longest tail, before the master; a stem whose sides are the same is one channel. */
+async function exportStems(m: Extract<MixRequest, { type: "stems" }>): Promise<void> {
+  const e = engine!;
+  const post = (r: MixReply, t: Transferable[] = []) => self.postMessage(r, t);
+  exporting++;
+  try {
+    ensureClips(e, m.project);
+    ensureRides(e, m.project);
+    const rides = ridesAll(e, m.project);
+    const binaural = ensureBins(e, m.project);
+    const compensation = m.compensation ? new Map(m.compensation) : ensureSolves(e, m.project);
+    ensureAutoGains(e, m.project, rides, compensation);
+    const auxes = renderAllAuxes(e, m.project, sources);
+    const formats = await ensureFormats(e, m.project, auxes, rides, binaural, compensation);
+    const to = exportEnd(m.project, auxes, sources, binaural);
+    const targets = stemTargets(m.project).filter((t) => m.ids.includes(t.id));
+    const names = stemFileNames(targets);
+    const per = to - m.from;
+    const total = per * targets.length;
+    const out: StemFile[] = [];
+    for (let k = 0; k < targets.length; k++) {
+      const t = targets[k]!;
+      const q = stemProject(m.project, t.id)!;
+      const got = await renderRange(e, q, sources, auxes, m.from, to, async (done) => {
+        post({ type: "progress", id: m.id, done: k * per + done, total });
+        await new Promise((r) => setTimeout(r, 0)); // let a cancel arrive
+        return !cancelled.has(m.id);
+      }, rides, binaural, compensation, { formats, premaster: true });
+      if (!got) return post({ type: "stems", id: m.id, stems: null });
+      const mono = formatOf(m.project) === "mono" || sameSides(got.l, got.r);
+      const l = e.load(got.l);
+      const r = e.load(got.r);
+      try {
+        const inter = mono ? got.l.slice() : interleave(got.l, got.r);
+        const file = wavFile(m.project.rate, mono ? 1 : 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, mono ? null : r, m.bits, m.seed));
+        out.push({ id: t.id, name: names.get(t.id)!, file, frames: got.l.length, channels: mono ? 1 : 2, lufs: mono ? e.integratedLoudness(l, null, m.project.rate) : e.integratedLoudness(l, r, m.project.rate), truePeak: mono ? e.truePeak(l) : Math.max(e.truePeak(l), e.truePeak(r)), hash: e.hash(inter) });
+      } finally {
+        e.free(l);
+        e.free(r);
+      }
+    }
+    post({ type: "stems", id: m.id, stems: out }, out.map((s) => s.file.buffer));
+  } catch (err) {
+    post({ type: "stems", id: m.id, stems: null, message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    cancelled.delete(m.id);
+    exporting--;
+    if (exporting === 0) {
+      for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
+      if ((queue.length || satRun || satWaiting.length) && !busy) {
+        busy = true;
+        setTimeout(drain, 0);
+      }
+    }
+  }
+}
+
 self.onmessage = (e: MessageEvent<MixRequest>) => {
   const m = e.data;
   if (m.type === "cancel") {
@@ -610,6 +682,10 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
   }
   if (m.type === "export") {
     void exportMix(m);
+    return;
+  }
+  if (m.type === "stems") {
+    void exportStems(m);
     return;
   }
   // Saturation's loudness line is for the display only: it waits behind everything playback

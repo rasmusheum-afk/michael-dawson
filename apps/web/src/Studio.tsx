@@ -6,6 +6,7 @@ import OFL_MANROPE from "./fonts/OFL-Manrope.txt?raw";
 import OFL_MONO from "./fonts/OFL-DM-Mono.txt?raw";
 import OFL_SERIF from "./fonts/OFL-Instrument-Serif.txt?raw";
 import { RIDE_MODES } from "@md/project";
+import { stemTargets } from "@md/graph";
 import { Mark, Opening } from "./Opening.tsx";
 import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
@@ -1000,6 +1001,9 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onRender={() => s.renderExport()}
             onCancel={() => s.cancelExport()}
             onSave={(m) => void s.saveExport(m)}
+            targets={stemTargets(p)}
+            stems={s.exportStems}
+            onSaveStems={() => void s.saveStems()}
             onClose={() => s.toggleExport()}
           />
         )}

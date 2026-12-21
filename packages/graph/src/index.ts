@@ -30,3 +30,4 @@ export type { BinauralMeta } from "@md/engine-wasm";
 export * from "./params.ts";
 export * from "./keyed.ts";
 export * from "./bypass.ts";
+export * from "./stems.ts";

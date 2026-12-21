@@ -1502,3 +1502,12 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   out rather than passing its dry sends; ⇧B also bypasses the master's modules, so the master
   render is not heard while it is held. A bypassed Saturation keeps its oversampling latency so
   the strip stays in time. Clip FX are recipes rendered into clips and are not part of a chain.
+- **Stems (version 8).** Built from the owner's wording: every channel, group bus and aux, all
+  ticked, one render each from the song's first sample (the Mix export's start) to the end of the
+  longest tail. Readings where the sources are silent: a stem is before the master (no master
+  modules, no master fader); a channel's stem goes straight out rather than through its group,
+  so ungrouped channels, groups and auxes add up to the mix before the master; mute and solo are
+  ignored; "a mono source writes a mono file" is read as "a stem whose sides are bit-identical"
+  (a mono channel panned away from the centre is a stereo stem, its placement being part of it);
+  stems are WAV only and in the format heard; the Export panel's range is the whole song. Files
+  go into one chosen folder, named after the strip and bit depth, never overwriting.
