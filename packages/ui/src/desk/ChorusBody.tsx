@@ -113,8 +113,8 @@ export function ChorusBody(p: WinProps & { m: ChorusModule }) {
     <div className="md-chorus" ref={body}>
       <div className="md-panel" data-guide="chorus-mix" style={{ alignItems: "center", gap: 12 }}>
         <NumberField label="Mix" unit="%" value={m.mix * 100} min={0} max={100} refuse onCommit={(x) => set("Chorus mix", { mix: x / 100 })} />
-        <span role="status" data-testid="chorus-state" style={{ fontSize: 12, color: st === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{st ? STATE_TEXT[st] : ""}</span>
-        <span className="md-dim" data-testid="chorus-report" style={{ fontSize: 12 }}>
+        <span role="status" data-testid="chorus-state" style={{ fontSize: "calc(12px * var(--md-type, 1))", color: st === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{st ? STATE_TEXT[st] : ""}</span>
+        <span className="md-dim" data-testid="chorus-report" style={{ fontSize: "calc(12px * var(--md-type, 1))" }}>
           {v?.stats ? `Last render: the wet sits ${v.stats.wetDb >= 0 ? "+" : "−"}${Math.abs(v.stats.wetDb).toFixed(1)} dB against the clip` : ""}
         </span>
         <span style={{ flex: 1 }} />
@@ -153,7 +153,7 @@ export function ChorusBody(p: WinProps & { m: ChorusModule }) {
           onKeyDown={padKey}
         >
           {ENGINES.map((e, k) => (
-            <span key={k} aria-hidden="true" style={{ position: "absolute", fontSize: 10, color: `hsl(${e.h} 60% 70%)`, ...(k % 2 ? { right: 4 } : { left: 4 }), ...(k < 2 ? { top: 3 } : { bottom: 3 }) }}>{e.name}</span>
+            <span key={k} aria-hidden="true" style={{ position: "absolute", fontSize: "calc(10px * var(--md-type, 1))", color: `hsl(${e.h} 60% 70%)`, ...(k % 2 ? { right: 4 } : { left: 4 }), ...(k < 2 ? { top: 3 } : { bottom: 3 }) }}>{e.name}</span>
           ))}
           <span aria-hidden="true" style={{ position: "absolute", left: `calc(${bx * 100}% - 7px)`, top: `calc(${by * 100}% - 7px)`, width: 14, height: 14, borderRadius: "50%", background: "var(--md-text)", boxShadow: "0 0 0 2px var(--md-bg)" }} />
         </div>

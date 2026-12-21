@@ -285,7 +285,7 @@ export function SwingLane(props: LaneBodyProps) {
     >
       <canvas ref={ref} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", pointerEvents: "none" }} />
       {row.open && readT >= 0 && (
-        <div data-testid="swing-reading" role="status" style={{ position: "absolute", left: Math.min(hover!.x + 8, width - 110), top: 2, padding: "1px 6px", borderRadius: 4, background: "color-mix(in srgb, var(--md-bg) 82%, transparent)", border: "1px solid var(--md-pink)", font: "10.5px var(--md-mono)", color: "var(--md-text)", pointerEvents: "none", whiteSpace: "nowrap" }}>
+        <div data-testid="swing-reading" role="status" style={{ position: "absolute", left: Math.min(hover!.x + 8, width - 110), top: 2, padding: "1px 6px", borderRadius: 4, background: "color-mix(in srgb, var(--md-bg) 82%, transparent)", border: "1px solid var(--md-pink)", font: "calc(10.5px * var(--md-type, 1)) var(--md-mono)", color: "var(--md-text)", pointerEvents: "none", whiteSpace: "nowrap" }}>
           {pct(swingCurve(p, readT))} · {at(p, readT)}
         </div>
       )}

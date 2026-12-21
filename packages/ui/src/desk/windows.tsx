@@ -463,7 +463,7 @@ export function AutoGainControl(p: WinProps & { m: EqModule | CompCurve; index: 
         <input type="checkbox" data-testid="auto-gain" checked={on} onChange={(e) => p.onEdit(`Auto-gain ${e.currentTarget.checked ? "on" : "off"} · ${name} · ${p.track.name}`, (q) => setModuleAutoGain(q, p.track.id, p.m.id, e.currentTarget.checked))} />
         Auto-gain
       </label>
-      {on && <b data-testid="auto-gain-db" aria-label={`Auto-gain ${fmtDb(db)} dB`} style={{ fontFamily: "var(--md-mono)", fontSize: 12 }}>{fmtDb(db)} dB</b>}
+      {on && <b data-testid="auto-gain-db" aria-label={`Auto-gain ${fmtDb(db)} dB`} style={{ fontFamily: "var(--md-mono)", fontSize: "calc(12px * var(--md-type, 1))" }}>{fmtDb(db)} dB</b>}
     </div>
   );
 }

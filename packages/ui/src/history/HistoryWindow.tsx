@@ -80,8 +80,8 @@ export function HistoryWindow(props: HistoryWindowProps) {
       style={{ background: "rgba(50, 29, 49, 0.97)", position: "fixed", left: mv.pos.x, top: mv.pos.y, width: frame.w, maxWidth: "calc(100vw - 16px)", height: "min(80vh, 760px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(mv.pos.y) + 8)}px)`, display: "flex", flexDirection: "column", border: "1px solid var(--md-line)", borderRadius: 14, zIndex: 30, boxShadow: "0 24px 60px rgba(20, 6, 19, 0.6)", outline: "none" }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", cursor: "grab", touchAction: "none", userSelect: "none", borderBottom: "1px solid var(--md-line)" }}>
-        <strong style={{ font: "400 20px/1 var(--md-serif)" }}>History</strong>
-        <span style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{listed.length} edits</span>
+        <strong style={{ font: "400 calc(20px * var(--md-type, 1))/1 var(--md-serif)" }}>History</strong>
+        <span style={{ color: "var(--md-text-3)", fontSize: "calc(11.5px * var(--md-type, 1))" }}>{listed.length} edits</span>
         <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={close} aria-label="Close History">Close</button>
       </header>
       <div style={{ display: "flex", gap: 4, padding: "6px 10px", flexWrap: "wrap" }} role="group" aria-label="Order">
@@ -95,7 +95,7 @@ export function HistoryWindow(props: HistoryWindowProps) {
         {CATEGORIES.map((c) => {
           const on = filter.includes(c);
           return (
-            <button key={c} aria-pressed={on} onClick={() => setFilter(on ? filter.filter((x) => x !== c) : [...filter, c])} style={{ font: "11px var(--md-sans)", color: "var(--md-text)", background: on ? BADGE[c] : "transparent", border: `1px solid ${BADGE[c]}`, borderRadius: 999, padding: "1px 8px", cursor: "pointer" }}>
+            <button key={c} aria-pressed={on} onClick={() => setFilter(on ? filter.filter((x) => x !== c) : [...filter, c])} style={{ font: "calc(11px * var(--md-type, 1)) var(--md-sans)", color: "var(--md-text)", background: on ? BADGE[c] : "transparent", border: `1px solid ${BADGE[c]}`, borderRadius: 999, padding: "1px 8px", cursor: "pointer" }}>
               {c}
             </button>
           );
@@ -106,9 +106,9 @@ export function HistoryWindow(props: HistoryWindowProps) {
         {groups.map((g) => (
           <div key={g.title || "all"}>
             {g.title && (
-              <div style={{ display: "flex", alignItems: "center", padding: "6px 10px 2px", color: "var(--md-text-2)", fontSize: 11.5 }}>
+              <div style={{ display: "flex", alignItems: "center", padding: "6px 10px 2px", color: "var(--md-text-2)", fontSize: "calc(11.5px * var(--md-type, 1))" }}>
                 <span>{g.title}</span>
-                <button className="md-btn" style={{ marginLeft: "auto", padding: "0 6px", fontSize: 11 }} onClick={() => props.onSwitchMany(g.rows.map((r) => r.e.id), g.rows.every((r) => props.isOff(r.e.id)))}>
+                <button className="md-btn" style={{ marginLeft: "auto", padding: "0 6px", fontSize: "calc(11px * var(--md-type, 1))" }} onClick={() => props.onSwitchMany(g.rows.map((r) => r.e.id), g.rows.every((r) => props.isOff(r.e.id)))}>
                   {g.rows.every((r) => props.isOff(r.e.id)) ? "Switch all on" : "Switch all off"}
                 </button>
               </div>
@@ -122,12 +122,12 @@ export function HistoryWindow(props: HistoryWindowProps) {
                     <span style={{ minWidth: 0 }}>
                       <span style={{ textDecoration: off ? "line-through" : "none", color: off ? "var(--md-text-3)" : "var(--md-text)" }}>{e.label}</span>
                       <br />
-                      <span style={{ fontSize: 10.5, color: "var(--md-text-3)" }}>
+                      <span style={{ fontSize: "calc(10.5px * var(--md-type, 1))", color: "var(--md-text-3)" }}>
                         <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 4, background: BADGE[e.category], marginRight: 4 }} aria-hidden />
                         {e.category} · #{n} · {ago(props.now - e.time)}
                       </span>
                     </span>
-                    <button className="md-btn md-history-back" style={{ padding: "1px 6px", fontSize: 11 }} onClick={() => props.onBackTo(e.id)} aria-label={`Go back to just before ${e.label}`} title="Undo this edit and everything after it. ⇧⌘Z steps forward again.">
+                    <button className="md-btn md-history-back" style={{ padding: "1px 6px", fontSize: "calc(11px * var(--md-type, 1))" }} onClick={() => props.onBackTo(e.id)} aria-label={`Go back to just before ${e.label}`} title="Undo this edit and everything after it. ⇧⌘Z steps forward again.">
                       Back to here
                     </button>
                   </li>
@@ -137,7 +137,7 @@ export function HistoryWindow(props: HistoryWindowProps) {
           </div>
         ))}
       </div>
-      <p data-testid="history-note" aria-live="polite" style={{ margin: 0, padding: "6px 10px", borderTop: "1px solid var(--md-line)", color: "var(--md-text-2)", fontSize: 11.5, minHeight: 16 }}>{props.note}</p>
+      <p data-testid="history-note" aria-live="polite" style={{ margin: 0, padding: "6px 10px", borderTop: "1px solid var(--md-line)", color: "var(--md-text-2)", fontSize: "calc(11.5px * var(--md-type, 1))", minHeight: 16 }}>{props.note}</p>
     </section>
   );
 }

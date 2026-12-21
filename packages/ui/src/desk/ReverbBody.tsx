@@ -169,7 +169,7 @@ function QuadBody(p: WinProps & { m: ReverbModule; q: ReverbQuad }) {
           onKeyDown={padKey}
         >
           {QUAD_ENGINES.map((e, k) => (
-            <span key={k} aria-hidden="true" style={{ position: "absolute", fontSize: 10, color: `hsl(${HUE[k]} 60% 72%)`, ...(k % 2 ? { right: 4 } : { left: 4 }), ...(k < 2 ? { top: 3 } : { bottom: 3 }) }}>{e}</span>
+            <span key={k} aria-hidden="true" style={{ position: "absolute", fontSize: "calc(10px * var(--md-type, 1))", color: `hsl(${HUE[k]} 60% 72%)`, ...(k % 2 ? { right: 4 } : { left: 4 }), ...(k < 2 ? { top: 3 } : { bottom: 3 }) }}>{e}</span>
           ))}
           <span aria-hidden="true" style={{ position: "absolute", left: `calc(${bx * 100}% - 7px)`, top: `calc(${by * 100}% - 7px)`, width: 14, height: 14, borderRadius: "50%", background: "var(--md-text)", boxShadow: "0 0 0 2px var(--md-bg)" }} />
         </div>

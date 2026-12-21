@@ -169,7 +169,7 @@ export function BlockLane(props: LaneBodyProps & { readonly kind: BlockKind; rea
         const text = kind === "key" && w < 64 ? keyShort(b.text) : b.text;
         if (!row.open) {
           return (
-            <span key={b.id} aria-hidden="true" style={{ position: "absolute", left: x0 + 1, width: w, top: 2, height: row.h - 4, boxSizing: "border-box", borderLeft: `2px solid ${colour}`, background: `color-mix(in srgb, ${colour} 16%, transparent)`, color: "var(--md-text-2)", font: "9px var(--md-mono)", lineHeight: `${row.h - 4}px`, paddingLeft: 3, overflow: "hidden", whiteSpace: "nowrap", pointerEvents: "none" }}>{text}</span>
+            <span key={b.id} aria-hidden="true" style={{ position: "absolute", left: x0 + 1, width: w, top: 2, height: row.h - 4, boxSizing: "border-box", borderLeft: `2px solid ${colour}`, background: `color-mix(in srgb, ${colour} 16%, transparent)`, color: "var(--md-text-2)", font: "calc(9px * var(--md-type, 1)) var(--md-mono)", lineHeight: `${row.h - 4}px`, paddingLeft: 3, overflow: "hidden", whiteSpace: "nowrap", pointerEvents: "none" }}>{text}</span>
           );
         }
         return (
@@ -191,7 +191,7 @@ export function BlockLane(props: LaneBodyProps & { readonly kind: BlockKind; rea
               else props.onTyping({ id: null, bar: u.bar, at: u.start, text: kind === "meter" ? b.text : keyShort(b.text) });
             }}
             onKeyDown={(e) => key(e, i)}
-            style={{ position: "absolute", left: x0 + 1, width: w, top: 14, height: row.h - 17, boxSizing: "border-box", padding: "0 6px", borderRadius: 4, border: `${sel === b.id ? 2 : 1}px solid ${sel === b.id ? "var(--md-outline)" : colour}`, borderLeftWidth: 3, borderLeftColor: colour, background: `color-mix(in srgb, ${colour} ${sel === b.id ? 30 : 18}%, var(--md-surface-1))`, color: "var(--md-text)", font: "600 11px var(--md-sans)", textAlign: "left", overflow: "hidden", whiteSpace: "nowrap", cursor: "pointer", textDecoration: sel === b.id ? "underline" : "none" }}
+            style={{ position: "absolute", left: x0 + 1, width: w, top: 14, height: row.h - 17, boxSizing: "border-box", padding: "0 6px", borderRadius: 4, border: `${sel === b.id ? 2 : 1}px solid ${sel === b.id ? "var(--md-outline)" : colour}`, borderLeftWidth: 3, borderLeftColor: colour, background: `color-mix(in srgb, ${colour} ${sel === b.id ? 30 : 18}%, var(--md-surface-1))`, color: "var(--md-text)", font: "600 calc(11px * var(--md-type, 1)) var(--md-sans)", textAlign: "left", overflow: "hidden", whiteSpace: "nowrap", cursor: "pointer", textDecoration: sel === b.id ? "underline" : "none" }}
           >{text}</button>
         );
       })}
@@ -203,7 +203,7 @@ export function BlockLane(props: LaneBodyProps & { readonly kind: BlockKind; rea
           placeholder={kind === "meter" ? "3/4" : "Am"}
           defaultValue={typing.text}
           onFocus={(e) => e.currentTarget.select()}
-          style={{ position: "absolute", left: typeX, top: 13, height: row.h - 16, width: 140, boxSizing: "border-box", font: "12px var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
+          style={{ position: "absolute", left: typeX, top: 13, height: row.h - 16, width: 140, boxSizing: "border-box", font: "calc(12px * var(--md-type, 1)) var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") {

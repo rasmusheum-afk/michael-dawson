@@ -139,7 +139,7 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
         const words = `${b.symbol}, bar ${barBeat(p, b.start)}${c ? `: ${chordNotes(c)}` : ""}`;
         if (!open) {
           return (
-            <span key={b.id} aria-hidden="true" style={{ position: "absolute", left: x0 + 1, width: Math.max(6, x1 - x0 - 2), top: 2, height: h - 4, boxSizing: "border-box", borderLeft: "2px solid var(--md-purple)", background: "color-mix(in srgb, var(--md-purple) 16%, transparent)", color: "var(--md-text-2)", font: "9px var(--md-mono)", lineHeight: `${h - 4}px`, paddingLeft: 3, overflow: "hidden", whiteSpace: "nowrap", pointerEvents: "none" }}>{b.symbol}</span>
+            <span key={b.id} aria-hidden="true" style={{ position: "absolute", left: x0 + 1, width: Math.max(6, x1 - x0 - 2), top: 2, height: h - 4, boxSizing: "border-box", borderLeft: "2px solid var(--md-purple)", background: "color-mix(in srgb, var(--md-purple) 16%, transparent)", color: "var(--md-text-2)", font: "calc(9px * var(--md-type, 1)) var(--md-mono)", lineHeight: `${h - 4}px`, paddingLeft: 3, overflow: "hidden", whiteSpace: "nowrap", pointerEvents: "none" }}>{b.symbol}</span>
           );
         }
         return (
@@ -151,7 +151,7 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
             aria-pressed={sel === b.id}
             title={c ? chordNotes(c) : b.symbol}
             className="md-chord"
-            style={{ position: "absolute", left: x0 + 1, width: Math.max(10, x1 - x0 - 2), top: 14, height: h - 17, fontSize: 11.5, fontWeight: 600, textAlign: "left", padding: "0 6px", overflow: "hidden", whiteSpace: "nowrap", borderRadius: 4, border: `${sel === b.id ? 2 : 1}px solid ${sel === b.id ? "var(--md-outline)" : "var(--md-purple)"}`, borderLeftWidth: 3, borderLeftColor: "var(--md-purple)", background: `color-mix(in srgb, var(--md-purple) ${sel === b.id ? 30 : 18}%, var(--md-surface-1))`, color: "var(--md-text)", textDecoration: sel === b.id ? "underline" : "none", cursor: "pointer" }}
+            style={{ position: "absolute", left: x0 + 1, width: Math.max(10, x1 - x0 - 2), top: 14, height: h - 17, fontSize: "calc(11.5px * var(--md-type, 1))", fontWeight: 600, textAlign: "left", padding: "0 6px", overflow: "hidden", whiteSpace: "nowrap", borderRadius: 4, border: `${sel === b.id ? 2 : 1}px solid ${sel === b.id ? "var(--md-outline)" : "var(--md-purple)"}`, borderLeftWidth: 3, borderLeftColor: "var(--md-purple)", background: `color-mix(in srgb, var(--md-purple) ${sel === b.id ? 30 : 18}%, var(--md-surface-1))`, color: "var(--md-text)", textDecoration: sel === b.id ? "underline" : "none", cursor: "pointer" }}
             onClick={() => setSel(b.id)}
             onPointerMove={(e) => {
               if (drag && drag.id === b.id) {
@@ -194,7 +194,7 @@ export function ChordLane(props: LaneBodyProps & { readonly typing: ChordTyping 
           aria-label={typing.id ? "Retype the chord" : `Chords from ${barBeat(p, typeFrom)}, one bar each`}
           placeholder="C Am | F G7"
           defaultValue={typeAt ? typeAt.symbol : ""}
-          style={{ position: "absolute", left: Math.min(inputX, Math.max(0, props.width - inputW - 10)), top: 13, height: h - 16, width: inputW, boxSizing: "border-box", font: "12px var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
+          style={{ position: "absolute", left: Math.min(inputX, Math.max(0, props.width - inputW - 10)), top: 13, height: h - 16, width: inputW, boxSizing: "border-box", font: "calc(12px * var(--md-type, 1)) var(--md-mono)", color: "var(--md-text)", background: "var(--md-surface-3)", border: "1px solid var(--md-outline)", borderRadius: 4, padding: "0 6px", zIndex: 2 }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") commit(e.currentTarget.value);

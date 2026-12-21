@@ -1546,3 +1546,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   device's rate change mid-session; MD checks the rate whenever playback starts. The browser
   test walks each path through `simulateFailure`, which calls the same handlers; real unplugging
   is for the owner to check (docs/to-try.md).
+- **Readable type and controls (version 8).** Text size is one CSS variable (`--md-type`) that
+  scales every font size in the stylesheets and in the components; canvas painters (the
+  timeline's labels, meters' scales) keep their sizes for now. Three tokens were lightened to
+  pass the WCAG AA check against every surface: text-3 #9C8A9B → #AE9FAD, red #FF6B5E → #FF7B70,
+  and the control outline #7D707D → #8E808E (3:1 for a control's edge). Buttons drawn only
+  with the line colour now use the outline and a fill; link-like buttons are underlined. At
+  150 % some fixed-width controls are tight (the Desk's + Channel label).

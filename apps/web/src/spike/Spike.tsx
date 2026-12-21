@@ -108,7 +108,7 @@ export function Spike() {
 
   return (
     <section aria-label="Engine spike" style={{ display: "grid", gap: 12, maxWidth: 560 }}>
-      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Engine spike (Phase 1)</h2>
+      <h2 style={{ margin: 0, fontSize: "calc(15px * var(--md-type, 1))", fontWeight: 600 }}>Engine spike (Phase 1)</h2>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button disabled={!ready} onClick={() => void render()}>Render</button>
         <button disabled={!ready} onClick={() => void clearCache()}>Delete cache</button>

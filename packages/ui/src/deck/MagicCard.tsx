@@ -60,11 +60,11 @@ export function MagicCard(props: MagicCardProps) {
         onChange={() => toggle(k)}
         data-testid={`mxf-step-${k}`}
       />
-      <div style={{ fontSize: 11.5, lineHeight: 1.4, color: "var(--md-text-2)" }}>
+      <div style={{ fontSize: "calc(11.5px * var(--md-type, 1))", lineHeight: 1.4, color: "var(--md-text-2)" }}>
         <label htmlFor={`mxf-${k}`} style={{ fontWeight: 700, color: "var(--md-text)", marginRight: 5 }}>{label}</label>
         <span data-testid={`mxf-line-${k}`}>{text}</span>
         {extra}
-        {small && <small style={{ display: "block", marginTop: 3, color: "var(--md-text-2)", fontSize: 10.5 }}>{small}</small>}
+        {small && <small style={{ display: "block", marginTop: 3, color: "var(--md-text-2)", fontSize: "calc(10.5px * var(--md-type, 1))" }}>{small}</small>}
       </div>
     </div>
   );
@@ -86,18 +86,18 @@ export function MagicCard(props: MagicCardProps) {
         }
       }}
     >
-      <h3 style={{ margin: "0 0 4px", font: "400 17px/1.2 var(--md-serif, serif)", color: "var(--md-text)" }}>Magic crossfade: join two takes so the seam disappears</h3>
-      <p data-testid="mxf-where" style={{ margin: "0 0 2px", fontSize: 11.5, color: "var(--md-text-2)" }}>Area: {props.where}</p>
-      <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--md-text-2)" }}>Applied: toggle any step to hear what it adds. ⌘Z undoes it.</p>
+      <h3 style={{ margin: "0 0 4px", font: "400 calc(17px * var(--md-type, 1))/1.2 var(--md-serif, serif)", color: "var(--md-text)" }}>Magic crossfade: join two takes so the seam disappears</h3>
+      <p data-testid="mxf-where" style={{ margin: "0 0 2px", fontSize: "calc(11.5px * var(--md-type, 1))", color: "var(--md-text-2)" }}>Area: {props.where}</p>
+      <p style={{ margin: "0 0 8px", fontSize: "calc(11px * var(--md-type, 1))", color: "var(--md-text-2)" }}>Applied: toggle any step to hear what it adds. ⌘Z undoes it.</p>
       {props.note && (
-        <p role="alert" data-testid="mxf-note" style={{ margin: "0 0 8px", padding: "5px 8px", borderRadius: 8, fontSize: 11.5, color: "var(--md-text)", border: "1px solid var(--md-red)", background: "color-mix(in srgb, var(--md-red) 18%, transparent)" }}>
+        <p role="alert" data-testid="mxf-note" style={{ margin: "0 0 8px", padding: "5px 8px", borderRadius: 8, fontSize: "calc(11.5px * var(--md-type, 1))", color: "var(--md-text)", border: "1px solid var(--md-red)", background: "color-mix(in srgb, var(--md-red) 18%, transparent)" }}>
           <b>Not done.</b> {props.note}
         </p>
       )}
       <div style={{ border: "1px solid var(--md-line)", borderRadius: 10, padding: "6px 10px 2px", background: "color-mix(in srgb, var(--md-surface-2) 60%, transparent)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: "var(--md-text)", paddingBottom: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "calc(12px * var(--md-type, 1))", fontWeight: 700, color: "var(--md-text)", paddingBottom: 6 }}>
           What the magic crossfade did
-          <span data-testid="mxf-note-chip" style={{ font: "600 11px var(--md-sans, sans-serif)", border: "1px solid var(--md-purple)", color: "var(--md-purple)", borderRadius: 999, padding: "1px 9px" }}>✦ {r.note}</span>
+          <span data-testid="mxf-note-chip" style={{ font: "600 calc(11px * var(--md-type, 1)) var(--md-sans, sans-serif)", border: "1px solid var(--md-purple)", color: "var(--md-purple)", borderRadius: 999, padding: "1px 9px" }}>✦ {r.note}</span>
         </div>
         {step("pitch", "1 · Pitch", lines.pitch, null, lines.shared)}
         {step(
@@ -106,7 +106,7 @@ export function MagicCard(props: MagicCardProps) {
           lines.phase,
           <>
             {lines.hitCap && (
-              <span data-testid="mxf-hit-cap" style={{ marginLeft: 6, font: "600 11px var(--md-sans, sans-serif)", border: "1px solid var(--md-amber)", color: "var(--md-amber)", borderRadius: 999, padding: "0 8px", whiteSpace: "nowrap" }}>hit the cap</span>
+              <span data-testid="mxf-hit-cap" style={{ marginLeft: 6, font: "600 calc(11px * var(--md-type, 1)) var(--md-sans, sans-serif)", border: "1px solid var(--md-amber)", color: "var(--md-amber)", borderRadius: 999, padding: "0 8px", whiteSpace: "nowrap" }}>hit the cap</span>
             )}
             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 6, whiteSpace: "nowrap" }}>
               Cap
@@ -126,14 +126,14 @@ export function MagicCard(props: MagicCardProps) {
                     commitCap();
                   }
                 }}
-                style={{ width: "6ch", font: "11.5px var(--md-mono, monospace)", background: "var(--md-surface-2)", color: "var(--md-text)", border: `1px solid ${lines.hitCap ? "var(--md-amber)" : "var(--md-line)"}`, borderRadius: 4, padding: "1px 4px" }}
+                style={{ width: "6ch", font: "calc(11.5px * var(--md-type, 1)) var(--md-mono, monospace)", background: "var(--md-surface-2)", color: "var(--md-text)", border: `1px solid ${lines.hitCap ? "var(--md-amber)" : "var(--md-line)"}`, borderRadius: 4, padding: "1px 4px" }}
               />
               ms
             </span>
           </>,
         )}
         {step("blend", "3 · Crossfade", lines.blend)}
-        <p data-testid="mxf-proof" style={{ margin: 0, padding: "6px 0", borderTop: "1px solid var(--md-line)", fontSize: 11.5, color: "var(--md-text-2)" }}>
+        <p data-testid="mxf-proof" style={{ margin: 0, padding: "6px 0", borderTop: "1px solid var(--md-line)", fontSize: "calc(11.5px * var(--md-type, 1))", color: "var(--md-text-2)" }}>
           <b style={{ color: "var(--md-text)" }}>Checked after the render:</b> {lines.proof}
         </p>
       </div>

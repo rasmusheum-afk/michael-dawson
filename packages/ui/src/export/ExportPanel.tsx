@@ -178,7 +178,7 @@ export function ExportPanel(p: ExportPanelProps) {
         })}
         {st.what !== "mix" && p.stems && (
           <div className="md-readings" data-testid="export-stem-readings">
-            <table style={{ fontSize: 12, borderCollapse: "collapse", width: "100%", whiteSpace: "nowrap" }}>
+            <table style={{ fontSize: "calc(12px * var(--md-type, 1))", borderCollapse: "collapse", width: "100%", whiteSpace: "nowrap" }}>
               <thead><tr><th style={{ textAlign: "left" }}>Stem</th><th>Channels</th><th>Loudness</th><th>True peak</th></tr></thead>
               <tbody>
                 {p.stems.map((s) => (

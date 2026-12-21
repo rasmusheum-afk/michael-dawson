@@ -65,31 +65,31 @@ export function FxCard(props: FxCardProps) {
       }}
     >
       <header style={{ display: "flex", alignItems: "center", gap: 8, paddingBottom: 6 }}>
-        <strong style={{ fontSize: 13 }}>FX</strong>
-        <span className="md-chip" style={{ fontSize: 11 }}>{h.kind === "set" ? "Set" : "Clip"} · {h.name}</span>
+        <strong style={{ fontSize: "calc(13px * var(--md-type, 1))" }}>FX</strong>
+        <span className="md-chip" style={{ fontSize: "calc(11px * var(--md-type, 1))" }}>{h.kind === "set" ? "Set" : "Clip"} · {h.name}</span>
         <button className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={props.onClose} aria-label="Close FX">Close</button>
       </header>
       {h.modules.length === 0 ? (
-        <p style={{ margin: "0 0 6px", color: "var(--md-text-3)", fontSize: 11.5 }}>Pick an effect. It is tried on exactly this selection, then Render puts the result in its place as a new clip; the original stays a take underneath (↑ ↓).</p>
+        <p style={{ margin: "0 0 6px", color: "var(--md-text-3)", fontSize: "calc(11.5px * var(--md-type, 1))" }}>Pick an effect. It is tried on exactly this selection, then Render puts the result in its place as a new clip; the original stays a take underneath (↑ ↓).</p>
       ) : (
         <div data-testid="fx-draft" style={{ margin: "0 0 8px" }}>
           <ol style={{ listStyle: "none", margin: "0 0 6px", padding: 0 }} aria-label="Trying">
             {h.modules.map((m) => (
               <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0" }}>
-                <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>Trying</span>
-                {m.kind === "gaincurve" ? <span style={{ fontSize: 12 }}><b>Clip gain</b> <span style={{ color: "var(--md-text-3)", fontSize: 11 }}>on the clip: double-click the line for a point</span></span> : m.kind === "polarity" || m.kind === "reverse" ? <b style={{ fontSize: 12 }}>{MODULE_NAMES[m.kind]}</b> : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
+                <span style={{ color: "var(--md-text-3)", fontSize: "calc(11px * var(--md-type, 1))" }}>Trying</span>
+                {m.kind === "gaincurve" ? <span style={{ fontSize: "calc(12px * var(--md-type, 1))" }}><b>Clip gain</b> <span style={{ color: "var(--md-text-3)", fontSize: "calc(11px * var(--md-type, 1))" }}>on the clip: double-click the line for a point</span></span> : m.kind === "polarity" || m.kind === "reverse" ? <b style={{ fontSize: "calc(12px * var(--md-type, 1))" }}>{MODULE_NAMES[m.kind]}</b> : <button className="md-btn" data-testid={`fx-open-${m.kind}`} style={{ padding: "2px 10px" }} onClick={() => props.onOpen(m.id)} aria-label={`Open ${m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}`}>{m.kind === "tape" ? `Tape ${tapeEdge(m)}` : MODULE_NAMES[m.kind]}</button>}
               </li>
             ))}
           </ol>
           {h.modules.some((m) => !AUTO_GAIN_SKIPS.includes(m.kind)) && (
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginBottom: 6 }} title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "calc(12px * var(--md-type, 1))", marginBottom: 6 }} title="Matches what you try, and what is rendered, to the selection's own loudness, so an effect never sounds better only for being louder.">
               <input type="checkbox" data-testid="fx-autogain" checked={h.autoGain} onChange={(e) => props.onAutoGain?.(e.currentTarget.checked)} /> Auto-gain
             </label>
           )}
           <div style={{ display: "flex", gap: 6 }}>
             <button className="md-btn md-primary" data-testid="fx-render" onClick={() => props.onRender?.()} title="Write the processed selection to a new file in the channel's Library folder and put it in its place. ⌘Z undoes.">Render</button>
             <button className="md-btn" data-testid="fx-discard" onClick={() => props.onDiscard?.()}>Discard</button>
-            {props.state && <span role="status" data-testid="fx-state" style={{ marginLeft: "auto", alignSelf: "center", fontSize: 11, color: props.state === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{props.state === "solid" ? "preview ready" : STATE_WORDS[props.state]}</span>}
+            {props.state && <span role="status" data-testid="fx-state" style={{ marginLeft: "auto", alignSelf: "center", fontSize: "calc(11px * var(--md-type, 1))", color: props.state === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{props.state === "solid" ? "preview ready" : STATE_WORDS[props.state]}</span>}
           </div>
         </div>
       )}

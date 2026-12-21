@@ -102,9 +102,9 @@ function TapStrip(props: DeckProps) {
   const line = t.pass === "band" ? "Listen to the band: tap Space on every beat" : `Now ${t.name} alone: tap Space on the same beats`;
   return (
     <div className="md-glass md-ctx" role="status" aria-live="polite" aria-label="Sync by tapping" data-testid="tap-strip" data-guide="tap-strip" style={{ position: "absolute", right: 6, top: RULER_H + 2, height: 26, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 10px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 6 }}>
-      <strong style={{ fontSize: 12 }}>Sync by tapping</strong>
-      <span style={{ fontSize: 12 }}>{line}{t.round > 0 ? ` (round ${t.round + 1} of 3)` : ""}</span>
-      <span data-testid="tap-counts" style={{ fontFamily: "var(--md-mono)", fontSize: 11, color: "var(--md-text-2)" }}>band {t.band.length} · part {t.part.length}</span>
+      <strong style={{ fontSize: "calc(12px * var(--md-type, 1))" }}>Sync by tapping</strong>
+      <span style={{ fontSize: "calc(12px * var(--md-type, 1))" }}>{line}{t.round > 0 ? ` (round ${t.round + 1} of 3)` : ""}</span>
+      <span data-testid="tap-counts" style={{ fontFamily: "var(--md-mono)", fontSize: "calc(11px * var(--md-type, 1))", color: "var(--md-text-2)" }}>band {t.band.length} · part {t.part.length}</span>
       <button className="md-mini" style={{ ...GRID_BTN }} data-testid="tap-virtual" onClick={() => props.onTapping?.("virtual")}>Let a virtual listener tap</button>
       <button className="md-mini" style={{ ...GRID_BTN }} aria-keyshortcuts="Escape" onClick={() => props.onTapping?.("cancel")}>Cancel <span style={{ color: "var(--md-text-3)" }}>Esc</span></button>
     </div>
@@ -204,7 +204,7 @@ function Strip(props: DeckProps & { width: number; height: number }) {
       <div ref={stripRef} className="md-glass md-ctx" role="toolbar" aria-label={seam ? "How should they meet?" : "Context strip"} data-testid="context-strip" data-guide={seam ? "seam-chip" : "context-strip"} style={{ position: "absolute", left: x, top: y, transform: "translateX(-50%)", height: STRIP_H, boxSizing: "border-box", display: "flex", flexDirection: "row", alignItems: "center", gap: 4, padding: "0 6px", borderRadius: 13, border: "1px solid var(--md-line)", whiteSpace: "nowrap", zIndex: 5 }}>
         {seam ? (
           <>
-            <span style={{ color: "var(--md-text-2)", fontSize: 11.5, margin: "0 2px" }}>How should they meet?</span>
+            <span style={{ color: "var(--md-text-2)", fontSize: "calc(11.5px * var(--md-type, 1))", margin: "0 2px" }}>How should they meet?</span>
             {chip("seam-edge", "Edge to edge", "", "The two clips just touch: the overlap goes, and the clip you dragged keeps its new edge.", "Edge to edge", seam.overlap <= seam.micro)}
             {chip("seam-crossfade", `Crossfade ${seam.ms} ms`, "", "Keeps the crossfade. Drag across the seam (bottom of the clips) to change its length.", `Crossfade ${seam.ms} ms`, seam.overlap > seam.micro)}
             {chip("seam-magic", "✦ Magic", "⌥X", "Joins the two takes over the overlap and 0.35 s either side: matches pitch and phase, then blends them.", "Magic crossfade")}
@@ -283,7 +283,7 @@ function NameField(props: { name: string; onName(name: string | null): void }) {
     props.onName(n);
   };
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "calc(11.5px * var(--md-type, 1))" }}>
       <span style={{ color: "var(--md-text-2)" }}>Set name</span>
       <input
         ref={ref}
@@ -720,7 +720,7 @@ export function Deck(props: DeckProps) {
                 return (
                   <button key={n} className="md-mini md-tier" aria-pressed={view.tier === n} aria-label={`Tier ${n}${n === 1 ? ", every clip on its own" : `, ${count} ${count === 1 ? "set" : "sets"}`}`} aria-keyshortcuts={String(n)} onClick={() => props.onTier?.(n)} style={{ position: "relative", minWidth: 17, padding: "0 3px" }}>
                     {n}
-                    {count > 0 && <sup style={{ fontSize: 8, marginLeft: 1 }}>{count}</sup>}
+                    {count > 0 && <sup style={{ fontSize: "calc(8px * var(--md-type, 1))", marginLeft: 1 }}>{count}</sup>}
                   </button>
                 );
               })}
@@ -754,11 +754,11 @@ export function Deck(props: DeckProps) {
               style={{ position: "absolute", top: rowY(project, shown, i) - topH(project, shown), height: (rowH(project, shown, i) ?? ROW_H) + bandH(project, shown, i), left: 0, right: 0, borderBottom: "1px solid var(--md-line)", borderLeft: `4px solid var(--md-hue-${t.hue % 8})`, background: t.id === view.selectedTrack ? "var(--md-lane-sel)" : "var(--md-lane)", boxShadow: t.id === view.selectedTrack ? "inset 0 0 0 1.5px var(--md-text-2)" : undefined, padding: "6px 6px 0 8px", boxSizing: "border-box" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <div title={t.name} style={{ flex: "1 1 auto", minWidth: 0, fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
+                <div title={t.name} style={{ flex: "1 1 auto", minWidth: 0, fontWeight: 700, fontSize: "calc(12.5px * var(--md-type, 1))", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
                 {/* Named in words, beside the name, so the mute, solo and arm row keeps its spacing
                     (Nielsen review of revision 4, H6: a bare "A" said nothing). */}
                 {props.onToggleLanes && (
-                  <button className="md-mini" data-guide="lanes-toggle" aria-pressed={!!view.lanesShown?.includes(t.id)} aria-label={`Show lanes of ${t.name}`} title="Lanes beneath the channel (or hold A and click the channel)" onClick={(e) => { e.stopPropagation(); props.onToggleLanes!(t.id); }} style={{ flex: "none", width: "auto", height: 18, padding: "0 4px", fontSize: 10 }}>Lanes</button>
+                  <button className="md-mini" data-guide="lanes-toggle" aria-pressed={!!view.lanesShown?.includes(t.id)} aria-label={`Show lanes of ${t.name}`} title="Lanes beneath the channel (or hold A and click the channel)" onClick={(e) => { e.stopPropagation(); props.onToggleLanes!(t.id); }} style={{ flex: "none", width: "auto", height: 18, padding: "0 4px", fontSize: "calc(10px * var(--md-type, 1))" }}>Lanes</button>
                 )}
               </div>
               <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
@@ -771,7 +771,7 @@ export function Deck(props: DeckProps) {
               {(() => {
                 // The reminder that ↑ ↓ tries the channel's other takes (p. 19).
                 const n = t.family === null ? 0 : project.pool.filter((x) => x.family === t.family).length;
-                return n > 0 ? <div data-testid={`takes-${i}`} data-guide="takes-label" style={{ color: "var(--md-text-3)", fontSize: 11, marginTop: 3, whiteSpace: "nowrap" }}>{n} {n === 1 ? "take" : "takes"} · ↑ ↓</div> : null;
+                return n > 0 ? <div data-testid={`takes-${i}`} data-guide="takes-label" style={{ color: "var(--md-text-3)", fontSize: "calc(11px * var(--md-type, 1))", marginTop: 3, whiteSpace: "nowrap" }}>{n} {n === 1 ? "take" : "takes"} · ↑ ↓</div> : null;
               })()}
             </div>
           ))}
@@ -869,7 +869,7 @@ export function Deck(props: DeckProps) {
           <button className="md-mini" aria-label="Fit the session" aria-keyshortcuts="0" onClick={() => props.onView({ ...view, t0: 0, pps: -1 })}>Fit</button>
           <button className="md-mini" aria-label="Zoom in" aria-keyshortcuts="+" onClick={() => props.onView(zoomStep(committed, view, ZOOM_BUTTON, size.w))}>+</button>
         </div>
-        <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: 12, minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
+        <div data-testid="deck-hint" data-guide="deck-hint" style={{ color: "var(--md-text-3)", fontSize: "calc(12px * var(--md-type, 1))", minWidth: 0 }}>{hint || "Hover a clip to see what dragging does there."}</div>
       </div>
       <span hidden data-testid="return-at">{props.returnAt ?? ""}</span>
       <span hidden data-testid="x-of-playhead">{Math.round(xOf(project, shown, shown.playhead))}</span>

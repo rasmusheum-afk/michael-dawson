@@ -149,7 +149,7 @@ export function Recording() {
   const armed = opened !== null;
   return (
     <section aria-label="Recording spike" style={{ display: "grid", gap: 12, maxWidth: 560, marginTop: 24 }}>
-      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Recording spike (Phase 2)</h2>
+      <h2 style={{ margin: 0, fontSize: "calc(15px * var(--md-type, 1))", fontWeight: 600 }}>Recording spike (Phase 2)</h2>
       <label>
         Input{" "}
         <select aria-label="Input" value={chosen} onChange={(e) => setChosen(e.target.value)}>

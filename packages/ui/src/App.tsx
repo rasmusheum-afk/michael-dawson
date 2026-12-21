@@ -21,7 +21,7 @@ export function App({ unsupported, isolated, build, children }: AppProps) {
       <p style={{ color: "var(--md-text-dim)" }} data-testid="isolation">
         {isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}
       </p>
-      {build ? <p style={{ color: "var(--md-text-dim)", fontSize: 12 }} data-testid="build">Build {build}</p> : null}
+      {build ? <p style={{ color: "var(--md-text-dim)", fontSize: "calc(12px * var(--md-type, 1))" }} data-testid="build">Build {build}</p> : null}
       {children}
     </main>
   );

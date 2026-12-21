@@ -243,7 +243,7 @@ export function BloomBody(p: WinProps & { m: BloomModule }) {
         ] as const).map(([k, label, unit, lo, hi, scale]) => (
           <div key={k} style={{ display: "grid", gap: 2 }}>
             <NumberField label={label} unit={unit} value={m[k] * scale} min={lo} max={hi} refuse onCommit={(x) => set(`Bloom ${label.toLowerCase()}`, { [k]: x / scale })} />
-            <span className="md-hint" style={{ fontSize: 11 }} data-testid={`bloom-cap-${k}`}>{dialCaption(k, m)}</span>
+            <span className="md-hint" style={{ fontSize: "calc(11px * var(--md-type, 1))" }} data-testid={`bloom-cap-${k}`}>{dialCaption(k, m)}</span>
           </div>
         ))}
       </div>

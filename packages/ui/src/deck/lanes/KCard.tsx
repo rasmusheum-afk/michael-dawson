@@ -121,11 +121,11 @@ export function KCard(props: KCardProps) {
       aria-label="Which note is this hit?"
       tabIndex={-1}
       className="md-glass"
-      style={{ position: "absolute", left: x, top: RULER_H + 6, width: w, boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--md-orange)", background: "color-mix(in srgb, var(--md-bg) 88%, transparent)", zIndex: 8, display: "flex", flexDirection: "column", gap: 7, fontSize: 11.5, color: "var(--md-text)", outline: "none" }}
+      style={{ position: "absolute", left: x, top: RULER_H + 6, width: w, boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--md-orange)", background: "color-mix(in srgb, var(--md-bg) 88%, transparent)", zIndex: 8, display: "flex", flexDirection: "column", gap: 7, fontSize: "calc(11.5px * var(--md-type, 1))", color: "var(--md-text)", outline: "none" }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <strong>Which note is this hit?</strong>
-        <span data-testid="k-place" style={{ font: "11px var(--md-mono)", color: k.why ? "var(--md-red)" : "var(--md-orange)" }}>{place}</span>
+        <span data-testid="k-place" style={{ font: "calc(11px * var(--md-type, 1)) var(--md-mono)", color: k.why ? "var(--md-red)" : "var(--md-orange)" }}>{place}</span>
       </div>
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>Bar
@@ -198,7 +198,7 @@ export function KFlag(props: { readonly project: Project; readonly view: DeckVie
       data-testid="k-flag"
       data-under={under ? "true" : "false"}
       aria-hidden="true"
-      style={{ position: "absolute", left, top: under ? RULER_H + 2 : 1, height: RULER_H - 9, lineHeight: `${RULER_H - 9}px`, padding: "0 5px", borderRadius: 3, background: k.why !== null ? "var(--md-red)" : "var(--md-orange)", color: "var(--md-bg)", font: "700 11px var(--md-mono)", whiteSpace: "nowrap", pointerEvents: "none", zIndex: 5 }}
+      style={{ position: "absolute", left, top: under ? RULER_H + 2 : 1, height: RULER_H - 9, lineHeight: `${RULER_H - 9}px`, padding: "0 5px", borderRadius: 3, background: k.why !== null ? "var(--md-red)" : "var(--md-orange)", color: "var(--md-bg)", font: "700 calc(11px * var(--md-type, 1)) var(--md-mono)", whiteSpace: "nowrap", pointerEvents: "none", zIndex: 5 }}
     >
       {label}
     </div>

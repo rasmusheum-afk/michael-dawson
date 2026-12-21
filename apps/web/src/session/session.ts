@@ -296,6 +296,7 @@ export class Session {
   private constructor(engine: Engine, module: WebAssembly.Module, project: Project) {
     this.engine = engine;
     this.module = module;
+    if (typeof document !== "undefined") document.documentElement.style.setProperty("--md-type", String(this.textSize));
     this.history = new History(project);
     // The playhead waits on bar 1, as the song starts there after the pre-roll.
     this.view = { ...EMPTY_VIEW, playhead: barOneTime(project) };
@@ -533,6 +534,20 @@ export class Session {
     this.#changed();
     // Instant preview (version 8): a click plays the file at once, beside whatever plays.
     if (path) void this.previewLibraryFile(path);
+  }
+
+  /** Readable type (owner's list for version 8): one text size, apart from any zoom, kept in
+   *  this browser (a preference, never part of a project). */
+  textSize = (() => {
+    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem("md-text-size") : NaN);
+    return Number.isFinite(v) && v >= 1 && v <= 1.5 ? v : 1;
+  })();
+  setTextSize(v: number): void {
+    this.textSize = v;
+    localStorage.setItem("md-text-size", String(v));
+    document.documentElement.style.setProperty("--md-type", String(v));
+    this.say(`Text is ${Math.round(v * 100)} % of its usual size.`);
+    this.#changed();
   }
 
   /** Never a dropout while working (owner's list for version 8): the underruns the player has

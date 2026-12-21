@@ -672,7 +672,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
           ))}
         </div>
         <button className="md-btn md-primary" data-guide="play" style={{ minWidth: 104 }} onClick={() => void s.togglePlay()} aria-keyshortcuts="Space">{s.playing ? "Stop" : "Play"}</button>
-        <button className="md-btn md-play-from" data-guide="play-from" data-testid="play-from" onClick={() => s.setPlayFrom(s.playFrom === "pause" ? "click" : "pause")} aria-label={s.playFrom === "pause" ? "Space starts from: where it last stopped" : "Space starts from: the last click"} title={s.playFrom === "pause" ? "Space plays on from where playback last stopped. Click: play from where you last clicked instead." : "Space plays from where you last clicked on the timeline. Click: play on from where playback stopped instead."} style={{ padding: "0 9px", fontSize: 11.5 }}>{s.playFrom === "pause" ? "⏸ From stop" : "⌖ From click"}</button>
+        <button className="md-btn md-play-from" data-guide="play-from" data-testid="play-from" onClick={() => s.setPlayFrom(s.playFrom === "pause" ? "click" : "pause")} aria-label={s.playFrom === "pause" ? "Space starts from: where it last stopped" : "Space starts from: the last click"} title={s.playFrom === "pause" ? "Space plays on from where playback last stopped. Click: play from where you last clicked instead." : "Space plays from where you last clicked on the timeline. Click: play on from where playback stopped instead."} style={{ padding: "0 9px", fontSize: "calc(11.5px * var(--md-type, 1))" }}>{s.playFrom === "pause" ? "⏸ From stop" : "⌖ From click"}</button>
         <button className="md-btn" data-guide="undo" onClick={() => s.undo()} disabled={!s.history.canUndo} aria-label={`Undo ${s.history.undoLabel ?? ""}`} title={s.history.undoLabel ? `Undo ${s.history.undoLabel} (⌘Z)` : "Nothing to undo"}>Undo</button>
         <button className="md-btn" data-guide="redo" onClick={() => s.redo()} disabled={!s.history.canRedo} aria-label={`Redo ${s.history.redoLabel ?? ""}`} title={s.history.redoLabel ? `Redo ${s.history.redoLabel} (⇧⌘Z)` : "Nothing to redo"}>Redo</button>
         <span data-testid="time" data-guide="time" style={{ fontFamily: "var(--md-mono)", fontVariantNumeric: "tabular-nums", minWidth: 120 }}>{timeLabel(p, s.view.playhead)}</span>
@@ -690,7 +690,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.pendingFolder ? (
           <button className="md-btn" data-guide="workspace" onClick={() => void s.allowFolder()}>Allow {s.pendingFolder.name}</button>
         ) : <button className="md-btn" data-guide="workspace" style={{ maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} aria-label={s.workspace ? `Folder: ${s.workspace.name}` : "Choose workspace folder"} onClick={() => void Workspace.pick().then((w) => s.useWorkspace(w)).catch(() => s.say("No folder was chosen. Imports stay in the browser's private storage until you choose one."))} title={`${s.workspace ? `Folder: ${s.workspace.name}. ` : ""}Choose the workspace folder where the Audio Library and projects live`}>{s.workspace ? s.workspace.kind === "private" ? "Folder: this browser" : `Folder: ${s.workspace.name}` : "Choose folder"}</button>}
-        <output data-testid="status" data-guide="status" role="status" aria-live="polite" title={s.status.text} style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: 12, padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
+        <output data-testid="status" data-guide="status" role="status" aria-live="polite" title={s.status.text} style={{ marginLeft: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--md-mono)", fontSize: "calc(12px * var(--md-type, 1))", padding: "4px 10px", borderRadius: 999, border: `1px solid ${s.status.refusal ? "var(--md-red)" : "var(--md-line)"}`, background: "var(--md-surface-1)" }}>{s.status.text}</output>
       </header>
       <main
         ref={deckBox}
@@ -945,8 +945,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         {s.notesOpen && (
           <section className="md-notes md-glass" role="dialog" aria-label="Notes" data-guide="notes" data-testid="notes" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); s.toggleNotes(false); } }}>
             <header style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <strong style={{ fontSize: 13 }}>Notes</strong>
-              <span style={{ color: "var(--md-text-3)", fontSize: 11.5 }}>{s.notes.length} {s.notes.length === 1 ? "note" : "notes"}</span>
+              <strong style={{ fontSize: "calc(13px * var(--md-type, 1))" }}>Notes</strong>
+              <span style={{ color: "var(--md-text-3)", fontSize: "calc(11.5px * var(--md-type, 1))" }}>{s.notes.length} {s.notes.length === 1 ? "note" : "notes"}</span>
               <button type="button" className="md-btn" style={{ marginLeft: "auto", padding: "2px 8px" }} onClick={() => s.toggleNotes(false)} aria-label="Close Notes">Close</button>
             </header>
             <form
@@ -1057,6 +1057,9 @@ const dbOf = (peak: number) => (peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
 /** Settings: what the caches and storage hold, and Clear cache (spec: systems/engine.md). */
+/** The text sizes Settings offers (version 8: readable type, apart from zoom). */
+const TEXT_SIZES = [1, 1.15, 1.3, 1.5] as const;
+
 function SettingsPanel({ s, build, isolated }: { s: Session; build: string; isolated: boolean }) {
   const ref = usePanelFocus<HTMLDivElement>();
   const c = s.cache;
@@ -1068,7 +1071,14 @@ function SettingsPanel({ s, build, isolated }: { s: Session; build: string; isol
         <button className="md-wb" aria-label="Close Settings" onClick={() => s.toggleSettings(false)}>×</button>
       </header>
       <div className="md-wbody md-export-body">
-        <h3 style={{ margin: "0 0 6px", fontSize: 13 }}>Cache</h3>
+        <fieldset data-guide="text-size" data-testid="text-size" style={{ marginBottom: 12 }}>
+          <legend>Text size</legend>
+          {TEXT_SIZES.map((t) => (
+            <label key={t} style={{ marginRight: 12 }}><input type="radio" name="md-text-size" checked={s.textSize === t} onChange={() => s.setTextSize(t)} /> {Math.round(t * 100)} %</label>
+          ))}
+          <p className="md-export-note">Makes every word larger or smaller, apart from the timeline's zoom; it is kept in this browser.</p>
+        </fieldset>
+        <h3 style={{ margin: "0 0 6px", fontSize: "calc(13px * var(--md-type, 1))" }}>Cache</h3>
         {!c ? (
           <p className="md-export-note">Measuring…</p>
         ) : (
@@ -1083,16 +1093,16 @@ function SettingsPanel({ s, build, isolated }: { s: Session; build: string; isol
           <button className="md-btn" onClick={() => void s.refreshCache()}>Measure again</button>
         </div>
         {/* The engine's words live here, not in the top bar (Nielsen review of revision 4, H2). */}
-        <h3 style={{ margin: "14px 0 6px", fontSize: 13 }}>About</h3>
+        <h3 style={{ margin: "14px 0 6px", fontSize: "calc(13px * var(--md-type, 1))" }}>About</h3>
         <dl className="md-input-facts">
           <dt>Build</dt><dd data-testid="build" data-guide="build">Build {build}</dd>
           <dt>Memory</dt><dd data-testid="isolation" data-guide="isolation">{isolated ? "Shared memory is on." : "Shared memory is off; using message transfer."}</dd>
         </dl>
-        <h3 style={{ margin: "14px 0 6px", fontSize: 13 }}>Fonts</h3>
+        <h3 style={{ margin: "14px 0 6px", fontSize: "calc(13px * var(--md-type, 1))" }}>Fonts</h3>
         <p className="md-export-note" data-testid="font-licences">Instrument Serif, Manrope and DM Mono, inlined in this file, each under the SIL Open Font License 1.1. {FONT_COPYRIGHTS.join(" ")}</p>
         <details>
           <summary className="md-export-note" style={{ cursor: "pointer" }}>The licence</summary>
-          <pre style={{ whiteSpace: "pre-wrap", font: "11px/1.4 var(--md-mono)", maxHeight: 220, overflow: "auto", color: "var(--md-text-2)" }}>{OFL_TEXT}</pre>
+          <pre style={{ whiteSpace: "pre-wrap", font: "calc(11px * var(--md-type, 1))/1.4 var(--md-mono)", maxHeight: 220, overflow: "auto", color: "var(--md-text-2)" }}>{OFL_TEXT}</pre>
         </details>
       </div>
     </div>

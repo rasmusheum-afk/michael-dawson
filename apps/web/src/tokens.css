@@ -21,16 +21,16 @@
   --md-line: #4A3749;
   --md-text: #F5EEF4;
   --md-text-2: #C3B3C1;
-  --md-text-3: #9C8A9B;
+  --md-text-3: #AE9FAD;
   --md-text-dim: #C3B3C1;
-  --md-outline: #7D707D;
+  --md-outline: #8E808E;
   --md-orange: #F0A45A;
   --md-blue: #77A1FF;
   --md-teal: #3FD1B0;
   --md-pink: #F07CBA;
   --md-purple: #B39BFF;
   --md-gold: #E0C050;
-  --md-red: #FF6B5E;
+  --md-red: #FF7B70;
   --md-green: #3FD18A;
   --md-amber: #F2C33B;
   /* The Noise editor's noise samples (the owner's spectrogram noise editor artifact's). */
@@ -60,14 +60,14 @@
   --md-serif: "Instrument Serif", "Didot", "Bodoni 72", Georgia, serif;
 }
 html, body, #root { height: 100%; margin: 0; }
-body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-sans); }
+body { background: var(--md-bg); color: var(--md-text); font: calc(13px * var(--md-type, 1))/1.4 var(--md-sans); }
 .md-btn { font: inherit; color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 .md-btn:hover:not(:disabled) { background: var(--md-surface-3); }
 .md-btn:disabled { opacity: 0.45; cursor: default; }
 .md-btn:focus-visible, .md-mini:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-primary { background: var(--md-blue); color: #1b0d1a; border-color: var(--md-blue); font-weight: 700; }
 .md-primary:hover:not(:disabled) { background: #9bbaff; }
-.md-mini { font: 600 11px var(--md-mono); width: 21px; height: 22px; padding: 0; color: var(--md-text-2); background: var(--md-surface-3); border: 1px solid var(--md-line); border-radius: 5px; cursor: pointer; }
+.md-mini { font: 600 calc(11px * var(--md-type, 1)) var(--md-mono); width: 21px; height: 22px; padding: 0; color: var(--md-text-2); background: var(--md-surface-3); border: 1px solid var(--md-outline); border-radius: 5px; cursor: pointer; }
 .md-mini[aria-pressed="true"] { background: var(--md-amber); color: #1b0d1a; }
 .md-mini[aria-label^="Mute"][aria-pressed="true"] { background: var(--md-red); }
 .md-glass { background: rgba(39, 17, 38, 0.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
@@ -76,23 +76,23 @@ body { background: var(--md-bg); color: var(--md-text); font: 13px/1.4 var(--md-
 .md-history-row:hover .md-history-back, .md-history-row:focus-within .md-history-back { visibility: visible; }
 .md-history-row:hover { background: rgba(245, 238, 244, 0.05); }
 /* The context strip (p. 22): glass, chips as buttons. Not .md-strip, which is a Desk strip. */
-.md-ctx button.md-chip { font: 500 11px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); cursor: pointer; padding: 2px 9px; }
+.md-ctx button.md-chip { font: 500 calc(11px * var(--md-type, 1)) var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); cursor: pointer; padding: 2px 9px; }
 .md-ctx button.md-chip:hover { background: var(--md-surface-3); }
 .md-ctx button.md-chip[aria-pressed="true"] { background: var(--md-surface-3); border-color: var(--md-text-2); box-shadow: inset 0 0 0 1px var(--md-text-2); font-weight: 700; }
 .md-ctx button.md-chip:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
-.md-ctx .md-input { font: 12px var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 6px; padding: 1px 6px; box-sizing: border-box; }
+.md-ctx .md-input { font: calc(12px * var(--md-type, 1)) var(--md-sans); color: var(--md-text); background: var(--md-surface-2); border: 1px solid var(--md-outline); border-radius: 6px; padding: 1px 6px; box-sizing: border-box; }
 .md-tier[aria-pressed="true"] { background: var(--md-text-2); color: var(--md-bg); }
 
 /* The opening card: two seconds, then a 0.4 s fade, the name in the inlined display serif
    (Instrument Serif, condensed by design). */
 .md-opening { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; justify-items: center; gap: 22px; pointer-events: none; transition: opacity 0.4s ease; }
 .md-opening[data-phase="fading"] { opacity: 0; }
-.md-opening-name { color: #fff; font-family: var(--md-serif); font-weight: 400; font-size: 32px; letter-spacing: 0.02em; }
+.md-opening-name { color: #fff; font-family: var(--md-serif); font-weight: 400; font-size: calc(32px * var(--md-type, 1)); letter-spacing: 0.02em; }
 
 /* The grid readout in the tempo lane: small fields that read as text until touched. */
 .md-grid-info { background: color-mix(in srgb, var(--md-bg) 92%, transparent); border-radius: 9px; padding: 0 6px; }
 .md-grid-sep { width: 1px; height: 10px; background: var(--md-line); margin: 0 2px; }
-.md-grid-num { font: 11px var(--md-mono); color: var(--md-text); background: transparent; border: 1px solid transparent; border-radius: 4px; height: 16px; padding: 0 2px; }
+.md-grid-num { font: calc(11px * var(--md-type, 1)) var(--md-mono); color: var(--md-text); background: transparent; border: 1px solid transparent; border-radius: 4px; height: 16px; padding: 0 2px; }
 .md-grid-num:hover, .md-grid-num:focus { border-color: var(--md-outline); background: var(--md-surface-1); outline: none; }
 .md-grid-num:focus-visible { box-shadow: 0 0 0 2px var(--md-blue); }
 select.md-grid-num { height: 18px; }

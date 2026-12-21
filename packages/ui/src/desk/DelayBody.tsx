@@ -91,7 +91,7 @@ export function DelayBody(p: WinProps & { m: DelayModule }) {
           ))}
         </span>
         <span data-guide="delay-mix"><NumberField label="Mix" unit="%" name="Delay mix" value={m.mix * 100} min={0} max={100} refuse onCommit={(x) => set("Delay mix", { mix: x / 100 })} /></span>
-        <span role="status" data-testid="delay-state" style={{ fontSize: 12, minWidth: 220, color: st === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{st ? STATE_TEXT[st] : ""}</span>
+        <span role="status" data-testid="delay-state" style={{ fontSize: "calc(12px * var(--md-type, 1))", minWidth: 220, color: st === "solid" ? "var(--md-text-2)" : "var(--md-amber)" }}>{st ? STATE_TEXT[st] : ""}</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" data-testid="delay-reset" onClick={() => set("Reset Delay", { ...DELAY_DEFAULTS, left: { ...DELAY_DEFAULTS.left }, right: { ...DELAY_DEFAULTS.right } })}>Reset all</button>
       </div>

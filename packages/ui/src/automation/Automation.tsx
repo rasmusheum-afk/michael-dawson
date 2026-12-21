@@ -313,7 +313,7 @@ function Ruler({ project: p, view, width, onView }: { project: Project; view: De
   });
   return (
     <div className="md-row" style={{ gap: 0 }}>
-      <div style={{ width: COLUMN_W, flex: "none", fontSize: 11, color: "var(--md-text-3)", fontFamily: "var(--md-mono)" }}>{timeLabel(p, view.playhead)}</div>
+      <div style={{ width: COLUMN_W, flex: "none", fontSize: "calc(11px * var(--md-type, 1))", color: "var(--md-text-3)", fontFamily: "var(--md-mono)" }}>{timeLabel(p, view.playhead)}</div>
       <canvas
         ref={c}
         className="md-auto-ruler"

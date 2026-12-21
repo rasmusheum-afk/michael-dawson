@@ -36,11 +36,11 @@ export function readPalette(el: Element): Palette {
     line: v("--md-line", "#4A3749"),
     text: v("--md-text", "#F5EEF4"),
     text2: v("--md-text-2", "#C3B3C1"),
-    text3: v("--md-text-3", "#9C8A9B"),
+    text3: v("--md-text-3", "#AE9FAD"),
     select: v("--md-blue", "#77A1FF"),
     amber: v("--md-amber", "#F2B84B"),
     purple: v("--md-purple", "#B39BFF"),
-    red: v("--md-red", "#FF6B5E"),
+    red: v("--md-red", "#FF7B70"),
     hues: Array.from({ length: 8 }, (_, i) => v(`--md-hue-${i}`, "#77A1FF")),
   };
 }

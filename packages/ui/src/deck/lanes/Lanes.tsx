@@ -189,7 +189,7 @@ function LaneHeader(props: LanesProps & { row: LaneRow }) {
       data-lane-id={row.id}
       data-guide={GUIDE_KEY[row.kind]}
       data-testid={`lane-head-${row.id}`}
-      style={{ position: "absolute", top: row.y, height: row.h, left: 0, right: 0, boxSizing: "border-box", borderLeft: `4px solid ${col}`, borderBottom: `1px solid ${row.open ? "var(--md-line)" : "color-mix(in srgb, var(--md-line) 60%, transparent)"}`, background: row.open ? `color-mix(in srgb, ${col} 9%, var(--md-bg))` : "var(--md-bg)", padding: "0 4px 0 5px", overflow: "hidden", fontSize: 10.5, display: "flex", flexDirection: "column", gap: row.kind === "tempo" || row.kind === "swing" ? 4 : 1 }}
+      style={{ position: "absolute", top: row.y, height: row.h, left: 0, right: 0, boxSizing: "border-box", borderLeft: `4px solid ${col}`, borderBottom: `1px solid ${row.open ? "var(--md-line)" : "color-mix(in srgb, var(--md-line) 60%, transparent)"}`, background: row.open ? `color-mix(in srgb, ${col} 9%, var(--md-bg))` : "var(--md-bg)", padding: "0 4px 0 5px", overflow: "hidden", fontSize: "calc(10.5px * var(--md-type, 1))", display: "flex", flexDirection: "column", gap: row.kind === "tempo" || row.kind === "swing" ? 4 : 1 }}
     >
       <button
         className="md-lane-name"
@@ -201,7 +201,7 @@ function LaneHeader(props: LanesProps & { row: LaneRow }) {
         style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, width: "100%", height: 13, flex: "none", padding: 0, border: "none", background: "transparent", color: row.open ? "var(--md-text)" : "var(--md-text-2)", font: `${row.open ? 700 : 600} 10px var(--md-sans)`, cursor: "pointer", textAlign: "left" }}
       >
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.name}</span>
-        <span style={{ font: "9.5px var(--md-mono)", color: col, whiteSpace: "nowrap" }}>{row.kind === "melody" && !row.open ? "" : value}</span>
+        <span style={{ font: "calc(9.5px * var(--md-type, 1)) var(--md-mono)", color: col, whiteSpace: "nowrap" }}>{row.kind === "melody" && !row.open ? "" : value}</span>
       </button>
       {controls && <div style={{ display: "flex", flexDirection: row.kind === "tempo" || row.kind === "swing" ? "column" : "row", alignItems: row.kind === "melody" ? "stretch" : "flex-start", gap: 3 }}>{controls}</div>}
     </div>
