@@ -2,7 +2,7 @@
 
 Read at the start of every session; update at the end. Keep it short.
 
-**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-20 (revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
+**Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-21 (revision 8: the owner's version 8 list, every item; before it revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
@@ -529,6 +529,26 @@ Read at the start of every session; update at the end. Keep it short.
   pick and edge pulls; chord lane typing from the clicked beat; MIDI chords inferred from stacks
   and arpeggios on the file's beats. Unit 888, e2e 251.
 
+- Revision 8 (owner's list of 2026-12-21, "edits to make for version 8"): Space only plays;
+  trackpad scroll and pinch zoom told from a mouse wheel; A arms every control that shapes the
+  sound, with Touch, Latch and Trim rides and linked faders; @ cycles the rooms; binaural renders
+  never add the room, Doppler is on, Motion passes delete, binaural automation follows Stereo pan
+  when linked; Chorus and Delay on channels, Reverb, Chorus, Delay and Bloom on auxes and groups'
+  own list, only what a strip holds, recent modules first; the owner's palette, group and aux
+  livery, routing names in the destination's colour; Smart-rider's three jobs; six Master
+  Metrics profiles; the Master Compressor's lanes and mastering defaults; the Master EQ's + Add a
+  track choosing a file; a reference player (hold E); X loudness-matched everywhere with the
+  offset shown; sends with their own shape; a sidechain by dragging a strip onto a Compressor;
+  the Volume shaper; clip gain as a line in FX; solo through muted groups; hold B bypasses a
+  chain (⇧B every strip); stems in one pass; a handoff bundle; bringing channels from another
+  project; one search on the ? sheet; Library preview on click in time; a dropout count; every
+  engine and device failure in words; one text size and WCAG AA tokens; the example song with a
+  room-by-room tour; H as a mentor (24 of MD's words, lead then body, every key) with a
+  troubleshooting guide; a project from each of revisions 1 to 7, saved by its own build, opened,
+  played and exported in e2e. Unit 969 (cargo, boundaries and tsc pass), e2e 282, all passing.
+  Reviewed by dsp-reviewer (its rule-3 and null-check findings fixed; the ENGINE_VERSION question
+  logged) and browser-verifier (tour keys and placement, large-text card fixed).
+
 ## Next
 - The game plan's ten phases are built. What is left is the leftovers below, the owner's checks
   and approvals, and whatever the owner's notes ask for.
@@ -546,6 +566,8 @@ Read at the start of every session; update at the end. Keep it short.
   Follow the music on real music (needs the file or a description).
 
 ## Waiting on the owner
+- The eighth build (`builds/michael-dawson-revision-8.zip`) and its checks in docs/to-try.md;
+  whether to raise ENGINE_VERSION to 2 with new golden hashes (gaps.md, Revision 8).
 - The seventh build (`builds/michael-dawson-revision-7.zip`) and its checks in docs/to-try.md;
   whether to raise ENGINE_VERSION for the wholesale set render (gaps.md, Revision 7).
 - The fifth build (`builds/michael-dawson-revision-5.zip`) and its checks in docs/to-try.md.
