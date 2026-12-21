@@ -251,7 +251,9 @@ describe("Master Metrics against the owner's Master Metrics artifact", () => {
     near(lanes.vr, d.W[30]!.vr!, 1e-3, "vocal − rest");
     near(lanes.corr, d.corr, 1e-4, "correlation");
     near(metDerive(A).W[4].vbr, d.W[4]!.vbr!, 1e-3, "vocal − rest, 1–4 kHz");
-    for (const id of MET_PROFILE_IDS) {
+    // The artifact's profiles match exactly; version 8 added more (owner's list), which the
+    // artifact does not have.
+    for (const id of MET_PROFILE_IDS.filter((x) => x in M.PROFILES)) {
       near(MET_PROFILES[id], M.PROFILES[id], 0, id);
       near(metTypicalCurve(MET_PROFILES[id]), M.typicalCurve(M.PROFILES[id]), 0, `${id} curve`);
     }
