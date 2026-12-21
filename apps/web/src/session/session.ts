@@ -124,6 +124,8 @@ interface MeqRefState {
   readonly id: string;
   /** Its name inside the Library's References folder. */
   readonly name: string;
+  /** Where in the Library it was read from (read again if the mix worker stops meanwhile). */
+  readonly path: string;
   readonly label: string;
   on: boolean;
   readonly slot: number;
@@ -1338,10 +1340,36 @@ export class Session {
       e.preventDefault();
       this.#workerDied(e.message);
     };
-    for (const src of this.project.pool) {
-      const a = this.audio.get(src.id);
-      if (a) this.#worker.postMessage({ type: "source", id: src.id, channels: a.channels.map((b) => this.engine.read(b)) } satisfies MixRequest);
+    // Everything the old worker held is given again: every file's audio (History's too, so an
+    // undone import that comes back renders), the magic crossfades and the impulse responses. The
+    // processed clips are renders, asked for again below; a file opened only in Sync never went.
+    for (const [id, a] of this.audio) {
+      if (this.#fxKeys.has(id) || id.startsWith("sync:")) continue;
+      this.#worker.postMessage({ type: "source", id, channels: a.channels.map((b) => this.engine.read(b)) } satisfies MixRequest);
     }
+    // What the old worker was still working on never comes back: it is asked for again (a bug
+    // scan of revision 8 found every view and measure asked of it waited for ever).
+    this.#mixLoudAsked = null;
+    this.#autoGainAsked = null;
+    this.#formatsAsked = null;
+    this.#panAsked = null;
+    this.#keyedAsked = null;
+    this.#xAsked = null;
+    this.#rideLanesAsked.clear();
+    this.#compAsked.clear();
+    this.#eqAsked.clear();
+    this.#eqReadoutAsked.clear();
+    this.#satLoudAsked.clear();
+    this.#metricsMemo = [];
+    const met = this.#metRef;
+    if (met) for (const mono of [...met.asked]) if (!met.songs.has(mono)) met.asked.delete(mono);
+    const reading = this.#meqRefs.filter((r) => r.busy > 0 && !r.err);
+    if (reading.length) {
+      this.#meqRefs = this.#meqRefs.filter((r) => !reading.includes(r));
+      for (const r of reading) void this.#addReference(r.name, r.id, r.path);
+    }
+    for (const res of this.#statsWait.values()) res({ engineBytes: 0, cacheBytes: 0 });
+    this.#statsWait.clear();
     this.#resetRenders();
     this.#restarting = false;
     this.fail("worker-died", raw ? { raw } : {});
@@ -2641,7 +2669,7 @@ export class Session {
     let slot = 1;
     while (used.has(slot)) slot++;
     const label = (name.split("/").pop() ?? name).replace(/\.[^.]+$/, "").slice(0, 28) || `Your track ${slot}`;
-    const r: MeqRefState = { id: fingerprint, name, label, on: true, slot, busy: 1, err: "", note: "", clouds: new Map() };
+    const r: MeqRefState = { id: fingerprint, name, path, label, on: true, slot, busy: 1, err: "", note: "", clouds: new Map() };
     this.#meqRefs = [...this.#meqRefs, r];
     this.#meqVer++;
     this.#changed();

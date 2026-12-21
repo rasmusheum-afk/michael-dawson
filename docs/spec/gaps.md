@@ -1618,3 +1618,10 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   sources are silent: a dropout is a stretch in which the player ran dry, counted once however
   many 128-frame blocks it lasted (read every 250 ms while playing); it was one per block, so a
   1.5 s stall read as hundreds (`v8-dropouts.spec.ts`).
+- **A renderer that stops.** The new mix worker was given only the files in the project's pool,
+  so a magic crossfade, an impulse response or an undone import that came back rendered as
+  silence (an export of it read −200 LUFS), and every view or measure asked of the old worker
+  (a Compressor's or Smart-rider's lanes, an EQ's spectrum, Saturation's loudness, the reference's
+  match, X's match, sidechain keys, PAN+'s measures, a Metrics or Master EQ reference) waited
+  for ever. The new worker is now given everything the old one held, and all of those are asked
+  again (`v8-fixes.spec.ts`).
