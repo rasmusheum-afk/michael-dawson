@@ -4,6 +4,7 @@ import { EXAMPLE_TOUR, GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries
 import { FAQ, FAQ_TOPICS, faqFor, searchFaq, type FaqArticle } from "./faq.ts";
 import { brief, hasMore, type Help } from "./resolve.ts";
 import { searchPlaces, type Found, type SearchPlace } from "./search.ts";
+import { termOf, termsIn, type Term } from "./terms.ts";
 
 export interface GuideCardProps {
   readonly help: Help | null;
@@ -66,7 +67,8 @@ export function GuideCard(p: GuideCardProps) {
     window.addEventListener("pointermove", move, { passive: true });
     return () => window.removeEventListener("pointermove", move);
   }, []);
-  const more = faqFor(h?.key ?? null);
+  // An entry with more keys than the card shows opens on its whole entry, where every key is.
+  const more = h && (h.entry.keys?.length ?? 0) > CARD_KEYS ? null : faqFor(h?.key ?? null);
   return (
     <>
       <div className="md-guide-bar md-glass" role="toolbar" aria-label="Guide" data-guide="guide-bar">
@@ -84,8 +86,14 @@ export function GuideCard(p: GuideCardProps) {
             {/* Short by design (owner's list, 2026-12-20): one line on what it is; the whole
                 entry is one key away in Help. */}
             <p data-testid="guide-brief">{brief(h.entry)}</p>
+            {cardTerm(h.entry) && <p className="md-guide-term" data-testid="guide-term"><b>{cardTerm(h.entry)!.term}</b> in Michael Dawson: {cardTerm(h.entry)!.lead}</p>}
             {h.entry.keys && h.entry.keys.length > 0 && (
-              <ul className="md-guide-keys" aria-label="Keys">{h.entry.keys.slice(0, 4).map((k) => <li key={k}>{k}</li>)}</ul>
+              // The keys (owner's list for version 8: "Always detail relevant short-cuts in H"): the
+              // first six here, every one in Help, one key away. The card cannot scroll.
+              <ul className="md-guide-keys" aria-label="Keys">
+                {h.entry.keys.slice(0, CARD_KEYS).map((k) => <li key={k}>{k}</li>)}
+                {h.entry.keys.length > CARD_KEYS && <li className="md-guide-keys-more" data-testid="guide-more-keys">{h.entry.keys.length - CARD_KEYS} more keys: ⇧H</li>}
+              </ul>
             )}
             {h.section && <p className="md-guide-label" data-testid="guide-section">In {h.section.name}: {h.section.brief}</p>}
             {more ? <p className="md-guide-more" data-testid="guide-more">More in Help: “{more.q}” <kbd>⇧H</kbd></p> : hasMore(h.entry) ? <p className="md-guide-more">The full entry in Help <kbd>⇧H</kbd></p> : null}
@@ -242,9 +250,11 @@ export function FaqWindow(p: FaqWindowProps) {
               <article>
                 <p className="md-faq-topic">Control</p>
                 <h2>{card.name}</h2>
-                <p>{card.does}</p>
+                {hasMore(card) && <p className="md-faq-lead" data-testid="faq-lead">{brief(card)}</p>}
+                <p className={hasMore(card) ? undefined : "md-faq-lead"}>{card.does}</p>
                 {card.keys && card.keys.length > 0 && <ul className="md-guide-keys" aria-label="Keys">{card.keys.map((k) => <li key={k}>{k}</li>)}</ul>}
                 {card.tip && <p className="md-guide-tip">{card.tip}</p>}
+                <WordsHere terms={termOf(card.name) ? [termOf(card.name)!, ...termsIn(`${card.name}. ${card.does}`, 2, termOf(card.name)!.id)] : termsIn(`${card.name}. ${card.does} ${card.tip ?? ""}`, 3)} />
                 {pick.kind === "guide" && faqFor(pick.key) && (
                   <p>More: <button type="button" className="md-linkish" onClick={() => open({ kind: "faq", id: faqFor(pick.key)!.id })}>{faqFor(pick.key)!.q}</button></p>
                 )}
@@ -262,7 +272,8 @@ function Article({ a, onOpen }: { a: FaqArticle; onOpen(id: string): void }) {
     <article>
       <p className="md-faq-topic">{a.topic}</p>
       <h2>{a.q}</h2>
-      {a.a.map((x, i) => <p key={i}>{x}</p>)}
+      {/* A lead paragraph, then the body (owner's list for version 8). */}
+      {a.a.map((x, i) => <p key={i} className={i === 0 ? "md-faq-lead" : undefined}>{x}</p>)}
       {a.steps && a.steps.length > 0 && (
         <>
           <h3>Step by step</h3>
@@ -459,6 +470,40 @@ export function ExampleTourCard(p: ExampleTourProps) {
         <button className="md-btn" disabled={n === 0} onClick={() => p.onStep(n - 1)}>Back</button>
         {last ? <button className="md-btn" onClick={p.onClose}>Finish</button> : <button className="md-btn" data-testid="example-tour-next" onClick={() => p.onStep(n + 1)}>Next: {EXAMPLE_TOUR[n + 1]!.title.split(":")[0]}</button>}
       </div>
+    </section>
+  );
+}
+
+/** Keys a card shows before pointing to Help for the rest. */
+const CARD_KEYS = 6;
+
+/** Where ⇧H opens from a card: the article that explains it, or the control's whole entry when
+ *  the card could not show all its keys (or no article explains it). */
+export function helpStart(key: string | null): string | null {
+  if (!key) return null;
+  if ((GUIDE[key]?.keys?.length ?? 0) > CARD_KEYS) return `guide:${key}`;
+  return faqFor(key)?.id ?? (GUIDE[key] ? `guide:${key}` : null);
+}
+
+/** The term a Guide card explains beside its own text: the one the entry is about, else the most
+ *  particular one its text uses. */
+function cardTerm(e: GuideEntry): Term | null {
+  return termOf(e.name) ?? termsIn(`${e.name}. ${e.does}`, 1)[0] ?? null;
+}
+
+/** "Words used here" under a control's whole entry in Help: each term's lead and body. */
+function WordsHere({ terms }: { terms: readonly Term[] }) {
+  if (terms.length === 0) return null;
+  return (
+    <section aria-label="Words used here" data-testid="words-here">
+      <h3>Words used here</h3>
+      {terms.map((t) => (
+        <div key={t.id} className="md-faq-term">
+          <p className="md-faq-lead"><b>{t.term}.</b> {t.lead}</p>
+          {t.body.map((x, i) => <p key={i}>{x}</p>)}
+          {t.keys.length > 0 && <ul className="md-guide-keys" aria-label={`Keys for ${t.term}`}>{t.keys.map((k) => <li key={k}>{k}</li>)}</ul>}
+        </div>
+      ))}
     </section>
   );
 }

@@ -141,7 +141,7 @@
 /* The Guide (p. 37): a bar under the transport, and a 400 px card at the right edge, at the bottom,
    or the top when the pointer is in the lower 45% of the window. Never taller than 40% of it. */
 .md-guide-bar { position: fixed; top: 8px; right: 16px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 60; font-size: calc(12.5px * var(--md-type, 1)); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); }
-.md-guide-card { position: fixed; left: 16px; top: 56px; width: 400px; max-height: 40vh; overflow: auto; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 60; pointer-events: none; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); font-size: calc(13px * var(--md-type, 1)); }
+.md-guide-card { position: fixed; left: 16px; top: 56px; width: 400px; max-height: 60vh; overflow: auto; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--md-line); border-radius: 12px; z-index: 60; pointer-events: none; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); font-size: calc(13px * var(--md-type, 1)); }
 .md-guide-card h2 { font-size: calc(14px * var(--md-type, 1)); margin: 0 0 4px; }
 .md-guide-card p { margin: 4px 0; }
 .md-guide-label { color: var(--md-text-2); font-size: calc(12px * var(--md-type, 1)); }
@@ -1562,3 +1562,8 @@ button.md-chip { border: 1px solid var(--md-outline); cursor: pointer; }
 button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 .md-wb:hover:not(:disabled) { background: var(--md-surface-3); color: var(--md-text); }
 .md-example-tour { left: auto; right: 16px; bottom: 96px; width: 400px; }
+/* H as mentor (version 8): a lead paragraph, then the body; MD's own words under a card. */
+.md-faq-pane p.md-faq-lead { font-size: calc(15px * var(--md-type, 1)); color: var(--md-text); line-height: 1.45; }
+.md-faq-term { border-left: 2px solid var(--md-line); padding-left: 10px; margin: 0 0 12px; }
+.md-guide-card p.md-guide-term { color: var(--md-text-2); font-size: calc(12px * var(--md-type, 1)); border-left: 2px solid var(--md-line); padding-left: 8px; margin: 6px 0; }
+.md-guide-keys li.md-guide-keys-more { background: transparent; border-style: dashed; color: var(--md-text-2); }

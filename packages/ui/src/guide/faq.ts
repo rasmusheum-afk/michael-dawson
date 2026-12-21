@@ -5,6 +5,8 @@
 // it and ⇧H opens it from the card. Everything here describes the app as built; what is not built
 // is said so, never promised.
 
+import { TERMS } from "./terms.ts";
+
 export interface FaqArticle {
   readonly id: string;
   readonly topic: string;
@@ -20,9 +22,9 @@ export interface FaqArticle {
   readonly see?: readonly string[];
 }
 
-export const FAQ_TOPICS = ["Getting started", "Editing on the Deck", "Timing and the grid", "Takes and comping", "Crossfades", "Effects on clips and sets", "Pitch guide", "Mixing on the Desk", "Pan+ and binaural", "Automation", "Listening and the master", "Recording", "Projects and files", "Help, keys and fixes"] as const;
+export const FAQ_TOPICS = ["Getting started", "Words MD uses", "Editing on the Deck", "Timing and the grid", "Takes and comping", "Crossfades", "Effects on clips and sets", "Pitch guide", "Mixing on the Desk", "Pan+ and binaural", "Automation", "Listening and the master", "Recording", "Projects and files", "Troubleshooting", "Help, keys and fixes"] as const;
 
-export const FAQ: readonly FaqArticle[] = [
+const ARTICLES: readonly FaqArticle[] = [
   // Getting started
   {
     id: "start",
@@ -590,6 +592,211 @@ export const FAQ: readonly FaqArticle[] = [
     see: ["takes"],
   },
 ];
+
+/** Troubleshooting (owner's list for version 8: "Add a comprehensive troubleshooting guide in
+ *  the FAQ"). Each answer leads with the likely cause, then what to check in order. */
+const TROUBLE: readonly FaqArticle[] = [
+  {
+    id: "ts-no-sound",
+    topic: "Troubleshooting",
+    q: "I press Space and hear nothing",
+    a: [
+      "Most often the browser is still waiting for a first click: it lets no page make sound until you have clicked in it. Click anywhere in Michael Dawson, then press Space again.",
+      "If the playhead moves but there is no sound, check in this order: your computer's output device and volume; a soloed strip elsewhere (an S lit on any strip means only soloed strips play); muted strips (M); the master fader; and whether the clips are where the playhead is. The status line names any device problem in words.",
+    ],
+    steps: ["Click once in the app, then press Space.", "Look for a lit S on any strip in the Desk and press it off.", "Check the master fader is not at −∞.", "Check your computer's sound output is the device you are listening on."],
+    keys: ["Space play or stop", "S, M on the selected strip"],
+    tags: ["silent", "silence", "no audio", "nothing plays", "mute", "cannot hear", "sound"],
+    see: ["ts-device", "ts-solo"],
+  },
+  {
+    id: "ts-dropouts",
+    topic: "Troubleshooting",
+    q: "Playback drops out or crackles",
+    a: [
+      "A dropout means the computer could not make the next block of sound in time. The status bar counts them (Dropouts: N), and the status line says so in words each time; nothing in the project changes.",
+      "Renders in progress share the computer with playback. Let hatched parts finish, close other tabs and programs, and if it persists use Settings › Clear cache, which drops every render and makes only what the project uses. Bluetooth headphones add their own gaps: try wired ones.",
+    ],
+    steps: ["Wait for hatched parts to turn solid.", "Close other tabs and heavy programs.", "Settings › Clear cache.", "Use a wired output instead of Bluetooth."],
+    tags: ["dropout", "glitch", "crackle", "stutter", "clicks", "underrun", "xrun", "cpu", "pops"],
+    guide: ["dropouts"],
+    see: ["ts-hatched"],
+  },
+  {
+    id: "ts-hatched",
+    topic: "Troubleshooting",
+    q: "A part stays hatched and never finishes",
+    a: [
+      "Hatched means its render is out of date and a new one is being made. It normally clears within seconds. If it does not, the status line says why: a setting the module cannot render, a missing impulse file, or the renderer having stopped.",
+      "If the renderer stopped, Michael Dawson starts a new one and makes every render again by itself. If a part still stays hatched, Settings › Clear cache drops every render and starts over from the recipes; nothing in the project is lost.",
+    ],
+    steps: ["Read the status line for a reason.", "Wait a few seconds: long songs take longer.", "Settings › Clear cache."],
+    tags: ["stripes", "striped", "stuck", "rendering", "out of date", "never ready", "draft"],
+    guide: ["clear-cache"],
+    see: ["term-hatched", "term-paths"],
+  },
+  {
+    id: "ts-device",
+    topic: "Troubleshooting",
+    q: "My interface was unplugged, or the sample rate changed",
+    a: [
+      "Playback stops at once and the status line says which: the output went away, the input went away, or the device's rate changed. The project is kept and nothing in it changed; a take being recorded is kept up to the moment the input went.",
+      "Plug the interface back in, or choose another output in your computer's sound settings, then press Space. For a rate change, set the device back to the project's rate (shown in the message); a project never changes its own rate.",
+    ],
+    steps: ["Reconnect the interface.", "Set its sample rate to the project's rate in your computer's sound settings.", "Press Space; for recording, arm the channel again with R."],
+    tags: ["interface", "unplugged", "disconnected", "usb", "sample rate", "44.1", "48", "device", "audio interface"],
+    see: ["ts-no-sound"],
+  },
+  {
+    id: "ts-missing-audio",
+    topic: "Troubleshooting",
+    q: "A project opened with silent clips: audio is missing",
+    a: [
+      "A project holds recipes and finds its audio in the Audio Library by each file's fingerprint, not by its name. If a file was deleted or the workspace folder changed, the status line says how many are missing and those clips stay silent; nothing else is affected.",
+      "Choose the workspace folder that holds the project's Audio Library (Folder on the top bar), or import the original files again: a file with the same content is found by its fingerprint whatever it is called, and the clips sound again.",
+    ],
+    steps: ["Check Folder on the top bar is the workspace you used.", "Import the original files again; renamed is fine.", "Reopen the project."],
+    tags: ["missing", "offline", "silent clips", "lost files", "relink", "not found", "moved"],
+    guide: ["workspace", "import"],
+    see: ["term-recipe", "term-library"],
+  },
+  {
+    id: "ts-save",
+    topic: "Troubleshooting",
+    q: "Saving fails, or the disk is full",
+    a: [
+      "The status line says which: the disk is full, or the browser refused to write. Either way everything saved before is kept and the project in front of you is unchanged.",
+      "For a full disk, free space (Clear cache in Settings frees the renders) and press ⌘S. For a refusal, choose the workspace folder again from Folder on the top bar, which asks the browser for permission again, then press ⌘S.",
+    ],
+    steps: ["Read the status line.", "Full: free space, then ⌘S.", "Refused: choose the folder again, then ⌘S."],
+    keys: ["⌘S save"],
+    tags: ["save", "cannot save", "quota", "disk full", "permission", "write", "storage"],
+    guide: ["workspace", "project"],
+    see: ["ts-lost-work"],
+  },
+  {
+    id: "ts-lost-work",
+    topic: "Troubleshooting",
+    q: "I closed the tab or the browser crashed. Is my work gone?",
+    a: [
+      "No. A few seconds after each change the project is autosaved. When you open it again and the autosave is newer than the saved version, Michael Dawson offers to restore it.",
+      "A project never named lives as the last session: Projects › Reopen last session brings it back. New project saves the one before it first.",
+    ],
+    steps: ["Open Projects (⌘O).", "Open the project; accept the restore offer if shown.", "Or Reopen last session for an unnamed one."],
+    keys: ["⌘O Projects"],
+    tags: ["crash", "closed", "lost", "recover", "autosave", "restore", "gone"],
+    guide: ["projects-button"],
+    see: ["ts-save"],
+  },
+  {
+    id: "ts-solo",
+    topic: "Troubleshooting",
+    q: "Solo plays more, or less, than I expect",
+    a: [
+      "Soloing keeps the auxes heard, so a soloed vocal keeps its reverb. A soloed channel inside a group bus plays through that group's modules and fader, even when the group is muted, so you hear it as it sits in the mix.",
+      "If nothing plays, another strip may be soloed out of view: look along the Desk for a lit S.",
+    ],
+    keys: ["S solo the selected strip", "M mute it"],
+    tags: ["solo", "reverb still", "group muted", "hear only"],
+    guide: ["solo", "mute"],
+    see: ["term-group-bus", "term-aux-send"],
+  },
+  {
+    id: "ts-ride-not-heard",
+    topic: "Troubleshooting",
+    q: "My automation does not play back",
+    a: [
+      "A lane plays its chosen pass. If you rode a control and pressed Esc, the ride was discarded; Return keeps it. In Automation, check the lane has the pass you want chosen.",
+      "To change a ride, ride the control again (Touch, Latch or Trim on the context strip while it is armed), or drag its points in Automation.",
+    ],
+    keys: ["hold A + click arm a control", "Return keep, Esc discard"],
+    tags: ["automation", "lane", "ride", "not working", "fader moves back", "envelope"],
+    see: ["term-lanes", "term-ride-modes"],
+  },
+  {
+    id: "ts-sidechain",
+    topic: "Troubleshooting",
+    q: "The sidechain does not duck anything",
+    a: [
+      "Check the Compressor tile names its key (keyed from …). If not, drag the key channel's strip by its head onto the tile, on the Desk.",
+      "If it is keyed but nothing moves, the key may be quieter than the Compressor's threshold, or the key channel muted earlier in the song. Open the Compressor and watch its gain reduction while the key plays.",
+    ],
+    tags: ["sidechain", "duck", "ducking", "pump", "key", "not working"],
+    guide: ["tile:comp"],
+    see: ["term-key-sidechain"],
+  },
+  {
+    id: "ts-refused",
+    topic: "Troubleshooting",
+    q: "An action was refused in red",
+    a: [
+      "A refusal says why and changes nothing, so there is nothing to undo. The status line names the one thing that is missing or out of range.",
+      "Common ones: a module that belongs on another strip (Reverb goes on an aux), a crossfade with no audio either side to overlap, a value outside its range, or a channel that cannot key its own Compressor. Do that one thing and try again.",
+    ],
+    tags: ["error", "refused", "red", "cannot", "not allowed", "won't"],
+    guide: ["status"],
+    see: ["term-refusal"],
+  },
+  {
+    id: "ts-loud-export",
+    topic: "Troubleshooting",
+    q: "My export sounds louder or quieter than playback",
+    a: [
+      "An export renders exactly the mix you hear on Flat. If it sounds different, you were probably listening through a listening setup other than Flat, or with a reference or B held. Those change only what you hear.",
+      "The export report gives the file's loudness and true peak, so you can compare it with the master's meters before sending it on.",
+    ],
+    tags: ["export", "bounce", "different", "louder", "quieter", "level", "render"],
+    guide: ["export"],
+    see: ["term-flat"],
+  },
+  {
+    id: "ts-preview",
+    topic: "Troubleshooting",
+    q: "Clicking a Library file plays nothing",
+    a: [
+      "A click previews the file from the next beat while the song plays, or at once when it does not. A second click on the same file stops it. If nothing is heard, the browser may still be waiting for a first click on the page, or the output device may be off.",
+      "Previews play beside the song, not through any strip, so mutes and solos do not affect them.",
+    ],
+    keys: ["Click preview", "Double-click place"],
+    tags: ["library", "preview", "audition", "click file", "no sound"],
+    guide: ["lib-preview"],
+    see: ["ts-no-sound"],
+  },
+  {
+    id: "ts-text-small",
+    topic: "Troubleshooting",
+    q: "The text is too small or hard to read",
+    a: [
+      "Settings › Text size makes every label larger without zooming the timeline. It is kept for the next visit. Every text colour passes WCAG AA contrast on its background.",
+      "If the clips themselves are too small, zoom the timeline instead: + and −, or ⌘ + wheel around the pointer, and E makes the selected channel taller. That changes the timeline, never the text.",
+    ],
+    tags: ["text", "font", "small", "read", "contrast", "accessibility", "size"],
+    guide: ["text-size"],
+  },
+  {
+    id: "ts-latency",
+    topic: "Troubleshooting",
+    q: "My recordings land late",
+    a: [
+      "Every interface takes a little time from speaker to input and back: the round trip. Michael Dawson measures it per interface and rate, and places each take earlier by that much.",
+      "If takes still land late, measure the round trip again in Record, or type the figure your interface reports. A take already recorded can be slid into line by dragging its lower half.",
+    ],
+    tags: ["latency", "late", "delay", "offset", "round trip", "recording"],
+    guide: ["audio-input"],
+  },
+];
+
+/** Every term as an article: lead first, then the body (owner's list for version 8). */
+const WORDS: readonly FaqArticle[] = TERMS.map((t) => ({
+  id: `term-${t.id}`,
+  topic: "Words MD uses",
+  q: `What does “${t.term}” mean?`,
+  a: [t.lead, ...t.body],
+  ...(t.keys.length ? { keys: t.keys } : {}),
+  tags: [t.term.toLowerCase(), ...(t.tags ?? [])],
+}));
+
+export const FAQ: readonly FaqArticle[] = [...ARTICLES, ...TROUBLE, ...WORDS];
 
 /** Articles that explain a Guide entry, by its key. */
 export function faqFor(guideKey: string | null): FaqArticle | null {

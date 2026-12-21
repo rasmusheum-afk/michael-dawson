@@ -1567,3 +1567,16 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **New channel named after the file dropped**: when the same audio was already in the Library
   under another name, the channel used to take the Library file's name; it now takes the
   dropped file's name. Pinned by `v8-example.spec.ts` with its colour and master routing.
+- **H as mentor** (owner's list). Built: `packages/ui/src/guide/terms.ts`, 24 of MD's own words
+  (CLAUDE.md's vocabulary plus the smart tool, magnet, pre-roll, recipe, Library, lanes and
+  passes, Touch/Latch/Trim, B, D, X, Detail, sidechain key, refusals, named undo steps), each a
+  lead and a body; an H card names the word it uses with its lead, Help's whole entry adds "Words
+  used here" with the body, and Help and FAQ has a "Words MD uses" topic. Every FAQ article's
+  first paragraph is its lead. Every key on the ? sheet is now in H (a test walks them); a card
+  shows six keys and says how many more, and ⇧H then opens the whole entry. Twelve thin entries
+  were rewritten to say more than their label. Open: the other ~420 entries were not each
+  rewritten as lead plus body; the card's term line covers MD's words in them.
+- **Troubleshooting** (owner's list). Fifteen answers in Help and FAQ (no sound, dropouts,
+  hatched, devices and rates, missing audio, saving, lost work, solo, automation, sidechain,
+  refusals, export level, Library preview, text size, late recordings), each leading with the
+  likely cause and then what to try.

@@ -12,7 +12,7 @@ import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, findTake, selectionSet, removeArea, removeTake, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, settleFaders, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -234,7 +234,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
       if (e.code === "KeyH" && e.shiftKey && !cmd && !e.altKey) {
         // ⇧H: Help and FAQ, on the article for the Guide card showing, if any.
         e.preventDefault();
-        if (!e.repeat) s.toggleFaq(!s.faqOpen, s.guideOn ? (faqFor(helpKey.current)?.id ?? (helpKey.current ? `guide:${helpKey.current}` : null)) : null);
+        if (!e.repeat) s.toggleFaq(!s.faqOpen, s.guideOn ? helpStart(helpKey.current) : null);
         return;
       }
       if ((e.code === "KeyH" && !cmd && !e.altKey && !e.shiftKey) || e.key === "F1") {
@@ -986,7 +986,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             </div>
           </div>
         )}
-        {s.guideOn && <GuideCard help={help.help} anchor={help.anchor} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onFaq={() => s.toggleFaq(true, faqFor(help.help?.key ?? null)?.id ?? null)} onClose={() => s.toggleGuide(false)} />}
+        {s.guideOn && <GuideCard help={help.help} anchor={help.anchor} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onFaq={() => s.toggleFaq(true, helpStart(help.help?.key ?? null))} onClose={() => s.toggleGuide(false)} />}
         {s.faqOpen && <FaqWindow start={s.faqStart} onClose={() => s.toggleFaq(false)} />}
         {s.exampleStep !== null && <ExampleTourCard step={s.exampleStep} onStep={(n) => s.setExampleStep(n)} onClose={() => s.setExampleStep(null)} />}
         {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
