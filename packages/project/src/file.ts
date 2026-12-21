@@ -12,7 +12,7 @@ import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type Blo
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
 import { checkQuadReverb } from "./reverb.ts";
-import { checkBand, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, PITCH_DEFAULTS, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
+import { checkBand, checkSendShape, EQ_MAX_BANDS, checkCompLoom, checkQuad, QUAD_SPACES, checkBloom, checkChorus, checkDelay, checkTape, DITHER_BITS, checkPitch, PITCH_DEFAULTS, checkSat, checkSpectral, NOISE_RANGES } from "./desk.ts";
 import { parseChord } from "./chords.ts";
 
 export const FILE_KIND = "michael-dawson-project";
@@ -458,7 +458,10 @@ function panPlusMix(v: unknown): PanPlusMix {
 
 function send(v: unknown): Send {
   const o = obj(v, "A send");
-  return { aux: str(o.aux, "A send's aux"), db: num(o.db, "A send level") };
+  const s: Send = { aux: str(o.aux, "A send's aux"), db: num(o.db, "A send level"), ...(o.post !== undefined ? { post: o.post === true } : {}), ...(o.hpHz !== undefined ? { hpHz: num(o.hpHz, "A send's high-pass") } : {}), ...(o.lpHz !== undefined ? { lpHz: num(o.lpHz, "A send's low-pass") } : {}), ...(o.mono !== undefined ? { mono: o.mono === true } : {}), ...(o.ms !== undefined ? { ms: num(o.ms, "A send's mid-side balance") } : {}), ...(o.lr !== undefined ? { lr: num(o.lr, "A send's left-right balance") } : {}) };
+  const why = checkSendShape(s);
+  if (why) throw new Bad(why);
+  return s;
 }
 
 function point(v: unknown): LanePoint {

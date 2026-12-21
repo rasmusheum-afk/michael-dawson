@@ -37,3 +37,39 @@ test("X on an EQ that lifts 6 dB plays the original 6 dB up and says so", async 
   await page.keyboard.press("x");
   await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { xMatch: unknown } }).mdSession.xMatch)).toBeNull();
 });
+
+test("the Send window sets pre or post fader, filters, mono and balances, each one named step", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("deck-canvas")).toBeVisible();
+  await page.getByTestId("import-input").setInputFiles([{ name: "Ch1.wav", mimeType: "audio/wav", buffer: sineWav(2, 220) }]);
+  await expect(page.getByTestId("channel-0")).toContainText("Ch1");
+  await page.getByRole("tab", { name: "Desk" }).click();
+  await page.getByRole("button", { name: "New aux" }).click();
+  await page.getByRole("button", { name: /^Send, no sends, Ch1/ }).click();
+  const win = page.getByRole("dialog", { name: /^Send/ });
+  await expect(win).toBeVisible();
+  const send = win.getByRole("slider", { name: /^Send to Aux 1, Ch1/ });
+  await send.focus();
+  await page.keyboard.press("Home");
+  const undo = () => page.evaluate(() => (window as unknown as { mdSession: { history: { undoLabel: string } } }).mdSession.history.undoLabel);
+  await expect.poll(undo).toMatch(/^Send · Ch1 to Aux 1/);
+  const group = win.getByRole("group", { name: "Send settings, Ch1 to Aux 1" });
+  await expect(group).toBeVisible();
+  await group.getByRole("radio", { name: "Post-fader" }).click();
+  await expect.poll(undo).toBe("Post-fader send · Ch1 to Aux 1");
+  await group.getByRole("slider", { name: "High-pass, Ch1 to Aux 1" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(undo).toBe("Send high-pass · Ch1 to Aux 1");
+  await group.getByRole("radio", { name: "Mono" }).click();
+  await expect.poll(undo).toBe("Mono send · Ch1 to Aux 1");
+  await expect(group.getByRole("slider", { name: /^Mid-side balance/ })).toHaveCount(0);
+  await group.getByRole("radio", { name: "Stereo" }).click();
+  await group.getByRole("slider", { name: "Mid-side balance, Ch1 to Aux 1" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(undo).toBe("Send mid-side balance · Ch1 to Aux 1");
+  const s = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { sends: Record<string, unknown>[] }[] } } }).mdSession.project.tracks[0]!.sends[0]);
+  expect(s).toMatchObject({ post: true, ms: 0.05 });
+  expect(s.hpHz).toBeGreaterThan(20);
+  // The Send tile names its aux in the aux's green (routing you can read).
+  await expect(page.getByTestId("send-to")).toHaveText("→ Aux 1");
+});

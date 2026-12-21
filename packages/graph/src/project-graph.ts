@@ -75,7 +75,10 @@ export class ProjectGraph {
         const id = sendNode(t.id, a.id);
         // A send lane, when it plays, takes the level's place, so the level is then not read.
         const lane = lanePoints(t, { target: "send", aux: a.id });
-        g.add({ id, recipe: lane.length ? { lane } : { db: s.db }, upstream: [chNode(t.id), auxCfgNode(a.id)] });
+        // The send's own settings (version 8); post fader, the fader and its lane too.
+        const { aux: _a, db: _d, ...shape } = s;
+        const fader = s.post ? { gain: t.gain, lane: lanePoints(t, { target: "fader" }) } : null;
+        g.add({ id, recipe: { ...(lane.length ? { lane } : { db: s.db }), ...shape, ...(fader ? { fader } : {}) }, upstream: [chNode(t.id), auxCfgNode(a.id)] });
         sends.push(id);
       }
       g.add({ id: auxNode(a.id), recipe: { aux: a.id, length: projectLength(p) }, upstream: [auxCfgNode(a.id), ...sends] });

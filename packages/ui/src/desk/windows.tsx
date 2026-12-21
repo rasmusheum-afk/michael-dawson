@@ -4,9 +4,10 @@
 // and the Compressor curve. Every change is one named step; drags preview and commit on release.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { barBottom, besideStrip, frameFor, useMovable } from "./movable.ts";
+import { LIVERY } from "./logos.tsx";
 import { auxNode, sendNode } from "@md/graph";
 import {
-  FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, type ReverbModule,
+  FADER_MAX_DB, FADER_MIN_DB, setReverb, setSend, setSendShape, SEND_HP_RANGE, SEND_LP_RANGE, type Send, type ReverbModule,
   lockSendComp, setSendComp, SEND_COMP_MODES, SEND_COMP_STRENGTH_MAX,
   MASTER_ID, PRESET_KINDS, type Module,
   removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setModuleAutoGain, setPan, setUtility, isRendered,
@@ -180,7 +181,9 @@ export function ModuleWindow(p: WinProps) {
     }
     if (!e.metaKey && !e.ctrlKey && (["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) || (field && (e.key === " " || e.key === "Enter")))) e.stopPropagation();
   };
-  const livery = p.win.key === "utility" ? [215, 12] : p.win.key === "pan" ? [200, 14] : p.win.key === "send" ? [36, 12] : m?.kind === "eq" ? [214, 68] : m?.kind === "reverb" ? [172, 64] : m?.kind === "noise" ? [188, 40] : m?.kind === "rider" ? [148, 56] : m?.kind === "pitch" || m?.kind === "bloom" ? [328, 80] : m?.kind === "sat" ? [356, 68] : m?.kind === "chorus" ? [236, 56] : m?.kind === "spectral" ? [46, 70] : m?.kind === "delay" ? [262, 50] : [24, 78];
+  // Version 8: the window takes its module's livery (logos.tsx), the new palette.
+  const lk = (p.win.key === "utility" ? "U" : p.win.key === "pan" ? "pan" : p.win.key === "send" ? "send" : m && m.kind in LIVERY ? m.kind : "comp") as keyof typeof LIVERY;
+  const livery = [LIVERY[lk].h, LIVERY[lk].s];
   return (
     <div
       ref={box}
@@ -731,10 +734,61 @@ function SendBody(p: WinProps) {
             </Slider>
             <output className="md-val">{fmtDb(db)} dB</output>
             {st && st !== "solid" && <span className={`md-state md-${st}`}>{st === "hatched" ? "out of date" : "rendering"}</span>}
+            {sends && <SendShapeRow {...p} dest={a} send={t.sends.find((x) => x.aux === a.id)!} />}
           </div>
         );
       })}
       {t.sends.length > 0 && <CompCard {...p} />}
+    </div>
+  );
+}
+
+/** A send's own settings (version 8, the owner's list after the original spec): before or after
+ *  the fader, a high-pass and a low-pass on what is sent, mono or stereo, and for stereo a
+ *  mid-side and a left-right balance. Each change is one named step. */
+function SendShapeRow(p: WinProps & { dest: Track; send: Send }) {
+  const t = p.track;
+  const s = p.send;
+  const name = `${t.name} to ${p.dest.name}`;
+  const set = (label: string, patch: Parameters<typeof setSendShape>[3]) => p.onEdit(`${label} · ${name}`, (q) => setSendShape(q, t.id, p.dest.id, patch));
+  const hz = (f: number) => (f >= 1000 ? `${Number((f / 1000).toFixed(f >= 10_000 ? 1 : 2))} kHz` : `${Math.round(f)} Hz`);
+  const logPos = (lo: number, hi: number) => (v: number) => Math.log(v / lo) / Math.log(hi / lo);
+  const logAt = (lo: number, hi: number) => (u: number) => Math.round(lo * Math.pow(hi / lo, Math.min(1, Math.max(0, u))));
+  const bal = (v: number, a: string, b: string) => (Math.abs(v) < 0.005 ? "both" : v < 0 ? `${Math.round(-v * 100)} % toward ${a}` : `${Math.round(v * 100)} % toward ${b}`);
+  return (
+    <div className="md-send-shape" role="group" aria-label={`Send settings, ${name}`} data-testid={`send-shape-${p.dest.id}`} style={{ flexBasis: "100%", display: "grid", gap: 6, paddingLeft: 92 }}>
+      <div className="md-row">
+        <span className="md-tabs" role="radiogroup" aria-label={`Tap, ${name}`}>
+          <button role="radio" className="md-tab" aria-checked={!s.post} onClick={() => s.post && set("Pre-fader send", { post: false })} title="Sent before the fader: the fader does not change what the aux hears">Pre-fader</button>
+          <button role="radio" className="md-tab" aria-checked={!!s.post} onClick={() => !s.post && set("Post-fader send", { post: true })} title="Sent after the fader and its lane: pulling the fader down pulls the send down too">Post-fader</button>
+        </span>
+        <span className="md-tabs" role="radiogroup" aria-label={`Sent as, ${name}`}>
+          <button role="radio" className="md-tab" aria-checked={!s.mono} onClick={() => s.mono && set("Stereo send", { mono: false })}>Stereo</button>
+          <button role="radio" className="md-tab" aria-checked={!!s.mono} onClick={() => !s.mono && set("Mono send", { mono: true, ms: undefined })}>Mono</button>
+        </span>
+      </div>
+      <div className="md-row">
+        <span className="md-lbl" style={{ minWidth: 70 }}>High-pass</span>
+        <Slider className="md-hbar" label={`High-pass, ${name}`} value={s.hpHz ?? SEND_HP_RANGE[0]} min={SEND_HP_RANGE[0]} max={SEND_HP_RANGE[1]} toPos={logPos(SEND_HP_RANGE[0], SEND_HP_RANGE[1])} fromPos={logAt(SEND_HP_RANGE[0], SEND_HP_RANGE[1])} step={1} fine={1} neutral={SEND_HP_RANGE[0]} text={(v) => (v <= SEND_HP_RANGE[0] ? "off" : hz(v))} onPreview={() => undefined} onCommit={(v) => set("Send high-pass", { hpHz: v <= SEND_HP_RANGE[0] ? undefined : Math.round(v) })}><i /></Slider>
+        <output className="md-val">{s.hpHz === undefined ? "off" : hz(s.hpHz)}</output>
+      </div>
+      <div className="md-row">
+        <span className="md-lbl" style={{ minWidth: 70 }}>Low-pass</span>
+        <Slider className="md-hbar" label={`Low-pass, ${name}`} value={s.lpHz ?? SEND_LP_RANGE[1]} min={SEND_LP_RANGE[0]} max={SEND_LP_RANGE[1]} toPos={logPos(SEND_LP_RANGE[0], SEND_LP_RANGE[1])} fromPos={logAt(SEND_LP_RANGE[0], SEND_LP_RANGE[1])} step={1} fine={1} neutral={SEND_LP_RANGE[1]} text={(v) => (v >= SEND_LP_RANGE[1] ? "off" : hz(v))} onPreview={() => undefined} onCommit={(v) => set("Send low-pass", { lpHz: v >= SEND_LP_RANGE[1] ? undefined : Math.round(v) })}><i /></Slider>
+        <output className="md-val">{s.lpHz === undefined ? "off" : hz(s.lpHz)}</output>
+      </div>
+      {!s.mono && (
+        <div className="md-row">
+          <span className="md-lbl" style={{ minWidth: 70 }}>Mid · Side</span>
+          <Slider className="md-hbar" label={`Mid-side balance, ${name}`} value={s.ms ?? 0} min={-1} max={1} step={0.05} fine={0.01} neutral={0} text={(v) => bal(v, "the mid", "the side")} onPreview={() => undefined} onCommit={(v) => set("Send mid-side balance", { ms: Math.round(v * 100) / 100 })}><i /></Slider>
+          <output className="md-val">{bal(s.ms ?? 0, "mid", "side")}</output>
+        </div>
+      )}
+      <div className="md-row">
+        <span className="md-lbl" style={{ minWidth: 70 }}>Left · Right</span>
+        <Slider className="md-hbar" label={`Left-right balance, ${name}`} value={s.lr ?? 0} min={-1} max={1} step={0.05} fine={0.01} neutral={0} text={(v) => bal(v, "the left", "the right")} onPreview={() => undefined} onCommit={(v) => set("Send left-right balance", { lr: Math.round(v * 100) / 100 })}><i /></Slider>
+        <output className="md-val">{bal(s.lr ?? 0, "left", "right")}</output>
+      </div>
     </div>
   );
 }

@@ -827,6 +827,20 @@ export interface Send {
   readonly aux: string;
   /** Send level in dB; the fader's range (−80 is off). */
   readonly db: number;
+  /** Version 8 (format 40; the owner's list, after the original spec): the send's own window. Each
+   *  is absent until set, which is how every send before it plays. After the fader (and its
+   *  lane) instead of before it. */
+  readonly post?: boolean;
+  /** High-pass on what is sent, Hz (20 to 2000); absent: none. */
+  readonly hpHz?: number;
+  /** Low-pass on what is sent, Hz (500 to 20 000); absent: none. */
+  readonly lpHz?: number;
+  /** Sent as one mono signal (the two sides' mean on both). */
+  readonly mono?: boolean;
+  /** Mid-side balance, −1 (only the mid) to +1 (only the side); 0 keeps both. */
+  readonly ms?: number;
+  /** Left-right balance, −1 (only the left) to +1 (only the right); 0 keeps both. */
+  readonly lr?: number;
 }
 
 /** One point of a lane: a value at a project time (ridden lanes are anchored to project time).

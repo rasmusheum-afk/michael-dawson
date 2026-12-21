@@ -4,7 +4,7 @@
 import { addTrack } from "./edits.ts";
 import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
-import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
+import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_DROP_MS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
@@ -239,6 +239,39 @@ export function removeChannel(p: Project, trackId: string): Edit {
 }
 
 /** Set a channel's send to an aux; at −∞ (−80 dB) the send is removed, with its lane. */
+/** A send's own settings (version 8), as its window sets them. */
+export type SendShape = Pick<Send, "post" | "hpHz" | "lpHz" | "mono" | "ms" | "lr">;
+export const SEND_HP_RANGE: readonly [number, number] = [20, 2000];
+export const SEND_LP_RANGE: readonly [number, number] = [500, 20_000];
+
+/** Why a send's settings cannot be kept, in words, or null. */
+export function checkSendShape(s: SendShape): string | null {
+  const within = (v: number | undefined, lo: number, hi: number) => v === undefined || (Number.isFinite(v) && v >= lo && v <= hi);
+  if (!within(s.hpHz, SEND_HP_RANGE[0], SEND_HP_RANGE[1])) return `A send's high-pass goes from ${SEND_HP_RANGE[0]} Hz to ${SEND_HP_RANGE[1] / 1000} kHz.`;
+  if (!within(s.lpHz, SEND_LP_RANGE[0], SEND_LP_RANGE[1])) return `A send's low-pass goes from ${SEND_LP_RANGE[0]} Hz to ${SEND_LP_RANGE[1] / 1000} kHz.`;
+  if (s.hpHz !== undefined && s.lpHz !== undefined && s.hpHz >= s.lpHz) return "A send's high-pass sits below its low-pass.";
+  if (!within(s.ms, -1, 1)) return "Mid-side balance goes from only the mid to only the side.";
+  if (!within(s.lr, -1, 1)) return "Left-right balance goes from only the left to only the right.";
+  return null;
+}
+
+/** Change a send's own settings (version 8): pre or post fader, its filters, mono or stereo and
+ *  its balances. `undefined` in the patch takes a setting away (none, or the middle). */
+export function setSendShape(p: Project, trackId: string, auxId: string, patch: Partial<Record<keyof SendShape, number | boolean | undefined>>): Edit {
+  return withTrack(p, trackId, (t) => {
+    const s = t.sends.find((x) => x.aux === auxId);
+    if (!s) return "That channel does not send to that aux yet: raise its send first.";
+    const next: Record<string, unknown> = { ...s };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined || v === false || ((k === "ms" || k === "lr") && v === 0)) delete next[k];
+      else next[k] = v;
+    }
+    const why = checkSendShape(next as SendShape);
+    if (why) return why;
+    return { ...t, sends: t.sends.map((x) => (x.aux === auxId ? (next as unknown as Send) : x)) };
+  });
+}
+
 export function setSend(p: Project, trackId: string, auxId: string, db: number): Edit {
   const bad = finite("The send level", db);
   if (bad) return refuse(bad);
