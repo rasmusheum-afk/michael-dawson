@@ -1523,3 +1523,7 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   (an unmatched aux comes along; an unmatched group is left behind and the channel goes to the
   master); audio is shared by fingerprint in the one Library; projects at another sample rate are
   refused; a sidechain from a channel left behind is let go; sets are not brought.
+- **One search for everything (version 8).** The ? sheet's search also finds strips, modules
+  and their settings, lanes and thirteen actions. Matching is word-prefix over the name and a
+  short list of words each module is known by (for example de-ess, sibilance for the
+  Smart-rider). A setting opens its module's window; it does not yet focus the control.

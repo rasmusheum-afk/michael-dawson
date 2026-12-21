@@ -27,3 +27,4 @@ export * from "./guide/resolve.ts";
 export { cardPlace, FaqWindow, GuideCard, ShortcutSheet, TourCard } from "./guide/Guide.tsx";
 export * from "./guide/faq.ts";
 export { alpha, readPalette, type Palette } from "./deck/paint.ts";
+export * from "./guide/search.ts";

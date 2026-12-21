@@ -21,6 +21,7 @@ import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest, StemFile } from "../workers/mix.worker.ts";
+import type { SearchPlace } from "@md/ui";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
 import { refBlender, type RefPlay } from "./refblend.ts";
@@ -4436,6 +4437,45 @@ export class Session {
 
   /** Add a channel, group bus or aux on the Desk (its + or N), one step, and select the new strip
    *  (the Desk artifact's addStrip). Returns its id, or null when it was refused. */
+  /** One search for everything (version 8): go where a search result points. A strip is
+   *  selected on the Desk; a module's window opens; a lane opens in Automation; an action runs. */
+  goTo(place: SearchPlace): void {
+    if (place.kind === "action") {
+      const a = place.action;
+      if (a === "export") return this.exportOpen ? undefined : this.toggleExport();
+      if (a === "save") return this.openSaveDialog();
+      if (a === "projects") return void this.toggleProjects(true);
+      if (a === "library") return this.toggleLibrary(true);
+      if (a === "history") return this.toggleHistory();
+      if (a === "settings") return this.toggleSettings(true);
+      if (a === "faq") return this.toggleFaq(true, null);
+      if (a === "new-channel" || a === "new-aux" || a === "new-group") {
+        this.setRoom("desk");
+        this.addStrip(a === "new-channel" ? "channel" : a === "new-aux" ? "aux" : "group");
+        return;
+      }
+      if (a === "desk" || a === "deck" || a === "automation") return this.setRoom(a);
+      return;
+    }
+    const strip = allStrips(this.project).find((t) => t.id === place.strip);
+    if (!strip) return this.say("That is no longer in the project.", true);
+    if (place.kind === "lane") {
+      this.setRoom("automation");
+      this.selectStrip(strip.id);
+      if (this.project.tracks.some((t) => t.id === strip.id)) this.setView({ ...this.view, selectedTrack: strip.id });
+      return this.say(`${strip.name}'s lanes, in Automation.`);
+    }
+    this.setRoom("desk");
+    this.selectStrip(strip.id);
+    if (place.kind === "module") {
+      const m = strip.modules.find((x) => x.id === place.module);
+      if (!m) return this.say("That module is no longer on the strip.", true);
+      this.setWindows([{ strip: strip.id, key: m.id }]);
+      return this.say(`${MODULE_NAMES[m.kind]} on ${strip.name}.`);
+    }
+    this.say(`${strip.name} is selected on the Desk.`);
+  }
+
   addStrip(kind: "channel" | "group" | "aux"): string | null {
     const before = new Set(allStrips(this.project).map((t) => t.id));
     this.edit(kind === "channel" ? "Add channel" : kind === "group" ? "Add group bus" : "Add aux", (p) => (kind === "channel" ? addChannel(p) : kind === "group" ? addGroup(p) : addAux(p)));

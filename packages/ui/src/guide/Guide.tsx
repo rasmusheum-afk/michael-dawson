@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
 import { FAQ, FAQ_TOPICS, faqFor, searchFaq, type FaqArticle } from "./faq.ts";
 import { brief, hasMore, type Help } from "./resolve.ts";
+import { searchPlaces, type Found, type SearchPlace } from "./search.ts";
 
 export interface GuideCardProps {
   readonly help: Help | null;
@@ -291,6 +292,9 @@ function Article({ a, onOpen }: { a: FaqArticle; onOpen(id: string): void }) {
 
 export interface ShortcutSheetProps {
   onClose(): void;
+  /** Version 8: one search for everything: channels, lanes, module settings and actions. */
+  readonly index?: readonly Found[];
+  onGo?(place: SearchPlace): void;
 }
 
 /** ?: the keys, in groups, with a search field that filters by key or word. */
@@ -305,6 +309,11 @@ export function ShortcutSheet(p: ShortcutSheetProps) {
     };
   }, []);
   const needle = q.trim().toLowerCase();
+  const places = useMemo(() => (p.index ? searchPlaces(p.index, q) : []), [p.index, q]);
+  const go = (f: Found) => {
+    p.onClose();
+    p.onGo?.(f.place);
+  };
   const groups = SHORTCUTS.map((g) => ({ ...g, keys: g.keys.filter(([k, d]) => !needle || k.toLowerCase().includes(needle) || d.toLowerCase().includes(needle) || g.group.toLowerCase().includes(needle)) })).filter((g) => g.keys.length > 0);
   return (
     <div className="md-sheet-back" onPointerDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
@@ -323,11 +332,21 @@ export function ShortcutSheet(p: ShortcutSheetProps) {
       >
         <header>
           <b>Shortcuts</b>
-          <input autoFocus type="search" aria-label="Search shortcuts" placeholder="Search by key or word" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input autoFocus type="search" aria-label="Search everything" data-testid="sheet-search" placeholder="Search keys, channels, settings, actions" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && places[0]) { e.preventDefault(); go(places[0]); } }} />
           <button className="md-wb" aria-label="Close shortcut sheet" onClick={p.onClose}>×</button>
         </header>
         <div className="md-sheet-body">
-          {groups.length === 0 && <p>No key matches “{q}”.</p>}
+          {places.length > 0 && (
+            <section aria-label="Places" data-testid="sheet-places" data-guide="sheet-places">
+              <h3>Go to <span className="md-dim" style={{ fontWeight: 400 }}>(Enter takes the first)</span></h3>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {places.map((f, i) => (
+                  <li key={`${f.label}${i}`}><button type="button" className="md-linkish" onClick={() => go(f)}>{f.label}</button> <span className="md-dim">{f.detail}</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {groups.length === 0 && places.length === 0 && <p>Nothing matches “{q}”.</p>}
           {groups.map((g) => (
             <section key={g.group} aria-label={g.group}>
               <h3>{g.group}</h3>
