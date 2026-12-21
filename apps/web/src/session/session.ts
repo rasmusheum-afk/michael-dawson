@@ -2112,10 +2112,38 @@ export class Session {
       }
     } else if (a.k === "genre") this.#meqGenre = a.genre;
     else if (a.k === "remove") this.#meqRefs = this.#meqRefs.filter((x) => x.id !== a.id);
+    else if (a.k === "import") void this.#importReference(a.file);
     else void this.#addReference(a.name, a.fingerprint);
     this.#meqVer++;
     this.#changed();
   };
+
+  /** "+ Add a track" → Choose a file… (version 8): copy the file into the Library's References
+   *  folder (the same audio already in the Library is reused, never copied twice), say so, and
+   *  add it. A file that is not audio is refused in words and nothing is written. */
+  async #importReference(file: File): Promise<void> {
+    try {
+      const w = this.workspace ?? (this.workspace = await Workspace.private());
+      const got = await w.import(file, "References");
+      if (!got.ok) {
+        this.#meqMessage = got.reason;
+        this.say(got.reason, true);
+        this.#meqVer++;
+        this.#changed();
+        return;
+      }
+      this.say(got.reused ? `${got.file.name} is already in the Library: shown as a reference.` : `Copied ${file.name} into the Library's References folder and shown as a reference.`);
+      await this.#readReferences();
+      const inRefs = got.file.name.startsWith("References/");
+      await this.#addReference(inRefs ? got.file.name.slice("References/".length) : got.file.name, got.file.fingerprint, got.file.name);
+    } catch (err) {
+      const why = `The file could not be copied into the References folder: ${err instanceof Error ? err.message : String(err)}. Nothing was written.`;
+      this.#meqMessage = why;
+      this.say(why, true);
+      this.#meqVer++;
+      this.#changed();
+    }
+  }
 
   /** List the Library's References folder for the window's "+ Add a track". */
   async #readReferences(): Promise<void> {
@@ -2132,7 +2160,7 @@ export class Session {
   /** Read a reference track from the Library's References folder at the project's rate (its first
    *  5 minutes) and have the mix worker analyse it for each bounce, the format heard first. A
    *  track that cannot be read says why on its chip and in the window's status, and is hidden. */
-  async #addReference(name: string, fingerprint: string): Promise<void> {
+  async #addReference(name: string, fingerprint: string, path = `References/${name}`): Promise<void> {
     if (this.#meqRefs.some((r) => r.id === fingerprint)) return;
     if (this.#meqRefs.length >= 3) {
       this.#meqMessage = "Three tracks at most. Remove one first.";
@@ -2153,7 +2181,7 @@ export class Session {
     let dec: Awaited<ReturnType<Workspace["decode"]>>;
     try {
       const w = this.workspace ?? (this.workspace = await Workspace.private());
-      dec = await w.decode(`References/${name}`, rate);
+      dec = await w.decode(path, rate);
     } catch (err) {
       dec = { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }

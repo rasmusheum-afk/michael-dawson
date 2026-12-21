@@ -59,6 +59,8 @@ export interface MeqView {
 export type MeqRefAction =
   | { readonly k: "toggle"; readonly id: string }
   | { readonly k: "add"; readonly name: string; readonly fingerprint: string }
+  /** Version 8: a file chosen from the computer, copied into the References folder, then added. */
+  | { readonly k: "import"; readonly file: File }
   | { readonly k: "remove"; readonly id: string }
   | { readonly k: "genre"; readonly genre: MeqGenre };
 
@@ -636,6 +638,7 @@ export function MeqWindow(p: Props) {
   const refs = view?.refs ?? [];
   const menuEl = useRef<HTMLDivElement>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
+  const refInput = useRef<HTMLInputElement>(null);
   const closeMenu = (back: boolean) => {
     setMenu(false);
     if (back) addBtn.current?.focus({ preventScroll: true });
@@ -865,9 +868,12 @@ export function MeqWindow(p: Props) {
                       return (
                         <button key={f.fingerprint} type="button" role="menuitem" disabled={has} onClick={() => { closeMenu(true); p.onRef?.({ k: "add", name: f.name, fingerprint: f.fingerprint }); }}>{f.name}{has ? " (shown)" : ""}</button>
                       );
-                    }) : <p className="md-mq-menunote">Put reference tracks in the Library's References folder.</p>}
+                    }) : <p className="md-mq-menunote">The References folder is empty.</p>}
+                    {/* Version 8 (owner's list): add a track from here, not only from the Library. */}
+                    <button type="button" role="menuitem" data-testid="meq-ref-choose" aria-description="Copies an audio file from your computer into the Library's References folder and shows it here." onClick={() => refInput.current?.click()}>Choose a file…</button>
                   </div>
                 )}
+                <input ref={refInput} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg" hidden data-testid="meq-ref-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) { closeMenu(true); p.onRef?.({ k: "import", file: f }); } }} />
               </span>
             </div>
 

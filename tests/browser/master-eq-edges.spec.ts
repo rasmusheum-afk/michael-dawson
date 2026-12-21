@@ -365,7 +365,14 @@ test("meq window: reference spectra from the Library's References folder, at mos
   const { win } = await open(page);
   // An empty folder says where tracks go.
   await win.getByTestId("meq-add-ref").click();
-  await expect(win.getByRole("menu", { name: "Reference tracks" })).toContainText("Put reference tracks in the Library's References folder.");
+  await expect(win.getByRole("menu", { name: "Reference tracks" })).toContainText("The References folder is empty.");
+  // Version 8: a track can be added from here; it is copied into the References folder and shown.
+  await win.getByTestId("meq-ref-file").setInputFiles([{ name: "Picked.wav", mimeType: "audio/wav", buffer: sineWav(2, 2000, 48_000, 0.4, 2) }]);
+  await expect(page.getByTestId("status")).toContainText("Copied Picked.wav into the Library's References folder");
+  await expect(win.getByRole("button", { name: "Picked", exact: true })).toBeVisible({ timeout: 20_000 });
+  await win.getByTestId("meq-ref-Picked").getByRole("button", { name: "Remove Picked" }).click();
+  await win.getByTestId("meq-add-ref").click();
+  await expect(win.getByRole("menuitem", { name: "Picked.wav", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(win.getByRole("menu", { name: "Reference tracks" })).toHaveCount(0);
   await page.keyboard.press("Escape");
