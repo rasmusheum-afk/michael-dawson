@@ -9,7 +9,7 @@ const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix 
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
 import { chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
+import { importChannels, handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
@@ -4753,6 +4753,47 @@ export class Session {
   saveDialog: "first" | "version" | null = null;
   projectsOpen = false;
   projectList: readonly ProjectInfo[] = [];
+
+  /** Import from another project (version 8): the project read for its channels, and the ones
+   *  ticked. It is only read; nothing in it changes. */
+  importFrom: { readonly name: string; readonly file: string; readonly project: Project; readonly picked: readonly string[] } | null = null;
+
+  async startImport(name: string | null): Promise<void> {
+    if (name === null) {
+      this.importFrom = null;
+      return this.#changed();
+    }
+    if (name === this.projectName) return this.say("That is the project open now: pick another one to bring channels from.", true);
+    const store = await this.#store();
+    const info = this.projectList.find((x) => x.name === name);
+    const v = info?.versions[info.versions.length - 1];
+    if (!v) return this.say(`${name} has no saved version to bring channels from.`, true);
+    const text = await store.read(name, v.file);
+    const r = text === null ? null : parseProjectFile(text);
+    if (!r || !r.ok) return this.say(r ? `${v.file} could not be read: ${r.reason}` : `${v.file} could not be read. Nothing was brought in.`, true);
+    if (r.value.project.tracks.length === 0) return this.say(`${v.file} has no channels.`, true);
+    this.importFrom = { name, file: v.file, project: r.value.project, picked: r.value.project.tracks.map((t) => t.id) };
+    this.#changed();
+  }
+
+  pickImport(id: string, on: boolean): void {
+    const f = this.importFrom;
+    if (!f) return;
+    this.importFrom = { ...f, picked: on ? [...f.picked.filter((x) => x !== id), id] : f.picked.filter((x) => x !== id) };
+    this.#changed();
+  }
+
+  async finishImport(): Promise<void> {
+    const f = this.importFrom;
+    if (!f) return;
+    const n = f.picked.length;
+    const r = this.history.apply(`Import ${n} ${n === 1 ? "channel" : "channels"} from ${f.name}`, (q) => importChannels(q, f.project, f.project.tracks.map((t) => t.id).filter((id) => f.picked.includes(id)), f.name), now());
+    if (!r.ok) return this.say(r.reason, true);
+    this.importFrom = null;
+    this.#changed();
+    const missing = await this.#loadSources();
+    this.say(`Brought in ${n} ${n === 1 ? "channel" : "channels"} from ${f.file}, with their clips, takes, modules, lanes and sends. ${f.name} is unchanged. ⌘Z undoes.${missing ? ` ${missing} audio file${missing > 1 ? "s are" : " is"} missing from the Audio Library; those clips stay silent.` : ""}`);
+  }
   /** An autosave newer than the saved version, offered after a crash. */
   restoreOffer: { readonly name: string | null; readonly modified: number; readonly text: string } | null = null;
   /** A remembered workspace folder that needs one Allow click. */

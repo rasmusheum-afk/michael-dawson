@@ -1231,6 +1231,18 @@ function ProjectsPanel({ s }: { s: Session }) {
           {s.projectList.map((p) => (
             <li key={p.name}>
               <b>{p.name}</b> <span className="md-state">{p.versions.length} version{p.versions.length === 1 ? "" : "s"} · edited {new Date(p.edited).toLocaleString()}</span>
+              {p.name !== s.projectName && p.versions.length > 0 && <button className="md-btn" style={{ marginLeft: 8, padding: "1px 8px" }} data-testid={`import-from-${p.name}`} data-guide="import-from" aria-label={`Bring channels from ${p.name}`} onClick={() => void s.startImport(p.name)}>Bring channels…</button>}
+              {s.importFrom?.name === p.name && (
+                <fieldset className="md-import" data-testid="import-pick" style={{ margin: "6px 0" }}>
+                  <legend>Channels from {s.importFrom.file.replace(/\.json$/, "")}</legend>
+                  {s.importFrom.project.tracks.map((t) => (
+                    <label key={t.id} style={{ display: "inline-flex", marginRight: 12 }}><input type="checkbox" checked={s.importFrom!.picked.includes(t.id)} onChange={(e) => s.pickImport(t.id, e.target.checked)} /> {t.name}</label>
+                  ))}
+                  <p className="md-hint">They come with their clips, takes, modules, lanes and sends, as one step. {p.name} itself is never changed.</p>
+                  <button className="md-btn md-primary" data-testid="import-go" disabled={s.importFrom.picked.length === 0} onClick={() => void s.finishImport()}>Bring in {s.importFrom.picked.length}</button>
+                  <button className="md-btn" style={{ marginLeft: 6 }} onClick={() => void s.startImport(null)}>Cancel</button>
+                </fieldset>
+              )}
               <ul>
                 {[...p.versions].reverse().map((v) => (
                   <li key={v.file}>

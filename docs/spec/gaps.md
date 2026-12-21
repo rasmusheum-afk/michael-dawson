@@ -1518,3 +1518,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   symbol as a marker; extensions and the key are not written), Notes.txt (where bar 1 is and the
   notes bank), the project file and the original audio found in the Library by fingerprint.
   Browsers without a folder picker are refused in words.
+- **Import from another project (version 8).** From Projects, "Bring channels…" on another
+  saved project reads its newest version. Readings: auxes and group buses are matched by name
+  (an unmatched aux comes along; an unmatched group is left behind and the channel goes to the
+  master); audio is shared by fingerprint in the one Library; projects at another sample rate are
+  refused; a sidechain from a channel left behind is let go; sets are not brought.
