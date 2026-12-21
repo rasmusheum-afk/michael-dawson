@@ -5600,7 +5600,37 @@ export class Session {
     this.#changed();
   }
 
-  async #ensurePlayer(): Promise<Player> {
+  /** The rate the speakers run at now, or null before anything has played. */
+  get outputRate(): number | null {
+    return this.#context?.sampleRate ?? null;
+  }
+
+  /** An input opened for a project at another rate is closed (the next arm opens it at this
+   *  one), and so is a playback context left at another project's rate: a bug scan of revision 8
+   *  found a project opened at 44.1 kHz after one at 48 kHz played at the old rate, while every
+   *  play said the device had changed and that playback had stopped. */
+  #dropOtherRate(): void {
+    const rate = this.project.rate;
+    const r = this.recorder;
+    if (r && r.context.sampleRate !== rate && !this.punching) {
+      if (this.#context === r.context) {
+        this.#player = null;
+        this.#context = null;
+      }
+      this.recorder = null;
+      this.recArmed = null;
+      r.close();
+    }
+    const old = this.#context;
+    if (old && old.sampleRate !== rate && old !== this.recorder?.context) {
+      this.#player = null;
+      this.#context = null;
+      void old.close().catch(() => undefined);
+    }
+  }
+
+  async #ensurePlayer(): Promise<Player | null> {
+    this.#dropOtherRate();
     if (!this.#player) {
       // With an input armed, play on the recorder's context, so both count the same frames.
       this.#context = this.recorder?.context ?? new AudioContext({ sampleRate: this.project.rate, latencyHint: "interactive" });
@@ -5622,7 +5652,11 @@ export class Session {
     }
     this.#applyMonitor();
     await this.#context!.resume();
-    if (this.#context!.sampleRate !== this.project.rate) this.fail("sample-rate", { was: this.project.rate, now: this.#context!.sampleRate });
+    // The device would not run at the project's rate: nothing plays, as the words say.
+    if (this.#context!.sampleRate !== this.project.rate) {
+      this.fail("sample-rate", { was: this.project.rate, now: this.#context!.sampleRate });
+      return null;
+    }
     return this.#player;
   }
 
@@ -5668,7 +5702,8 @@ export class Session {
   /** A short tone at a pitch (cents above MIDI 0), as the guide plays when a note is picked or a
    *  key on the roll's keyboard is pressed. Listening only. */
   blip(cents: number): void {
-    void this.#ensurePlayer().then(() => {
+    void this.#ensurePlayer().then((player) => {
+      if (!player) return;
       const a = this.#context!;
       const o = a.createOscillator();
       const g = a.createGain();
@@ -5816,6 +5851,7 @@ export class Session {
    *  plays [loop.from, loop.to) over and over instead, from `from` (its start), until stopped. */
   async #play(from: number, end: number, before?: () => void, mix?: Project, loop?: { readonly from: number; readonly to: number }): Promise<void> {
     const player = await this.#ensurePlayer();
+    if (!player) return;
     before?.();
     this.playing = true;
     this.#watchDropouts();
@@ -7708,6 +7744,7 @@ export class Session {
     }
     const t = this.project.tracks.find((x) => x.id === trackId);
     if (!t) return;
+    this.#dropOtherRate();
     if (!this.recorder) {
       if (this.playing) this.stop();
       try {

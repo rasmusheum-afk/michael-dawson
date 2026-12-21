@@ -242,6 +242,17 @@ export class RecorderClient {
     });
   }
 
+  /** Close the input: its track, its worklet and its context (a project at another rate opens
+   *  it again at that rate). Nothing may be recording. */
+  close(): void {
+    if (this.#meterPoll) clearInterval(this.#meterPoll);
+    this.#meterPoll = null;
+    this.#track.stop();
+    this.#node.disconnect();
+    this.#disk.terminate();
+    void this.context.close().catch(() => undefined);
+  }
+
   /** For the spike's lost-device test: behave as if the interface was unplugged. */
   simulateLostDevice(): void {
     this.#track.dispatchEvent(new Event("ended"));

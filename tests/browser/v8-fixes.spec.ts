@@ -66,3 +66,63 @@ test("after the renderer stops, a Compressor's lanes it was still reading are as
   await page.evaluate(() => (window as unknown as S).mdSession.simulateFailure("worker-died"));
   await expect.poll(() => state(-3), { timeout: 20_000 }).toBe("ready");
 });
+
+test("a project at 44.1 kHz opened after one at 48 kHz plays at 44.1 kHz, with no word of a device change", async ({ page }) => {
+  // A bug scan of revision 8: the speakers stayed at the first project's rate, and every play
+  // said the device had changed and that playback had stopped while it played on.
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(new URL("../fixtures/revisions/revision-7.json", import.meta.url), "utf8");
+  const at48 = JSON.parse(text) as { name: string; number: number; project: { rate: number; pool: { length: number }[]; tracks: { clips: { start: number; length: number }[] }[] } };
+  const at44 = structuredClone(at48);
+  at44.name = "Song at 44";
+  const k = 44_100 / 48_000;
+  at44.project.rate = 44_100;
+  for (const s of at44.project.pool) s.length = Math.round(s.length * k);
+  for (const t of at44.project.tracks) for (const c of t.clips) Object.assign(c, { start: Math.round(c.start * k), length: Math.round(c.length * k) });
+  await page.addInitScript(() => {
+    delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  });
+  await page.goto("/?spike");
+  await page.evaluate(
+    async ({ files, bass, keys }) => {
+      localStorage.clear();
+      const top = await navigator.storage.getDirectory();
+      await top.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
+      const root = await top.getDirectoryHandle("md-workspace", { create: true });
+      const put = async (dir: FileSystemDirectoryHandle, n: string, data: string | Uint8Array) => {
+        const w = await (await dir.getFileHandle(n, { create: true })).createWritable();
+        await w.write(data as FileSystemWriteChunkType);
+        await w.close();
+      };
+      const lib = await root.getDirectoryHandle("AudioLibrary", { create: true });
+      await put(lib, "Bass.wav", new Uint8Array(bass));
+      await put(lib, "Keys.wav", new Uint8Array(keys));
+      const projects = await root.getDirectoryHandle("Projects", { create: true });
+      for (const f of files) await put(await projects.getDirectoryHandle(f.name, { create: true }), `${f.name} — v1.json`, f.text);
+    },
+    { files: [at48, at44].map((f) => ({ name: f.name, text: JSON.stringify(f) })), bass: [...sineWav(4, 110)], keys: [...sineWav(4, 330)] },
+  );
+  type R = { mdSession: { playing: boolean; outputRate: number | null; lastFailure: string | null; project: { rate: number } } };
+  const read = () => page.evaluate(() => { const s = (window as unknown as R).mdSession; return { playing: s.playing, out: s.outputRate, failure: s.lastFailure, rate: s.project.rate }; });
+  await page.goto("/");
+  const heard: { out: number | null; rate: number }[] = [];
+  for (const name of [at48.name, at44.name]) {
+    await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
+    const dialog = page.getByRole("dialog", { name: "Projects" });
+    if (!(await dialog.isVisible())) await page.getByTestId("projects-button").click();
+    await expect(dialog).toBeVisible();
+    await page.getByRole("button", { name: `${name} — v1` }).click();
+    await expect(page.getByTestId("status")).toContainText(`Opened ${name} — v1.json`);
+    await expect(page.getByTestId("channel-1")).toContainText("Keys");
+    await page.getByTestId("deck-canvas").focus();
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await read()).playing).toBe(true);
+    const r = await read();
+    expect(r.failure).toBeNull();
+    await expect(page.getByTestId("status")).not.toContainText("The audio device changed");
+    heard.push({ out: r.out, rate: r.rate });
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await read()).playing).toBe(false);
+  }
+  expect(heard).toEqual([{ out: 48_000, rate: 48_000 }, { out: 44_100, rate: 44_100 }]);
+});

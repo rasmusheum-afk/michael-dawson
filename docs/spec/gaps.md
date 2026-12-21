@@ -1636,3 +1636,9 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   sidechain from a channel left behind, as the other project's id, which could name a different
   channel here. It is let go as a channel's is, and follows a channel that is brought too
   (`importproject.test.ts`).
+- **A project at another rate.** The speakers stayed at the first project's rate: a project at
+  44.1 kHz opened after one at 48 kHz played at 48 kHz, and every play said the device had
+  changed and that playback had stopped while it played on. Playback now always runs at the
+  project's rate: a context at another rate is let go, and an input opened for a project at
+  another rate is closed (the next arm opens it at this one). If the device still will not run
+  at the project's rate, nothing plays, as the words say (`v8-fixes.spec.ts`).
