@@ -45,6 +45,11 @@ test("New project offers the example song, built from generated sounds, and its 
   expect(files).toEqual(["Bass.wav", "Hats.wav", "Keys.wav", "Kick.wav"]);
   // The same sounds every time: a second example reuses them.
   const fps = p.pool.map((s) => s.fingerprint);
+  // The keys work at once: → moves on, ← back.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("example-tour-count")).toContainText("step 2 of 6");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("example-tour-count")).toContainText("step 1 of 6");
   // The tour, room by room.
   const rooms: string[] = [];
   for (let i = 0; i < 6; i++) {

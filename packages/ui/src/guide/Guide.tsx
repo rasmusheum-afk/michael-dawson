@@ -68,7 +68,7 @@ export function GuideCard(p: GuideCardProps) {
     return () => window.removeEventListener("pointermove", move);
   }, []);
   // An entry with more keys than the card shows opens on its whole entry, where every key is.
-  const more = h && (h.entry.keys?.length ?? 0) > CARD_KEYS ? null : faqFor(h?.key ?? null);
+  const more = h && (h.entry.keys?.length ?? 0) > cardKeys() ? null : faqFor(h?.key ?? null);
   return (
     <>
       <div className="md-guide-bar md-glass" role="toolbar" aria-label="Guide" data-guide="guide-bar">
@@ -91,8 +91,8 @@ export function GuideCard(p: GuideCardProps) {
               // The keys (owner's list for version 8: "Always detail relevant short-cuts in H"): the
               // first six here, every one in Help, one key away. The card cannot scroll.
               <ul className="md-guide-keys" aria-label="Keys">
-                {h.entry.keys.slice(0, CARD_KEYS).map((k) => <li key={k}>{k}</li>)}
-                {h.entry.keys.length > CARD_KEYS && <li className="md-guide-keys-more" data-testid="guide-more-keys">{h.entry.keys.length - CARD_KEYS} more keys: ⇧H</li>}
+                {h.entry.keys.slice(0, cardKeys()).map((k) => <li key={k}>{k}</li>)}
+                {h.entry.keys.length > cardKeys() && <li className="md-guide-keys-more" data-testid="guide-more-keys">{h.entry.keys.length - cardKeys()} more keys: ⇧H</li>}
               </ul>
             )}
             {h.section && <p className="md-guide-label" data-testid="guide-section">In {h.section.name}: {h.section.brief}</p>}
@@ -440,16 +440,23 @@ export interface ExampleTourProps {
  *  buttons move, Esc closes. View only: the tour never changes the project. */
 export function ExampleTourCard(p: ExampleTourProps) {
   const n = Math.max(0, Math.min(EXAMPLE_TOUR.length - 1, p.step));
+  // The keys work at once: the card takes the focus when it opens (browser check of revision 8).
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    box.current?.focus();
+  }, []);
   const s = EXAMPLE_TOUR[n]!;
   const last = n === EXAMPLE_TOUR.length - 1;
   const room = s.room === "deck" ? "Deck" : s.room === "desk" ? "Desk" : "Automation";
   return (
     <section
+      ref={box}
       className="md-tour md-glass md-example-tour"
       role="dialog"
       aria-label="Example song tour"
       data-guide="example-tour"
       data-testid="example-tour"
+      data-room={s.room}
       tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === "Escape") { e.stopPropagation(); p.onClose(); }
@@ -477,11 +484,18 @@ export function ExampleTourCard(p: ExampleTourProps) {
 /** Keys a card shows before pointing to Help for the rest. */
 const CARD_KEYS = 6;
 
+/** Keys on a card at the chosen text size: fewer as the text grows, so the card never runs past
+ *  the window (it cannot scroll). */
+function cardKeys(): number {
+  const t = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--md-type")) || 1;
+  return t >= 1.3 ? 4 : CARD_KEYS;
+}
+
 /** Where ⇧H opens from a card: the article that explains it, or the control's whole entry when
  *  the card could not show all its keys (or no article explains it). */
 export function helpStart(key: string | null): string | null {
   if (!key) return null;
-  if ((GUIDE[key]?.keys?.length ?? 0) > CARD_KEYS) return `guide:${key}`;
+  if ((GUIDE[key]?.keys?.length ?? 0) > cardKeys()) return `guide:${key}`;
   return faqFor(key)?.id ?? (GUIDE[key] ? `guide:${key}` : null);
 }
 

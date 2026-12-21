@@ -40,7 +40,7 @@ export const TERMS: readonly Term[] = [
     lead: "There is one tool, and where the pointer is decides what a drag does. Nothing needs choosing first, so there is no tool palette and no tool key.",
     body: [
       "On a clip, the upper half selects and highlights, the lower half moves, the edges trim, the top corners fade, the middle line sets the clip's gain and the seam between two clips crossfades. Off the clips, a drag highlights an area across channels.",
-      "The line under the timeline says what the next drag will do before you press, and the pointer changes shape with it. Modifiers adjust any drag the same way everywhere: ⌘ turns the magnet off, ⇧ keeps (the time, or the other axis), ⌥ copies or fine-tunes.",
+      "The hint line under the timeline says what the next drag will do before you press, and the pointer changes shape with it. Modifiers adjust any drag the same way everywhere: ⌘ turns the magnet off, ⇧ keeps (the time, or the other axis), ⌥ copies or fine-tunes.",
     ],
     keys: ["⌘ magnet off while dragging", "⇧ keeps", "⌥ copies or fine-tunes"],
     tags: ["tool", "pointer", "cursor", "drag", "palette", "zones"],
