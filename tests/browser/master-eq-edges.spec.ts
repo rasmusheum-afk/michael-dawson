@@ -541,10 +541,13 @@ test("meq window: by keyboard alone: the References menu, Tab stays in the windo
   await expect(menu.getByRole("menuitem", { name: "Ref One.wav", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Ref Two.wav", exact: true })).toBeFocused();
+  // Version 8: the last item chooses a file from the computer.
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Choose a file…", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Ref One.wav", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(menu.getByRole("menuitem", { name: "Ref Two.wav", exact: true })).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: "Choose a file…", exact: true })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(menu.getByRole("menuitem", { name: "Ref One.wav", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");

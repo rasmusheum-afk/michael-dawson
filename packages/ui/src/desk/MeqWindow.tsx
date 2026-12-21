@@ -873,7 +873,7 @@ export function MeqWindow(p: Props) {
                     <button type="button" role="menuitem" data-testid="meq-ref-choose" aria-description="Copies an audio file from your computer into the Library's References folder and shows it here." onClick={() => refInput.current?.click()}>Choose a file…</button>
                   </div>
                 )}
-                <input ref={refInput} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg" hidden data-testid="meq-ref-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) { closeMenu(true); p.onRef?.({ k: "import", file: f }); } }} />
+                <input ref={refInput} type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg" hidden aria-label="Choose a reference track from your computer" data-testid="meq-ref-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) { closeMenu(true); p.onRef?.({ k: "import", file: f }); } }} />
               </span>
             </div>
 
