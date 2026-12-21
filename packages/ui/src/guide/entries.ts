@@ -37,7 +37,7 @@ export const GUIDE: Readonly<Record<string, GuideEntry>> = {
   // The Deck
   "channel-header": { name: "Channel", does: "One channel of the Deck. Clicking selects it.", keys: ["E height step", "⇧E reset all heights"] },
   "mute": { name: "Mute", does: "Silences the channel. Its plug-ins keep running, so unmuting is seamless.", keys: ["M on the Desk"] },
-  "solo": { name: "Solo", does: "Plays only the soloed channels. Auxes stay heard so reverb is not lost.", keys: ["S on the Desk"] },
+  "solo": { name: "Solo", does: "Plays only the soloed channels. Auxes stay heard so reverb is not lost, and a channel inside a group bus plays through that group's modules and fader, even when the group is muted, so you hear it as it sits in the mix.", keys: ["S on the Desk"] },
   "record-arm": { name: "Arm for recording", short: "Arms the channel: then Space records and Space again stops.", does: "Arms the channel for recording (R does the same for the selected channel, and adds a channel when there is none). Armed, Space records from the playhead, or over a highlighted area on the channel with pre- and post-roll, and draws the take live as it comes in; Space or Esc stops and the take is placed as one step. The first arm asks for the input, with the speech processing switched off.", keys: ["R arms or disarms", "Space records, Space stops", "⇧R punches in over the highlighted area"] },
   "timeline": { name: "Timeline", does: "The clips on their channels. The zone under the pointer decides what a drag does; the line under the timeline says so too.", keys: ["← → pick the previous or next clip of the channel", "+ − zoom", "0 fit", "⌘A highlight all", "Delete removes"] },
   "zone:none": { name: "Timeline", does: "Empty space below the channels." },

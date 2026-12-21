@@ -142,7 +142,9 @@ export function audible(project: Project, throughMutedGroups = false): Track[] {
   const muted = new Set(groups.filter((g) => g.mute).map((g) => g.id));
   const soloed = project.tracks.some((t) => t.solo) || project.auxes.some((a) => a.solo) || soloedGroup.size > 0;
   return project.tracks.filter((t) => {
-    if (!throughMutedGroups && t.out !== undefined && muted.has(t.out)) return false;
+    // Solo through groups (owner's list for version 8): a soloed channel plays through its group's
+    // chain even when the group is muted, as solo wins over mute.
+    if (!throughMutedGroups && t.out !== undefined && muted.has(t.out) && !t.solo) return false;
     return soloed ? t.solo || (t.out !== undefined && soloedGroup.has(t.out)) : !t.mute;
   });
 }
@@ -498,7 +500,8 @@ function renderMixOnce(engine: Engine, given: Project, sources: ReadonlyMap<stri
         for (const h of formats) addWeighted(gl, gr, h, ...per.get(h.format)!);
       }
       chains.process(g.id, gl, gr);
-      if (g.mute) continue;
+      // A muted group still carries a channel soloed inside it (solo through groups, version 8).
+      if (g.mute && !project.tracks.some((t) => t.solo && t.out === g.id)) continue;
       const lane = activePoints(g);
       const gain = lane.length ? 1 : g.gain;
       if (lane.length) engine.gainLane(gl, gr, from, lane);

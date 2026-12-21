@@ -83,6 +83,22 @@ describe("group buses", () => {
     expect(engine.hash(renderMix(engine, soloed, sources, 0, N).l)).toBe(engine.hash(kickOnly.l));
   });
 
+  it("solo through groups: a soloed channel plays alone through its group's chain and fader, even when the group is muted", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    // Both channels into the group, the group down 6 dB.
+    const q0 = ok(setOutput(ok(setOutput(ok(g), ids[0]!, gid)), ids[1]!, gid));
+    const q = { ...q0, groups: q0.groups!.map((x) => ({ ...x, gain: dbToGain(-6) })) };
+    const solo = { ...q, tracks: q.tracks.map((t) => (t.id === ids[0] ? { ...t, solo: true } : t)) };
+    const kickOnly = renderMix(engine, { ...q, tracks: q.tracks.map((t) => (t.id === ids[1] ? { ...t, mute: true } : t)) }, sources, 0, N);
+    const a = renderMix(engine, solo, sources, 0, N);
+    expect(engine.hash(a.l)).toBe(engine.hash(kickOnly.l));
+    expect(a.l.some((v) => v !== 0)).toBe(true);
+    const mutedGroup = { ...solo, groups: solo.groups!.map((x) => ({ ...x, mute: true })) };
+    expect(engine.hash(renderMix(engine, mutedGroup, sources, 0, N).l)).toBe(engine.hash(kickOnly.l));
+  });
+
   it("a group runs its own live modules, and offers EQ, Compressor and Saturation", () => {
     const { p, ids } = twoChannels();
     const g = addGroup(p);

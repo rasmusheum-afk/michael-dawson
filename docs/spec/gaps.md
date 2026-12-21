@@ -1494,3 +1494,6 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   pill's, −24 to +12 dB. Auto-gain never undoes it. The line is an SVG layer over the Deck's
   canvas (handles need focus and screen-reader names), logged against the canvas-painter rule;
   it shows only while the clip's FX card is open.
+- **Solo through groups (version 8).** Soloing a channel already sent it alone through its
+  group's chain; the change is that solo now wins over the group's mute for the channels soloed
+  inside it. The group's own S is not lit by a soloed member (the draft is silent).
