@@ -1642,3 +1642,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   project's rate: a context at another rate is let go, and an input opened for a project at
   another rate is closed (the next arm opens it at this one). If the device still will not run
   at the project's rate, nothing plays, as the words say (`v8-fixes.spec.ts`).
+- **The Volume shaper's window while playing.** It rendered 3.5 s of every channel it reads on
+  the page's thread every 50 ms of playback (about 70 times faster than real time per channel),
+  competing with playback for the page. The channels are now rendered 10 s ahead at a time and
+  sliced as the playhead moves; an edit renders them again (`v8-sidechain.spec.ts`: no render in
+  2 s of playback with the window open).

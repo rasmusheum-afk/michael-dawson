@@ -3108,21 +3108,7 @@ export class Session {
       const span = 2 * rate;
       const from = Math.max(0, this.view.playhead + Math.round(0.01 * rate) - span);
       const len = span + Math.round(1.5 * rate);
-      const read = (ids: readonly string[]): Float32Array => {
-        const out = new Float32Array(len);
-        for (const id of ids) {
-          const tr = p.tracks.find((x) => x.id === id);
-          if (!tr) continue;
-          const r = renderTrack(this.engine, p, tr, this.audio, from, len);
-          try {
-            const a = this.engine.read(r.l);
-            for (let i = 0; i < len; i++) out[i] = out[i]! + a[i]!;
-          } finally {
-            freeTrack(this.engine, r);
-          }
-        }
-        return out;
-      };
+      const read = (ids: readonly string[]): Float32Array => this.#shaperRead(p, ids, from, len);
       try {
         const side = read(m.sources);
         const trig = shaperTriggers(this.engine, { from, l: side.slice(0, span), r: null }, rate, m.threshold);
@@ -3141,6 +3127,36 @@ export class Session {
     this.#shaperMemo = { k, p, v };
     return v;
   };
+
+  /** The channels the Volume shaper's window reads around the playhead. While playing it asks 20
+   *  times a second, so they are rendered 10 s ahead at a time and sliced: a bug scan of revision
+   *  8 found 3.5 s of every channel it reads rendered on the page's thread every 50 ms, which
+   *  competes with playback for the page. A new project renders them again. */
+  #shaperReads = new Map<string, { readonly p: Project; readonly from: number; readonly data: Float32Array }>();
+  /** How many times the window's channels were rendered (read by the test of the above). */
+  shaperRenders = 0;
+  #shaperRead(p: Project, ids: readonly string[], from: number, len: number): Float32Array {
+    const key = ids.join(",");
+    const have = this.#shaperReads.get(key);
+    if (have && have.p === p && from >= have.from && from + len <= have.from + have.data.length) return have.data.slice(from - have.from, from - have.from + len);
+    this.shaperRenders++;
+    const n = len + Math.round(10 * p.rate);
+    const out = new Float32Array(n);
+    for (const id of ids) {
+      const tr = p.tracks.find((x) => x.id === id);
+      if (!tr) continue;
+      const r = renderTrack(this.engine, p, tr, this.audio, from, n);
+      try {
+        const a = this.engine.read(r.l);
+        for (let i = 0; i < n; i++) out[i] = out[i]! + a[i]!;
+      } finally {
+        freeTrack(this.engine, r);
+      }
+    }
+    for (const [k, v] of this.#shaperReads) if (v.p !== p) this.#shaperReads.delete(k);
+    this.#shaperReads.set(key, { p, from, data: out });
+    return out.slice(0, len);
+  }
 
   #keyed = new Map<string, { readonly key: string; readonly pts: RideLanePoint[] | null }>();
   #keyedAsked: string | null = null;

@@ -56,4 +56,13 @@ test("drag Kick onto Pad's Compressor keys it; the Volume shaper takes Kick the 
   await expect(win.getByTestId("shaper-envelope")).toHaveAttribute("aria-label", /from the dials/);
   await page.waitForTimeout(3000);
   await page.screenshot({ path: "test-results/volume-shaper.png" });
+  // Playing with the window open, it follows the playhead from channels rendered once ahead, not
+  // 3.5 s of each rendered on the page's thread every 50 ms (a bug scan of revision 8).
+  const renders = () => page.evaluate(() => (window as unknown as { mdSession: { shaperRenders: number } }).mdSession.shaperRenders);
+  const before = await renders();
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { mdSession: { playing: boolean } }).mdSession.playing)).toBe(true);
+  await page.waitForTimeout(2000);
+  await page.keyboard.press("Space");
+  expect((await renders()) - before).toBeLessThanOrEqual(4);
 });
