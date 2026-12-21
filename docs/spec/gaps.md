@@ -1497,3 +1497,8 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
 - **Solo through groups (version 8).** Soloing a channel already sent it alone through its
   group's chain; the change is that solo now wins over the group's mute for the channels soloed
   inside it. The group's own S is not lit by a soloed member (the draft is silent).
+- **Bypass a whole chain (version 8).** Assigned to B (a hold) outside module windows, as the
+  owner suggested; ⇧B for every strip. Readings: a held aux strip is its return, so it is left
+  out rather than passing its dry sends; ⇧B also bypasses the master's modules, so the master
+  render is not heard while it is held. A bypassed Saturation keeps its oversampling latency so
+  the strip stays in time. Clip FX are recipes rendered into clips and are not part of a chain.

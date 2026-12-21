@@ -264,6 +264,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         else s.discardRide();
         return;
       }
+      if (e.code === "KeyB" && !cmd && !e.altKey) {
+        // B is a hold (version 8): the selected strip without its modules; ⇧B every strip and the
+        // master. A module window's own B (its original) takes the key before this sees it.
+        e.preventDefault();
+        if (!e.repeat) s.setChainHold(true, e.shiftKey);
+        return;
+      }
       if (e.code === "KeyE" && !cmd && !e.altKey && !e.shiftKey) {
         // E is a hold (version 8): the monitor plays the reference in the mix's place.
         e.preventDefault();
@@ -589,11 +596,13 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
     const onUp = (e: KeyboardEvent) => {
       if (e.code === "KeyA") s.setAHeld(false);
       if (e.code === "KeyE") s.setRefHeld(false);
+      if (e.code === "KeyB") s.setChainHold(false);
       if (e.code === "KeyG" && s.snapGhost) s.snapRelease();
     };
     const onBlur = () => {
       s.setAHeld(false);
       s.setRefHeld(false);
+      s.setChainHold(false);
     };
     // Space is caught before anything under the focus sees it, so no button, box, select or
     // window's own handler takes it; only a field you type in keeps it.
@@ -671,6 +680,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         <button className="md-btn" data-guide="import" title="Import audio onto new channels. ⌥-click: as takes of the selected channel. Or drop files on a channel's name." onClick={(e) => { takesOf.current = e.altKey ? (s.view.selectedTrack ?? "") : undefined; if (takesOf.current === "") { s.say("Select a channel first: click its name. Its takes are what ⌥-Import adds to.", true); return; } file.current?.click(); }}>Import audio</button>
         <button className="md-btn" data-guide="library" data-testid="library-button" onClick={() => s.toggleLibrary()} aria-pressed={s.libraryOpen} aria-keyshortcuts="I" title="The Audio Library: your files in folders, their uses and takes (I)">Library</button>
         <RefButton s={s} />
+        {s.chainHold && <span className="md-chip" role="status" data-testid="chain-hold" data-guide="chain-hold" style={{ borderColor: "var(--md-amber)", color: "var(--md-amber)" }}>B · bypassed: {s.chainHold.name}</span>}
         <button className="md-btn" data-guide="audio-input" onClick={() => s.toggleInput()} aria-pressed={s.inputOpen}>Record</button>
         <button className="md-btn" data-guide="export" onClick={() => s.toggleExport()} aria-pressed={s.exportOpen}>Export</button>
         <button className="md-btn" data-guide="settings" onClick={() => s.toggleSettings()} aria-pressed={s.settingsOpen}>Settings</button>

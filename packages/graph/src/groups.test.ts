@@ -5,6 +5,7 @@ import { compileEngine, Engine } from "@md/engine-wasm";
 import { addGroup, addModule, addSource, addTrack, createProject, dbToGain, parseProject, placeClip, removeChannel, setCompLoom, setFaderDb, setFormat, setModuleAutoGain, setOutput, type Edit, type LanePoint, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { LiveChains } from "./chains.ts";
+import { chainBypassed } from "./bypass.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -97,6 +98,27 @@ describe("group buses", () => {
     expect(a.l.some((v) => v !== 0)).toBe(true);
     const mutedGroup = { ...solo, groups: solo.groups!.map((x) => ({ ...x, mute: true })) };
     expect(engine.hash(renderMix(engine, mutedGroup, sources, 0, N).l)).toBe(engine.hash(kickOnly.l));
+  });
+
+  it("hold B: a strip's whole chain bypassed sounds as the strip with no modules; ⇧B bypasses every strip", () => {
+    const { p, sources, ids } = twoChannels();
+    const g = addGroup(p);
+    const gid = g.ok ? g.id! : "";
+    let q = ok(setOutput(ok(g), ids[0]!, gid));
+    const bare = renderMix(engine, q, sources, 0, N);
+    for (const id of [ids[0]!, ids[1]!, gid]) {
+      q = ok(addModule(q, id, "comp"));
+      q = ok(addModule(q, id, "eq"));
+    }
+    const full = renderMix(engine, q, sources, 0, N);
+    expect(engine.hash(full.l)).not.toBe(engine.hash(bare.l));
+    const all = chainBypassed(q, "all");
+    expect(engine.hash(renderMix(engine, all, sources, 0, N).l)).toBe(engine.hash(bare.l));
+    // One strip: only its modules are off; the recipe itself is untouched.
+    const one = chainBypassed(q, [ids[1]!]);
+    expect(one.tracks[1]!.modules.every((m) => m.bypass)).toBe(true);
+    expect(one.tracks[0]!.modules.some((m) => !m.bypass)).toBe(true);
+    expect(q.tracks[1]!.modules.some((m) => !m.bypass)).toBe(true);
   });
 
   it("a group runs its own live modules, and offers EQ, Compressor and Saturation", () => {

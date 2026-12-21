@@ -29,3 +29,4 @@ export * from "./satloud.ts";
 export type { BinauralMeta } from "@md/engine-wasm";
 export * from "./params.ts";
 export * from "./keyed.ts";
+export * from "./bypass.ts";

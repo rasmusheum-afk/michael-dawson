@@ -8,7 +8,7 @@ import { Player, wavFile, type MonitorSetup } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { chainBypassed, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
 import { putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, originalBack, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, findTake, putTake, stepTake, replaceTrack, createProject, setFade, takeName, TAKE_FADE_MS, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, type Source } from "@md/project";
 import { BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
@@ -2044,6 +2044,32 @@ export class Session {
 
   /** E is down: the monitor plays the reference (view state, never a step). */
   refHeld = false;
+
+  /** Bypass a whole chain (owner's list for version 8): while B is held outside a module window,
+   *  every module on the selected strip is bypassed; with ⇧, every module on every strip and the
+   *  master, and the auxes' returns are left out, so the dry mix is one key away. Heard only:
+   *  nothing in the project changes and no step is recorded. */
+  chainHold: { readonly strips: readonly string[] | "all"; readonly name: string } | null = null;
+  setChainHold = (on: boolean, all = false): void => {
+    if (!on) {
+      if (!this.chainHold) return;
+      this.chainHold = null;
+      this.say("The chain plays again.");
+      return this.#changed();
+    }
+    if (this.chainHold) return;
+    if (all) this.chainHold = { strips: "all", name: "every strip" };
+    else {
+      const id = this.deskSelected;
+      const strip = id && id !== MASTER_ID ? allStrips(this.project).find((x) => x.id === id) : null;
+      const ids = this.deskLinked.size > 1 ? [...this.deskLinked] : strip ? [strip.id] : [];
+      if (ids.length === 0) return this.say(id === MASTER_ID ? "Hold B on a channel, group or aux strip; ⇧B bypasses every strip and the master." : "Select a strip on the Desk first, then hold B to hear it without its modules; ⇧B bypasses every strip.", true);
+      const names = ids.map((x) => allStrips(this.project).find((t) => t.id === x)?.name ?? "").filter(Boolean);
+      this.chainHold = { strips: ids, name: names.join(", ") };
+    }
+    this.say(`Hearing ${this.chainHold.name} without ${this.chainHold.strips === "all" ? "any modules or aux returns" : "its modules"} while B is held.`);
+    this.#changed();
+  };
   #mixLoud: { readonly key: string; readonly ref: string; readonly mix: number | null; readonly refLufs: number | null; readonly refPeak: number } | null = null;
   #mixLoudAsked: string | null = null;
   #mixLoudMemo: { readonly p: Project; readonly key: string } | null = null;
@@ -3106,14 +3132,15 @@ export class Session {
     this.eqSolo = next;
     this.#changed();
   };
-  #soloFor: [Project, EqSolo | undefined, Project, ReverbAudition | undefined] | null = null;
+  #soloFor: [Project, EqSolo | undefined, Project, ReverbAudition | undefined, Session["chainHold"]] | null = null;
   /** The project as heard with the EQ's Solo: one object per project and Solo, so what is cached
    *  by project stays. */
   #soloed(p: Project): Project {
     const s = this.eqSolo;
     const a = this.reverbAudition;
-    if (!s && !a) return p;
-    if (this.#soloFor && this.#soloFor[0] === p && this.#soloFor[1] === s && this.#soloFor[3] === a) return this.#soloFor[2];
+    const b = this.chainHold;
+    if (!s && !a && !b) return p;
+    if (this.#soloFor && this.#soloFor[0] === p && this.#soloFor[1] === s && this.#soloFor[3] === a && this.#soloFor[4] === b) return this.#soloFor[2];
     let q = p;
     const m = s ? allStrips(p).find((x) => x.id === s.strip)?.modules.find((x) => x.id === s.module) : undefined;
     // A Solo naming a point that is gone (deleted, or undone away) is over, as the window shows it.
@@ -3123,7 +3150,8 @@ export class Session {
     }
     // A Reverb window's Original plays the mix without its aux; Reverb only, the aux alone.
     if (a && q.auxes.some((x) => x.id === a.aux)) q = { ...q, auxes: q.auxes.map((x) => (x.id !== a.aux ? x : a.mode === "original" ? { ...x, mute: true, solo: false } : { ...x, mute: false, solo: true })) };
-    this.#soloFor = [p, s, q, a];
+    if (b) q = chainBypassed(q, b.strips);
+    this.#soloFor = [p, s, q, a, b];
     return q;
   }
 
@@ -5522,7 +5550,7 @@ export class Session {
       const masterWas = ms0 && ms0.f === formatOf(heard) && from + at < ms0.since + fadeLen ? { audio: ms0.audio, since: ms0.since } : undefined;
       // Once its fade is over, the render it came from is let go.
       if (ms0 && !masterWas) masterSwitch = null;
-      if (!master && activeMaster(heard).length && !this.#masterSaid) {
+      if (!master && activeMaster(heard).length && !this.#masterSaid && !this.chainHold) {
         this.#masterSaid = true;
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
       }
