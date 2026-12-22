@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { GUIDE, SHORTCUTS } from "./entries.ts";
 import { FAQ, FAQ_TOPICS } from "./faq.ts";
+import { CARDS } from "./cards.ts";
+import { CONTROL_CARDS, controlCard } from "./controls.ts";
 import { brief } from "./resolve.ts";
 import { TERMS, termOf, termsIn } from "./terms.ts";
 
@@ -45,6 +47,28 @@ describe("H as a mentor", () => {
       expect(e.does.toLowerCase().replace(/[^a-z]/g, ""), k).not.toBe(e.name.toLowerCase().replace(/[^a-z]/g, ""));
       expect(brief(e).length, k).toBeGreaterThan(0);
     }
+  });
+
+  // Owner's notes, 2026-12-21: "H needs to clarify what something is, what it does, what it means,
+  // why it's there, why the user should care instead of just restating the obvious."
+  it("has a written card for every entry, and none left over", () => {
+    expect(Object.keys(GUIDE).filter((k) => !CARDS[k])).toEqual([]);
+    expect(Object.keys(CARDS).filter((k) => !GUIDE[k])).toEqual([]);
+    for (const [k, t] of Object.entries(CARDS)) expect(t.length, k).toBeGreaterThan(55);
+  });
+
+  it("says what a single choice is for, never what kind of control it is", () => {
+    expect(Object.keys(CONTROL_CARDS).filter((k) => k !== "*" && k !== "-" && !GUIDE[k])).toEqual([]);
+    const texts = [...Object.values(CARDS), ...Object.values(CONTROL_CARDS).flatMap((t) => Object.values(t))];
+    for (const t of texts) {
+      expect(t).not.toMatch(/^(A|An) (choice|button|slider|switch|tab|text field|control|menu item) (in|named)\b/);
+      expect(t).not.toMatch(/—|[^←] →|Here's why/);
+      expect(t).toMatch(/[.!?]$/);
+    }
+    expect(controlCard("export-what", "Handoff bundle")).toContain("Logic, Pro Tools");
+    expect(controlCard("eq-sweep", "Sweep frequency value")).toContain("Type one");
+    expect(controlCard("export-what", "Something else")).toBeNull();
+    expect(controlCard("tile:eq", "Bypass EQ")).toContain("settings");
   });
 
   it("details every shortcut of the ? sheet somewhere in H", () => {

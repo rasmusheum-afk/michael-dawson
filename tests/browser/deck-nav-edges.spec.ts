@@ -185,13 +185,12 @@ test("clipboard: refusals change nothing; copy across channels refused off the l
   await page.keyboard.press("Shift+Control+KeyV");
   expect(await undoLabel(page)).toBe("Paste in place · Vox");
   let tr = await tracks(page);
-  expect(tr[0]!.takes.map((k) => [k.start, k.length])).toEqual([[area.from, area.to - area.from]]);
-  expect(tr[1]!.takes.map((k) => [k.start, k.length])).toEqual([[area.from, area.to - area.from]]);
+  for (const i of [0, 1]) expect(tr[i]!.clips.map((k) => [k.start, k.length])).toContainEqual([area.from, area.to - area.from]);
   expect((await view(page)).area).toEqual({ from: area.from, to: area.to, first: 0, last: 1 });
   // One undo step takes back both rows.
   await page.keyboard.press("Control+KeyZ");
   tr = await tracks(page);
-  expect(tr.every((t) => t.takes.length === 0)).toBe(true);
+  expect(tr.map((t) => t.clips.length)).toEqual([1, 1]);
 });
 
 test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; paste at a clicked playhead", async ({ page }) => {
@@ -221,7 +220,7 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   // It lands by the playhead as far from an eighth (14 400 samples at 100 bpm) as the copy was
   // from its own (owner's notes, 2026-12-10).
   const off = await page.evaluate(() => (window as unknown as { mdSession: { clipboard: { offset: number } } }).mdSession.clipboard.offset);
-  expect(tr[1]!.takes[0]!.start).toBe(Math.round((ph - off) / 14_400) * 14_400 + off);
+  expect(tr[1]!.clips.map((c) => c.start)).toContain(Math.round((ph - off) / 14_400) * 14_400 + off);
   await page.screenshot({ path: "test-results/clip-edges-paste.png" });
   // ⌘D on a selected clip (Vox's second piece after the cut) duplicates it right after itself.
   await page.keyboard.press("Escape");
@@ -231,8 +230,8 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   const clip = (await tracks(page))[0]!.clips.find((c) => c.id === sel[0])!;
   await page.keyboard.press("Control+KeyD");
   expect(await undoLabel(page)).toBe("Duplicate · Vox");
-  const d = (await tracks(page))[0]!.takes;
-  expect(d.map((k) => [k.start, k.length])).toEqual([[clip.start + clip.length, clip.length]]);
+  const d = (await tracks(page))[0]!.clips;
+  expect(d.map((k) => [k.start, k.length])).toContainEqual([clip.start + clip.length, clip.length]);
   // ⌘C on the selected clip copies its extent.
   await page.keyboard.press("Escape");
   await canvas.click({ position: { x: x(3 * R), y: 108 + 40 } });
@@ -240,7 +239,7 @@ test("clipboard: ⌘X copies then cuts as one step; ⌘D on a selected clip; pas
   await expect(status).toContainText(`Copied ${(clip.length / R).toFixed(2)} s`);
 });
 
-test("import as takes: refusal without a channel, drop on a name, the original again, ↑ ↓", async ({ page }) => {
+test("import under a channel: refusal without a channel, drop on a name, the original again, ↑ ↓", async ({ page }) => {
   await load(page, [["Vox 1", 3]]);
   const status = page.getByTestId("status");
   const sel = (await view(page)).selectedTrack;
@@ -263,25 +262,26 @@ test("import as takes: refusal without a channel, drop on a name, the original a
   await head.dispatchEvent("dragover", { dataTransfer: dt });
   await page.screenshot({ path: "test-results/takes-edges-dragover.png" });
   await head.dispatchEvent("drop", { dataTransfer: dt });
-  await expect(page.getByTestId("takes-0")).toHaveText("2 takes · ↑ ↓");
+  await expect(status).toContainText("Imported 2 files into Vox 1's folder");
   await expect(page.getByTestId("channel-1")).toHaveCount(0);
-  expect(await undoLabel(page)).toMatch(/^Import as take · Vox 1 · 2 files$/); // both files are one step
-  // Importing the channel's own original as a take of itself.
+  expect((await tracks(page))[0]!.clips).toHaveLength(1);
+  expect(await undoLabel(page)).toMatch(/^Import into Vox 1's folder · 2 files$/); // both files are one step
+  // Importing the channel's own original again files nothing twice.
   await head.click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Import audio" }).click({ modifiers: ["Alt"] });
   await (await chooser).setFiles([{ name: "Vox 1.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await page.waitForTimeout(800);
-  console.log(`original as take: status=${await status.textContent()} takes=${await page.getByTestId("takes-0").textContent()}`);
   // ↓ ↓ ↑ on the clip.
   const canvas = page.getByTestId("deck-canvas");
   await canvas.click({ position: { x: await clipX(page), y: 108 + 15 } });
   const seen: string[] = [];
   for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) {
     await page.keyboard.press(k);
-    const p = await page.evaluate(() => (window as unknown as W).mdSession.project);
-    seen.push(`${k}:${p.tracks[0]!.takes.map((t) => p.pool.find((s) => s.id === t.source)!.name).join("+")}|${await undoLabel(page)}`);
+    await page.waitForTimeout(250);
+    const q = await page.evaluate(() => (window as unknown as W).mdSession.project);
+    seen.push(q.tracks[0]!.clips.map((t) => q.pool.find((s) => s.id === t.source)!.name).join("+"));
   }
-  console.log(`takes steps ${seen.join(" ; ")}`);
+  expect(seen).toEqual(["Vox 2", "Vox 3", "Vox 1", "Vox 3"]);
   await page.screenshot({ path: "test-results/takes-edges.png" });
 });

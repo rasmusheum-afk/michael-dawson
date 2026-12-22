@@ -108,13 +108,13 @@ export const TERMS: readonly Term[] = [
   {
     id: "take",
     term: "Take",
-    match: /\b(takes?|Original|comping)\b/,
-    lead: "A take is an alternative performance of the same stretch that you choose among. A channel keeps all its takes and plays the one chosen for each stretch, which is comping.",
+    match: /\b(takes?|comping)\b/,
+    lead: "A take is not a special kind of clip. It is a way of working: replacing a clip with the same moment from another recording, quickly and in time, by pressing ↑ or ↓.",
     body: [
-      "Highlight a stretch, or select a clip, and press ↓ or ↑ to hear each take there; Original brings back what was first on the channel. Only the highlighted stretch changes, and a run of presses is one undo step.",
-      "Recording over a channel adds a take; so does adding a file to the channel's folder in the Library. A render is never a take: it is a cache of what the recipe makes, and can be thrown away and made again.",
+      "Highlight a stretch, or double-click a clip, and press ↓ or ↑. What goes in is an ordinary clip cut from another audio file. Only the highlighted stretch changes, and a run of presses is one undo step.",
+      "It fits because each audio file has a hidden time stamp that says where in the song it belongs. The first clip you make from a file sets it, and the Sync window in the Library changes it. A file made by rendering an effect inherits the stamp of the file it came from, so the treated and untreated versions swap places too.",
     ],
-    keys: ["↓ ↑ next or previous take for the stretch", "⌥↓ ⌥↑ also from other channels' folders", "⇧R punch in a new take"],
+    keys: ["↓ ↑ swap in the next or previous file", "Double-click highlights a whole clip", "⇧R punch in a new recording"],
     tags: ["comp", "alternative", "playlist", "version", "performance"],
   },
   {
@@ -123,7 +123,7 @@ export const TERMS: readonly Term[] = [
     match: /\b(MXF|magic crossfade)\b/i,
     lead: "MXF joins two clips so the join cannot be heard: it lines up their pitch and phase in a short lock region around the join, rather than just fading one into the other.",
     body: [
-      "Where an ordinary crossfade can beat or dip when two takes are a few cents apart or out of phase, MXF glides each clip half the pitch difference, slides the latter by a few milliseconds to match phase, and blends them in the lock region.",
+      "Where an ordinary crossfade can beat or dip when two clips are a few cents apart or out of phase, MXF glides each clip half the pitch difference, slides the latter by a few milliseconds to match phase, and blends them in the lock region.",
       "It refuses, in words, when it cannot do better than a crossfade: no shared note to lock to, or not enough audio either side. ✦ How it worked shows each step it took.",
     ],
     keys: ["Select the area around a join, then Magic crossfade on the context strip", "⌘Z undo"],
@@ -172,7 +172,7 @@ export const TERMS: readonly Term[] = [
     lead: "The Audio Library is the one folder where every audio file the project uses is kept, each once, however many clips use it.",
     body: [
       "Importing copies a file in and leaves your original where it was. A click on a file in the Library plays it from the next beat, in time with the song, without stopping playback; a double-click or a drag puts it on a channel.",
-      "Each channel has a folder in the Library; files there are that channel's takes. References for the master live in the References folder.",
+      "Each channel has a folder in the Library; files there are the first that ↑ ↓ offer on that channel. References for the master live in the References folder.",
     ],
     keys: ["I opens or closes the Library", "Click previews, double-click places"],
     tags: ["files", "browser", "samples", "pool", "media"],

@@ -42,7 +42,7 @@ test("Split at playhead on the context strip, the crossfade zone overlaps the pi
   let cs = await clips(page);
   expect(cs.map((c) => [c.start, c.length])).toEqual([[BAR1, 2 * R], [BAR1 + 2 * R, 4 * R]]);
 
-  // The bottom of the seam: drag 50 ms to the right makes a 100 ms crossfade.
+  // The bottom of the seam: drag 100 ms to the right makes a 100 ms crossfade.
   const seamX = box.x + (await timeX(page, BAR1 + 2 * R));
   const y = box.y + 108 + 66 - 8;
   await page.mouse.move(seamX, y);
@@ -50,14 +50,14 @@ test("Split at playhead on the context strip, the crossfade zone overlaps the pi
   expect(await canvas.evaluate((el) => getComputedStyle(el).cursor)).toContain("data:image/svg+xml");
   const pps = await page.evaluate(() => (window as unknown as W).mdSession.view.pps);
   await page.mouse.down();
-  await page.mouse.move(seamX + 0.05 * pps, y, { steps: 5 });
+  await page.mouse.move(seamX + 0.1 * pps, y, { steps: 5 });
   await page.mouse.up();
   expect(await undo(page)).toBe("Crossfade · Gtr · Gtr");
   cs = await clips(page);
   const overlap = cs[0]!.start + cs[0]!.length - cs[1]!.start;
   expect(Math.abs(overlap - 0.1 * R)).toBeLessThan(0.01 * R);
-  // Back to the middle: edge to edge.
-  await page.mouse.move(seamX + 0.05 * pps, y);
+  // Drag that edge back: edge to edge.
+  await page.mouse.move(seamX + 0.1 * pps, y);
   await page.mouse.down();
   await page.mouse.move(seamX, y, { steps: 5 });
   await page.mouse.up();
@@ -156,7 +156,7 @@ test("Split on a highlight makes the highlighted audio a clip of its own and sel
   await page.mouse.move(box.x + (await timeX(page, BAR1 + 2.4 * R)), y, { steps: 6 });
   await page.mouse.up();
   const area = await page.evaluate(() => (window as unknown as { mdSession: { view: { area: { from: number; to: number } } } }).mdSession.view.area);
-  await strip.getByRole("button", { name: "Split", exact: true }).click();
+  await strip.getByRole("button", { name: "Split, C", exact: true }).click();
   await expect(page.getByTestId("status")).toContainText("Split · area: the highlighted audio is a clip of its own");
   const cs = await clips(page);
   expect(cs.map((c) => [c.start, c.length])).toEqual([[BAR1, area.from - BAR1], [area.from, area.to - area.from], [area.to, BAR1 + 6 * R - area.to]]);

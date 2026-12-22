@@ -21,8 +21,7 @@ import { EngineClient } from "../spike/engine-client.ts";
 import { inputChoices, RecorderClient, type InputChoice } from "../spike/recorder-client.ts";
 import MixWorker from "../workers/mix.worker.ts?worker&inline";
 import type { ExportResult, MixReply, MixRequest, StemFile } from "../workers/mix.worker.ts";
-import { EXAMPLE_TOUR, type SearchPlace } from "@md/ui";
-import { EXAMPLE_FOLDER, EXAMPLE_SEED, EXAMPLE_VOICES, exampleBeat, exampleProject, type ExampleSound } from "@md/project";
+import { type SearchPlace } from "@md/ui";
 import { failureText, rawOf, storageFailure, type FailureDetail, type FailureKind } from "./failures.ts";
 import { appendNote, noteEntry, readNotes, type BankedNote } from "../notes/notes.ts";
 import { deltaAdds, deltaOf, listenTo } from "./listen.ts";
@@ -35,7 +34,7 @@ const FORMATS_KEPT = 8;
 export interface ExportState {
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
-  readonly format: "wav" | "opus";
+  readonly format: "wav" | "mp3" | "opus";
   /** Which mixes to render: any of Mono, Stereo and Binaural (one file each). */
   readonly mixes: readonly OutFormat[];
   /** Rendering: which mix, how far, and when it started (for time left). */
@@ -142,6 +141,13 @@ interface PlayRange {
   readonly from: number;
   readonly to: number;
 }
+
+/** The files a mix is saved as. */
+const EXPORT_KINDS = {
+  wav: { name: "WAV audio", mime: "audio/wav", ending: ".wav" },
+  mp3: { name: "MP3 audio", mime: "audio/mpeg", ending: ".mp3" },
+  opus: { name: "Opus audio", mime: "audio/ogg", ending: ".opus" },
+} as const;
 
 /** The shortest stretch that loops. */
 const MIN_LOOP_S = 0.05;
@@ -1530,9 +1536,9 @@ export class Session {
   async saveExport(mix: OutFormat): Promise<void> {
     const res = this.exportResults[mix];
     if (!res) return;
-    const opus = this.exportState.format === "opus";
-    const name = opus ? `Mix ${MIX_NAMES[mix]}.opus` : `Mix ${MIX_NAMES[mix]} ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
-    const blob = new Blob([res.file], { type: opus ? "audio/ogg" : "audio/wav" });
+    const kind = EXPORT_KINDS[this.exportState.format];
+    const name = this.exportState.format !== "wav" ? `Mix ${MIX_NAMES[mix]}${kind.ending}` : `Mix ${MIX_NAMES[mix]} ${this.exportState.bits === 32 ? "32f" : `${this.exportState.bits}-bit`}.wav`;
+    const blob = new Blob([res.file], { type: kind.mime });
     const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
     this.exportState = { ...this.exportState, saving: true };
     this.#changed();
@@ -1550,7 +1556,7 @@ export class Session {
       }
       let startIn: FileSystemDirectoryHandle | "music" = "music";
       if (this.workspace?.kind === "folder") startIn = await this.workspace.root.getDirectoryHandle("Renders", { create: true }).catch(() => "music" as const);
-      const handle = await picker({ suggestedName: name, startIn, types: [opus ? { description: "Opus audio", accept: { "audio/ogg": [".opus"] } } : { description: "WAV audio", accept: { "audio/wav": [".wav"] } }] });
+      const handle = await picker({ suggestedName: name, startIn, types: [{ description: kind.name, accept: { [kind.mime]: [kind.ending] } }] });
       const w = await handle.createWritable();
       try {
         await w.write(blob);
@@ -1654,7 +1660,7 @@ export class Session {
       };
       // Two files of one name in a folder of the bundle are numbered, never written over each
       // other (a bug scan of revision 8: originals of one name from two Library folders, such as
-      // Kick.wav and Example song/Kick.wav, left only the last).
+      // Kick.wav and Drums/Kick.wav, left only the last).
       const named = new Map<FileSystemDirectoryHandle, Set<string>>();
       const unique = (d: FileSystemDirectoryHandle, name: string): string => {
         const used = named.get(d) ?? new Set<string>();
@@ -2349,12 +2355,14 @@ export class Session {
     this.#changed();
   };
 
-  /** Hear the mix or the reference in its place (X; hold B). Refused in words before the
+  /** Hear the mix or the reference in its place (X; hold B). It waits until the
    *  reference and the mix are read, as it is level-matched by them. */
   onMetricsHear = (h: MetricsHear): void => {
     if (h === this.#metHear) return;
     if (h === "ref" && this.metricsView.refGainDb === null) {
-      this.say(this.#metRef ? "The reference plays level-matched to the mix, so it waits until both are read." : "Pick a reference track first.", true);
+      // With no reference loaded there is nothing to switch to, and nothing to complain about
+      // (owner's notes, 2026-12-21).
+      if (this.#metRef) this.say("The reference plays level-matched to the mix, so it waits until both are read.");
       return;
     }
     this.#metHear = h;
@@ -2460,14 +2468,15 @@ export class Session {
     return key;
   }
 
-  /** Hold V: hear the reference. Refused in words without one; measured first when needed. */
+  /** Hold V: hear the reference, when there is one; measured first when needed. */
   setRefHeld = (on: boolean): void => {
     if (on === this.refHeld) return;
     if (on) {
       const r = this.#metRef;
-      if (!r) return this.say("Pick a reference first: Reference, on the top bar, lists the Library's References folder.", true);
+      // Without a reference V does nothing, and says nothing (owner's notes, 2026-12-21).
+      if (!r) return;
       if (r.err) return this.say(`The reference could not be read: ${r.err}`, true);
-      if (!r.audio) return this.say("The reference is still being read.", true);
+      if (!r.audio) return this.say("The reference is still being read.");
       this.#askMixLoud();
       if (this.#refHoldGain() === null) this.say("Measuring the mix's loudness to match the reference…");
     }
@@ -4386,7 +4395,7 @@ export class Session {
     const gain = made.flatMap((m) => m.gains).find((g) => g !== 1);
     const matched = gain !== undefined ? ` Auto-gain ${gain >= 1 ? "+" : "−"}${Math.abs(20 * Math.log10(gain)).toFixed(1)} dB.` : "";
     if (this.libraryOpen) void this.refreshLibrary();
-    this.say(`Rendered ${fxName} into ${files.map((f) => f.path).join(", ")} and put it in over the selection.${matched} The original is the take underneath: ↑ ↓ on the selection. ⌘Z undoes.`);
+    this.say(`Rendered ${fxName} into ${files.map((f) => f.path).join(", ")} and put it in over the selection.${matched} ↑ ↓ swaps the untreated audio back in. ⌘Z undoes.`);
     this.#changed();
   }
 
@@ -5241,8 +5250,41 @@ export class Session {
   async toggleProjects(open = !this.projectsOpen): Promise<void> {
     this.projectsOpen = open;
     if (open) this.#closeMenus("projects");
-    if (open) this.projectList = await (await this.#store()).list();
+    if (open) await this.#listProjects();
     this.#changed();
+  }
+
+  /** The deleted projects, newest first. */
+  deletedProjects: readonly string[] = [];
+
+  async #listProjects(): Promise<void> {
+    const store = await this.#store();
+    this.projectList = await store.list();
+    this.deletedProjects = await store.deleted();
+  }
+
+  /** Delete a project (owner's notes, 2026-12-21): its folder, with every version, moves to
+   *  Projects/.Deleted, where Put back returns it. The Library's audio stays. The project that is
+   *  open closes first, and a new one takes its place. */
+  async deleteProject(name: string): Promise<void> {
+    if (this.projectName === name) await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
+    const why = await (await this.#store()).trash(name);
+    await this.#listProjects();
+    this.say(why ?? `Deleted ${name}. Put back returns it, from Deleted at the end of the list.`, why !== null);
+  }
+
+  async restoreProject(kept: string): Promise<void> {
+    const r = await (await this.#store()).restore(kept);
+    await this.#listProjects();
+    this.say(r.ok ? `Put back ${r.name}.` : r.reason, !r.ok);
+  }
+
+  /** Take the deleted projects off the disk. The one deletion nothing brings back. */
+  async emptyDeletedProjects(): Promise<void> {
+    const n = this.deletedProjects.length;
+    const why = await (await this.#store()).emptyDeleted();
+    await this.#listProjects();
+    this.say(why ?? `${countText(n, "deleted project is", "deleted projects are")} gone for good. The Library's audio stays.`, why !== null);
   }
 
   /** Switching projects saves first, so there is no "save changes?" question (p. 11). */
@@ -5262,52 +5304,7 @@ export class Session {
     await this.#saveBeforeSwitch();
     await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
     // ⌘Z cannot bring the last project back, so say where it is (Nielsen review of revision 4, H3).
-    this.say(had ? "New project. The last one was saved: Projects › Reopen last session brings it back. ⌘S names and saves this one. Projects › Example song opens a filled song with a tour." : "New project. ⌘S names and saves it. Projects › Example song opens a filled song with a tour.");
-  }
-
-  /** The example song (owner's list for version 8): its four sounds made by the engine from a
-   *  seed, written into the Audio Library's Example song folder (the same sounds every time, so
-   *  a second example reuses them), then a project built around them and the room-by-room tour.
-   *  The project holds recipes only, like any other. */
-  async openExample(): Promise<void> {
-    await this.#saveBeforeSwitch();
-    const w = this.workspace ?? (this.workspace = await Workspace.private());
-    const base = createProject(PROJECT_RATE);
-    const beat = exampleBeat(base);
-    const sounds: ExampleSound[] = [];
-    this.say("Making the example's sounds…");
-    for (const [i, voice] of EXAMPLE_VOICES.entries()) {
-      const y = this.engine.exampleVoice(i, base.rate, beat, EXAMPLE_SEED);
-      const bytes = wavFile(base.rate, 1, 32, new Uint8Array(y.buffer, y.byteOffset, y.byteLength));
-      const imp = await w.import(new File([bytes], `${voice}.wav`, { type: "audio/wav" }), EXAMPLE_FOLDER);
-      if (!imp.ok) return this.say(`The example could not be made: ${imp.reason} Nothing else changed.`, true);
-      sounds.push({ voice, fingerprint: imp.file.fingerprint, length: y.length, channels: 1 });
-    }
-    const r = exampleProject(base.rate, sounds);
-    if (!r.ok) return this.say(r.reason, true);
-    await this.#load(r.project, null, 0, null, "");
-    const missing = await this.#loadSources();
-    if (missing > 0) return this.say(`The example opened, but ${countText(missing, "sound", "sounds")} could not be read back from the Audio Library.`, true);
-    if (this.libraryOpen) void this.refreshLibrary();
-    if (this.projectsOpen) void this.toggleProjects(false);
-    this.exampleStep = 0;
-    this.setRoom("deck");
-    this.say(`The example song is open: four channels made from generated sounds, written to the Audio Library's ${EXAMPLE_FOLDER} folder. The tour walks it room by room; Space plays.`);
-  }
-
-  /** The example tour's step, or null when it is closed. View state, never a step. */
-  exampleStep: number | null = null;
-  setExampleStep(n: number | null): void {
-    if (n === null) {
-      this.exampleStep = null;
-      this.#changed();
-      return;
-    }
-    const k = Math.max(0, Math.min(EXAMPLE_TOUR.length - 1, n));
-    this.exampleStep = k;
-    const room = EXAMPLE_TOUR[k]!.room;
-    if (this.room !== room) this.setRoom(room);
-    this.#changed();
+    this.say(had ? "New project. The last one was saved: Projects › Reopen last session brings it back. ⌘S names and saves this one." : "New project. ⌘S names and saves it.");
   }
 
   async openProject(name: string, file: string): Promise<void> {
@@ -7389,9 +7386,11 @@ export class Session {
       return e;
     }, now());
     if (!r.ok) return this.say(r.reason, true);
-    // An area's audio is now a clip of its own and stays selected; a cut at the playhead selects
-    // both pieces.
-    this.view = { ...this.view, selectedClips: [...made], area: null };
+    // An area's audio is now a clip of its own and stays selected. After a cut at the playhead one
+    // clip leaves its second piece selected, so a drag, ↑ ↓ or Delete that follows takes that piece
+    // alone; a set keeps all of its pieces.
+    const after = v.area || ids.length !== 1 ? made : made.filter((id) => anyClip(this.project, id)!.start >= v.playhead);
+    this.view = { ...this.view, selectedClips: [...(after.length ? after : made)], area: null };
     this.#prune();
     this.say(v.area ? `${label}: the highlighted audio is a clip of its own and plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.` : `${label}: it plays exactly as before. ⌘J merges the pieces again; ⌘Z undoes.`);
     this.#changed();

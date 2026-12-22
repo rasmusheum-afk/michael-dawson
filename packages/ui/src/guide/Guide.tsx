@@ -1,6 +1,6 @@
 // The Guide's card, its bar, the shortcut sheet and the tour card (draft p. 37; build prompt §9).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { EXAMPLE_TOUR, GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
+import { GUIDE, SHORTCUTS, TOUR, type GuideEntry } from "./entries.ts";
 import { FAQ, FAQ_TOPICS, faqFor, searchFaq, type FaqArticle } from "./faq.ts";
 import { brief, hasMore, type Help } from "./resolve.ts";
 import { searchPlaces, type Found, type SearchPlace } from "./search.ts";
@@ -95,7 +95,7 @@ export function GuideCard(p: GuideCardProps) {
                 {h.entry.keys.length > cardKeys() && <li className="md-guide-keys-more" data-testid="guide-more-keys">{h.entry.keys.length - cardKeys()} more keys: ⇧H</li>}
               </ul>
             )}
-            {h.section && <p className="md-guide-label" data-testid="guide-section">In {h.section.name}: {h.section.brief}</p>}
+            {h.section && <p className="md-guide-label" data-testid="guide-section">Part of {h.section.name}.</p>}
             {more ? <p className="md-guide-more" data-testid="guide-more">More in Help: “{more.q}” <kbd>⇧H</kbd></p> : hasMore(h.entry) ? <p className="md-guide-more">The full entry in Help <kbd>⇧H</kbd></p> : null}
           </>
         ) : (
@@ -430,57 +430,6 @@ export function TourCard(p: TourCardProps) {
   );
 }
 
-export interface ExampleTourProps {
-  readonly step: number;
-  onStep(n: number): void;
-  onClose(): void;
-}
-
-/** The example song's tour, room by room (version 8). Each step opens its room; ← and → or the
- *  buttons move, Esc closes. View only: the tour never changes the project. */
-export function ExampleTourCard(p: ExampleTourProps) {
-  const n = Math.max(0, Math.min(EXAMPLE_TOUR.length - 1, p.step));
-  // The keys work at once: the card takes the focus when it opens (browser check of revision 8).
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => {
-    box.current?.focus();
-  }, []);
-  const s = EXAMPLE_TOUR[n]!;
-  const last = n === EXAMPLE_TOUR.length - 1;
-  const room = s.room === "deck" ? "Deck" : s.room === "desk" ? "Desk" : "Automation";
-  return (
-    <section
-      ref={box}
-      className="md-tour md-glass md-example-tour"
-      role="dialog"
-      aria-label="Example song tour"
-      data-guide="example-tour"
-      data-testid="example-tour"
-      data-room={s.room}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") { e.stopPropagation(); p.onClose(); }
-        else if (e.key === "ArrowRight" && !last) { e.stopPropagation(); p.onStep(n + 1); }
-        else if (e.key === "ArrowLeft" && n > 0) { e.stopPropagation(); p.onStep(n - 1); }
-      }}
-    >
-      <header>
-        <b>Example song tour</b>
-        <span className="md-state" data-testid="example-tour-count">{room} · step {n + 1} of {EXAMPLE_TOUR.length}</span>
-        <span style={{ flex: 1 }} />
-        <button className="md-wb" aria-label="Close the tour" onClick={p.onClose}>×</button>
-      </header>
-      <p><b data-testid="example-tour-title">{s.title}</b></p>
-      <p>{s.lead}</p>
-      <p className="md-guide-label"><b>Try it:</b> {s.tryIt}</p>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button className="md-btn" disabled={n === 0} onClick={() => p.onStep(n - 1)}>Back</button>
-        {last ? <button className="md-btn" onClick={p.onClose}>Finish</button> : <button className="md-btn" data-testid="example-tour-next" onClick={() => p.onStep(n + 1)}>Next: {EXAMPLE_TOUR[n + 1]!.title.split(":")[0]}</button>}
-      </div>
-    </section>
-  );
-}
-
 /** Keys a card shows before pointing to Help for the rest. */
 const CARD_KEYS = 6;
 
@@ -499,10 +448,10 @@ export function helpStart(key: string | null): string | null {
   return faqFor(key)?.id ?? (GUIDE[key] ? `guide:${key}` : null);
 }
 
-/** The term a Guide card explains beside its own text: the one the entry is about, else the most
- *  particular one its text uses. */
+/** The term a Guide card explains beside its own text: the one the entry is about, else one
+ *  the card's own words and keys use. A term only the whole entry uses waits in Help. */
 function cardTerm(e: GuideEntry): Term | null {
-  return termOf(e.name) ?? termsIn(`${e.name}. ${e.does}`, 1)[0] ?? null;
+  return termOf(e.name) ?? termsIn(`${e.name}. ${brief(e)} ${(e.keys ?? []).join(". ")}`, 1)[0] ?? null;
 }
 
 /** "Words used here" under a control's whole entry in Help: each term's lead and body. */

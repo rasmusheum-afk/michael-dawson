@@ -12,7 +12,7 @@ import { LIBRARY_DRAG, LibraryPanel } from "./LibraryPanel.tsx";
 import { SyncWindow } from "./SyncWindow.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { allStrips, anyClip, formatOf, laneName, MASTER_ID, parseLaneKey, selectionSet, removeArea, deleteClip, type Edit, type Project } from "@md/project";
-import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, menuKeyDown, settleFaders, useDismiss, useMenuFocus, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ExampleTourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
+import { Automation, Deck, FaqWindow, faqFor, Desk, ExportPanel, MASTER_MS_WHY, menuKeyDown, settleFaders, useDismiss, useMenuFocus, FxCard, FxWindows, GuideCard, helpFor, HistoryWindow, ROW_H, searchIndex, rowAt, ShortcutSheet, helpStart, tAt, timeLabel, TourCard, ZOOM_KEY, zoneAt, zoomStep, type Help } from "@md/ui";
 import type { Session } from "./session/session.ts";
 import { inputChoices } from "./spike/recorder-client.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -995,7 +995,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
         )}
         {s.guideOn && <GuideCard help={help.help} anchor={help.anchor} tourOpen={s.tourOpen} onSheet={() => s.toggleSheet(true)} onTour={() => s.toggleTour()} onFaq={() => s.toggleFaq(true, helpStart(help.help?.key ?? null))} onClose={() => s.toggleGuide(false)} />}
         {s.faqOpen && <FaqWindow start={s.faqStart} onClose={() => s.toggleFaq(false)} />}
-        {s.exampleStep !== null && <ExampleTourCard step={s.exampleStep} onStep={(n) => s.setExampleStep(n)} onClose={() => s.setExampleStep(null)} />}
         {s.guideOn && s.tourOpen && <TourCard done={s.tourDone} current={s.tourStep} onStep={(n) => s.setTourStep(n)} onSetUp={(n) => void s.tourSetUp(n)} onClose={() => s.toggleTour(false)} />}
         {s.sheetOpen && <ShortcutSheet onClose={() => s.toggleSheet(false)} index={searchIndex(p)} onGo={(place) => s.goTo(place)} />}
         {s.exportOpen && (
@@ -1230,6 +1229,7 @@ function SaveDialog({ s }: { s: Session }) {
 
 /** ⌘O: the projects in the workspace, each with its versions (p. 2, Project Browser). */
 function ProjectsPanel({ s }: { s: Session }) {
+  const [sure, setSure] = useState(false);
   const ref = usePanelFocus<HTMLDivElement>();
   return (
     <div ref={ref} tabIndex={-1} className="md-win md-glass md-export" role="dialog" aria-label="Projects" data-guide="projects-panel" style={{ left: 16, top: 100 }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); void s.toggleProjects(false); } }}>
@@ -1242,7 +1242,6 @@ function ProjectsPanel({ s }: { s: Session }) {
       <div className="md-wbody md-export-body">
         <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
           <button className="md-btn" onClick={() => void s.newProject()}>New project</button>
-          <button className="md-btn" data-testid="open-example" data-guide="example-song" onClick={() => void s.openExample()}>Example song</button>
           <button className="md-btn" onClick={() => void s.reopenLast()}>Reopen last session</button>
           <button className="md-btn" onClick={() => s.openSaveDialog()}>Save new version</button>
         </div>
@@ -1251,6 +1250,7 @@ function ProjectsPanel({ s }: { s: Session }) {
           {s.projectList.map((p) => (
             <li key={p.name}>
               <b>{p.name}</b> <span className="md-state">{p.versions.length} version{p.versions.length === 1 ? "" : "s"} · edited {new Date(p.edited).toLocaleString()}</span>
+              <button className="md-btn" style={{ marginLeft: 8, padding: "1px 8px" }} data-testid={`delete-project-${p.name}`} data-guide="delete-project" aria-label={`Delete ${p.name}`} onClick={() => void s.deleteProject(p.name)}>Delete</button>
               {p.name !== s.projectName && p.versions.length > 0 && <button className="md-btn" style={{ marginLeft: 8, padding: "1px 8px" }} data-testid={`import-from-${p.name}`} data-guide="import-from" aria-label={`Bring channels from ${p.name}`} onClick={() => void s.startImport(p.name)}>Bring channels…</button>}
               {s.importFrom?.name === p.name && (
                 <fieldset className="md-import" data-testid="import-pick" style={{ margin: "6px 0" }}>
@@ -1258,7 +1258,7 @@ function ProjectsPanel({ s }: { s: Session }) {
                   {s.importFrom.project.tracks.map((t) => (
                     <label key={t.id} style={{ display: "inline-flex", marginRight: 12 }}><input type="checkbox" checked={s.importFrom!.picked.includes(t.id)} onChange={(e) => s.pickImport(t.id, e.target.checked)} /> {t.name}</label>
                   ))}
-                  <p className="md-hint">They come with their clips, takes, modules, lanes and sends, as one step. {p.name} itself is never changed.</p>
+                  <p className="md-hint">They come with their clips, modules, lanes and sends, as one step. {p.name} itself is never changed.</p>
                   <button className="md-btn md-primary" data-testid="import-go" disabled={s.importFrom.picked.length === 0} onClick={() => void s.finishImport()}>Bring in {s.importFrom.picked.length}</button>
                   <button className="md-btn" style={{ marginLeft: 6 }} onClick={() => void s.startImport(null)}>Cancel</button>
                 </fieldset>
@@ -1273,6 +1273,20 @@ function ProjectsPanel({ s }: { s: Session }) {
             </li>
           ))}
         </ul>
+        {s.deletedProjects.length > 0 && (
+          <details data-testid="deleted-projects" data-guide="deleted-projects" onToggle={() => setSure(false)}>
+            <summary>Deleted ({s.deletedProjects.length})</summary>
+            <ul className="md-projects">
+              {s.deletedProjects.map((n) => (
+                <li key={n}><b>{n}</b> <button className="md-btn" style={{ marginLeft: 8, padding: "1px 8px" }} aria-label={`Put back ${n}`} onClick={() => void s.restoreProject(n)}>Put back</button></li>
+              ))}
+            </ul>
+            {/* Nothing brings these back, so it is asked for twice. */}
+            {sure
+              ? <button className="md-btn" data-testid="empty-deleted-sure" onClick={() => { setSure(false); void s.emptyDeletedProjects(); }}>Yes, delete {s.deletedProjects.length === 1 ? "it" : `all ${s.deletedProjects.length}`} for good</button>
+              : <button className="md-btn" data-testid="empty-deleted" onClick={() => setSure(true)}>Delete for good…</button>}
+          </details>
+        )}
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ import { hitsWav, sineWav } from "./support/wav.ts";
 // by its own keys with Space and Esc still working there.
 
 type Src = { id: string; name: string; origin: number; syncOffset: number; hit?: number };
-type W = { mdSession: { project: { pool: Src[]; tracks: { name: string; clips: { start: number; length: number; source: string }[]; takes: unknown[] }[] }; syncPlaying: boolean; syncMixDb: number; history: { undoLabel: string | null }; view: object; setView(v: unknown): void } };
+type W = { mdSession: { project: { pool: Src[]; tracks: { name: string; clips: { start: number; length: number; source: string }[]; }[] }; syncPlaying: boolean; syncMixDb: number; history: { undoLabel: string | null }; view: object; setView(v: unknown): void } };
 const state = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as W).mdSession;
   return { tracks: s.project.tracks, pool: s.project.pool, syncPlaying: s.syncPlaying, mix: s.syncMixDb, undo: s.history.undoLabel };
@@ -53,14 +53,14 @@ test("the Library by keyboard: places with ↑ ↓, picks announced, Delete refu
     { name: "Lead take.wav", mimeType: "audio/wav", buffer: sineWav(6, 225) },
     { name: "Lead take 2.wav", mimeType: "audio/wav", buffer: sineWav(6, 230) },
   ]);
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 2 takes");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("3 files");
   await lib.getByTestId("lib-loose").click();
   await lib.getByTestId("lib-add-input").setInputFiles([{ name: "Loose.wav", mimeType: "audio/wav", buffer: sineWav(4, 440) }]);
   // Not in the project, so its length is read from the file's header.
   await expect(lib.getByTestId("lib-file-Loose.wav")).toContainText("4.0 s");
 
   // A highlighted stretch on Lead's row: if ↑ ↓ or Delete reached the Deck they would step
-  // Lead's takes there or cut the stretch.
+  // files in there or cut the stretch.
   await page.evaluate((a) => {
     const s = (window as unknown as W).mdSession;
     s.setView({ ...s.view, area: { first: 0, last: 0, from: a, to: a + 48_000 }, selectedClips: [] });
@@ -68,7 +68,6 @@ test("the Library by keyboard: places with ↑ ↓, picks announced, Delete refu
   const before = await state(page);
   const deckSame = async () => {
     const now = await state(page);
-    expect(now.tracks.map((t) => t.takes)).toEqual([[], []]);
     expect(now.tracks.map((t) => t.clips)).toEqual(before.tracks.map((t) => t.clips));
   };
 
@@ -88,31 +87,31 @@ test("the Library by keyboard: places with ↑ ↓, picks announced, Delete refu
     if (f.place === "deleted") break;
     await page.keyboard.press("ArrowDown");
   }
-  expect(walk).toEqual(["Lead's folder, 1 file on the channel · 2 takes", "Double's folder, 1 file on the channel · 0 takes", "Not in a channel, 1 file", "AudioLibrary, 5 files · 2 uses", "Deleted, 0 files"]);
+  expect(walk).toEqual(["Lead's folder, 1 file on the channel, 2 more to swap in", "Double's folder, 1 file on the channel, 0 more to swap in", "Not in a channel, 1 file", "AudioLibrary, 5 files · 2 uses", "Deleted, 0 files"]);
   await deckSame();
 
   // Lead's folder, then the list: ↑ ↓ pick, and each pick is said.
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowUp");
-  expect((await focused(page)).label).toBe("Lead's folder, 1 file on the channel · 2 takes");
+  expect((await focused(page)).label).toBe("Lead's folder, 1 file on the channel, 2 more to swap in");
   await tabTo(page, (f) => f.testid === "lib-list");
   const said = lib.getByTestId("lib-said");
   await page.keyboard.press("ArrowDown");
   await expect(said).toHaveText("Lead.wav, on the channel, 1 use, picked");
   await page.keyboard.press("ArrowDown");
-  await expect(said).toHaveText("Lead take.wav, a take, unused, picked");
+  await expect(said).toHaveText("Lead take.wav, ready to swap in, unused, picked");
   await page.keyboard.press("ArrowUp");
   await expect(said).toHaveText("Lead.wav, on the channel, 1 use, picked");
   // Delete on the file the channel plays: refused in words, nothing changes.
   await page.keyboard.press("Delete");
   await expect(page.getByTestId("status")).toHaveText("Lead plays in 1 clip on Lead. Delete those first, then the file.");
   await deckSame();
-  // Delete on a take that plays nowhere: into Deleted, one named step.
+  // Delete on a file that plays nowhere: into Deleted, one named step.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  await expect(said).toHaveText("Lead take 2.wav, a take, unused, picked");
+  await expect(said).toHaveText("Lead take 2.wav, ready to swap in, unused, picked");
   await page.keyboard.press("Delete");
   await expect(page.getByTestId("status")).toHaveText("Deleted Lead take 2.wav: it is in the Library's Deleted folder. ⌘Z puts it back.");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 1 take");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("2 files");
   await expect(lib.getByTestId("lib-deleted")).toContainText("1 file");
   expect((await state(page)).undo).toBe("Delete Lead take 2.wav");
   await deckSame();
@@ -120,7 +119,7 @@ test("the Library by keyboard: places with ↑ ↓, picks announced, Delete refu
   // Enter in a channel's folder places the file on that channel.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  await expect(said).toHaveText("Lead take.wav, a take, unused, picked");
+  await expect(said).toHaveText("Lead take.wav, ready to swap in, unused, picked");
   await expect(lib.getByTestId("lib-place")).toHaveText("Place on Lead");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("status")).toContainText("Placed Lead take.wav");

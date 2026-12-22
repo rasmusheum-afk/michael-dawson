@@ -72,8 +72,8 @@ const short = (v: number) => {
   return s.replace(/\.?0+$/, "");
 };
 const near = (a: number | null, f: number) => a !== null && Math.abs(Math.log2(a / f)) < 0.01;
-/** The artifact's page column (1 040 px, 1 008 inside its padding) as a window, as the Maximizer's. */
-const MET_WINDOW_W = 1034;
+/** As wide as the Maximizer's, for the same reason: its two columns show whole on a laptop. */
+const MET_WINDOW_W = 1300;
 const FOCUSABLE = "button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]:not([tabindex='-1'])";
 const focusables = (root: HTMLElement | null): HTMLElement[] => (root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0) : []);
 

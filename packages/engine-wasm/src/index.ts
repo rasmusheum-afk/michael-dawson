@@ -28,7 +28,6 @@ interface Exports {
   md_render_test_node(out: number, len: number, seed: bigint, rate: number, length: number, kind: number, freq: number, q: number, fgain: number, gain: number): number;
   md_hash(ptr: number, len: number): bigint;
   md_sine(i: number, freq: number, rate: number): number;
-  md_example_voice(out: number, len: number, voice: number, rate: number, beat: number, seed: bigint): number;
   md_add_piece(out: number, outLen: number, outStart: number, src: number, srcLen: number, sourceStart: number, start: number, length: number, gain: number, fadeIn: number, fadeOut: number, root: number): void;
   md_add_click(l: number, r: number, n: number, at: number, accent: number, rate: number): void;
   md_add_channel(mixL: number, mixR: number, l: number, r: number, n: number, gain: number, pan: number, stereo: number): void;
@@ -542,22 +541,6 @@ export class Engine {
       return new Float32Array(x.memory.buffer, ptr, r.length).slice();
     } finally {
       x.md_free(ptr, r.length);
-    }
-  }
-
-  /** One voice of the example song (version 8), made in the engine from the beat length in
-   *  samples, the rate and a seed: 0 Kick, 1 Bass, 2 Keys, 3 Hats. Eight bars of 4/4 and one
-   *  beat of tail. */
-  exampleVoice(voice: number, rate: number, beat: number, seed: number): Float32Array<ArrayBuffer> {
-    if (!Number.isSafeInteger(beat) || beat < 2) throw new RangeError(`A beat is a whole number of samples, got ${beat}.`);
-    const len = 33 * beat;
-    const x = this.#x;
-    const ptr = x.md_alloc(len);
-    try {
-      if (x.md_example_voice(ptr, len, voice, rate, beat, BigInt(seed)) !== 0) throw new RangeError(`The engine makes example voices 0 to 3, not ${voice}.`);
-      return new Float32Array(x.memory.buffer, ptr, len).slice();
-    } finally {
-      x.md_free(ptr, len);
     }
   }
 

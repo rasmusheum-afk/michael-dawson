@@ -7,6 +7,8 @@ import type { Workspace } from "./workspace.ts";
 
 export const AUTOSAVE = ".autosave.json";
 export const HISTORY = ".history.json";
+/** Where deleted projects wait, inside Projects/. The dot keeps it from being taken for one. */
+export const DELETED_PROJECTS = ".Deleted";
 export const UNTITLED_AUTOSAVE = ".untitled.autosave.json";
 
 export interface VersionInfo {
@@ -43,6 +45,28 @@ async function writeText(dir: FileSystemDirectoryHandle, name: string, text: str
   await w.close();
 }
 
+/** Copy a folder's files and folders into another. */
+async function copyInto(from: FileSystemDirectoryHandle, to: FileSystemDirectoryHandle): Promise<void> {
+  for (const [name, h] of await entries(from)) {
+    if (h.kind === "directory") {
+      await copyInto(h as FileSystemDirectoryHandle, await to.getDirectoryHandle(name, { create: true }));
+      continue;
+    }
+    const w = await (await to.getFileHandle(name, { create: true })).createWritable();
+    await w.write(await (h as FileSystemFileHandle).getFile());
+    await w.close();
+  }
+}
+
+async function hasFolder(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+  try {
+    await dir.getDirectoryHandle(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
   try {
     await dir.getFileHandle(name);
@@ -75,6 +99,70 @@ export class ProjectStore {
       if (info && info.versions.length + (info.autosave ? 1 : 0) > 0) out.push(info);
     }
     return out.sort((a, b) => b.edited - a.edited);
+  }
+
+  /** A free name in a folder: the name itself, or the name and a number. */
+  async #free(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
+    let n = name;
+    for (let i = 2; await hasFolder(dir, n); i++) n = `${name} (${i})`;
+    return n;
+  }
+
+  /** Move a folder: copied whole first, and only then removed where it was, so a failure half-way
+   *  loses nothing. */
+  async #moveFolder(from: FileSystemDirectoryHandle, name: string, to: FileSystemDirectoryHandle, as: string): Promise<void> {
+    const src = await from.getDirectoryHandle(name);
+    await copyInto(src, await to.getDirectoryHandle(as, { create: true }));
+    await from.removeEntry(name, { recursive: true });
+  }
+
+  /** Delete a project: its folder goes to Projects/.Deleted. Returns why not, or null. */
+  async trash(name: string): Promise<string | null> {
+    try {
+      const all = await this.workspace.projects();
+      if (!(await hasFolder(all, name))) return `${name} is no longer in Projects.`;
+      const bin = await all.getDirectoryHandle(DELETED_PROJECTS, { create: true });
+      await this.#moveFolder(all, name, bin, await this.#free(bin, name));
+      return null;
+    } catch (err) {
+      return `${name} could not be deleted (${err instanceof Error ? err.message : String(err)}). It is still in Projects.`;
+    }
+  }
+
+  /** The deleted projects' folder names. */
+  async deleted(): Promise<string[]> {
+    try {
+      const bin = await (await this.workspace.projects()).getDirectoryHandle(DELETED_PROJECTS);
+      return (await entries(bin)).filter(([, h]) => h.kind === "directory").map(([n]) => n).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Put a deleted project back. Its folder must keep its name, since its files carry it. */
+  async restore(kept: string): Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly reason: string }> {
+    const name = kept.replace(/ \(\d+\)$/, "");
+    try {
+      const all = await this.workspace.projects();
+      const bin = await all.getDirectoryHandle(DELETED_PROJECTS);
+      // The number was added by a second deletion of the same name, unless a file inside has it.
+      const files = await entries(await bin.getDirectoryHandle(kept));
+      const own = files.some(([f]) => versionOf(kept, f) !== null) ? kept : name;
+      if (await hasFolder(all, own)) return { ok: false, reason: `There is a project named ${own} already. Rename or delete that one first: nothing was put back.` };
+      await this.#moveFolder(bin, kept, all, own);
+      return { ok: true, name: own };
+    } catch (err) {
+      return { ok: false, reason: `${kept} could not be put back (${err instanceof Error ? err.message : String(err)}).` };
+    }
+  }
+
+  async emptyDeleted(): Promise<string | null> {
+    try {
+      await (await this.workspace.projects()).removeEntry(DELETED_PROJECTS, { recursive: true });
+      return null;
+    } catch (err) {
+      return `The deleted projects could not be removed (${err instanceof Error ? err.message : String(err)}).`;
+    }
   }
 
   async info(name: string): Promise<ProjectInfo | null> {

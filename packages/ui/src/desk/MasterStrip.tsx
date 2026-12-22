@@ -8,6 +8,7 @@ import {
   addMasterModule, formatOf, gainToDb, masterModulesFor, masterOf, setFormat, type OutFormat, MASTER_ID, MASTER_NAMES, MASTER_ORDER, removeModule, setModuleBypass, MAXIMIZER_RANGES, removeMasterModule, setMasterGainDb, setMaximizer, setMasterBypass, useLoudnessMaximizer,
   FADER_MIN_DB, MODULE_NAMES, type Edit, type Module, type MasterEqModule, type MaximizerModule, type MetricsModule, type MaxTiming, type MasterModule, type Project,
 } from "@md/project";
+import { useChainMore } from "./chainMore.ts";
 import { Meter } from "./Meter.tsx";
 import { DESK_FADER, Slider } from "./Slider.tsx";
 import { fmtDb, MASTER_SCALE, masterDbAt, masterPosOf } from "./taper.ts";
@@ -133,6 +134,8 @@ export function MasterStrip(p: MasterProps) {
   const fmt = formatOf(p.project);
   const setup: Setup = p.monitor ?? "flat";
   const [menu, setMenu] = useState(false);
+  const chain = useRef<HTMLDivElement>(null);
+  useChainMore(chain);
   const slot = useRef<HTMLButtonElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const menuStyle = useMenuPlace(menu, slot, menuBox);
@@ -153,7 +156,7 @@ export function MasterStrip(p: MasterProps) {
   return (
     <section className={`md-strip md-master${p.selected ? " md-sel" : ""}`} role="listitem" aria-label="Master" data-strip={MASTER_ID} data-guide="master" onPointerDown={() => { if (!p.selected) p.onSelect?.(); }} onFocus={() => { if (!p.selected) p.onSelect?.(); }}>
       <div className="md-head"><span>M</span></div>
-      <div className="md-chain">
+      <div className="md-chain" ref={chain}>
         {mods.map((mod) => {
           // The Master EQ and the Maximizer have windows of their own; the Master Compressor
           // shares the Compressor's.

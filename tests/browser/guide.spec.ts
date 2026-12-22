@@ -46,7 +46,7 @@ test("H shows what the pointer is on, by zone on the timeline, and never covers 
 
   await page.getByRole("button", { name: "Play" }).hover();
   await expect(card.getByRole("heading")).toHaveText("Play");
-  await expect(card).toContainText("Space play or stop");
+  await expect(card).toContainText("Space play on, or stop");
 
   // On the canvas the text follows the zone: the clip's lower half moves it, the upper selects.
   const canvas = page.getByTestId("deck-canvas");

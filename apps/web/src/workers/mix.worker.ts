@@ -9,6 +9,7 @@ import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, 
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
+import { encodeMp3 } from "./mp3.ts";
 import { encodeOpus } from "./opus.ts";
 import type { EqBand, LanePoint, OutFormat, Project, RideEvent } from "@md/project";
 
@@ -48,7 +49,7 @@ export type MixRequest =
   /** PAN+'s window: the format's gains, Hold for mono's, and the figures of every bounce. */
   | { readonly type: "panplus"; readonly id: number; readonly key: string; readonly project: Project }
   | { readonly type: "stems"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly ids: readonly string[]; readonly bits: 16 | 24 | 32; readonly seed: number }
-  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "opus" }
+  | { readonly type: "export"; readonly id: number; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[]; readonly from: number; readonly to: number | null; readonly bits: 16 | 24 | 32; readonly seed: number; readonly format?: "wav" | "mp3" | "opus" }
   /** Render the master chain over the whole song (rendered path). */
   | { readonly type: "master"; readonly id: number; readonly key: string; readonly format: OutFormat; readonly project: Project; readonly compensation?: readonly (readonly [string, SendSolve])[] }
   /** The Master EQ window's analysis of a reference track for each bounce, the format heard first
@@ -547,7 +548,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
       // alike, so the left is the whole of it); Stereo and Binaural are two.
       const mono = formatOf(m.project) === "mono";
       const inter = mono ? out.l.slice() : interleave(out.l, out.r);
-      const file = m.format === "opus" ? await encodeOpus(out.l, mono ? out.l : out.r, m.project.rate) : wavFile(m.project.rate, mono ? 1 : 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, mono ? null : r, m.bits, m.seed));
+      const file = m.format === "mp3" ? await encodeMp3(out.l, mono ? null : out.r, m.project.rate) : m.format === "opus" ? await encodeOpus(out.l, mono ? out.l : out.r, m.project.rate) : wavFile(m.project.rate, mono ? 1 : 2, m.bits, m.bits === 32 ? new Uint8Array(inter.buffer) : e.pcm(l, mono ? null : r, m.bits, m.seed));
       const result: ExportResult = {
         file,
         frames: out.l.length,

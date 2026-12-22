@@ -7,6 +7,7 @@
 // A tile click opens its window; ⌥-click bypasses; Delete removes; dragging a tile moves it in
 // the chain (owner's decision, 2026-12-06). Every change is one named step through `onEdit`.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useChainMore } from "./chainMore.ts";
 import type { ShaperView } from "./ShaperBody.tsx";
 import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
@@ -813,6 +814,7 @@ function Strip(p: StripProps) {
   const t = p.track;
   const [renaming, setRenaming] = useState(false);
   const chain = useRef<HTMLDivElement>(null);
+  useChainMore(chain);
   const slot = useRef<HTMLButtonElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const menuStyle = useMenuPlace(p.menuOpen, slot, menuBox);

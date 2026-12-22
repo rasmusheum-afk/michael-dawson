@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { clipX } from "./support/deck.ts";
 import { sineWav } from "./support/wav.ts";
 
-// Importing files as takes of a channel (owner's Phase 4 notes; p. 30 take families).
+// Importing files under a channel, ready to swap in (owner's notes, 2026-12-21).
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/?spike");
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("⌥-click Import adds files as takes of the selected channel; ↓ on a clip tries them", async ({ page }) => {
+test("⌥-click Import files audio under the selected channel; ↓ on a clip swaps it in", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
   await page.getByTestId("import-input").setInputFiles([{ name: "Vox 1.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
@@ -24,14 +24,17 @@ test("⌥-click Import adds files as takes of the selected channel; ↓ on a cli
     { name: "Vox 2.wav", mimeType: "audio/wav", buffer: sineWav(3, 247) },
     { name: "Vox 3.wav", mimeType: "audio/wav", buffer: sineWav(3, 262) },
   ]);
-  await expect(page.getByTestId("takes-0")).toHaveText("2 takes · ↑ ↓");
+  await expect(page.getByTestId("status")).toContainText("Imported 2 files into Vox 1's folder");
   await expect(page.getByTestId("channel-1")).toHaveCount(0);
-  // Select the clip and press ↓: the first imported take is put in for the clip's stretch.
+  // Select the clip and press ↓: the next file under the channel takes the clip's place.
   const canvas = page.getByTestId("deck-canvas");
   await canvas.click({ position: { x: await clipX(page), y: 108 + 15 } });
   await page.keyboard.press("ArrowDown");
-  const takes = await page.evaluate(() => (window as unknown as { mdSession: { project: { pool: { id: string; name: string }[]; tracks: { takes: { source: string }[] }[] } } }).mdSession.project);
-  const names = takes.tracks[0]!.takes.map((k) => takes.pool.find((s) => s.id === k.source)!.name);
-  expect(names).toEqual(["Vox 2"]);
+  const names = () => page.evaluate(() => { const p = (window as unknown as { mdSession: { project: { pool: { id: string; name: string }[]; tracks: { clips: { source: string }[] }[] } } }).mdSession.project; return p.tracks[0]!.clips.map((k) => p.pool.find((s) => s.id === k.source)!.name); });
+  await expect.poll(names).toEqual(["Vox 2"]);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(names).toEqual(["Vox 3"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(names).toEqual(["Vox 1"]);
   await page.screenshot({ path: "test-results/import-takes.png" });
 });

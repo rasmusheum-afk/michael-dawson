@@ -172,7 +172,7 @@ export function ShaperBody(p: WinProps & { m: ShaperModule; shaperView?: (strip:
         <Slider className="md-hbar" label="Blend between the sidechain and the channel" testId="shaper-blend" value={blend * 100} min={0} max={100} step={5} fine={1} neutral={50} text={(v) => (v < 5 ? "the sidechain" : v > 95 ? "the channel" : `${Math.round(100 - v)} % sidechain, ${Math.round(v)} % channel`)} onPreview={(v) => v !== null && setBlend(v / 100)} onCommit={(v) => setBlend(v / 100)}><i /></Slider>
         <output className="md-val">{view?.at === null || !view ? (view?.message ?? "no trigger yet") : "last trigger"}</output>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 170px", gap: 12, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 18, alignItems: "start" }}>
         <div role="group" aria-label="Envelope dials" data-guide="shaper-adsr">
           {row("Attack", "attackMs", " ms", 1)}
           {row("Decay", "decayMs", " ms", 5)}
@@ -182,7 +182,7 @@ export function ShaperBody(p: WinProps & { m: ShaperModule; shaperView?: (strip:
           {m.curve && <button className="md-wb" data-testid="shaper-to-dials" onClick={() => edit("Envelope from the dials", { curve: undefined })}>Use the dials again</button>}
         </div>
         <div role="group" aria-label="Trigger" data-guide="shaper-trigger">
-          <svg viewBox="0 0 160 120" width="100%" aria-label={`Trigger: at ${m.threshold} dBFS on the sidechain the channel goes down ${depthTxt}.`} role="img" style={{ background: "var(--md-well)", borderRadius: 10 }}>
+          <svg viewBox="0 0 160 120" width="100%" height="110" aria-label={`Trigger: at ${m.threshold} dBFS on the sidechain the channel goes down ${depthTxt}.`} role="img" style={{ background: "var(--md-well)", borderRadius: 10 }}>
             {(() => {
               const x = 10 + ((m.threshold + 60) / 60) * 140;
               const y = 10 + (m.depthDb / 48) * 100;

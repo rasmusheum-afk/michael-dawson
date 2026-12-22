@@ -7,14 +7,15 @@
     "build": "vite build && node ../../scripts/report-size.mjs dist/michael-dawson.html"
   },
   "dependencies": {
+    "@md/audio": "workspace:*",
+    "@md/engine-wasm": "workspace:*",
+    "@md/features": "workspace:*",
+    "@md/graph": "workspace:*",
+    "@md/project": "workspace:*",
     "@md/ui": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@md/graph": "workspace:*",
-    "@md/audio": "workspace:*",
-    "@md/engine-wasm": "workspace:*",
-    "@md/project": "workspace:*",
-    "@md/features": "workspace:*"
+    "wasm-media-encoders": "0.7.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

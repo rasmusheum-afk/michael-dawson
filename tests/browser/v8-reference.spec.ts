@@ -21,10 +21,11 @@ test("a reference is chosen from the top bar, copied into References, and V held
   await expect(page.getByTestId("deck-canvas")).toBeVisible();
   await page.getByTestId("import-input").setInputFiles([{ name: "Mix.wav", mimeType: "audio/wav", buffer: sineWav(3, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Mix");
-  // Without a reference, V says what to do and changes nothing.
+  // Without a reference, V does nothing and no message complains (owner's notes, 2026-12-21).
   await page.locator("body").click({ position: { x: 5, y: 300 } });
+  const said = await page.getByTestId("status").textContent();
   await page.keyboard.down("v");
-  await expect(page.getByTestId("status")).toContainText("Pick a reference first");
+  await expect(page.getByTestId("status")).toHaveText(said!);
   await page.keyboard.up("v");
   expect((await ref(page)).held).toBe(false);
   // Choose a file: copied into the References folder and picked.
@@ -73,9 +74,8 @@ test("E steps the selected row's height again, V is the reference hold, and the 
   expect(after.held).toBe(false);
   await page.keyboard.press("Shift+E");
   expect((await rows()).heights).toEqual({});
-  // V without a reference says what to do and holds nothing.
+  // V without a reference holds nothing.
   await page.keyboard.down("v");
-  await expect(page.getByTestId("status")).toContainText("Pick a reference first");
   await page.keyboard.up("v");
   expect((await rows()).held).toBe(false);
   // Esc closes the menu and gives the focus back to its button.

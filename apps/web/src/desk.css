@@ -988,7 +988,7 @@
 /* The border sits on the wrapper: the canvas's box is what it draws, so the pointer lands where
    the lanes are drawn. */
 .md-cq-tlw { position: relative; border: 1px solid var(--md-line); border-radius: 10px; background: var(--md-well); }
-.md-cq-tl { display: block; width: 100%; height: 256px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: none; }
+.md-cq-tl { display: block; width: 100%; height: 206px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: none; }
 .md-cq-tl:focus-visible, .md-cq-pad:focus-visible, .md-cq-tc:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
 .md-cq-ph { position: absolute; width: 1.5px; background: var(--md-text); pointer-events: none; }
 .md-cq-tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -1563,11 +1563,153 @@ button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 .md-wb:hover:not(:disabled) { background: var(--md-surface-3); color: var(--md-text); }
 /* Beside what each step is about: under the channel names on the Deck and in Automation, over the
    master's middle on the Desk (browser check of revision 8). */
-.md-example-tour { left: 16px; right: auto; bottom: 112px; width: 310px; max-height: calc(100vh - 230px); overflow: auto; }
-.md-example-tour[data-room="desk"] { left: calc(50% - 155px); top: 150px; bottom: auto; }
-.md-example-tour header .md-state { white-space: nowrap; }
 /* H as mentor (version 8): a lead paragraph, then the body; MD's own words under a card. */
 .md-faq-pane p.md-faq-lead { font-size: calc(15px * var(--md-type, 1)); color: var(--md-text); line-height: 1.45; }
 .md-faq-term { border-left: 2px solid var(--md-line); padding-left: 10px; margin: 0 0 12px; }
 .md-guide-card p.md-guide-term { color: var(--md-text-2); font-size: calc(12px * var(--md-type, 1)); border-left: 2px solid var(--md-line); padding-left: 8px; margin: 6px 0; }
 .md-guide-keys li.md-guide-keys-more { background: transparent; border-style: dashed; color: var(--md-text-2); }
+
+/* ---- Revision 9: everything fits the screen (owner's list, 2026-12-21) ----
+   A strip's tiles scroll inside the strip, so its fader, M, S and name stay in view however many
+   modules it holds. The long module windows lay their parts side by side where the window is wide
+   enough and take their graphs' heights from the screen's, so they show whole on a laptop. */
+.md-console { height: 100%; min-height: 430px; }
+.md-desk-chans, .md-desk-side { min-height: 0; }
+.md-strip { min-height: 0; }
+.md-strip > *:not(.md-chain) { flex: none; }
+.md-chain { min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.md-chain::-webkit-scrollbar { display: none; }
+.md-chain::before, .md-chain::after { bottom: 0; }
+.md-chain > * { flex: none; }
+.md-chain > .md-grow { flex: 1 1 0; }
+/* More tiles than fit: the edge they go under fades (not while a menu is open in the chain: a
+   mask would clip it). */
+.md-chain[data-more~="down"]:not(:has(.md-menu)) { -webkit-mask-image: linear-gradient(to top, transparent, #000 22px); mask-image: linear-gradient(to top, transparent, #000 22px); }
+.md-chain[data-more~="up"]:not(:has(.md-menu)) { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22px); mask-image: linear-gradient(to bottom, transparent, #000 22px); }
+.md-chain[data-more="up down"]:not(:has(.md-menu)) { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22px calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 22px calc(100% - 22px), transparent); }
+
+/* The Guide's bar sits at the bottom right, clear of Play and the top bar. */
+.md-guide-bar { top: auto; bottom: 8px; }
+
+@container (min-width: 1060px) {
+  /* Reverb and Chorus: the four engines in one row; the shared controls under them in another. */
+  .md-cq-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+  .md-cq-left, .md-cq-right, .md-cq-quads { display: contents; }
+  .md-cq-quad { grid-column: span 3; }
+  .md-cq-neg { grid-column: span 4; align-self: stretch; gap: 8px 18px; }
+  .md-cq-box { grid-column: span 3; align-self: stretch; }
+  .md-cq-box ~ .md-cq-box { grid-column: span 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: max-content; column-gap: 12px; }
+  .md-cq-box ~ .md-cq-box > :is(h3, .md-cq-sub, .md-rq-prio) { grid-column: 1 / -1; }
+  .md-cq-box ~ .md-cq-box > .md-cq-tgh { grid-row: 3; }
+  .md-cq-box ~ .md-cq-box > .md-cq-tc { grid-row: 4; }
+  .md-cq-quad .md-cq-knobs { flex-wrap: nowrap; }
+  .md-cq-quad .md-cq-knobs .md-pp-knob { min-width: 0; flex: 0 1 64px; }
+  .md-cq .md-cq-neg .md-cq-agtxt { max-width: 84px; }
+  .md-cq-qh { gap: 6px; }
+  .md-cq-qh .md-pp-seg { flex: none; }
+  .md-cq-qh .md-pp-seg button { padding-left: 6px; padding-right: 6px; }
+  .md-rq-lib { flex-wrap: nowrap; }
+  .md-rq-lib .md-cq-note { flex: 1 1 0; min-width: 0; line-height: 1.25; }
+  .md-cq-quad, .md-cq-neg, .md-cq-box { padding: 8px 10px; }
+  .md-cq-quad { gap: 6px; }
+  .md-cq-qv { height: clamp(70px, 9vh, 150px); }
+  .md-cq-pad { aspect-ratio: auto; height: clamp(110px, 15vh, 300px); }
+  .md-cq-tgh { margin-top: 4px; }
+  .md-cq-tc { height: clamp(48px, 8vh, 150px); margin-top: 4px; }
+  .md-rq-prio { margin-top: 6px; }
+  .md-rq-stage { height: clamp(64px, 8.5vh, 176px); }
+
+}
+
+/* A large window's width is its own, so its body can be the container its parts lay out by. */
+.md-big > .md-wbody { container: md-win / inline-size; }
+@container md-win (min-width: 1060px) {
+  .md-cq { gap: 7px; }
+  /* The loudness line shares the last line with the keys. */
+  .md-cq:not(.md-nz, .md-st) { flex-flow: row wrap; }
+  .md-cq:not(.md-nz, .md-st) > * { flex: 0 0 100%; min-width: 0; }
+  .md-cq:not(.md-nz, .md-st) > :is(.md-cq-info, .md-cq-help) { order: 1; flex: 0 1 auto; margin: 0 16px 0 0; }
+
+  /* Noise and Spectral: the picture on the left, its controls beside it. */
+  .md-nz, .md-st { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
+  .md-nz { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  /* Two lines are kept for the hint, so the picture stays put while its words change. */
+  .md-nz .md-st-look { min-height: calc(36px * var(--md-type, 1)); }
+  .md-nz .md-nz-amt input { width: 64px; }
+  .md-nz .md-nz-cbar { width: 80px; }
+  .md-nz .md-st-tile { padding: 4px 10px; }
+  .md-nz .md-nz-sl { margin-top: 0; }
+  :is(.md-nz, .md-st) > * { grid-column: 1 / -1; }
+  :is(.md-nz, .md-st) > :is(.md-st-ed, .md-nz-ed) { grid-column: 1; }
+  :is(.md-nz, .md-st) > .md-st-ctl { grid-column: 2; }
+  :is(.md-nz, .md-st) .md-st-cg2 { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .md-nz .md-nz-sgc { height: clamp(230px, calc(100vh - 500px), 560px); }
+  .md-nz .md-nz-spc { min-height: 0; }
+  .md-st .md-st-cvw { height: clamp(220px, calc(100vh - 575px), 480px); }
+
+  /* Pan+: the panner and what the three formats keep of it, side by side. */
+  .md-pp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 8px 10px; }
+  .md-pp .md-pp-tl { height: clamp(60px, 9vh, 96px); }
+  .md-pp > * { grid-column: 1 / -1; }
+  .md-pp > .md-pp-panner { grid-column: 1; }
+  .md-pp > .md-pp-bridge { grid-column: 2; }
+  .md-pp .md-pp-bridge .md-pp-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .md-pp .md-pp-bridge .md-pp-mp:last-child { grid-column: 1 / -1; }
+  .md-pp .md-pp-cell { grid-template-columns: minmax(0, 1fr); }
+  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
+  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) > :is(.md-pp-fh, .md-pp-sub) { grid-column: 1 / -1; }
+  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) > .md-pp-cv { grid-row: 3 / span 2; }
+  .md-pp .md-pp-h150 { height: clamp(90px, 14vh, 150px); }
+
+  /* The Master EQ: the graph and the song on the left, the selected point and the readings beside. */
+  .md-mq-eqc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); align-items: start; gap: 8px 12px; }
+  .md-mq-eqc > * { grid-column: 1 / -1; }
+  .md-mq-eqc > .md-mq-note, .md-mq-eqc > .md-mq-gopt { grid-column: 1; }
+  .md-mq-eqc > .md-mq-note + .md-mq-note, .md-mq-eqc > .md-mq-refs { grid-column: 2; }
+  .md-mq-eqc > :is(.md-mq-refs, .md-mq-gopt) { grid-row: 3; }
+  .md-mq-eqc > .md-mq-gwrap { grid-column: 1; grid-row: 4 / span 4; height: clamp(230px, calc(100vh - 535px), 520px); }
+  .md-mq-eqc > .md-mq-ro { grid-column: 1; grid-row: 8; }
+  .md-mq-eqc > .md-mq-strip { grid-column: 1; grid-row: 9; height: 72px; }
+  .md-mq-eqc > .md-mq-ro ~ .md-mq-note { grid-column: 2; grid-row: 4; }
+  .md-mq-eqc > .md-mq-nodes { grid-column: 2; grid-row: 5; }
+  .md-mq-eqc > .md-mq-np { grid-column: 2; grid-row: 6; }
+  .md-mq-eqc > .md-mq-bottom { grid-column: 2; grid-row: 7 / span 3; }
+
+  /* The Maximizer: the two graphs and the song on the left, the three stages beside them. */
+  .md-mx-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 0.55fr); align-items: start; gap: 8px 12px; }
+  .md-mx .md-mq-heard { white-space: normal; }
+  .md-mx-card > * { grid-column: 1 / -1; }
+  .md-mx-card > .md-mx-graphs { grid-column: 1; }
+  .md-mx-card > .md-mx-strip { grid-column: 1; height: clamp(112px, 12.5vh, 168px); }
+  .md-mx-card > .md-mx-stages { grid-column: 2; grid-row: 3 / span 2; flex-flow: column nowrap; gap: 8px; }
+  .md-mx-stages > .md-mx-stage { flex: none; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 5px 10px; }
+  .md-mx-stage > * { grid-column: 1; }
+  .md-mx-stage > .md-mx-knobs { grid-column: 2; grid-row: 1 / span 2; }
+  .md-mx-stage > :is(.md-mx-more[open], .md-mx-pushnote) { grid-column: 1 / -1; }
+  .md-mx-graphs > .md-mx-g1 { flex: 0 0 clamp(230px, 36vh, 440px); }
+  .md-mx-graphs > .md-mx-g2 { flex: 1 1 0; }
+  .md-mx-pk { height: clamp(170px, 27vh, 272px); }
+
+  /* Master Metrics: the table, the stereo picture and the song on the left, the spectra beside. */
+  .md-mt-card { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 8px 14px; }
+  .md-mt-card > * { grid-column: 1 / -1; }
+  .md-mt-card > .md-mt-top2 { grid-column: 1; grid-row: 3; }
+  .md-mt-card > .md-mt-stack { grid-column: 2; grid-row: 3 / span 2; }
+  .md-mt-card > .md-mt-sp { grid-column: 1; grid-row: 4; }
+  .md-mt-lt :is(td, tbody th) { padding-top: 3px; padding-bottom: 3px; }
+  .md-mt-lcol { gap: 8px; }
+  .md-mt-tile { padding: 5px 10px; }
+  .md-mt-ct { height: clamp(80px, 11vh, 172px); }
+  .md-mt-cd { height: clamp(90px, 13vh, 210px); }
+  .md-mt-cr { height: clamp(60px, 8vh, 124px); }
+  .md-mt-stack { gap: 6px; }
+  .md-mt-gon { width: clamp(130px, 19vh, 230px); height: clamp(130px, 19vh, 230px); }
+  .md-mt-bands button { white-space: nowrap; }
+  .md-mt-bands { flex-wrap: wrap; }
+  .md-mt-bands button { padding-left: 8px; padding-right: 8px; }
+  .md-mt-chip3 { flex-basis: 50px; padding: 3px 6px; }
+  .md-mt .md-mt-tl { height: clamp(60px, 9vh, 178px); }
+}
+/* The Deck's Fit button is as wide as its word at every text size. */
+.md-mini[aria-label^="Fit"] { width: auto; min-width: 21px; padding: 0 3px; }
+@media (max-height: 800px) { .md-geq .md-geq-gvw { min-height: 210px; } }

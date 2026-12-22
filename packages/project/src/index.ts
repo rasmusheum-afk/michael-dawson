@@ -38,4 +38,3 @@ export * from "./library.ts";
 export * from "./params.ts";
 export * from "./midiwrite.ts";
 export * from "./importproject.ts";
-export * from "./example.ts";

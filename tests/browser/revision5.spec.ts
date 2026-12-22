@@ -77,7 +77,7 @@ test("a chord block's end drags along the timeline, on the beat, as one step", a
   expect(c0.start).toBe(BAR1 + 0.6 * 48_000);
 });
 
-test("a click on the ruler while playing plays from there; the toolbar button picks where Space starts", async ({ page }) => {
+test("a click on the ruler while playing plays from there; Space plays on from the pause and ⇧Space from the last click", async ({ page }) => {
   await fresh(page);
   await page.getByTestId("import-input").setInputFiles([{ name: "Long.wav", mimeType: "audio/wav", buffer: sineWav(20, 220) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Long");
@@ -95,10 +95,13 @@ test("a click on the ruler while playing plays from there; the toolbar button pi
   expect(st.ph).toBeGreaterThanOrEqual(at);
   expect(st.ph).toBeLessThan(at + 2 * R);
   await page.keyboard.press("Space");
-  // From click: Space goes back to where the ruler was clicked, not where playback stopped.
-  await page.getByTestId("play-from").click();
-  await expect(page.getByTestId("play-from")).toHaveAccessibleName(/Space starts from: the last click/);
+  const paused = await page.evaluate(() => (window as unknown as { mdSession: { view: { playhead: number } } }).mdSession.view.playhead);
   await page.keyboard.press("Space");
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => (window as unknown as { mdSession: { view: { playhead: number } } }).mdSession.view.playhead)).toBeGreaterThanOrEqual(paused);
+  await page.keyboard.press("Space");
+  // ⇧Space (and ⌘Space) goes back to where the ruler was clicked, not where playback stopped.
+  await page.keyboard.press("Shift+Space");
   await page.waitForTimeout(200);
   const ph2 = await page.evaluate(() => (window as unknown as { mdSession: { view: { playhead: number } } }).mdSession.view.playhead);
   expect(ph2).toBeLessThan(at + 0.6 * R);
@@ -315,10 +318,13 @@ test("editing upgrades: ⌥→ nudges a grid step and ⌥⌘← 1 ms, Trim end h
   const area = await page.evaluate(() => (window as unknown as { mdSession: { view: { area: unknown } } }).mdSession.view.area);
   expect(area).toEqual({ from: BAR1 + R, to: BAR1 + 2 * R, first: 0, last: 0 });
   await expect(page.getByTestId("status")).toHaveText(/\(1\.00 s\) on Gtr\.$/);
-  // The return point: in From click, a ruler click shows where Space will start.
-  await page.getByTestId("play-from").click();
+  // The return point: once the playhead has moved on, the ruler shows where ⌘Space will start.
   const at = BAR1 + 3 * R;
   await page.mouse.click(box.x + (await timeX(page, at)), box.y + 10);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Space");
   const shown = Number(await page.getByTestId("return-at").textContent());
   expect(Math.abs(shown - at)).toBeLessThan(0.05 * R);
   await page.screenshot({ path: "test-results/editing-upgrades.png" });

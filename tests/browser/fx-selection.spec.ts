@@ -4,7 +4,7 @@ import { monoWav } from "./support/wav.ts";
 
 // FX on a selection (owner's notes, 2026-12-09), with real key and pointer events: F on a
 // highlighted area cuts it out and opens its FX; Reverse renders into the clip and the Deck draws
-// the processed audio; the original stays as a take; several clips become a set first.
+// the processed audio; the original is one ↑ or ↓ away; several clips become a set first.
 
 type M = { kind: string };
 type C = { id: string; start: number; length: number; sourceStart: number; effects: M[]; original?: boolean };
@@ -33,9 +33,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 type K = { id: string; start: number; length: number; source: string; sourceStart: number; fadeIn: number | null; held?: { in?: number; out?: number } };
-const takes = (page: Page, ti = 0) => page.evaluate((t) => (window as unknown as { mdSession: { project: { tracks: { takes: K[] }[] } } }).mdSession.project.tracks[t]?.takes ?? [], ti);
+/** The clips a render put in: those cut from a file other than the channel's own first one. */
+const rendered = (page: Page, ti = 0) => page.evaluate((t) => { const p = (window as unknown as { mdSession: { project: { pool: { id: string; name: string }[]; tracks: { clips: K[] }[] } } }).mdSession.project; return (p.tracks[t]?.clips ?? []).filter((c) => p.pool.find((s) => s.id === c.source)!.name.includes(" · ")); }, ti);
 
-test("F on an area inside one clip, then Reverse: rendered in its place as a new clip; the original is a take", async ({ page }) => {
+test("F on an area inside one clip, then Reverse: rendered in its place as a new clip; ↑ ↓ swap it with the original", async ({ page }) => {
   const canvas = page.getByTestId("deck-canvas");
   const box = (await canvas.boundingBox())!;
   // Highlight the middle of Gtr's clip by dragging across its upper half (the area zone).
@@ -51,20 +52,20 @@ test("F on an area inside one clip, then Reverse: rendered in its place as a new
   // Reverse has no settings: it renders at once, as one step.
   await page.getByTestId("fx-add-reverse").click();
   await expect.poll(() => undo(page), { timeout: 20_000 }).toBe("Render Reverse · Gtr");
-  // A new clip (a take of the channel) sits over exactly the area; nothing says Reverse is on.
-  const ks = await takes(page);
+  // A new clip sits over exactly the area; nothing says Reverse is on.
+  const ks = await rendered(page);
   expect(ks.length).toBe(1);
   expect([ks[0]!.start, ks[0]!.start + ks[0]!.length]).toEqual([area.from, area.to]);
   expect((await clips(page)).every((c) => c.effects.length === 0)).toBe(true);
   await expect(page.getByTestId("status")).toContainText("Rendered Reverse into Gtr/Gtr · Reverse.wav");
-  await expect(page.getByTestId("status")).toContainText("The original is the take underneath");
+  await expect(page.getByTestId("status")).toContainText("swaps the untreated audio back in");
   await expect(page.getByTestId("fx-card")).toBeHidden();
-  // The new clip is selected: ↑ brings the original back, ↓ the render again.
+  // The new clip is selected: ↓ swaps the original in, ↑ the render again.
   await page.getByTestId("deck-canvas").focus();
-  await page.keyboard.press("ArrowUp");
-  await expect.poll(async () => (await takes(page)).length).toBe(0);
   await page.keyboard.press("ArrowDown");
-  await expect.poll(async () => (await takes(page)).length).toBe(1);
+  await expect.poll(async () => (await rendered(page)).length).toBe(0);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await rendered(page)).length).toBe(1);
   await page.keyboard.press("Escape");
   await page.screenshot({ path: "test-results/fx-selection.png" });
 });
@@ -79,10 +80,10 @@ test("F on two clips makes them a set; Ø Polarity renders each channel's clip i
   expect([...set.ids].sort()).toEqual([...ids].sort());
   await page.getByTestId("fx-add-polarity").click();
   await expect.poll(() => undo(page), { timeout: 20_000 }).toBe("Render Polarity · Set 1");
-  expect((await takes(page, 0)).length).toBe(1);
-  expect((await takes(page, 1)).length).toBe(1);
+  expect((await rendered(page, 0)).length).toBe(1);
+  expect((await rendered(page, 1)).length).toBe(1);
   // Each render holds its clip's own fades, so its edges are marked held and not faded again.
-  const k = (await takes(page, 0))[0]!;
+  const k = (await rendered(page, 0))[0]!;
   expect(k.held).toEqual({ in: k.sourceStart, out: k.sourceStart + k.length });
   // Nothing selected: F refuses in words and changes nothing.
   await page.evaluate(() => { const s = (window as unknown as S).mdSession; s.setView({ ...s.view, selectedClips: [], area: null }); });
@@ -113,6 +114,6 @@ test("an effect with settings is tried first: EQ opens its window, Discard takes
   await expect(page.getByTestId("fx-autogain")).toBeChecked();
   await page.getByTestId("fx-render").click();
   await expect.poll(() => undo(page), { timeout: 20_000 }).toBe("Render EQ · Gtr");
-  expect((await takes(page)).length).toBe(1);
+  expect((await rendered(page)).length).toBe(1);
   expect((await clips(page))[0]!.effects).toEqual([]);
 });

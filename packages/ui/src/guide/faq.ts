@@ -22,7 +22,7 @@ export interface FaqArticle {
   readonly see?: readonly string[];
 }
 
-export const FAQ_TOPICS = ["Getting started", "Words MD uses", "Editing on the Deck", "Timing and the grid", "Takes and comping", "Crossfades", "Effects on clips and sets", "Pitch guide", "Mixing on the Desk", "Pan+ and binaural", "Automation", "Listening and the master", "Recording", "Projects and files", "Troubleshooting", "Help, keys and fixes"] as const;
+export const FAQ_TOPICS = ["Getting started", "Words MD uses", "Editing on the Deck", "Timing and the grid", "Swapping and sets", "Crossfades", "Effects on clips and sets", "Pitch guide", "Mixing on the Desk", "Pan+ and binaural", "Automation", "Listening and the master", "Recording", "Projects and files", "Troubleshooting", "Help, keys and fixes"] as const;
 
 const ARTICLES: readonly FaqArticle[] = [
   // Getting started
@@ -101,7 +101,7 @@ const ARTICLES: readonly FaqArticle[] = [
     a: [
       "Drag a clip's lower half to move it in time or onto another channel; hold ⌥ to copy instead, ⇧ to keep its time while changing channel, and ⌘ to move freely without the magnet. A clip near another snaps its edge to the other clip's edge.",
       "To move only a stretch, highlight it first (drag across the upper half), then drag the highlight's lower half: the clips are cut exactly at the area's edges and that stretch moves as one step.",
-      "⌘C, ⌘X and ⌘V copy, cut and paste. ⌘V pastes by the playhead on the selected channel, as takes; ⇧⌘V pastes in place. ⌘D duplicates right after itself.",
+      "⌘C, ⌘X and ⌘V copy, cut and paste. ⌘V pastes by the playhead on the selected channel; ⇧⌘V pastes in place. ⌘D duplicates right after itself.",
     ],
     keys: ["⌥ copy", "⇧ keep time", "⌘C / ⌘X / ⌘V", "⇧⌘V paste in place", "⌘D duplicate"],
     tags: ["drag", "duplicate", "paste", "clipboard", "relocate"],
@@ -113,11 +113,11 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Editing on the Deck",
     q: "How do I split a clip, delete part of it, or join pieces back?",
     a: [
-      "Select the clip and put the playhead inside it: Split on the context strip cuts it in two there. With an area highlighted, Split makes that audio a clip of its own instead.",
+      "Select the clip and put the playhead inside it: Split on the context strip cuts it in two there, and so does C. With an area highlighted, it makes that audio a clip of its own instead. Zoom in for finer grid lines, down to thirty-seconds: the highlight and the playhead hold to the lines you see.",
       "Delete or Backspace removes the selected clips, or the highlighted area (leaving a gap). ⇧⌘X is a ripple cut: it takes the highlighted beats out of every channel and moves later material and the grid up.",
       "⌘J merges the selected pieces of one recording back into one clip.",
     ],
-    keys: ["Delete remove", "⇧⌘X ripple cut", "⌘J merge"],
+    keys: ["C split", "Delete remove", "⇧⌘X ripple cut", "⌘J merge"],
     tags: ["cut", "razor", "divide", "remove", "ripple", "join", "glue", "merge"],
     guide: ["context-strip"],
     see: ["move-copy"],
@@ -130,11 +130,11 @@ const ARTICLES: readonly FaqArticle[] = [
       "⌥← and ⌥→ nudge the selected clips one grid step: the first of them lands on the next eighth line that way. Hold ⌘ as well (the magnet off) to nudge by 1 ms. Each press is one step in History, and the status line says how far it went.",
       "Select one clip and put the playhead inside it: Trim start here and Trim end here on the context strip move that edge to the playhead. The audio stays in time, as when you drag the edge.",
       "To mark an area you can hear but not see, click the channel's name, then press , where the area should start and . where it should end, while the song plays or not. A bracket on the ruler shows the start until you press . (the mark lands where you heard it).",
-      "In ⌖ From click, a hollow triangle on the ruler shows where Space will start playing.",
+      "To close a gap, select the clip and press [ to pull it up against the previous clip, or ] against the next one. They meet exactly, without a crossfade.",
     ],
-    keys: ["⌥← ⌥→ nudge", "⌥⌘← ⌥⌘→ 1 ms", ", start", ". end"],
+    keys: ["⌥← ⌥→ nudge", "⌥⌘← ⌥⌘→ 1 ms", ", start", ". end", "[ ] meet the previous or next clip"],
     tags: ["nudge", "shift", "move", "trim", "playhead", "mark", "in", "out", "ear", "range", "return"],
-    guide: ["context-strip", "play-from"],
+    guide: ["context-strip"],
     see: ["split"],
   },
   {
@@ -142,7 +142,7 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Editing on the Deck",
     q: "Why does my highlight stop at the end of the audio?",
     a: [
-      "A highlight drawn past the end of a clip is trimmed to the audio inside the clip, so an effect, a split or a take never asks for audio that is not there. Drag the area's edge if you need a different stretch; ⌘A highlights every channel, the whole length.",
+      "A highlight drawn past the end of a clip is trimmed to the audio inside the clip, so an effect or a split never asks for audio that is not there. Drag the area's edge if you need a different stretch; ⌘A highlights every channel, the whole length.",
     ],
     tags: ["selection", "area", "past the hit", "error"],
     guide: ["zone:area-edge"],
@@ -152,7 +152,7 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Editing on the Deck",
     q: "How do I zoom and scroll, even with no clips?",
     a: [
-      "+ and − zoom, 0 fits the session, and ⌘ with the wheel zooms around the pointer. The wheel scrolls; ⇧ with the wheel scrolls sideways. Double-click a clip to zoom until it fills the view. The slider under the timeline scrolls, and the zoom buttons beside it do the same as the keys.",
+      "+ and − zoom, 0 fits the session, and ⌘ with the wheel zooms around the pointer. The wheel scrolls; ⇧ with the wheel scrolls sideways. The slider under the timeline scrolls, and the zoom buttons beside it do the same as the keys.",
       "The timeline reaches 30 seconds past the last clip, and at least two minutes even in an empty project, so you can zoom and scroll both ways before anything is imported.",
     ],
     keys: ["+ / − zoom", "0 fit", "⌘ + wheel zoom at the pointer", "⇧ + wheel scroll sideways"],
@@ -164,12 +164,14 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Editing on the Deck",
     q: "Where does playback start from?",
     a: [
-      "Clicking the ruler places the playhead; clicking the timeline while it plays starts playback from there.",
-      "The button beside Play chooses what Space does next: ⏸ From stop plays on from where playback last stopped; ⌖ From click plays from where you last clicked on the timeline. Click it to switch.",
+      "From the playhead. Any click on a timeline puts it there, on a clip, on empty space, on the ruler or in a module's window, and if the song is playing it goes on from the click.",
+      "Space plays on from where you paused. ⌘Space goes back to where you last clicked, which is what you want when you listen to one spot again and again. ⌥Space plays only one second from there, to check an edit, and ⌃Space plays at half speed, an octave down, to hear what somebody played.",
+      "With a clip or an area highlighted on the Deck, Space plays it round and round until you press Space again.",
+      "A Mac uses ⌘Space for Spotlight and sometimes ⌃Space for switching keyboards, and then the browser never sees them. ⇧Space does the same as ⌘Space. For ⌃Space, turn the shortcut off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources.",
     ],
-    keys: ["Space play or stop", "Esc stop"],
+    keys: ["Space play on, or stop", "⌘Space or ⇧Space from the last click", "⌥Space one second", "⌃Space half speed", "Esc stop"],
     tags: ["playhead", "start", "transport", "resume", "click to play"],
-    guide: ["play", "play-from", "zone:ruler"],
+    guide: ["play", "zone:ruler"],
   },
   {
     id: "colours",
@@ -236,21 +238,22 @@ const ARTICLES: readonly FaqArticle[] = [
   // Takes
   {
     id: "takes",
-    topic: "Takes and comping",
-    q: "How do I try other takes and comp the best parts?",
+    topic: "Swapping and sets",
+    q: "How do I swap a clip for another take?",
     a: [
-      "A channel with other takes shows Takes. Highlight a stretch on it, or select a clip, and press ↓ or ↑ to hear each take there, or Original: only that stretch changes. ⌥↓ and ⌥↑ also try audio from other channels' folders. A run of presses is one ⌘Z.",
-      "Comping is doing this stretch by stretch. A take put in stays where it is; drag its lower half to slide its audio into line underneath. Delete on a take removes it and the original is back underneath.",
-      "Rendered effects are never takes: a render is a cache of what the effect made, and the original stays one ↑ away.",
+      "Highlight the part you want to replace (double-click a clip for all of it) and press ↓ or ↑. The same moment from another file goes in, and what goes in is an ordinary clip: trim it, move it, crossfade it. A run of presses is one ⌘Z.",
+      "It lands in time because every audio file remembers where it belongs in the song. The first clip you make from a file sets that, where you leave it; Sync… in the Library sets it by hand. Two files recorded to the same song therefore line up without any work.",
+      "The files filed under this channel in the Library come first, then the other channels' files, then everything else. File the recordings that belong together under one channel and the right one is usually a press or two away.",
+      "Rendering an effect also makes a new file, with the same place in the song, so ↑ ↓ swaps between the treated and the untreated clip.",
     ],
-    keys: ["↓ / ↑ next / previous take", "⌥↓ / ⌥↑ from other channels", "Delete remove a take"],
-    tags: ["comp", "alternative", "playlist", "best take", "swap"],
-    guide: ["takes-label", "zone:slip"],
+    keys: ["↓ ↑ swap in the next or previous file", "Double-click highlights a whole clip"],
+    tags: ["take", "takes", "comp", "comping", "alternative", "playlist", "best take", "swap", "replace"],
+    guide: ["library-channels", "sync-window"],
     see: ["fx"],
   },
   {
     id: "sets",
-    topic: "Takes and comping",
+    topic: "Swapping and sets",
     q: "What is a set, and what are the tiers 1 to 9?",
     a: [
       "A set groups clips across channels so they are selected, moved, faded and processed together. ⌘G makes a set of the selected clips (or of the pieces of the highlighted area); ⇧⌘G breaks it.",
@@ -267,8 +270,8 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Crossfades",
     q: "How do I crossfade two clips?",
     a: [
-      "Where two clips meet on a channel, drag across the bottom of the seam: they overlap by twice the distance and the overlap plays as a crossfade. Drag back to the middle for edge to edge. It refuses, in words, when a clip has no more recording to overlap with.",
-      "After a trim that leaves an overlap, the card How should they meet? offers Edge to edge, Crossfade or ✦ Magic.",
+      "Where two clips meet on a channel, point at the bottom of the seam until the crossfade pointer shows, and drag. Drag either way to make it longer or shorter, and to nothing for edge to edge. Nothing else makes a crossfade: a clip moved or trimmed over another covers it. It refuses, in words, when a clip has no more recording to overlap with.",
+      "After the drag, the strip How should they meet? offers Edge to edge, Crossfade or ✦ Magic.",
     ],
     tags: ["xfade", "blend", "join", "seam", "overlap"],
     guide: ["zone:xfade", "seam-chip"],
@@ -279,9 +282,9 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Crossfades",
     q: "What does the Magic crossfade (MXF) do, and why does it sometimes refuse?",
     a: [
-      "MXF joins two takes of the same held sound so the join cannot be heard. Highlight an area on one channel covering the join (or select the first clip) and press ⌥X. It finds the note both takes share and works in a short lock region around the join: eight periods of that note, at least 60 ms, clear of note starts.",
-      "Three steps happen there. Pitch: each take moves half the difference, gliding on S-curves so both share one pitch inside the region. Phase: the latter take slides a few milliseconds so the waves rise and fall together, within a cap (5 ms by default). Crossfade: a raised cosine inside the region only. It then measures the result again and shows what is left.",
-      "It refuses, and says why, when the takes share no note, when every stretch around the join has a note starting in it, or when the area is too short or holds one clip. The ✦ clip cannot be trimmed or cut; undo it to change the join. Select it and open ✦ How it worked to read each step.",
+      "MXF joins two clips of the same held sound so the join cannot be heard. Highlight an area on one channel covering the join (or select the first clip) and press ⌥X. It finds the note both share and works in a short lock region around the join: eight periods of that note, at least 60 ms, clear of note starts.",
+      "Three steps happen there. Pitch: each clip moves half the difference, gliding on S-curves so both share one pitch inside the region. Phase: the latter clip slides a few milliseconds so the waves rise and fall together, within a cap (5 ms by default). Crossfade: a raised cosine inside the region only. It then measures the result again and shows what is left.",
+      "It refuses, and says why, when the clips share no note, when every stretch around the join has a note starting in it, or when the area is too short or holds one clip. The ✦ clip cannot be trimmed or cut; undo it to change the join. Select it and open ✦ How it worked to read each step.",
     ],
     keys: ["⌥X magic crossfade", "⌘Z undo"],
     tags: ["magic", "mxf", "phase", "pitch match", "seamless", "glide", "lock region"],
@@ -320,7 +323,7 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Pitch guide",
     q: "How do I tune a voice with the Pitch guide?",
     a: [
-      "The Pitch guide pulls a single voice or instrument toward the melody on a melody lane. It is a clip effect: it renders a new take in the same place, and the original stays one choice away.",
+      "The Pitch guide pulls a single voice or instrument toward the melody on a melody lane. It is a clip effect: it renders a new clip in the same place, and the original stays one ↑ or ↓ away.",
       "Choose a mode. Auto-Dip makes the voice quieter the further it strays from the melody, which suits stacked voices. Auto-Wow plays each phrase slightly faster or slower so the centre of each note moves toward the melody, never past it, and pays the time back in the pause after it. Pivot decides phrase by phrase: a phrase Auto-Wow can retune with little change in timing is retuned, any other is dipped.",
       "The status line says what it did, for example 3 phrases: 2 with Auto-Wow, 1 with Auto-Dip. Timing moves by up to 3 ms. The roll shows the melody, the voice as sung (dotted where it was skipped) and as corrected in green.",
     ],
@@ -501,8 +504,8 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Recording",
     q: "How do I record or punch in?",
     a: [
-      "Arm a channel with its R button; the first arm asks for the input, with the browser's speech processing switched off. Highlight the stretch and press ⇧R to punch in over it. The new recording becomes a take of the channel, so the old one stays one ↑ away.",
-      "The Record panel shows the interface that opened, which inputs a take records from, the input levels and the measured round trip.",
+      "Arm a channel with its R button; the first arm asks for the input, with the browser's speech processing switched off. Highlight the stretch and press ⇧R to punch in over it. The recording is a new audio file and an ordinary clip, which you can move, trim and crossfade; what was there before is one ↑ or ↓ away.",
+      "The Record panel shows the interface that opened, which inputs are recorded, the input levels and the measured round trip.",
     ],
     keys: ["⇧R punch in"],
     tags: ["microphone", "input", "arm", "punch", "overdub", "latency"],
@@ -516,11 +519,12 @@ const ARTICLES: readonly FaqArticle[] = [
     q: "How do I save, open or start a project?",
     a: [
       "Click Projects (or press ⌘O) for every project in the workspace with its versions; opening one saves the current project first, so nothing is lost. ⌘S saves the open version, ⇧⌘S saves a new version with a note, ⌘N starts a new project.",
+      "Delete beside a project moves it, with all its versions, to Deleted at the bottom of the list, where Put back returns it. Delete for good empties Deleted and cannot be undone.",
       "A few seconds after each change the project is autosaved; after a crash, reopening offers it back.",
       "The project file holds recipes (what was done), never audio. The audio lives once in the Audio Library and is never changed; renders are a cache that can always be made again.",
     ],
     keys: ["⌘O Projects", "⌘S save", "⇧⌘S new version", "⌘N new project"],
-    tags: ["save", "open", "load", "version", "autosave", "file", "new project"],
+    tags: ["save", "open", "load", "version", "autosave", "file", "new project", "delete", "remove"],
     guide: ["project", "projects-button", "projects-panel", "workspace"],
     see: ["library"],
   },
@@ -529,8 +533,8 @@ const ARTICLES: readonly FaqArticle[] = [
     topic: "Projects and files",
     q: "How does the Audio Library work, and what happens when I delete a file?",
     a: [
-      "I opens the Library. Each channel has a folder with its name and colour: the files on the channel and its takes. Add files puts files in the open folder without making a channel; drag a file onto the Deck to place it, or onto a channel's folder to make it a take.",
-      "Delete moves a file to Deleted (refused while a clip or take still plays it); Put back returns it. Each upload is matched by its contents, so after deleting files a new upload always brings in the file you picked.",
+      "I opens the Library. Each channel has a folder with its name and colour: the files on the channel, and those ready to swap in there with ↑ ↓. Add files puts files in the open folder without making a channel or a clip; drag a file onto the Deck to place all of it, or onto a channel's folder to file it there. The Library lists files, not clips: click a file's uses to see the clips that play it.",
+      "Delete moves a file to Deleted (refused while a clip still plays it); Put back returns it. Each upload is matched by its contents, so after deleting files a new upload always brings in the file you picked.",
     ],
     keys: ["I open or close", "↑ ↓ pick", "Enter place", "Delete delete"],
     tags: ["files", "audio pool", "browser", "import", "deleted", "upload"],
@@ -581,16 +585,6 @@ const ARTICLES: readonly FaqArticle[] = [
     tags: ["k", "pin beat", "already falls", "stuck message", "reset grid"],
     guide: ["grid-bar", "k-card"],
   },
-  {
-    id: "takes-other-session",
-    topic: "Help, keys and fixes",
-    q: "Swapping takes brought in audio from another project",
-    a: [
-      "That was a fault in an earlier build, when an id freed by undo could be given to a new take. Ids are no longer reused, so ↑ ↓ only ever offer this channel's own takes, and ⌥↑ ⌥↓ the other channels' folders of this project.",
-    ],
-    tags: ["wrong take", "other session", "bug", "swap"],
-    see: ["takes"],
-  },
 ];
 
 /** Troubleshooting (owner's list for version 8: "Add a comprehensive troubleshooting guide in
@@ -640,7 +634,7 @@ const TROUBLE: readonly FaqArticle[] = [
     topic: "Troubleshooting",
     q: "My interface was unplugged, or the sample rate changed",
     a: [
-      "Playback stops at once and the status line says which: the output went away, the input went away, or the device's rate changed. The project is kept and nothing in it changed; a take being recorded is kept up to the moment the input went.",
+      "Playback stops at once and the status line says which: the output went away, the input went away, or the device's rate changed. The project is kept and nothing in it changed; a recording under way is kept up to the moment the input went.",
       "Plug the interface back in, or choose another output in your computer's sound settings, then press Space. For a rate change, set the device back to the project's rate (shown in the message); a project never changes its own rate.",
     ],
     steps: ["Reconnect the interface.", "Set its sample rate to the project's rate in your computer's sound settings.", "Press Space; for recording, arm the channel again with R."],
@@ -778,8 +772,8 @@ const TROUBLE: readonly FaqArticle[] = [
     topic: "Troubleshooting",
     q: "My recordings land late",
     a: [
-      "Every interface takes a little time from speaker to input and back: the round trip. Michael Dawson measures it per interface and rate, and places each take earlier by that much.",
-      "If takes still land late, measure the round trip again in Record, or type the figure your interface reports. A take already recorded can be slid into line by dragging its lower half.",
+      "Every interface takes a little time from speaker to input and back: the round trip. Michael Dawson measures it per interface and rate, and places each recording earlier by that much.",
+      "If recordings still land late, measure the round trip again in Record, or type the figure your interface reports. A recording you already have is a clip like any other: drag it into place, or nudge it by 1 ms with ⌥⌘← and ⌥⌘→.",
     ],
     tags: ["latency", "late", "delay", "offset", "round trip", "recording"],
     guide: ["audio-input"],

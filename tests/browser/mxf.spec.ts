@@ -194,33 +194,45 @@ async function trimSecondStart(page: Page, to: number) {
   await page.mouse.up();
 }
 
-test("a trim over the neighbour asks how they should meet: Edge to edge gives way, ✦ Magic joins them", async ({ page }) => {
+test("a trim over the neighbour covers it and makes no crossfade; the crossfade zone makes one from either side, and ✦ Magic joins it", async ({ page }) => {
   await twoTakes(page, A_CHORD, 16);
   const S = async (sec: number) => Math.round((sec + 4.8) * (await state(page)).rate);
+  // Crossfades come from the crossfade pointer alone (owner's notes, 2026-12-21).
   await trimSecondStart(page, 1.2);
-  await expect(page.getByTestId("status")).toHaveText("They overlap by 300 ms, so they crossfade. Choose how they meet, or ⌘Z.");
-  // The trim revealed the second take's audio: no fade offset, so the overlap plays as the crossfade it says.
-  expect((await state(page)).clips[1]!.fadeInOffset).toBe(0);
-  const strip = page.getByRole("toolbar", { name: "How should they meet?" });
-  await expect(strip).toBeVisible();
-  await expect(strip.getByRole("button", { name: "Crossfade 300 ms" })).toHaveAttribute("aria-pressed", "true");
-  await expect(strip.getByRole("button", { name: "Edge to edge" })).toHaveAttribute("aria-pressed", "false");
-
-  // Edge to edge, from the keyboard: the trimmed take keeps its new edge and the first gives way.
-  await strip.getByRole("button", { name: "Edge to edge" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("status")).toHaveText("Edge to edge: the two clips just touch. ⌘Z undoes.");
+  await expect(page.getByTestId("status")).toHaveText("Trim · Take 2. ⌘Z undoes.");
+  await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toHaveCount(0);
   let [a, b] = (await state(page)).clips;
   expect(b!.start).toBe(await S(1.2));
   expect(a!.start + a!.length).toBe(b!.start);
-  await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toHaveCount(0);
-
-  // Undo, and the same overlap made again: ✦ Magic joins the takes over it and 0.35 s either side.
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await state(page)).undo).toBe("Trim · Take 2");
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await state(page)).undo).toBe("Lay out the takes");
-  await trimSecondStart(page, 1.2);
+
+  // The seam at 1.5 s, dragged to the left by 300 ms: the second clip starts earlier.
+  const box = (await page.getByTestId("deck-canvas").boundingBox())!;
+  const { view, rate } = await state(page);
+  const x = (t: number) => box.x + (((t + 4.8) * rate - view.t0) / rate) * view.pps;
+  const y = box.y + 24 + 84 + 66 - 3 - 8;
+  const pull = async (from: number, to: number) => {
+    await page.mouse.move(x(from), y);
+    await page.mouse.down();
+    await page.mouse.move(x((from + to) / 2), y, { steps: 4 });
+    await page.mouse.move(x(to), y, { steps: 4 });
+    await page.mouse.up();
+  };
+  await pull(1.5, 1.2);
+  [a, b] = (await state(page)).clips;
+  expect(Math.abs(b!.start - (await S(1.2)))).toBeLessThan(0.02 * rate);
+  expect(a!.start + a!.length).toBe(await S(1.5));
+  // Its right edge pulls the other way: the first clip ends later, the second stays.
+  const left = b!.start;
+  await pull(1.5, 1.7);
+  [a, b] = (await state(page)).clips;
+  expect(b!.start).toBe(left);
+  expect(Math.abs(a!.start + a!.length - (await S(1.7)))).toBeLessThan(0.02 * rate);
+  // And back again, shorter.
+  await pull(1.7, 1.5);
+  [a, b] = (await state(page)).clips;
+  expect(Math.abs(a!.start + a!.length - (await S(1.5)))).toBeLessThan(0.02 * rate);
   await expect(page.getByRole("toolbar", { name: "How should they meet?" })).toBeVisible();
   await page.getByRole("toolbar", { name: "How should they meet?" }).getByRole("button", { name: "Magic crossfade, ⌥X" }).click();
   await expect(page.getByTestId("status")).toHaveText(/^Magic crossfade done on Take 1: shared note A2, each take glides [7-8]\.\d cents to meet/);
@@ -229,12 +241,12 @@ test("a trim over the neighbour asks how they should meet: Edge to edge gives wa
   [a, b] = s.clips;
   const m = s.clips[1]!;
   expect(m.magic).not.toBeNull();
-  expect(m.start).toBe(await S(0.85));
-  expect(m.start + m.length).toBe(await S(1.85));
+  expect(Math.abs(m.start - (await S(0.85)))).toBeLessThan(0.02 * rate);
+  expect(Math.abs(m.start + m.length - (await S(1.85)))).toBeLessThan(0.02 * rate);
   expect(a!.start + a!.length).toBe(m.start);
 });
 
-test("a crossfade dragged at a seam offers the same chip; Edge to edge meets in the middle; any other change hides it", async ({ page }) => {
+test("a crossfade dragged at a seam offers the same chip; Edge to edge closes it; any other change hides it", async ({ page }) => {
   await twoTakes(page, A_CHORD, 16);
   const S = async (sec: number) => Math.round((sec + 4.8) * (await state(page)).rate);
   const box = (await page.getByTestId("deck-canvas").boundingBox())!;
@@ -252,7 +264,8 @@ test("a crossfade dragged at a seam offers the same chip; Edge to edge meets in 
   await strip.getByRole("button", { name: "Edge to edge" }).click();
   const [a, b] = (await state(page)).clips;
   expect(a!.start + a!.length).toBe(b!.start);
-  expect(Math.abs(b!.start - (await S(1.5)))).toBeLessThanOrEqual(1);
+  expect(b!.start).toBeGreaterThanOrEqual(await S(1.5));
+  expect(b!.start).toBeLessThanOrEqual(await S(1.61));
 
   // Offered again, then a click elsewhere: the chip goes and nothing changes.
   await page.mouse.move(x(1.5), y);

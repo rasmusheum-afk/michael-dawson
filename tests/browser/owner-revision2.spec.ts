@@ -153,7 +153,7 @@ test("one menu at a time: large windows that move; the EQ and the Noise editor o
   expect(e.width * e.height).toBeGreaterThanOrEqual(0.75 * 1280 * 800);
   const g = (await page.getByTestId("eq-graph").boundingBox())!;
   expect(g.width).toBeGreaterThan(e.width - 40);
-  expect(g.height).toBeGreaterThan(280);
+  expect(g.height).toBeGreaterThan(200); // the whole window shows at 720 px (owner, 2026-12-21)
   // The window's body does not scroll, so the wheel over a point is only ever its width.
   expect(await eq.locator(".md-wbody").evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 
@@ -332,8 +332,8 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   await page.getByTestId("import-input").setInputFiles([{ name: "Kick.wav", mimeType: "audio/wav", buffer: sineWav(3, 110) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Kick");
   type K = { id: string; source: string; start: number; length: number };
-  type T = { mdSession: { project: { rate: number; tracks: { clips: K[]; takes: K[] }[] }; view: { t0: number; pps: number; selectedClips: string[] }; fxHost: string | null } };
-  const st = () => page.evaluate(() => { const s = (window as unknown as T).mdSession; const t = s.project.tracks[0]!; return { clips: t.clips.map((c) => ({ ...c })), takes: t.takes.map((k) => ({ ...k })), sel: s.view.selectedClips, host: s.fxHost, rate: s.project.rate, t0: s.view.t0, pps: s.view.pps }; });
+  type T = { mdSession: { project: { rate: number; tracks: { clips: K[] }[] }; view: { t0: number; pps: number; selectedClips: string[] }; fxHost: string | null } };
+  const st = () => page.evaluate(() => { const s = (window as unknown as T).mdSession; const t = s.project.tracks[0]!; return { clips: t.clips.map((c) => ({ ...c })), sel: s.view.selectedClips, host: s.fxHost, rate: s.project.rate, t0: s.view.t0, pps: s.view.pps }; });
   const canvas = page.getByTestId("deck-canvas");
   const x = async (t: number) => { const s = await st(); return ((t - s.t0) / s.rate) * s.pps; };
   const s0 = await st();
@@ -341,8 +341,8 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   // Select the clip, ⌘D: a copy right after it.
   await canvas.click({ position: { x: await x(orig.start + orig.length * 0.5), y: 108 + 14 } });
   await page.keyboard.press("ControlOrMeta+KeyD");
-  await expect.poll(async () => (await st()).takes.length).toBe(1);
-  const copy = (await st()).takes[0]!;
+  await expect.poll(async () => (await st()).clips.length).toBe(2);
+  const copy = (await st()).clips.find((c) => c.id !== orig.id)!;
   expect(copy.start).toBe(orig.start + orig.length);
   // 0 fits the session, so both are on screen.
   await page.keyboard.press("0");
@@ -357,10 +357,8 @@ test("Ø Polarity goes to the selected copy, not the original: the FX card follo
   await expect(page.getByTestId("status")).toContainText("Rendered", { timeout: 20_000 });
   const s1 = await st();
   // The original clip still plays its own file; the copy's stretch plays the new render.
-  expect(s1.clips.map((c) => [c.id, c.source, c.start, c.length])).toEqual([[orig.id, orig.source, orig.start, orig.length]]);
-  const over = s1.takes.filter((k) => k.start < orig.start + orig.length && k.start + k.length > orig.start);
-  expect(over).toEqual([]);
-  const rendered = s1.takes.filter((k) => k.source !== orig.source);
+  expect(s1.clips.filter((c) => c.source === orig.source).map((c) => [c.id, c.start, c.length])).toEqual([[orig.id, orig.start, orig.length]]);
+  const rendered = s1.clips.filter((k) => k.source !== orig.source);
   expect(rendered.map((k) => [k.start, k.length])).toEqual([[copy.start, copy.length]]);
   // After Render the card is closed; F opens it on the new clip, and clicking empty space before
   // the clips closes it again.

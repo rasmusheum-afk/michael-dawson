@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("⌘ + wheel zooms around the pointer, ⇧ + wheel scrolls, double-click fills, Fit returns", async ({ page }) => {
+test("⌘ + wheel zooms around the pointer, ⇧ + wheel scrolls, double-click highlights the clip, Fit returns", async ({ page }) => {
   await page.goto("/");
   const canvas = page.getByTestId("deck-canvas");
   await expect(canvas).toBeVisible();
@@ -46,10 +46,11 @@ test("⌘ + wheel zooms around the pointer, ⇧ + wheel scrolls, double-click fi
   // Fit shows the whole session again.
   await page.getByRole("button", { name: "Fit the session" }).click();
   await expect.poll(async () => (await view(page)).pps).toBeCloseTo(fit.pps, 3);
-  // Double-click the short clip: it fills the view (2 s × 1.1).
+  // Double-click the short clip: all of it is picked, for ↑ ↓ and Space, and the view stays.
   const v = await view(page);
   await canvas.dblclick({ position: { x: ((rate * (4.8 + 1) - v.t0) / rate) * v.pps, y: 108 + 66 + 15 } }); // 1 s into it, on bar 1
-  await expect.poll(async () => (await view(page)).pps).toBeCloseTo(box.width / 2.2, 0);
+  await expect.poll(async () => (await view(page)).pps).toBeCloseTo(v.pps, 3);
+  expect(await page.evaluate(() => { const s = (window as unknown as { mdSession: { project: { tracks: { clips: { id: string }[] }[] }; view: { selectedClips: string[] } } }).mdSession; return s.view.selectedClips[0] === s.project.tracks[1]!.clips[0]!.id; })).toBe(true);
   // The buttons zoom by 1.5.
   const before = (await view(page)).pps;
   await page.getByRole("button", { name: "Zoom out" }).click();

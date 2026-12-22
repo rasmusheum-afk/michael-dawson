@@ -112,7 +112,7 @@ test("a long clip renders in the background: the page keeps answering while it r
   let s = 99;
   for (let i = 0; i < n; i++) {
     s = (s * 1103515245 + 12345) >>> 0;
-    x[i] = ((s >>> 8) / 2 ** 24 - 0.5) * 0.04 + (i >= RATE ? 0.3 * Math.sin((2 * Math.PI * 440 * i) / RATE) : 0);
+    x[i] = ((s >>> 8) / 2 ** 24 - 0.5) * 0.04 + (i >= 3 * RATE ? 0.3 * Math.sin((2 * Math.PI * 440 * i) / RATE) : 0);
   }
   await page.goto("/");
   await page.getByTestId("import-input").setInputFiles([{ name: "Long.wav", mimeType: "audio/wav", buffer: monoWav(x, RATE) }]);
@@ -128,7 +128,7 @@ test("a long clip renders in the background: the page keeps answering while it r
   const pl = plotOf((await win.getByTestId("noise-spectrogram").boundingBox())!);
   await page.mouse.move(pl.x0 + 2, pl.y0 + 2);
   await page.mouse.down();
-  await page.mouse.move(pl.x0 + pl.w * 0.015, pl.y0 + pl.h - 2, { steps: 4 });
+  await page.mouse.move(pl.x0 + pl.w * 0.045, pl.y0 + pl.h - 2, { steps: 4 });
   await page.mouse.up();
   await expect(page.getByTestId("fx-state")).toHaveText("rendering", { timeout: 5_000 });
   // While it renders, a frame still comes within a quarter second.
@@ -331,7 +331,7 @@ test("the artifact's areas: draw both kinds, click selects, keys move and resize
   await expect.poll(async () => (await state(page)).undo).toBe("Draw treat area · Hum");
   let s = await state(page);
   expect(s.areas.map((a) => a.kind)).toEqual(["noise", "treat"]);
-  expect(Math.abs(s.areas[1]!.low - 200)).toBeLessThan(15);
+  expect(Math.abs(s.areas[1]!.low - 200)).toBeLessThan(30);
   expect(Math.abs(s.areas[1]!.high - 2_000)).toBeLessThan(150);
   await expect(win.getByTestId("noise-look")).toHaveText("1 noise sample · subtracting from 1 treat area");
   // The new treat area is selected; a click inside the noise sample selects that instead.

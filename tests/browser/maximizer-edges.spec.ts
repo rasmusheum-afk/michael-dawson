@@ -399,7 +399,7 @@ test("H names every part of the window, its graph titles, the dials by their sta
   // Between the graphs and the stage panels: the Maximizer's own card, not the master strip's.
   const g = (await win.locator(".md-mx-graphs").boundingBox())!;
   const st = (await win.locator(".md-mx-stages").boundingBox())!;
-  await page.mouse.move(g.x + g.width / 2, (g.y + g.height + st.y) / 2);
+  await page.mouse.move((g.x + g.width + st.x) / 2, g.y + g.height / 2);
   await expect(card).toHaveAttribute("data-entry", "tile:maximizer");
   await page.keyboard.press("h");
   await expect(card).toHaveCount(0);
@@ -420,11 +420,11 @@ test("H names every part of the window, its graph titles, the dials by their sta
   await expect(win.getByTestId("max-tiles")).toContainText("Shown when the Maximizer is back on.");
 });
 
-test("the window is the artifact's page column wide, so its graphs fill their panels", async ({ page }) => {
+test("the window is wide enough for the graphs and the stages side by side", async ({ page }) => {
   const { win } = await open(page);
   const b = (await win.boundingBox())!;
-  expect(b.width).toBe(1034);
   const vp = page.viewportSize()!;
+  expect(b.width).toBe(Math.min(1300, Math.round(vp.width * 0.88)));
   expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThanOrEqual(1);
   // The status pill leaves the heard line room for its whole words.
   const heard = win.getByTestId("max-heard");

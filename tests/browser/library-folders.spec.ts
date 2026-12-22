@@ -4,12 +4,12 @@ import { hitsWav, sineWav } from "./support/wav.ts";
 
 // The Library after the owner's notes of 2026-12-10 (docs/spec/panels/audio-library.md): one
 // folder per channel with its name and colour; files added without a channel being made; a file
-// made a take by dropping it on a channel's folder; Delete, refused while the file plays and
-// otherwise to Deleted, with ⌘Z putting it back; the sync window; ⌥↓ taking audio from the other
-// channels' folders. Real pointer and key events throughout.
+// filed under a channel by dropping it on a channel's folder; Delete, refused while the file plays and
+// otherwise to Deleted, with ⌘Z putting it back; the sync window; ↓ going on to the other
+// channels' files. Real pointer and key events throughout.
 
 type Src = { id: string; name: string; fingerprint: string; family: string | null; origin: number; syncOffset: number; synced: boolean; hit?: number };
-type W = { mdSession: { project: { rate: number; pool: Src[]; tracks: { id: string; name: string; family: string | null; clips: { id: string; source: string; start: number; sourceStart: number }[]; takes: { source: string; start: number; sourceStart: number; length: number }[] }[] }; playing: boolean; syncPlaying: boolean; history: { undoLabel: string | null }; view: object; setView(v: unknown): void } };
+type W = { mdSession: { project: { rate: number; pool: Src[]; tracks: { id: string; name: string; family: string | null; clips: { id: string; source: string; start: number; sourceStart: number }[]; }[] }; playing: boolean; syncPlaying: boolean; history: { undoLabel: string | null }; view: object; setView(v: unknown): void } };
 const state = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as W).mdSession;
   return { tracks: s.project.tracks, pool: s.project.pool, playing: s.playing, syncPlaying: s.syncPlaying, undo: s.history.undoLabel };
@@ -42,7 +42,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId("opening")).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("channel folders, files added without a channel, a take by dropping on a folder, and Delete with ⌘Z", async ({ page }) => {
+test("channel folders, files added without a channel, filing by dropping on a folder, and Delete with ⌘Z", async ({ page }) => {
   await page.getByTestId("import-input").setInputFiles([
     { name: "Lead.wav", mimeType: "audio/wav", buffer: sineWav(6, 220) },
     { name: "Double.wav", mimeType: "audio/wav", buffer: sineWav(6, 330) },
@@ -53,11 +53,11 @@ test("channel folders, files added without a channel, a take by dropping on a fo
   const lib = page.getByRole("dialog", { name: "Audio Library" });
   // One folder per channel, with its name and its colour; the first channel's folder is open.
   await expect(lib.getByTestId("lib-chan-0")).toContainText("Lead");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 0 takes");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file");
   await expect(lib.getByTestId("lib-chan-1")).toContainText("Double");
   expect(await lib.getByTestId("lib-chan-1").getAttribute("style")).toContain("--md-hue-1");
   await expect(lib.getByTestId("lib-chan-0")).toHaveAttribute("aria-current", "true");
-  await expect(lib.getByTestId("lib-file-Lead.wav")).toContainText("on the channel");
+  await expect(lib.getByTestId("lib-list")).toContainText("On the channel");
 
   // Added in Not in a channel: copied into the library, and no channel or clip is made.
   await lib.getByTestId("lib-loose").click();
@@ -70,22 +70,22 @@ test("channel folders, files added without a channel, a take by dropping on a fo
   expect(st.pool.map((x) => x.name)).toEqual(["Lead", "Double"]);
   expect(await onDisk(page)).toEqual(["Double.wav", "Lead take.wav", "Lead.wav"]);
 
-  // Dropped on Lead's folder it becomes one of Lead's takes, lined up with Lead's original.
+  // Dropped on Lead's folder it is filed there, lined up with Lead's original.
   await lib.getByTestId("lib-file-Lead take.wav").dragTo(lib.getByTestId("lib-chan-0"));
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 1 take");
-  await expect(page.getByTestId("takes-0")).toHaveText("1 take · ↑ ↓");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("2 files");
+  expect((await state(page)).tracks[0]!.clips).toHaveLength(1);
   st = await state(page);
   const take = st.pool.find((x) => x.name === "Lead take")!;
   expect(take.family).toBe(st.tracks[0]!.family);
   expect(take.origin - take.syncOffset).toBe(st.tracks[0]!.clips[0]!.start);
 
-  // Added in Lead's folder, files are Lead's takes in one step.
+  // Added in Lead's folder, they are filed under it in one step.
   await lib.getByTestId("lib-chan-0").click();
-  await expect(lib.getByTestId("lib-add")).toHaveText("Add takes to Lead…");
+  await expect(lib.getByTestId("lib-add")).toHaveText("Add files to Lead…");
   await lib.getByTestId("lib-add-input").setInputFiles([{ name: "Lead take 2.wav", mimeType: "audio/wav", buffer: sineWav(6, 230) }]);
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 2 takes");
-  await expect(page.getByTestId("status")).toContainText("Added Lead take 2.wav to Lead's takes");
-  expect((await state(page)).undo).toBe("Take of Lead · Lead take 2.wav");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("3 files");
+  await expect(page.getByTestId("status")).toContainText("Lead take 2.wav");
+  expect((await state(page)).undo).toBe("File under Lead · Lead take 2.wav");
 
   // Delete is refused while a clip plays the file: in words, and nothing changes.
   await lib.getByTestId("lib-file-Lead.wav").click();
@@ -99,12 +99,12 @@ test("channel folders, files added without a channel, a take by dropping on a fo
   await lib.getByTestId("lib-file-Lead take 2.wav").click();
   await lib.getByTestId("lib-delete").click();
   await expect(page.getByTestId("status")).toHaveText("Deleted Lead take 2.wav: it is in the Library's Deleted folder. ⌘Z puts it back.");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 1 take");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("2 files");
   await expect(lib.getByTestId("lib-deleted")).toContainText("1 file");
   expect(await onDisk(page)).toContain("Deleted/Lead take 2.wav");
   await page.keyboard.press("Control+z");
   await expect.poll(() => onDisk(page)).toContain("Lead take 2.wav");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 2 takes");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("3 files");
   await expect(lib.getByTestId("lib-deleted")).toContainText("0 files");
   await page.keyboard.press("Control+Shift+z");
   await expect.poll(() => onDisk(page)).toContain("Deleted/Lead take 2.wav");
@@ -121,12 +121,12 @@ test("channel folders, files added without a channel, a take by dropping on a fo
   await lib.getByTestId("lib-file-Lead take.wav").click();
   await lib.getByTestId("lib-move-to").selectOption("(none)");
   await expect(page.getByTestId("status")).toContainText("Lead take.wav left Lead's folder");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 0 takes");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file");
   await page.keyboard.press("Control+z");
-  await expect(lib.getByTestId("lib-chan-0")).toContainText("1 file · 1 take");
+  await expect(lib.getByTestId("lib-chan-0")).toContainText("2 files");
 });
 
-test("the sync window: a highlighted transient becomes the hit, the song place is typed and nudged, Space plays it over the mix, and the take lands where it was synced", async ({ page }) => {
+test("the sync window: a highlighted transient becomes the hit, the song place is typed and nudged, Space plays it over the mix, and it is swapped in where it was synced", async ({ page }) => {
   await page.getByTestId("import-input").setInputFiles([{ name: "Lead.wav", mimeType: "audio/wav", buffer: hitsWav(8, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]) }]);
   await expect(page.getByTestId("channel-0")).toContainText("Lead");
   await page.getByTestId("library-button").click();
@@ -195,7 +195,7 @@ test("the sync window: a highlighted transient becomes the hit, the song place i
   await expect(lib).toBeVisible();
   await expect(lib.getByTestId("lib-file-Late.wav")).toHaveAttribute("aria-current", "true");
   await lib.getByTestId("lib-file-Late.wav").dragTo(lib.getByTestId("lib-chan-0"));
-  await expect(page.getByTestId("status")).toContainText("Late.wav is now a take of Lead, where it was synced");
+  await expect(page.getByTestId("status")).toContainText("Late.wav is filed under Lead, in time where it was synced");
   st = await state(page);
   late = st.pool.find((x) => x.name === "Late")!;
   const zero = late.origin - late.syncOffset;
@@ -206,11 +206,10 @@ test("the sync window: a highlighted transient becomes the hit, the song place i
   await area(page, 0, bar2 - 12_000, bar2 + 24_000);
   await page.getByTestId("deck-canvas").focus();
   await page.keyboard.press("ArrowDown");
-  st = await state(page);
-  expect(st.tracks[0]!.takes).toEqual([expect.objectContaining({ source: late.id, start: bar2 - 12_000, length: 36_000, sourceStart: bar2 - 12_000 - zero })]);
+  await expect.poll(async () => (await state(page)).tracks[0]!.clips).toContainEqual(expect.objectContaining({ source: late.id, start: bar2 - 12_000, length: 36_000, sourceStart: bar2 - 12_000 - zero }));
 });
 
-test("⌥↓ tries the audio in the other channels' folders, and skips audio that does not cover the stretch", async ({ page }) => {
+test("↓ goes on to the other channels' files, says where each comes from, and comes back to what was there", async ({ page }) => {
   await page.getByTestId("import-input").setInputFiles([
     { name: "A.wav", mimeType: "audio/wav", buffer: sineWav(6, 220) },
     { name: "B.wav", mimeType: "audio/wav", buffer: sineWav(6, 330) },
@@ -219,18 +218,13 @@ test("⌥↓ tries the audio in the other channels' folders, and skips audio tha
   await area(page, 0, BAR1 + 48_000, BAR1 + 96_000);
   await page.getByTestId("deck-canvas").focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByTestId("status")).toHaveText("A has no other takes for this stretch. Recording over it with ⇧R, or rendering an effect on it with F, makes one; ⌥↑ ↓ tries the other channels' folders.");
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.getByTestId("status")).toHaveText("A: B · B. ⌘Z undoes.");
+  await expect(page.getByTestId("status")).toHaveText("A: B, from B. 1 of 1; ⌘Z undoes.");
   let st = await state(page);
   const b = st.pool.find((x) => x.name === "B")!;
-  expect(st.tracks[0]!.takes).toEqual([expect.objectContaining({ source: b.id, start: BAR1 + 48_000, sourceStart: 48_000, length: 48_000 })]);
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.getByTestId("status")).toHaveText("A: Original. ⌘Z undoes.");
+  expect(st.tracks[0]!.clips).toHaveLength(3);
+  expect(st.tracks[0]!.clips).toContainEqual(expect.objectContaining({ source: b.id, start: BAR1 + 48_000, sourceStart: 48_000, length: 48_000 }));
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("status")).toHaveText("A: back to what was there.");
   st = await state(page);
-  expect(st.tracks[0]!.takes).toEqual([]);
-  // Starting before B does, B is skipped for the stretch.
-  await area(page, 0, BAR1 - 48_000, BAR1 + 48_000);
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.getByTestId("status")).toHaveText("Neither A's folder nor another channel's has audio for all of this stretch.");
+  expect(st.tracks[0]!.clips).toHaveLength(1);
 });

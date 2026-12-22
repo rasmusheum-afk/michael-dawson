@@ -1,5 +1,5 @@
 // The Export panel (docs/spec/panels/export.md; draft p. 3): one dialog in the module window's
-// frame. It exports the Mix as one WAV (16-bit, 24-bit or 32-bit float) or Opus, of the whole
+// frame. It exports the Mix as one WAV (16-bit, 24-bit or 32-bit float), MP3 or Opus, of the whole
 // project or the highlighted area. It renders offline with progress and time left, shows the
 // loudness and true peak for the range before anything is written, and only then asks where the
 // file goes. It never changes loudness. It takes the focus when it opens; opening another panel
@@ -38,7 +38,7 @@ export interface ExportPanelState {
   readonly stemsOff: readonly string[];
   readonly range: "whole" | "selection";
   readonly bits: 16 | 24 | 32;
-  readonly format: "wav" | "opus";
+  readonly format: "wav" | "mp3" | "opus";
   readonly mixes: readonly Mix[];
   readonly job: { readonly mix: Mix; readonly done: number; readonly total: number; readonly started: number; readonly queue: readonly Mix[] } | null;
   readonly note: string;
@@ -59,7 +59,7 @@ export interface ExportPanelProps {
   readonly stems: readonly StemReading[] | null;
   onSaveStems(): void;
   onSaveBundle(): void;
-  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "opus"; mixes?: readonly Mix[]; what?: "mix" | "stems" | "bundle"; stemsOff?: readonly string[] }): void;
+  onChoice(patch: { range?: "whole" | "selection"; bits?: 16 | 24 | 32; format?: "wav" | "mp3" | "opus"; mixes?: readonly Mix[]; what?: "mix" | "stems" | "bundle"; stemsOff?: readonly string[] }): void;
   onRender(): void;
   onCancel(): void;
   onSave(mix: Mix): void;
@@ -96,7 +96,7 @@ export function ExportPanel(p: ExportPanelProps) {
     >
       <header style={{ ["--plate" as string]: "var(--md-surface-2)", ["--edge" as string]: "var(--md-line)", cursor: "default" }}>
         <b>Export</b>
-        <span className="md-chip">{st.what === "bundle" ? "Handoff bundle" : st.what === "stems" ? `Stems · ${p.targets.filter((t) => !st.stemsOff.includes(t.id)).length} of ${p.targets.length} · WAV` : `${st.mixes.map((m) => MIXES.find((x) => x.id === m)!.name).join(" + ") || "No mix ticked"} · ${st.format === "opus" ? "Opus" : "WAV"}`}</span>
+        <span className="md-chip">{st.what === "bundle" ? "Handoff bundle" : st.what === "stems" ? `Stems · ${p.targets.filter((t) => !st.stemsOff.includes(t.id)).length} of ${p.targets.length} · WAV` : `${st.mixes.map((m) => MIXES.find((x) => x.id === m)!.name).join(" + ") || "No mix ticked"} · ${{ wav: "WAV", mp3: "MP3", opus: "Opus" }[st.format]}`}</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-label="Close Export" onClick={p.onClose}>×</button>
       </header>
@@ -144,7 +144,9 @@ export function ExportPanel(p: ExportPanelProps) {
         {st.what === "mix" && <fieldset disabled={busy} data-guide="export-format">
           <legend>Format</legend>
           <label><input type="radio" name="md-format" checked={st.format === "wav"} onChange={() => p.onChoice({ format: "wav" })} /> WAV</label>
+          <label><input type="radio" name="md-format" checked={st.format === "mp3"} onChange={() => p.onChoice({ format: "mp3" })} /> MP3</label>
           <label><input type="radio" name="md-format" checked={st.format === "opus"} onChange={() => p.onChoice({ format: "opus" })} /> Opus</label>
+          {st.format === "mp3" && <span className="md-hint">320 kbps, the most MP3 allows. It plays everywhere. The readings are the render's, before encoding.{p.rate > 48_000 ? ` MP3 stops at 48 kHz, so the file is ${p.rate % 44_100 === 0 ? "44.1" : "48"} kHz.` : ""}</span>}
           {st.format === "opus" && <span className="md-hint">160 kbps in an Ogg file, encoded by the browser. The readings and the hash are the render's, before encoding.</span>}
         </fieldset>}
         {st.format === "wav" && <fieldset disabled={busy}>

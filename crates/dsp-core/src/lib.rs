@@ -7,7 +7,6 @@
 #![no_std]
 
 pub mod biquad;
-pub mod example;
 pub mod follow;
 pub mod gain;
 pub mod hash;

@@ -26,7 +26,7 @@ test("F opens FX: Tape stop over the whole selection, its window, then Render; P
   }, id);
   await select(clip.id);
   const fx = () => page.evaluate(() => (window as unknown as S).mdSession.project.tracks[0]!.clips[0]!.effects);
-  const takes = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { takes: { id: string; start: number; length: number }[] }[] } } }).mdSession.project.tracks[0]!.takes);
+  const takes = () => page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { clips: { id: string; start: number; length: number }[] }[] } } }).mdSession.project.tracks[0]!.clips);
   const undo = () => page.evaluate(() => (window as unknown as S).mdSession.history.undoLabel);
 
   // F opens the FX card; Tape stop is tried over the whole selection (2 s), one step.

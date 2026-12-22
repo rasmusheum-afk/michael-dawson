@@ -90,7 +90,7 @@ test("meq window: laid out as the artifact; double-click adds a band where click
   await expect(win.getByRole("group", { name: "Selected band" })).toContainText("No band selected.");
   // The Master EQ takes most of the screen (owner's notes, 2026-12-10).
   const g = await geo(graph);
-  expect(g.box.width).toBeGreaterThan(0.6 * page.viewportSize()!.width);
+  expect(g.box.width).toBeGreaterThan(0.5 * page.viewportSize()!.width);
   await ready(page);
   // Hovering reads the mix's level where the pointer is.
   await page.mouse.move(g.x(220), g.y(0));

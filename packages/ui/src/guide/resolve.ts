@@ -2,6 +2,7 @@
 // (or with focus) up to the nearest one with an entry. On a canvas it asks the same zone
 // function as the smart tool. An element without an entry is described from its own label and
 // never left silent.
+import { controlCard } from "./controls.ts";
 import { GUIDE, type GuideEntry } from "./entries.ts";
 
 export interface Help {
@@ -42,22 +43,6 @@ export function hasMore(e: GuideEntry): boolean {
 /** Roles of a single control, as opposed to a part of the window that holds several. */
 const CONTROLS = new Set(["button", "slider", "checkbox", "radio", "tab", "menuitem", "textbox", "listbox", "spinbutton", "switch", "option"]);
 
-const ROLE_WORDS: Record<string, string> = {
-  button: "A button",
-  tab: "A tab",
-  slider: "A slider",
-  textbox: "A text field",
-  dialog: "A panel",
-  status: "A status line",
-  meter: "A meter",
-  radio: "A choice",
-  checkbox: "A switch",
-  menuitem: "A menu item",
-  listitem: "An item",
-  region: "An area",
-  application: "An interactive area",
-};
-
 function roleOf(el: Element): string {
   const r = el.getAttribute("role");
   if (r) return r;
@@ -71,6 +56,12 @@ function roleOf(el: Element): string {
   if (tag === "output") return "status";
   if (tag === "select") return "listbox";
   return "";
+}
+
+/** The control's own tooltip, when it says more than its name and a key. */
+function tipOf(el: Element, name: string): string | null {
+  const tip = el.getAttribute("title")?.trim() || el.getAttribute("aria-description")?.trim() || "";
+  return tip && tip !== name && tip.length >= name.length + 12 && tip.length >= 24 ? tip : null;
 }
 
 /** The name a screen reader would give the element: aria-label, then a label, then its text. */
@@ -111,9 +102,11 @@ export function helpFor(el: Element | null, zoneKey?: (canvas: Element) => strin
         // A single control inside a part with an entry of its own (a dial in a panel): the card
         // is about the control, in its own words (its tooltip), and names the part in one line.
         if (labelled && labelled !== e && e.contains(labelled) && CONTROLS.has(roleOf(labelled)) && own && own !== entry.name) {
-          const tip = labelled.getAttribute("title")?.trim() || labelled.getAttribute("aria-description")?.trim() || "";
-          const does = tip && tip !== own ? tip : `${ROLE_WORDS[roleOf(labelled)] ?? "A control"} in ${entry.name}.`;
-          return { key, entry: { name: own, does }, label: null, section: { name: entry.name, brief: brief(entry) } };
+          const does = controlCard(key, own) ?? tipOf(labelled, own);
+          // With nothing of its own to say, the card is the part's: never "a choice in …"
+          // (owner's notes, 2026-12-21).
+          if (!does) return { key, entry, label: own };
+          return { key, entry: { name: own, does, short: does }, label: null, section: { name: entry.name, brief: brief(entry) } };
         }
         return { key, entry, label: own && own !== entry.name ? own : null };
       }
@@ -121,9 +114,7 @@ export function helpFor(el: Element | null, zoneKey?: (canvas: Element) => strin
   }
   if (!labelled) return null;
   const name = nameOf(labelled);
-  const role = roleOf(labelled);
-  const what = ROLE_WORDS[role] ?? "Part of the interface";
-  return { key: null, entry: { name, does: `${what} named “${name}”.` }, label: null };
+  return { key: null, entry: { name, does: controlCard(null, name) ?? tipOf(labelled, name) ?? "Nothing is written about this yet. Try pointing at the panel around it, or search in Help and FAQ." }, label: null };
 }
 
 /** The card sits at the bottom, or at the top when the pointer is in the lower 45% (p. 37). */

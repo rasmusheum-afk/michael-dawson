@@ -67,8 +67,8 @@ test("the FX card tries one effect at a time on a clip; Reverb rings past the cl
   if (!(await page.getByTestId("fx-card").isVisible())) await page.getByTestId("context-strip").getByRole("button", { name: /^FX/ }).click();
   await page.getByTestId("fx-render").click();
   await expect.poll(async () => (await state(page)).undo, { timeout: 30_000 }).toBe("Render Reverb · Hits");
-  const take = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { takes: { start: number; length: number }[] }[] } } }).mdSession.project.tracks[0]!.takes[0]!);
-  expect([take.start, take.length]).toEqual([clip.start, tried]);
+  const put = (await state(page)).clips;
+  expect(put.map((c) => [c.start, c.length])).toEqual([[clip.start, tried]]);
   expect((await state(page)).clips[0]!.effects).toEqual([]);
 });
 

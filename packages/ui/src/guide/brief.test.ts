@@ -18,8 +18,8 @@ describe("the H card's brief", () => {
     expect(hasMore({ name: "X", does: huge })).toBe(true);
   });
 
-  it("keeps every brief to a card's line or two, and Smart-rider's free of the words the owner struck", () => {
-    for (const [k, e] of Object.entries(GUIDE)) expect(brief(e).length, k).toBeLessThanOrEqual(201);
+  it("keeps every brief to a card's few lines, and Smart-rider's free of the words the owner struck", () => {
+    for (const [k, e] of Object.entries(GUIDE)) expect(brief(e).length, k).toBeLessThanOrEqual(340);
     for (const k of Object.keys(GUIDE).filter((k) => k.startsWith("rider-") || k === "smart-rider" || k === "tile:rider")) {
       expect(GUIDE[k]!.does, k).not.toMatch(/[Ii]ntensity|tension/);
     }

@@ -499,10 +499,10 @@ test("Quad Reverb: a fast drag keeps where the pointer lets go, as one step", as
   const sp = win.getByTestId("reverb-view-space");
   await sp.scrollIntoViewIfNeeded();
   const s = (await sp.boundingBox())!;
-  await page.mouse.move(s.x + s.width - 2, s.y + s.height * 0.5);
+  await page.mouse.move(s.x + s.width - 2, s.y + s.height * 0.75);
   await page.mouse.down();
-  await page.mouse.move(s.x + s.width * 0.9, s.y + s.height * 0.5);
-  await page.mouse.move(s.x + s.width * 0.8, s.y + s.height * 0.5);
+  await page.mouse.move(s.x + s.width * 0.9, s.y + s.height * 0.75);
+  await page.mouse.move(s.x + s.width * 0.8, s.y + s.height * 0.75);
   await page.mouse.up();
   await expect.poll(async () => (await rq(page)).space.trimEnd).toBeCloseTo(0.8, 2);
   expect(await undo(page)).toBe("Move Space trim end · Reverb · Hits");

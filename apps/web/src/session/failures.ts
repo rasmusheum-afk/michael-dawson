@@ -30,7 +30,7 @@ export function failureText(kind: FailureKind, d: FailureDetail = {}): string {
     case "interface-unplugged":
       return `The audio output${d.what ? ` ${d.what}` : ""} went away, so playback stopped. Your project and everything recorded so far are kept. Plug the interface back in, or choose another output in your computer's sound settings, then press Space.${tail(d)}`;
     case "input-lost":
-      return `The recording input${d.what ? ` ${d.what}` : ""} went away, so recording stopped. What was recorded up to that moment is kept as a take in the Library. Plug the interface back in and arm the channel again with R.${tail(d)}`;
+      return `The recording input${d.what ? ` ${d.what}` : ""} went away, so recording stopped. What was recorded up to that moment is kept in the Library. Plug the interface back in and arm the channel again with R.${tail(d)}`;
     case "sample-rate":
       return `The audio device changed from ${d.was ?? "its rate"} Hz to ${d.now ?? "another rate"} Hz, so playback stopped. The project stays at ${d.was ?? "its own rate"} Hz and nothing in it changed. Set the device back to ${d.was ?? "the project's rate"} Hz in your computer's sound settings, then press Space.${tail(d)}`;
     case "storage-full":

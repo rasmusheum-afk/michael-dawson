@@ -68,9 +68,9 @@ const LOOK = { match: true };
 const SEEN = new Map<string, MaxReadout>();
 
 /** What Tab reaches in the window: it goes round inside it, as the window covers the page. */
-/** The artifact's page column (1 040 px, 1 008 inside its padding) as a window: its 1 008 px, the
- *  body's 12 px padding each side and the 1 px border. */
-const MAX_WINDOW_W = 1034;
+/** Wide enough for the graphs and the stages side by side, so the window shows whole on a laptop
+ *  (owner's list, 2026-12-21); no wider, or the graphs stretch. */
+const MAX_WINDOW_W = 1300;
 const FOCUSABLE = "button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]:not([tabindex='-1'])";
 const focusables = (root: HTMLElement | null): HTMLElement[] => (root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0) : []);
 
