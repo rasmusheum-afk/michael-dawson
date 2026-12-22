@@ -28,7 +28,7 @@ test("records over the area on the armed channel as one step", async ({ page }) 
     await root.removeEntry("md-workspace", { recursive: true }).catch(() => undefined);
   });
   await page.goto("/");
-  await page.getByTestId("import-input").setInputFiles([{ name: "Guide.wav", mimeType: "audio/wav", buffer: sineWav(6, 110) }]);
+  await page.getByTestId("import-input").setInputFiles([{ name: "Guide.wav", mimeType: "audio/wav", buffer: sineWav(6, 370) }]);
   await expect(page.getByTestId("status")).toHaveText(/Copied into the Audio Library: Guide.wav/);
 
   // ⇧R before arming says why and changes nothing.
@@ -104,6 +104,11 @@ test("records over the area on the armed channel as one step", async ({ page }) 
   let k = await rec();
   expect((await state(page)).undo).toMatch(/^Crossfade/);
   expect(k.start).toBeLessThan(take.start);
+  // And MXF joins the recording to the clip beside it, from the chip the crossfade offers. The
+  // guide is an F♯4 like the fake microphone's beep, because MXF needs a note both clips share.
+  await page.getByRole("button", { name: "Magic crossfade" }).click();
+  await expect.poll(async () => (await state(page)).undo, { timeout: 20_000 }).toMatch(/^Magic crossfade/);
+  await page.keyboard.press("ControlOrMeta+z");
   await page.keyboard.press("ControlOrMeta+z");
   await drag(x(take.start + take.length) - 2, x(take.start + take.length) - 30, box.y + 108 + 32, true);
   k = await rec();
