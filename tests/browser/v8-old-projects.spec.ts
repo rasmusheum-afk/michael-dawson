@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("there is one saved project for every revision so far", () => {
-  expect(FIXTURES).toEqual(["revision-1.json", "revision-2.json", "revision-3.json", "revision-4.json", "revision-5.json", "revision-6.json", "revision-7.json"]);
+  expect(FIXTURES).toEqual(["revision-1.json", "revision-2.json", "revision-3.json", "revision-4.json", "revision-5.json", "revision-6.json", "revision-7.json", "revision-8.json"]);
 });
 
 for (const fixture of FIXTURES) {
@@ -59,7 +59,8 @@ for (const fixture of FIXTURES) {
       const s = (window as unknown as S).mdSession;
       return { format: s.project.format, tracks: s.project.tracks.map((t) => ({ name: t.name, modules: t.modules.map((m) => m.kind), clips: t.clips.length })), audio: s.audio.size };
     });
-    expect(p.tracks).toEqual([{ name: "Bass", modules: ["eq"], clips: 1 }, { name: "Keys", modules: [], clips: 1 }]);
+    // Revision 8's Bass holds a take of Keys over its middle: three plain clips now.
+    expect(p.tracks).toEqual([{ name: "Bass", modules: ["eq"], clips: fixture === "revision-8.json" ? 3 : 1 }, { name: "Keys", modules: [], clips: 1 }]);
     expect(p.format).toBeGreaterThanOrEqual(18);
     await expect.poll(() => page.evaluate(() => (window as unknown as S).mdSession.audio.size), { timeout: 10_000 }).toBe(2);
     // Play, with no failure and no dropout.

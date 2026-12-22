@@ -77,8 +77,10 @@ Dark only, offline, and it never touches a network.
 - **Leveler**: the Smart-rider's loudness leveling, not a second compressor.
 - **MXF**: Magic crossfade. **Send**: the tile that feeds an aux. **Flat**:
   the neutral listening setup.
-- **Take**: an alternative the user chooses among. A render is a cache and is
-  never a take.
+- **Take**: only the act of swapping a clip for audio from another file at the
+  same place on the same channel (↑ ↓). What goes in is an ordinary clip.
+- **Time stamp**: where a file's first sample sits in the song, set by its
+  first use or in the Library.
 - **Hatched**: out of date. Progress, outlined and solid mean rendering,
   draft and final.
 

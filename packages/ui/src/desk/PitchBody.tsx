@@ -891,10 +891,13 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
     setDraft(d.out);
   };
 
-  const up = () => {
+  const up = (e: RPointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
+    // A click, not a drag, also places the playhead (owner's notes, 2026-12-21).
+    const still = d.k === "marquee" || d.k === "draw" ? !d.moved : d.k === "move" ? !d.changed : false;
+    if (still) p.onSeek?.(Math.max(0, Math.round(tAt(local(e).x))));
     if (d.k === "marquee") {
       if (!d.moved && !d.add) setSel(null);
       return;
@@ -1274,7 +1277,7 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
             </div>
           )}
         </div>
-        <canvas ref={lane} className="md-graph md-pg-lane" style={{ width: W, height: LANE_H }} role="img" data-testid="pitch-lane" data-guide="pitch-lane"
+        <canvas ref={lane} className="md-graph md-pg-lane" style={{ width: W, height: LANE_H }} role="img" data-testid="pitch-lane" onClick={(e) => { const { x } = local(e); if (x >= L) p.onSeek?.(Math.max(0, Math.round(tAt(x)))); }} data-guide="pitch-lane"
           aria-label={v?.stats ? `Phrases: ${v.stats.phrases.map((q) => (q.wow ? "Auto-Wow" : "Auto-Dip")).join(", ") || "none"}. Deepest dip ${Math.round(v.stats.deepest)} dB.` : "Phrases: not read yet."} />
         <div className="md-pg-bar" data-guide="pitch-bar">
           <button type="button" className="md-wb md-pg-play" data-testid="pitch-play" aria-label={p.playing ? "Pause" : "Play"} onClick={() => p.onTogglePlay?.()}>{p.playing ? "Pause" : "Play"}</button>

@@ -22,6 +22,21 @@ export const CONTROL_CARDS: Readonly<Record<string, Texts>> = {
     "Playhead in the song": "Where you are in the song. Drag to move, or use ← → for 5 seconds at a time.",
     "Reset all": "Puts every setting in this window back to where it started, in one step you can undo.",
   },
+  "lane-tempo": { "Tempo lane": "How fast the song goes at the playhead. Open it to see where the tempo drifts and to correct a beat that MD placed wrong." },
+  "lane-swing": { "Swing lane": "How uneven the eighths are at the playhead: 50% is straight, 67% is a full shuffle. Open it to change the feel from one part of the song to the next." },
+  "lane-meter": { "Time signature lane": "How many beats there are to the bar at the playhead. The bar numbers and the grid follow it, so set it before you snap anything. Open it to add a change." },
+  "lane-key": { "Key lane": "The key of the song at the playhead. It decides whether MD writes F♯ or G♭ when it names chords and notes. Open it to set the key or a key change." },
+  "chord-lane": { "Chords lane": "The chord at the playhead. Open the lane to write the chords in, and Bloom can let only the strings that belong to them ring." },
+  "grid-bar": {
+    "Click": "A metronome that follows the song's own tempo. Record to it to stay in time, or play it over a finished part to hear whether the grid really fits the music.",
+  },
+  "cq-switches": {
+    "Doubler on": "Adds a second take of the same performance, a hair late and out of tune. It makes a single voice or guitar sound played twice.",
+    "Choir on": "Adds a handful of extra singers, each with a timing and a voice of their own. For turning one voice into a group.",
+    "Chorus on": "The slow shimmer of an old synth or a clean guitar. It widens and softens, and too much of it sounds seasick.",
+    "Leslie on": "The spinning speaker of a Hammond organ. The change between slow and fast is the effect, so move it with the song.",
+  },
+  "bloom": { "Play": PLAY, "Pause": PLAY, "Stop": PLAY },
   "rooms": {
     "Deck": "Where the song is put together: recording, cutting, moving, swapping and crossfading clips along the timeline.",
     "Desk": "Where the song is mixed: one strip per channel with its level, place, effects and reverb sends, and the master at the end.",

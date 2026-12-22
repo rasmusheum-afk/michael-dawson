@@ -449,9 +449,10 @@ export function helpStart(key: string | null): string | null {
 }
 
 /** The term a Guide card explains beside its own text: the one the entry is about, else one
- *  the card's own words and keys use. A term only the whole entry uses waits in Help. */
+ *  the card's own words use and no reader could know (take and set are also everyday words). A term only the whole entry uses waits in Help. */
+const OWN_WORDS = new Set(["Magnet", "MXF (Magic crossfade)", "Smart tool", "Pre-roll and bar 1", "Group bus", "Hatched", "Flat"]);
 function cardTerm(e: GuideEntry): Term | null {
-  return termOf(e.name) ?? termsIn(`${e.name}. ${brief(e)} ${(e.keys ?? []).join(". ")}`, 1)[0] ?? null;
+  return termOf(e.name) ?? termsIn(`${e.name}. ${brief(e)}`, 9).find((t) => OWN_WORDS.has(t.term)) ?? null;
 }
 
 /** "Words used here" under a control's whole entry in Help: each term's lead and body. */

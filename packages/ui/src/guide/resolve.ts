@@ -76,7 +76,10 @@ export function nameOf(el: Element): string {
   const wrap = el.closest("label");
   if (wrap?.textContent?.trim()) return wrap.textContent.trim();
   const title = el.getAttribute("title")?.trim();
-  const text = el.textContent?.trim().replace(/\s+/g, " ");
+  // A key cap inside a button is not part of its name.
+  const bare = el.querySelector("kbd") ? (el.cloneNode(true) as Element) : el;
+  if (bare !== el) bare.querySelectorAll("kbd").forEach((k) => k.remove());
+  const text = bare.textContent?.trim().replace(/\s+/g, " ");
   if (text && text.length <= 60) return text;
   return title ?? "";
 }
@@ -88,7 +91,7 @@ export function nameOf(el: Element): string {
 export function helpFor(el: Element | null, zoneKey?: (canvas: Element) => string | null): Help | null {
   let labelled: Element | null = null;
   for (let e = el; e; e = e.parentElement) {
-    if (!labelled && (e.hasAttribute("aria-label") || roleOf(e) !== "") && nameOf(e)) labelled = e;
+    if (!labelled && (e.hasAttribute("aria-label") || CONTROLS.has(roleOf(e))) && nameOf(e)) labelled = e;
     const key = e.getAttribute("data-guide");
     if (key) {
       if (e.tagName.toLowerCase() === "canvas" && zoneKey && !e.closest("[role=dialog]")) {

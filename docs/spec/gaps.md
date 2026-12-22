@@ -1695,3 +1695,33 @@ See `docs/decisions.md`, "Proposals not yet confirmed by the owner".
   amber on orange, over its dotted 0 dB line; a gain point, a swing node and a key block show the
   browser's own focus ring rather than the app's blue one. Each is visible and usable; none was
   changed without the owner's say on the look.
+
+## Revision 9 (owner's notes, 2026-12-21)
+How the owner's words were read, where they left a choice, and what is still open.
+- **The time stamp follows the first use while it is being placed.** Until a file is used at two
+  places, or its clip is gone, moving that one clip moves the stamp. The Library's sync window, a
+  recording and a render set it for good.
+- **What ↑ ↓ offers.** The channel's folder first, then the other channels', then the rest. A
+  stamped file is offered only when it has audio for the whole stretch. A file never used goes in
+  from where the channel's material starts if it reaches that far, else from the strip's start. A
+  swapped-in clip has no effects.
+- **Covering.** A clip put over another trims it. The covered audio comes back by pulling the edge.
+- **⌘Space and ⌃Space on a Mac** are often taken by Spotlight and by input switching before a
+  browser sees them. ⇧Space plays from the last click as ⌘Space does.
+- **Space loops the selection on the Deck only.** On the Desk and in Automation it plays the song.
+- **Clicks that also do something.** A click in the Pitch roll with Draw adds its note, one in a
+  Bloom lane its point, and one on a lane above the channels opens it. The playhead moves as well.
+- **Older projects (format 42).** A clip a take hid entirely is not kept as a clip: its file is
+  filed under the channel with its time stamp, so ↑ ↓ brings it back in time, without the gain,
+  fades or effects that clip had. The project file on disk is unchanged until it is saved.
+- **MP3.** 320 kbps constant. The file has no LAME gapless header, so a few tens of milliseconds of
+  silence sit at its start. LAME is LGPL; its notice belongs in Settings, About, before MD is given
+  to others.
+- **Fits the screen.** Every window stays inside the screen and none is cut off at its side
+  (`v9-fit.spec.ts`: 1440 x 900, 1280 x 720, 1024 x 700). The longest ones (Chorus, Noise editor,
+  Metrics, Reverb, Maximizer) still scroll inside themselves below about 1100 px of height.
+- **Seen, not changed.** The context strip lies over the top of the channel below the selected clip,
+  so a double-click there can hit a chip; Esc first avoids it. The finest grid at full zoom is
+  sixteenths; finer cuts are made with ⌘ held.
+- **Known on this machine only.** `engine-spike.spec.ts` (60 s of playback) times out in the cloud
+  container, with revision 8.1 as well.

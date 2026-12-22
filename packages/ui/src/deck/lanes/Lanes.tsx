@@ -7,7 +7,7 @@
 // melody lane's label, Import MIDI, another lane and Remove.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { addMelodyLane, barOfBeat, barStart, beatAt, beatTime, KEY_NAMES, melodiesOf, nodesOf, posBeat, removeMelodyLane, renameMelodyLane, swingNodesOf, tempoCurve, type Edit, type Project } from "@md/project";
-import { LANE_COLOUR, laneRows, topH, type DeckView, type LaneRow } from "../geometry.ts";
+import { LANE_COLOUR, laneRows, tAt, topH, type DeckView, type LaneRow } from "../geometry.ts";
 import { ChordLane, chordSummary, type ChordTyping } from "../ChordLane.tsx";
 import { BlockLane, blockSummary, type BlockTyping } from "./BlockLane.tsx";
 import { MelodyLane } from "./MelodyLane.tsx";
@@ -43,6 +43,8 @@ export interface LanesProps {
   /** A MIDI file for a melody lane: fills lane `id`, or with null makes a new lane from it. */
   onMelodyMidi?(id: string | null, file: File): void;
   onHint(text: string | null): void;
+  /** A click on a lane places the playhead. */
+  onLocate?(t: number): void;
   onDraft(p: Project | null): void;
   readonly shared: LanesShared;
 }
@@ -221,6 +223,7 @@ export function LaneBodies(props: LanesProps) {
   // A click anywhere but the open lane (its body or its name) closes it.
   const live = useRef(props);
   live.current = props;
+  const pressed = useRef(0);
   useEffect(() => {
     const id = v.lane;
     if (!id) return;
@@ -259,7 +262,14 @@ export function LaneBodies(props: LanesProps) {
           data-guide={GUIDE_KEY[row.kind]}
           data-testid={`lane-body-${row.id}`}
           aria-hidden={row.open ? undefined : true}
-          onClick={row.open ? undefined : () => props.onView({ ...v, lane: row.id })}
+          onPointerDown={(e) => { pressed.current = e.clientX; }}
+          onClick={(e) => {
+            // A click on a lane's timeline places the playhead too (owner's notes, 2026-12-21).
+            const t = tAt(p, v, e.clientX - e.currentTarget.getBoundingClientRect().left);
+            if (!row.open) props.onView({ ...v, lane: row.id });
+            const field = e.target instanceof Element && e.target.closest("input, select, textarea");
+            if (e.detail > 0 && !field && Math.abs(e.clientX - pressed.current) < 4) props.onLocate?.(Math.max(0, t));
+          }}
           style={{ position: "absolute", left: 0, right: 0, top: row.y, height: row.h - 1, overflow: "hidden", pointerEvents: "auto", cursor: row.open ? undefined : "pointer", background: row.open ? `color-mix(in srgb, var(${LANE_COLOUR[row.kind]}) 4%, transparent)` : undefined }}
         >
           {body(row)}

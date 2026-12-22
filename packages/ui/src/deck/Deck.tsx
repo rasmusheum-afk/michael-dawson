@@ -588,7 +588,14 @@ export function Deck(props: DeckProps) {
       const got = r.ok ? r.to! - r.from! : to - from;
       d.label = got === 0 ? `Edge to edge · ${l.name} · ${r0.name}` : `Crossfade · ${l.name} · ${r0.name}`;
       d.edit = (q) => crossfadeBetween(q, z.left, z.right, from, to);
-      if (r.ok) {
+      if (r.ok && got === 0 && z.part === "seam" && from !== to) {
+        // A seam pulled where the recording has nothing more: nothing changes, and why is said.
+        const [clip, end, other] = by < 0 ? [r0, "before it starts", "right"] : [l, "after it ends", "left"];
+        const why = `${clip.name} has no more audio ${end}, so there is nothing to blend. Pull the seam to the ${other} instead.`;
+        d.edit = () => ({ ok: false, reason: why });
+        setDraft(null);
+        setReadout(why);
+      } else if (r.ok) {
         setDraft(r.project);
         const short = r.from !== from || r.to !== to;
         setReadout(got === 0 ? "Edge to edge." : `Crossfade ${((got / p.rate) * 1000).toFixed(0)} ms${short ? " (as far as the recordings reach)" : ""}.`);
@@ -716,6 +723,7 @@ export function Deck(props: DeckProps) {
     ...(props.onGridEdit ? { onGridEdit: props.onGridEdit } : {}),
     ...(props.onMelodyMidi ? { onMelodyMidi: props.onMelodyMidi } : {}),
     onHint: setLaneHint,
+    ...(props.onLocate ? { onLocate: props.onLocate } : {}),
     onDraft: setDraft,
     shared: lanesShared,
   };

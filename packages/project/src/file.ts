@@ -1168,7 +1168,8 @@ function from40(o: Obj): Obj {
  *  the channel plays as it did (bake.ts). Auxes and groups hold no clips. */
 function from41(o: Obj): Obj {
   const rate = int(o.rate, "The sample rate");
-  let nextId = int(o.nextId, "The next id");
+  // The files whose clip a take hid entirely: ↑ ↓ must still offer them, in time.
+  const hidden = new Map<string, { zero: number; family: string | null }>();
   const born: [string, string][] = [];
   const bare = (v: unknown): Obj => {
     const { takes: _t, ...x } = obj(v, "A channel");
@@ -1178,8 +1179,11 @@ function from41(o: Obj): Obj {
     const t = obj(v, "A channel");
     const takes = arr(t.takes ?? [], "Takes");
     if (takes.length === 0) return bare(v);
-    const b = bakeTakes(arr(t.clips, "Clips").map(clip), takes.map(clip), rate, nextId);
-    nextId = b.nextId;
+    const before = arr(t.clips, "Clips").map(clip);
+    const b = bakeTakes(before, takes.map(clip), rate);
+    for (const c of before) {
+      if (!b.clips.some((x) => x.source === c.source) && !hidden.has(c.source)) hidden.set(c.source, { zero: c.start - c.sourceStart, family: typeof t.family === "string" ? t.family : null });
+    }
     born.push(...b.born);
     return { ...bare(v), clips: b.clips };
   });
@@ -1189,7 +1193,14 @@ function from41(o: Obj): Obj {
     for (const [old, id] of born) if (ids.includes(old)) ids.push(id);
     return { ...s, ids };
   });
-  return { ...o, format: 42, nextId, tracks, sets, auxes: arr(o.auxes, "Auxes").map(bare), ...(o.groups === undefined ? {} : { groups: arr(o.groups, "Group buses").map(bare) }) };
+  const played = new Set(tracks.flatMap((t) => arr(t.clips, "Clips").map((c) => str(obj(c, "A clip").source, "A clip's file"))));
+  const pool = arr(o.pool, "Sources").map((v) => {
+    const s = obj(v, "A source");
+    const h = played.has(String(s.id)) ? undefined : hidden.get(String(s.id));
+    if (!h) return s;
+    return { ...s, origin: h.zero + int(s.syncOffset, "A sync offset"), synced: true, family: s.family ?? h.family };
+  });
+  return { ...o, format: 42, pool, tracks, sets, auxes: arr(o.auxes, "Auxes").map(bare), ...(o.groups === undefined ? {} : { groups: arr(o.groups, "Group buses").map(bare) }) };
 }
 
 const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40, 41: from41 };

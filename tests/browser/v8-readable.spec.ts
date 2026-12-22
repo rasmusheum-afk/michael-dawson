@@ -33,6 +33,7 @@ test("Text size makes every word larger, apart from the timeline's zoom, and is 
   await page.screenshot({ path: "test-results/text-130.png" });
   // Kept in this browser.
   await page.reload();
+  await expect(page.getByTestId("status")).toBeAttached();
   await expect(page.getByTestId("opening")).toBeHidden({ timeout: 6000 });
   expect((await size())[0]! / before[0]!).toBeCloseTo(1.3, 2);
   // Pressable: a small button has a fill and an outline, a link-like one is underlined.

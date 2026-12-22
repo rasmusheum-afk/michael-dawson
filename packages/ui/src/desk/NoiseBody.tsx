@@ -417,7 +417,9 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
     if (d.mode === "new") {
       setPend(null);
       if (!d.moved) {
-        // A click selects the smallest area under it, or none.
+        // A click places the playhead (owner's notes, 2026-12-21), and selects the smallest area
+        // under it, or none.
+        seekTo(nzT(x, v, pl));
         const hit = m.areas
           .map((a, i) => ({ a, i }))
           .filter(({ a }) => insideArea(a, x, y, v, pl))
@@ -435,6 +437,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
     }
     setPreview(null);
     const a = m.areas[d.i];
+    if (!d.moved) seekTo(nzT(x, v, pl));
     if (!d.moved || !a) return;
     const n = toArea(a.kind, shaped(d, x, y, off));
     if (same(n, a)) return;

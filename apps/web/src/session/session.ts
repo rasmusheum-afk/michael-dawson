@@ -5267,6 +5267,8 @@ export class Session {
    *  Projects/.Deleted, where Put back returns it. The Library's audio stays. The project that is
    *  open closes first, and a new one takes its place. */
   async deleteProject(name: string): Promise<void> {
+    // What was just edited is saved first, so Put back returns it too.
+    if (this.projectName === name) await this.#saveBeforeSwitch();
     if (this.projectName === name) await this.#load(createProject(PROJECT_RATE), null, 0, null, "");
     const why = await (await this.#store()).trash(name);
     await this.#listProjects();

@@ -318,6 +318,8 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
     dragRef.current = null;
     setDrag(null);
     if (!d) return;
+    // A click, not a drag, also places the playhead (owner's notes, 2026-12-21).
+    if (d.at === d.clicked) seekTo(d.at - origin);
     const name = BLOOM_LANE_NAMES[d.lane];
     if (d.index === null) {
       edit(`Add ${name} point`, (q) => addBloomPoint(q, t.id, m.id, d.lane, d.at, d.v, span, d.clicked));
@@ -548,7 +550,7 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
           <div ref={ph} className="md-loom-ph" />
         </div>
         <div className="md-loom-tr">
-          <button className="md-wb md-pill" data-testid="bloom-play" data-guide="comp-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
+          <button className="md-wb md-pill" data-testid="bloom-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
           <span className="md-loom-ab" role="radiogroup" aria-label="Playback source" data-guide="bloom-ab">
             {(["original", "processed", "resonance"] as const).map((k, i, all) => (
               <button

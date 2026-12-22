@@ -13,11 +13,13 @@ function folded(c: Clip): Clip {
 
 /** Lay `takes`, later ones on top, into `clips`. Each cuts what lies beneath at its edges and lies
  *  on top there (`over`), which plays the short crossfade the old rule made. A longer fade set on
- *  a take was a true crossfade with what lay beneath: that one stays an overlap. */
-export function bakeTakes(clips: readonly Clip[], takes: readonly Clip[], rate: number, nextId: number): { clips: Clip[]; nextId: number; born: [string, string][] } {
+ *  a take was a true crossfade with what lay beneath: that one stays an overlap. A recording's own
+ *  short fades (5 ms, set on every one) are the ordinary edge now, so what lies beneath still
+ *  crossfades with it. A piece cut off by a take is named after both, so every step of a saved
+ *  history gives it the same id. */
+export function bakeTakes(clips: readonly Clip[], takes: readonly Clip[], rate: number): { clips: Clip[]; born: [string, string][] } {
   const fade = ms(rate, DEFAULT_FADE_MS);
   const born: [string, string][] = [];
-  let n = nextId;
   let items = clips.map(folded).filter((c) => c.length > 0);
   takes.map(folded).forEach((k, i) => {
     if (k.length <= 0) return;
@@ -47,13 +49,15 @@ export function bakeTakes(clips: readonly Clip[], takes: readonly Clip[], rate: 
       if (end > to) {
         const at = Math.max(q.start, to - fo);
         if (fo > 0) overOut = true;
-        const id = left ? `c${n++}` : q.id;
+        const id = left ? `${q.id}-${k.id}` : q.id;
         if (left) born.push([q.id, id]);
         next.push(at === q.start ? { ...q, id } : { ...q, id, start: samples(at), sourceStart: samples(q.sourceStart + (at - q.start)), length: samples(end - at), fadeIn: null });
       }
     }
-    next.push({ ...k, over: i + 1, ...(overIn ? { fadeIn: null } : {}), ...(overOut ? { fadeOut: null } : {}) });
+    const shortIn = k.fadeIn !== null && k.fadeIn > 0 && k.fadeIn <= fade && !heldIn(k);
+    const shortOut = k.fadeOut !== null && k.fadeOut > 0 && k.fadeOut <= fade && !heldOut(k);
+    next.push({ ...k, over: i + 1, ...(overIn || shortIn ? { fadeIn: null } : {}), ...(overOut || shortOut ? { fadeOut: null } : {}) });
     items = next;
   });
-  return { clips: items, nextId: n, born };
+  return { clips: items, born };
 }

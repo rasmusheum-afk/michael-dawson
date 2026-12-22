@@ -93,7 +93,12 @@ export function importChannels(p: Project, from: Project, channelIds: readonly s
     const t = remap({ ...rest, modules: letGo(rest.modules) } as Track, ids);
     return g ? { ...t, out: g } : t;
   });
-  const pool = sources.map((s) => remap(s, ids));
+  // What a file says about others is kept only when they came along: an id left behind could name a
+  // different file or clip here.
+  const pool = sources.map((s): Source => {
+    const { of, stampedBy, ...rest } = s;
+    return remap({ ...rest, ...(of !== undefined && ids.has(of) ? { of } : {}), ...(stampedBy !== undefined && ids.has(stampedBy) ? { stampedBy } : {}) } as Source, ids);
+  });
   const auxes = newAuxes.map((a) => remap({ ...a, modules: letGo(a.modules) }, ids));
   return done(bump({ ...q, pool: [...q.pool, ...pool], tracks: [...q.tracks, ...tracks], auxes: [...q.auxes, ...auxes] }), tracks[0]!.id);
 }
