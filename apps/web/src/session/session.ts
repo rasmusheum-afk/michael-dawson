@@ -1033,6 +1033,8 @@ export class Session {
   syncMixDb = -6;
   #syncAudio: readonly Float32Array[] | null = null;
   #syncCue: number | null = null;
+  /** Where the user clicked above the waveform: Space in the window plays from there. */
+  syncMark: number | null = null;
   #nudgeRun: { id: string; total: number; after: Project } | null = null;
 
   /** The project's source for the open file, once a step has added it. */
@@ -1090,6 +1092,7 @@ export class Session {
       this.peaks.delete(f.id);
     }
     this.syncing = null;
+    this.syncMark = null;
     this.#syncAudio = null;
     if (back) {
       this.libraryOpen = true;
@@ -1138,6 +1141,7 @@ export class Session {
     const at = Math.round(hit);
     const secs = (at / this.project.rate).toFixed(3);
     this.#nudgeRun = null;
+    this.syncMark = null;
     const r = this.#syncStep(`Hit of ${f.name} · ${secs} s`, (p, id) => setSourceHit(p, id, at));
     if (!r.ok) return;
     this.say(`${found ? "The strongest transient in the highlight" : "The hit"} is at ${secs} s in ${f.name}: now type where it falls in the song, or nudge with ← → while it plays.`);
@@ -1169,8 +1173,31 @@ export class Session {
     this.#nudgeRun = null;
     const r = this.#syncStep(`Sync ${f.name} · hit on ${placeName(this.project, t)}`, (p, id) => alignSource(p, id, Math.round(t) - hit));
     if (!r.ok) return;
-    this.say(`${f.name}'s hit falls on ${placeName(this.project, t)} (${(t / this.project.rate).toFixed(3)} s). Whenever it is used as a take it sits there. ⌘Z undoes.`);
+    this.say(`${f.name}'s hit falls on ${placeName(this.project, t)} (${(t / this.project.rate).toFixed(3)} s). Swapped in, it sits there. ⌘Z undoes.`);
     if (this.syncPlaying) this.#syncRestart();
+  }
+
+  /** The file dragged along the song: its first sample sits at `zero` from now on. One step. */
+  syncMoveTo(zero: number): void {
+    const f = this.syncing;
+    if (!f) return;
+    this.#nudgeRun = null;
+    const r = this.#syncStep(`Place ${f.name} · starts on ${placeName(this.project, zero)}`, (p, id) => alignSource(p, id, Math.round(zero)));
+    if (!r.ok) return this.#changed();
+    const hit = this.syncSource()?.hit;
+    this.say(`${f.name} starts on ${placeName(this.project, zero)}${hit !== undefined ? `, and its hit falls on ${placeName(this.project, zero + hit)}` : ""}. Swapped in, it sits there. ⌘Z undoes.`);
+    if (this.syncPlaying) this.#syncRestart();
+  }
+
+  /** A click above the waveform places the playhead; the audition goes on from there. */
+  syncPlaceMark(t: number): void {
+    if (!this.syncing) return;
+    this.syncMark = Math.max(0, Math.round(t));
+    if (this.syncPlaying) {
+      this.#syncCue = this.syncMark;
+      this.#syncRestart();
+    }
+    this.#changed();
   }
 
   /** ← →: the file sits `d` samples later; a run of nudges is one step. */
@@ -1214,8 +1241,8 @@ export class Session {
     return c.ok ? c.project : null;
   }
 
-  /** Space in the window: the file over the mix from two seconds before its hit (or from its
-   *  start), and Space again stops. */
+  /** Space in the window: the file over the mix from the last click above the waveform, else from
+   *  two seconds before its hit (or from its start), and Space again stops. */
   syncPlay(): void {
     const f = this.syncing;
     if (!f) return;
@@ -1226,7 +1253,7 @@ export class Session {
     }
     const hit = this.syncSource()?.hit;
     const zero = this.syncZero();
-    this.#syncCue = Math.max(0, hit !== undefined ? zero + hit - 2 * this.project.rate : zero - Math.round(0.5 * this.project.rate));
+    this.#syncCue = this.syncMark ?? Math.max(0, hit !== undefined ? zero + hit - 2 * this.project.rate : zero - Math.round(0.5 * this.project.rate));
     this.#syncRestart();
   }
 

@@ -1709,6 +1709,8 @@ How the owner's words were read, where they left a choice, and what is still ope
 - **⌘Space and ⌃Space on a Mac** are often taken by Spotlight and by input switching before a
   browser sees them. ⇧Space plays from the last click as ⌘Space does.
 - **Space loops the selection on the Deck only.** On the Desk and in Automation it plays the song.
+- **The sync window's clicks.** On the waveform a click sets the hit, as before; above it a click
+  places the window's playhead. The bar with the file's name drags the file, and meets the beats.
 - **Clicks that also do something.** A click in the Pitch roll with Draw adds its note, one in a
   Bloom lane its point, and one on a lane above the channels opens it. The playhead moves as well.
 - **Older projects (format 42).** A clip a take hid entirely is not kept as a clip: its file is
