@@ -5837,7 +5837,9 @@ export class Session {
     if (this.playing) this.stop();
     this.setView({ ...this.view, playhead: at });
     if (!ran) return;
-    const loop = ran.loop && at >= ran.loop.from && at < ran.loop.to ? ran.loop : undefined;
+    // A highlight let go on the Deck takes its loop with it (owner's notes, 2026-12-23).
+    const kept = this.room !== "deck" || this.#selectionSpan() !== null;
+    const loop = ran.loop && kept && at >= ran.loop.from && at < ran.loop.to ? ran.loop : undefined;
     const end = loop ? loop.to : ran.mix && at < ran.end ? ran.end : this.#songEnd();
     if (at < end) void this.#play(at, end, undefined, ran.mix, loop, ran.half);
   }
@@ -7400,12 +7402,18 @@ export class Session {
    *  selection that already is a set switches to its tier instead. */
   /** The Split chip (owner's notes, 2026-12-09 and 2026-12-10): a highlighted area becomes a clip
    *  of its own, cut at the area's edges and selected; otherwise the selected clip, or the set's
-   *  clips, are cut in two at the playhead. Only the selection is ever cut. */
+   *  clips, are cut in two at the playhead. With nothing highlighted, the clip under the playhead on
+   *  the selected channel is cut: a second click on a clip places the playhead and lets the
+   *  highlight go (owner's notes, 2026-12-23). */
   split(): void {
     const v = this.view;
     const p = this.project;
-    const ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
-    if (ids.length === 0 && !v.area) return this.say("Select a clip and place the playhead where the cut goes, or highlight an area, then press C.", true);
+    let ids = v.selectedClips.filter((id) => anyClip(p, id) !== null);
+    if (ids.length === 0 && !v.area) {
+      const under = p.tracks.find((t) => t.id === v.selectedTrack)?.clips.find((c) => v.playhead > c.start && v.playhead < clipEnd(c));
+      if (under) ids = [under.id];
+    }
+    if (ids.length === 0 && !v.area) return this.say("Click a clip where the cut goes, or highlight an area, then press C.", true);
     const names = v.area ? "the highlighted area" : [...new Set(ids.map((id) => anyClip(p, id)!.name))].join(", ");
     let made: readonly string[] = [];
     const label = `Split · ${v.area ? "area" : names}`;

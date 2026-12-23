@@ -120,7 +120,7 @@ test("the lower half of a highlight lifts that stretch out and moves it, one ste
   const ly = box.y + 108 + 50;
   const mx = box.x + (await timeX(page, (area.from + area.to) / 2));
   await page.mouse.move(mx, ly);
-  await expect(page.getByTestId("deck-hint")).toHaveText(/lift the highlighted stretch out/);
+  await expect(page.getByTestId("deck-hint")).toHaveText(/lift the stretch out/);
   await page.mouse.down();
   await page.mouse.move(mx + 40, ly, { steps: 4 });
   await page.mouse.move(mx + 120, ly, { steps: 4 });

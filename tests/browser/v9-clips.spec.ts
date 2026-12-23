@@ -207,3 +207,51 @@ test("H says what a handoff bundle is for, and no control anywhere is only “a 
   }
   expect(weak).toEqual([]);
 });
+
+test("a click on a highlighted clip lets it go, so Space follows the timeline; a drag still moves it", async ({ page }) => {
+  await page.getByTestId("import-input").setInputFiles([wav("Long.wav", 6, 220)]);
+  await expect(page.getByTestId("channel-0")).toContainText("Long");
+  const box = (await page.getByTestId("deck-canvas").boundingBox())!;
+  const look = () => page.evaluate(() => { const m = (window as unknown as { mdSession: { view: { selectedClips: string[]; area: unknown; playhead: number }; loopRange: unknown; playing: boolean } }).mdSession; return { sel: m.view.selectedClips.length, area: m.view.area !== null, loop: m.loopRange !== null, playing: m.playing }; });
+  await page.evaluate(() => { const m = (window as unknown as W).mdSession; m.setView({ ...m.view, selectedClips: [], area: null } as never); });
+  const x = box.x + (await timeX(page, BAR1 + 2 * R));
+  for (const y of [box.y + 108 + 14, box.y + 108 + 60]) {
+    await page.mouse.click(x, y);
+    expect((await look()).sel).toBe(1);
+    // Far enough apart that it is not a double-click.
+    await page.waitForTimeout(600);
+    await page.mouse.click(x + 40, y);
+    expect((await look()).sel).toBe(0);
+    await page.waitForTimeout(600);
+  }
+  await page.keyboard.press("Space");
+  await expect.poll(look).toMatchObject({ playing: true, loop: false });
+  await page.keyboard.press("Space");
+  // Highlighted, it loops; let go while it plays, the song goes on.
+  await page.mouse.click(x, box.y + 108 + 14);
+  await page.keyboard.press("Space");
+  await expect.poll(look).toMatchObject({ playing: true, loop: true });
+  await page.waitForTimeout(600);
+  await page.mouse.click(x, box.y + 108 + 14);
+  await expect.poll(look).toMatchObject({ playing: true, loop: false, sel: 0 });
+  await page.keyboard.press("Space");
+  // A highlighted stretch goes the same way.
+  await page.mouse.move(x, box.y + 108 + 14);
+  await page.mouse.down();
+  await page.mouse.move(x + 200, box.y + 108 + 14, { steps: 4 });
+  await page.mouse.up();
+  expect((await look()).area).toBe(true);
+  await page.waitForTimeout(600);
+  await page.mouse.click(x + 100, box.y + 108 + 14);
+  expect(await look()).toMatchObject({ area: false, sel: 0 });
+  // Dragging a highlighted clip moves it and keeps it highlighted.
+  await page.waitForTimeout(600);
+  await page.mouse.click(x, box.y + 108 + 60);
+  const before = (await clips(page))[0]!.start;
+  await page.mouse.move(x, box.y + 108 + 60);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, box.y + 108 + 60, { steps: 4 });
+  await page.mouse.up();
+  expect((await clips(page))[0]!.start).toBeGreaterThan(before);
+  expect((await look()).sel).toBe(1);
+});

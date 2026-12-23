@@ -318,6 +318,8 @@ interface Drag {
   moved: boolean;
   label: string;
   edit: ((p: Project) => Edit) | null;
+  /** The clip under the press was highlighted already. */
+  readonly lit: boolean;
   select?: readonly string[];
 }
 
@@ -453,7 +455,7 @@ export function Deck(props: DeckProps) {
     const { x, y } = local(e);
     const zone = zoneAt(committed, view, x, y);
     canvas.current!.setPointerCapture(e.pointerId);
-    drag.current = { zone, x, y, origin: committed, moved: false, label: "", edit: null };
+    drag.current = { zone, x, y, origin: committed, moved: false, label: "", edit: null, lit: "clip" in zone && zone.clip !== null && view.selectedClips.includes(zone.clip) };
     // ⌥-click on the gain pill sets 0 dB (p. 20).
     if (zone.kind === "gain" && e.altKey) {
       const name = anyClip(committed, zone.clip)!.name;
@@ -630,7 +632,7 @@ export function Deck(props: DeckProps) {
       props.onView(draftView);
       // The playhead goes to where a new highlight starts, so Space plays it from there.
       if (d.zone.kind === "select" && draftView.area) props.onHighlight?.(draftView.area.from);
-    } else if (!d.moved) click(d.zone, x, e.shiftKey, !free(e));
+    } else if (!d.moved) click(d.zone, x, e.shiftKey, !free(e), d.lit);
     void y;
     setDraft(null);
     setDraftView(null);
@@ -647,11 +649,25 @@ export function Deck(props: DeckProps) {
     return Math.abs(xOf(committed, view, line) - x) <= CLICK_MAGNET_PX ? line : t;
   }
 
-  function click(z: Zone, x: number, shift: boolean, magnet: boolean) {
+  /** Whether a click lands inside the highlighted area. */
+  function insideArea(z: Zone, x: number): boolean {
+    const a = view.area;
+    if (!a || !("row" in z) || z.row < a.first || z.row > a.last) return false;
+    const t = tAt(committed, view, x);
+    return t > a.from && t < a.to;
+  }
+
+  /** `lit`: the clip was highlighted already when the button went down. */
+  function click(z: Zone, x: number, shift: boolean, magnet: boolean, lit: boolean) {
     if (z.kind === "none" && committed.tracks.length === 0) return;
     const t = clickedAt(x, magnet);
     if (z.kind === "ruler") {
       props.onView({ ...view, playhead: t });
+      props.onLocate?.(t);
+    } else if (!shift && (lit || insideArea(z, x)) && (z.kind === "select" || z.kind === "grab" || z.kind === "area-grab")) {
+      // A click on what is highlighted lets it go, so playback follows the timeline again (owner's
+      // notes, 2026-12-23: "click and click again is even simpler").
+      props.onView({ ...view, selectedClips: [], selectedTrack: committed.tracks[z.row]?.id ?? null, area: null, playhead: t });
       props.onLocate?.(t);
     } else if (z.kind === "select" || z.kind === "grab") {
       const track = committed.tracks[z.row]?.id ?? null;
@@ -673,8 +689,7 @@ export function Deck(props: DeckProps) {
       props.onView({ ...view, selectedClips: sel, selectedTrack: track, area: null, playhead: t });
       props.onLocate?.(t);
     } else {
-      // An edge, a corner, the gain pill, a seam or the highlight itself: the clip is picked, and
-      // the highlight stays.
+      // An edge, a corner, the gain pill or a seam: the clip is picked.
       const clip = "clip" in z && z.clip ? z.clip : null;
       props.onView({ ...view, ...(clip ? { selectedClips: withMates(committed, [clip], view.tier), area: null } : {}), playhead: t });
       props.onLocate?.(t);

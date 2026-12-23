@@ -166,7 +166,7 @@ const ARTICLES: readonly FaqArticle[] = [
     a: [
       "From the playhead. Any click on a timeline puts it there, on a clip, on empty space, on the ruler or in a module's window, and if the song is playing it goes on from the click.",
       "Space plays on from where you paused. ⌘Space goes back to where you last clicked, which is what you want when you listen to one spot again and again. ⌥Space plays only one second from there, to check an edit, and ⌃Space plays at half speed, an octave down, to hear what somebody played.",
-      "With a clip or an area highlighted on the Deck, Space plays it round and round until you press Space again.",
+      "With a clip or an area highlighted on the Deck, Space plays it round and round until you press Space again. Click the clip again, or click inside the area, and nothing is highlighted: Space then follows the timeline.",
       "A Mac uses ⌘Space for Spotlight and sometimes ⌃Space for switching keyboards, and then the browser never sees them. ⇧Space does the same as ⌘Space. For ⌃Space, turn the shortcut off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources.",
     ],
     keys: ["Space play on, or stop", "⌘Space or ⇧Space from the last click", "⌥Space one second", "⌃Space half speed", "Esc stop"],

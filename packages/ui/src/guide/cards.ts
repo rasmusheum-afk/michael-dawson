@@ -39,7 +39,7 @@ export const CARDS: Readonly<Record<string, string>> = {
   "zone:gain": "The loudness of this clip alone, before the channel's effects. Use it to even out phrases that were sung closer to or further from the microphone, so the compressor after it doesn't have to work so hard.",
   "zone:trim": "Shows more or less of the recording. Nothing is erased: pull the edge back out and the audio is still there. If a neighbouring clip is in the way, it is covered, not crossfaded.",
   "zone:empty": "Nothing plays here on this channel. Click to put the playhead here. Drag to highlight the stretch, then press ↑ or ↓ to fill it with the same moment from another file.",
-  "zone:select": "Click to pick the clip, double-click to highlight all of it, or drag to highlight part of it. Then ↑ ↓ swap in the same moment from another recording, C cuts, and Space plays just that piece in a loop.",
+  "zone:select": "Click to highlight the clip and click again to let it go, or drag to highlight part of it. Then ↑ ↓ swap in the same moment from another recording, C cuts, and Space plays just that piece in a loop.",
   "zone:grab": "Drag to move the clip in time, or onto another channel. The magnet catches its edges on the grid lines. If you put it over another clip it covers it, and nothing blends unless you make a crossfade. [ and ] pull it up against its neighbour.",
   "zone:area-grab": "Drag to lift out exactly the part you highlighted and put it somewhere else, a word or a bar for example. The clips are cut for you at the edges.",
   "zone:xfade": "Drag sideways to fade one clip into the next. The drag makes the crossfade longer or shorter, from either side. Use it when an edit between two clips is audible as a click or a sudden change of sound.",

@@ -241,6 +241,8 @@ test("makes a set across channels, names it, picks it in its tier, and breaks it
   expect(await selected()).toEqual([bass.id, keys.id]);
   await page.keyboard.press("1");
   await expect(page.getByTestId("status")).toHaveText("Tier 1: every clip on its own.");
+  // (A first click on a highlighted clip lets the highlight go; the set was still highlighted.)
+  await page.keyboard.press("Escape");
   await page.mouse.click(box.x + gb.x0 + 80, box.y + gb.top + 20);
   expect(await selected()).toEqual([bass.id]);
 

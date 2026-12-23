@@ -52,9 +52,9 @@ export const HINTS: Record<Zone["kind"], string> = {
   fade: "Drag the fade's inner end for its length, its outer end in either direction, its middle to slide it.",
   gain: "Drag up or down to change the clip's gain. ⌥-click sets 0 dB.",
   trim: "Drag to trim: the edge moves, the clip and its audio stay where they are. ⌘ turns the magnet off.",
-  select: "Click selects. Drag highlights an area. ⇧ adds to the selection.",
-  grab: "Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
-  "area-grab": "Drag to lift the highlighted stretch out and move it. ⌥ copies, ⇧ keeps the time, ⌘ turns the magnet off.",
+  select: "Click highlights the clip, a second click lets it go. Drag highlights an area. ⇧ adds to the selection.",
+  grab: "Click highlights, click again lets go. Drag to move. ⇧ keeps the time, ⌥ copies, ⌘ turns the magnet off.",
+  "area-grab": "Click lets the highlight go. Drag to lift the stretch out and move it. ⌥ copies, ⇧ keeps the time, ⌘ turns the magnet off.",
   xfade: "Drag to either side to crossfade these two clips.",
 };
 
