@@ -551,7 +551,7 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
     <div className="md-loom md-rider" ref={root} data-testid="rider" data-guide="smart-rider">
       <section className="md-loom-main">
         <div className="md-loom-top">
-          <span data-guide="rider-about" data-testid="rider-reads">Levels the singing or playing and ducks sibilance and breaths a little. Reads: after {v?.reads ?? "the clips"} · Writes: fader lane</span>
+          <span data-guide="rider-about" data-testid="rider-reads">Reads: after {v?.reads ?? "the clips"} · Writes: fader lane</span>
           <button className="md-wb md-pill" data-testid="rider-new" data-guide="rider-new" onClick={() => edit("Use the new Smart-rider", (q) => withNewSmart(q, t.id, m.id))}>Use the new Smart-rider</button>
           <span className="md-loom-legend" role="group" aria-label="Legend: original dashed and faint, processed solid, the ride glowing in its own lane" data-guide="rider-lanes">
             <span><Swatch colour="var(--md-orange)" dash />Original</span>
@@ -589,7 +589,6 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
           <button className="md-wb" aria-pressed={audition === "removed"} aria-label="Hold D: hear only what the ride removes" data-testid="rider-hold-d" data-guide="rider-ab" {...hold("removed")}>Hold D</button>
           {audition === "removed" && <span className="md-chip" data-testid="rider-difference">The difference (D)</span>}
           <span className="md-loom-time" data-testid="rider-time" data-guide="comp-time" aria-label={`Playhead ${clock(Math.max(0, secs))} of ${clock(songSecs)}`}>{clock(Math.max(0, secs))} / {clock(songSecs)}</span>
-          <p className="md-loom-hint" data-testid="rider-hint" data-guide="rider-lanes">{view ? "Scroll to zoom, drag to pan, click to seek or pick an event, double-click to reset the view. " : ""}X switches Original and Processed; hold B to hear it without the ride, D to hear only what it removes. N and P step through the events. ? shows every key.</p>
         </div>
         <div className="md-rider-review" data-guide="smart-rider">
           <p className="md-hint" data-testid="rider-net" data-guide="rider-stats">

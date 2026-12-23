@@ -1917,7 +1917,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
   const agDb = agOn && !host ? (p.autoGainDb?.(t.id, p.index) ?? 0) : null;
   const sgn = (v: number) => `${v >= 0 ? "+" : MINUS}${Math.abs(v).toFixed(2)}`;
   const regionLabel = (i: number, wpx: number) => [REGIONS[i]!, RSHORT[i]!, REGIONS[i]!.slice(0, 3)].find((nm) => nm.length * 6.4 < wpx - 6) ?? "";
-  const zinfo = lens.sel !== null ? `${REGIONS[lens.sel]} has more room. Click it again for equal room.` : "Click a band under the graph to give it more room.";
+  const zinfo = lens.sel !== null ? `${REGIONS[lens.sel]} has more room. Click it again for equal room.` : "";
   const sorted = [...bands.keys()].sort((a, b) => bands[a]!.freq - bands[b]!.freq);
   const kbd = (s: string): ReactNode => <kbd>{s}</kbd>;
 
@@ -2016,7 +2016,7 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
         <span className="md-geq-lbl">View</span>
         <div className="md-pp-seg" role="group" aria-label="View: which image you look at, and what a new point becomes" data-guide="eq-view">
           {VIEWS.map(([v, l]) => (
-            <button key={v} type="button" data-testid={`eq-view-${v}`} aria-pressed={view === v} onClick={() => { setView(v); announce(`View: ${l}. ${VHINT[v]}`); }}>{l}</button>
+            <button key={v} type="button" data-testid={`eq-view-${v}`} title={VHINT[v]} aria-pressed={view === v} onClick={() => { setView(v); announce(`View: ${l}. ${VHINT[v]}`); }}>{l}</button>
           ))}
         </div>
         <span className="md-geq-lbl">Listen</span>
@@ -2047,7 +2047,6 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
           </label>
         )}
       </div>
-      <p className="md-geq-vhint">{VHINT[view]}{view === "stereo" ? "" : " Cuts may sit on one image only."}</p>
 
       <div ref={fill} className={`md-fill md-geq-gvw${listenNow !== "out" || sweep ? " md-geq-amber" : ""}`}>
         <canvas ref={cvs} className="md-graph" style={{ width: W, height: H }} tabIndex={0} role="application" data-testid="eq-graph" data-guide="eq-graph"
@@ -2147,9 +2146,6 @@ export function EqBody(p: WinProps & { m: EqModule; index: number }) {
             }} />
         )}
       </div>
-      <p className="md-geq-help" title={`Space plays · Double-click to add a point · Drag the line to pull a point out · Mid/Side and Left/Right points move in pairs${canSweep ? " · Sweep: drag along the strip" : ""} · Scroll over a point to change its width · Hold B for the original, D for the difference · Right-click for more`}>
-        Double-click adds · Drag the line to pull a point out · Scroll over a point: width · Hold {kbd("B")}: original, {kbd("D")}: difference · Right-click for more
-      </p>
       <div className="md-sr" aria-live="polite">{said}</div>
     </div>
   );

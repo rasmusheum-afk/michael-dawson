@@ -75,9 +75,9 @@ test("High-End Tamer: the three cards, what you hear, the range on the display a
   await expect(win.getByTestId("spectral-hear-processed")).toHaveAccessibleName("Processed, up to date");
   await expect(win.getByTestId("spectral-tile-time")).toContainText(/\d+\.\d s/);
   await expect(win.getByTestId("spectral-tile-time")).toContainText("Print, 4096-sample window");
-  await expect(win.getByTestId("spectral-mode-note")).toHaveText(/^4096-sample window \(85 ms\): the sharper setting/);
-  await expect(win.getByTestId("spectral-kd-sens")).toHaveText("A bump counts as a resonance when it stands 4.0 dB above the spectrum on either side of it.");
-  await expect(win.getByTestId("spectral-kd-speed")).toHaveText("Follows changes over about 140 ms.");
+  await expect(win.getByTestId("spectral-mode-note")).toHaveText("4096-sample window, 85 ms");
+  await expect(win.getByTestId("spectral-sens")).toHaveAttribute("aria-description", "A bump counts as a resonance when it stands 4.0 dB above the spectrum on either side of it.");
+  await expect(win.getByTestId("spectral-speed")).toHaveAttribute("aria-description", "Follows changes over about 140 ms.");
   await expect(win.getByTestId("spectral-recording")).toHaveText("Vox · 0:02.0 · mono");
   // Match level is the body's; the header does not repeat it as Auto-gain.
   await expect(win.getByTestId("fx-autogain")).toHaveCount(0);
@@ -184,7 +184,7 @@ test("High-End Tamer: Depth by drag, Speed, Mode, Detail and Output trim on play
   await page.mouse.up();
   await expect.poll(async () => (await mod(page)).depth).toBeCloseTo(0.78, 6);
   expect(await undo(page)).toBe("Spectral depth · Vox");
-  await expect(win.getByTestId("spectral-kd-depth")).toHaveText("How much of each resonance is taken out: strong.");
+  await expect(win.getByTestId("spectral-depth")).toHaveAttribute("aria-description", "How much of each resonance is taken out: strong.");
   // The clip renders again; Processed is out of date until it has.
   await expect(win.getByTestId("spectral-status")).toHaveText("Ready", { timeout: 60_000 });
   await expect(win.getByTestId("spectral-hear-processed").locator(".md-st-fdot")).toHaveAttribute("data-s", "final");
@@ -218,7 +218,7 @@ test("High-End Tamer: Depth by drag, Speed, Mode, Detail and Output trim on play
   await win.getByTestId("spectral-mode-live").click();
   expect((await mod(page)).tamer).toEqual({ mode: "live" });
   expect(await undo(page)).toBe("Spectral mode Live · Vox");
-  await expect(win.getByTestId("spectral-mode-note")).toHaveText(/^2048-sample window \(43 ms\): lower delay/);
+  await expect(win.getByTestId("spectral-mode-note")).toHaveText("2048-sample window, 43 ms");
   await expect(win.getByTestId("spectral-status")).toHaveText("Ready", { timeout: 60_000 });
   await expect(win.getByTestId("spectral-tile-time")).toContainText("Live, 2048-sample window");
 
@@ -286,16 +286,16 @@ test("A Spectral Attenuator from before the High-End Tamer keeps version one unt
   await expect(win.getByTestId("spectral-use-tamer")).toBeVisible();
   await expect(win.getByTestId("spectral-status")).toHaveText("Ready", { timeout: 60_000 });
   await expect(win.getByTestId("spectral-tile-time")).toContainText("Version one, 4096-sample window");
-  await expect(win.getByTestId("spectral-kd-sens")).toHaveText("A bump counts as a resonance when it stands 6.3 dB above the spectrum on either side of it.");
+  await expect(win.getByTestId("spectral-sens")).toHaveAttribute("aria-description", "A bump counts as a resonance when it stands 6.3 dB above the spectrum on either side of it.");
   await expect(win.getByTestId("spectral-mode-live")).toHaveCount(0);
   await win.getByText("Detail", { exact: true }).click();
   await expect(win.getByRole("spinbutton", { name: "Mix in %" })).toBeVisible();
-  await expect(win.getByText("Rendered into the clip, as before the High-End Tamer.")).toBeVisible();
+  await expect(win.getByTitle("Rendered into the clip, as before the High-End Tamer")).toBeVisible();
   await win.getByTestId("spectral-use-tamer").click();
   expect((await mod(page)).tamer).toEqual({ mode: "print" });
   expect(await undo(page)).toBe("Use the High-End Tamer · Vox");
   await expect(win.getByTestId("spectral-use-tamer")).toHaveCount(0);
-  await expect(win.getByTestId("spectral-kd-sens")).toHaveText("A bump counts as a resonance when it stands 4.0 dB above the spectrum on either side of it.");
+  await expect(win.getByTestId("spectral-sens")).toHaveAttribute("aria-description", "A bump counts as a resonance when it stands 4.0 dB above the spectrum on either side of it.");
   await expect(win.getByTestId("spectral-status")).toHaveText("Ready", { timeout: 60_000 });
 });
 

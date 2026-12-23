@@ -736,7 +736,7 @@ export function MeqWindow(p: Props) {
       }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
-        <b>Master EQ</b>
+        <b data-guide="tile:meq">Master EQ</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Bypassed: switch Master EQ back on" : "On: bypass Master EQ"} onClick={() => p.onEdit(`Master EQ · ${mod.bypass ? "on" : "bypass"}`, (q) => setMasterBypass(q, mod.id, !mod.bypass))}>{mod.bypass ? "Bypassed" : "On"}</button>
@@ -744,7 +744,7 @@ export function MeqWindow(p: Props) {
         <button className="md-wb" aria-label="Close Master EQ" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
-        <div className="md-mq">
+        <div className="md-mq" data-guide="meq-help">
           <section className="md-pp-card md-mq-bar" aria-label="Transport and format" data-guide="meq-transport">
             <button type="button" className="md-pp-btn md-pp-primary" data-testid="meq-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
             {p.formats}
@@ -835,8 +835,7 @@ export function MeqWindow(p: Props) {
                 <span>{Math.round(L.amount * 100)}%</span>
               </label>
             </div>
-            <p className="md-mq-note" data-testid="meq-lkdesc" data-guide="meq-notes">{linked ? "One set of bands drives the mono, stereo and binaural bounces. Each is analysed and rendered on its own." : "Each bounce has its own bands. Turn Link on to share them again."}</p>
-            <p className="md-mq-note" data-guide="meq-notes">{mono ? "Mono: one signal, one curve." : L.proc === "ms" ? "Mid/Side: Mid is the centre of the mix, Side is what differs between the ears." : "Left/Right: both channels get the same curve."}</p>
+            <p className="md-mq-note" data-testid="meq-lkdesc" data-guide="meq-notes">{linked ? "Linked: one set of bands for mono, stereo and binaural." : "Not linked: each format has its own bands."}</p>
             {warnMs && <p className="md-mq-warn" data-testid="meq-warnms" data-guide="meq-notes">Mid or Side bands also apply to the binaural bounce, where they can shift the image. Keep binaural bands on Both unless you are listening on headphones.</p>}
             {idle > 0 && <p className="md-mq-note" data-testid="meq-idle" data-guide="meq-notes">{idle > 1 ? `${idle} bands target Mid or Side and are idle in Left/Right mode.` : "1 band targets Mid or Side and is idle in Left/Right mode."}</p>}
 
@@ -922,7 +921,6 @@ export function MeqWindow(p: Props) {
                 <><b>{readout.hz}</b>{" · "}{readout.parts.length ? readout.parts.map((x, i) => <span key={i}>{i ? " · " : ""}<b>{x.label}</b> {x.db} dB ±{x.spread}</span>) : "no data yet"}</>
               ) : "Hover the graph to read a band. Double-click to add one."}
             </p>
-            <p className="md-mq-note" data-guide="meq-notes">The soft bands show where each signal's peaks sit across the song, quiet moments left out. A thin, strong band means the level is consistent, a wide faint one means it moves around. References are matched to the mix's overall loudness in each format. Genre averages are illustrative curves, not measurements.</p>
 
             <div className="md-mq-nodes">
               <span className="md-mq-chips" role="group" aria-label="Bands" data-guide="meq-bands">
@@ -942,7 +940,7 @@ export function MeqWindow(p: Props) {
 
             <div className="md-mq-np" aria-label="Selected band" role="group" data-guide="meq-panel">
               {!sb || selOk === null ? (
-                <div className="md-mq-npe"><b>No band selected.</b> Double-click the graph to add a band, or use the buttons above. Scroll over a band to change its width, drag the dashed handle of a dynamic band to set how far it moves.</div>
+                <div className="md-mq-npe"><b>No band selected.</b> Double-click the graph to add one.</div>
               ) : (
                 <>
                   <div className="md-mq-nprow">
@@ -1055,18 +1053,6 @@ export function MeqWindow(p: Props) {
               </div>
             </div>
           </section>
-
-          <div className="md-cq-help md-mq-help" data-guide="meq-help">
-            <span><kbd>Space</kbd> play</span>
-            <span><kbd>X</kbd> original or EQ</span>
-            <span>Hold <kbd>B</kbd> for the original</span>
-            <span>Hold <kbd>D</kbd> to hear what changed</span>
-            <span><kbd>L</kbd> link</span>
-            <span><kbd>1</kbd>–<kbd>8</kbd> pick a band</span>
-            <span><kbd>⌘Z</kbd> undo</span>
-            <span>Double-click the graph to add a band</span>
-            <span>The EQ is rendered offline at full quality (zero phase). Binaural uses MIT KEMAR measurements (Gardner and Martin, MIT Media Lab, 1994). Binaural needs headphones.</span>
-          </div>
         </div>
       </div>
     </div>

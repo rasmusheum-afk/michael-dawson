@@ -87,7 +87,7 @@ test("a new Maximizer is the artifact's: its graphs, panels, strip and readouts 
   expect(Math.abs(r.outLufs - -14)).toBeLessThan(0.05);
   await expect(tiles).toContainText("Ceiling −1.0 dBTP.");
   await expect(win.getByTestId("max-pushnote")).toHaveText(`Push needed: ${r.push > 0 ? "+" : "−"}${Math.abs(r.push).toFixed(1)} dB`);
-  await expect(win.getByTestId("max-lkdesc")).toHaveText("One set of settings drives the mono, stereo and binaural bounces. Each is rendered on its own.");
+  await expect(win.getByTestId("max-lkdesc")).toHaveText("Linked: one set of settings for mono, stereo and binaural.");
   // The graphs are named with their selected handle, and say how to use them.
   const g1 = win.getByTestId("max-loud");
   await expect(g1).toHaveAttribute("aria-label", "Loudness curve. Selected: Lift threshold, −26 LUFS.");
@@ -99,8 +99,8 @@ test("a new Maximizer is the artifact's: its graphs, panels, strip and readouts 
   await expect(win.getByTestId("max-ro1")).toContainText("In −30.0 LUFS → out");
   await expect(win.getByTestId("max-ro1")).toContainText("· Lift (");
   await page.mouse.move(b.x + b.width + 40, b.y + 20);
-  await expect(win.getByTestId("max-ro1")).toHaveText("Hover the graph to read the curve. Drag the L and S markers for thresholds, the rings for how hard each stage works.");
-  await expect(win.getByTestId("max-ro2")).toHaveText("Ceiling −1.0 dBTP, knee 4.0 dB. Drag the right ring for the ceiling, the one on the corner for the knee.");
+  await expect(win.getByTestId("max-ro1")).toHaveText("Hover the graph to read the curve.");
+  await expect(win.getByTestId("max-ro2")).toHaveText("Ceiling −1.0 dBTP, knee 4.0 dB.");
   await page.screenshot({ path: "test-results/maximizer-window.png" });
 });
 
@@ -303,7 +303,7 @@ test("1 2 3 pick the format and L turns Link off, from the window; Tab goes roun
   await page.keyboard.press("KeyL");
   await expect.poll(() => undo(page)).toBe("Maximizer · Link off");
   await expect(win.getByTestId("max-link")).toHaveText("Link off");
-  await expect(win.getByTestId("max-lkdesc")).toHaveText("Each bounce has its own settings. Turn Link on to share them again.");
+  await expect(win.getByTestId("max-lkdesc")).toHaveText("Not linked: each format has its own settings.");
   // Tab from the last control comes back to the first.
   await win.getByTestId("max-match").focus();
   await page.keyboard.press("Tab");
@@ -392,6 +392,8 @@ test("H names every part of the window, its graph titles, the dials by their sta
   await win.getByTestId("max-loud").focus();
   await page.keyboard.press("h");
   const card = page.getByTestId("guide-card");
+  await win.locator("header b").hover();
+  await expect(card).toHaveAttribute("data-entry", "tile:maximizer");
   await win.locator(".md-mx-g1 .md-mx-gtitle").hover();
   await expect(card).toHaveAttribute("data-entry", "max-loudness");
   await win.locator(".md-mx-g2 .md-mx-gtitle").hover();
@@ -400,7 +402,7 @@ test("H names every part of the window, its graph titles, the dials by their sta
   const g = (await win.locator(".md-mx-graphs").boundingBox())!;
   const st = (await win.locator(".md-mx-stages").boundingBox())!;
   await page.mouse.move((g.x + g.width + st.x) / 2, g.y + g.height / 2);
-  await expect(card).toHaveAttribute("data-entry", "tile:maximizer");
+  await expect(card).toHaveAttribute("data-entry", "max-help");
   await page.keyboard.press("h");
   await expect(card).toHaveCount(0);
   // The dials of Lift and Squeeze are told apart by name.
@@ -424,7 +426,7 @@ test("the window is wide enough for the graphs and the stages side by side", asy
   const { win } = await open(page);
   const b = (await win.boundingBox())!;
   const vp = page.viewportSize()!;
-  expect(b.width).toBe(Math.min(1300, Math.round(vp.width * 0.88)));
+  expect(b.width).toBe(Math.min(1300, vp.width - 24));
   expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThanOrEqual(1);
   // The status pill leaves the heard line room for its whole words.
   const heard = win.getByTestId("max-heard");

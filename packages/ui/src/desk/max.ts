@@ -305,7 +305,7 @@ export function maxReadout1(set: MaxLoudness, v: MaxShown, x: number | null, k: 
     const o = v.outLev[k]!;
     return [["Now: in ", false], [maxNum(i, 1), true], [" → out ", false], [maxNum(o, 1), true], [` LUFS (${maxSgn(o - i, 1)} dB)`, false]];
   }
-  return [["Hover the graph to read the curve. Drag the L and S markers for thresholds, the rings for how hard each stage works.", false]];
+  return [["Hover the graph to read the curve.", false]];
 }
 
 /** The peaks graph's readout (the artifact's readout2). `p` is the peak under the pointer. */
@@ -316,5 +316,5 @@ export function maxReadout2(set: MaxLoudness, p: number | null): MaxRich {
     const o = p - maxLimRed(p, lim.ceil, 10 * lim.soft);
     return [["Peak in ", false], [maxNum(p, 1), true], [" dBTP → out ", false], [maxNum(o, 1), true], [` (${p - o > 0.04 ? `${maxNum(-(p - o), 1)} dB` : "untouched"})`, false]];
   }
-  return [["Ceiling ", false], [`${maxNum(lim.ceil, 1)} dBTP`, true], [", knee ", false], [`${(10 * lim.soft).toFixed(1)} dB`, true], [". Drag the right ring for the ceiling, the one on the corner for the knee.", false]];
+  return [["Ceiling ", false], [`${maxNum(lim.ceil, 1)} dBTP`, true], [", knee ", false], [`${(10 * lim.soft).toFixed(1)} dB`, true], [".", false]];
 }

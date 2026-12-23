@@ -61,7 +61,6 @@ test("Quad Chorus: presets, the module switches, solo from the keys, and what is
 
   // A new Chorus is the artifact's Everything: all four modules on, in stereo, with its tail.
   await expect(win.getByTestId("chorus-preset-everything")).toHaveAttribute("aria-pressed", "true");
-  await expect(win.getByTestId("chorus-tip")).toHaveText("All four modules, gently.");
   expect((await quad(page)).pow).toEqual([true, true, true, true]);
   const out = await page.evaluate((id) => (window as unknown as S).mdSession.audio.get(`fx:${id}`)?.channels.map((c) => c.length) ?? [], clip.id);
   expect(out.length).toBe(2);
@@ -72,14 +71,12 @@ test("Quad Chorus: presets, the module switches, solo from the keys, and what is
   await win.getByTestId("chorus-preset-organ-swell").click();
   expect(await undo(page)).toBe("Chorus preset Organ swell · Chorus · Organ");
   expect((await quad(page)).pow).toEqual([false, false, true, true]);
-  await expect(win.getByTestId("chorus-tip")).toHaveText("Chorus into Leslie. Best on organ chords.");
   await expect(win.getByTestId("chorus-view-dbl")).toHaveAttribute("aria-label", "Doubler is off.");
 
   // On is one step; the last module on stays on, refused in words, and nothing changes.
   await win.getByTestId("chorus-pow-chr").click();
   expect(await undo(page)).toBe("Chorus off · Chorus · Organ");
   expect((await quad(page)).pow).toEqual([false, false, false, true]);
-  await expect(win.getByTestId("chorus-tip")).toHaveText("Custom settings");
   await win.getByTestId("chorus-pow-les").click();
   await expect(page.getByTestId("status")).toContainText("One module stays on.");
   expect((await quad(page)).pow).toEqual([false, false, false, true]);
@@ -197,7 +194,7 @@ test("Quad Chorus: the level lanes and the Leslie's speed lane, from the pointer
 
   // The pointer: a double-click on a lane adds a node where it is, a drag moves it (one step),
   // a double-click on it takes it off.
-  const ly = box.y + 46 + 28 + 3 + 9.5; // the Choir's lane: −9 dB there (1.58 dB a pixel)
+  const ly = box.y + 66 + 33 + 3 + 12; // the Choir's lane: −9 dB there (1.25 dB a pixel)
   await page.mouse.dblclick(x(0.25), ly);
   expect(await undo(page)).toBe("Add Choir level node · Chorus · Organ");
   lane = (await quad(page)).lanes[1]!;
@@ -206,19 +203,19 @@ test("Quad Chorus: the level lanes and the Leslie's speed lane, from the pointer
   expect(Math.abs(lane[1]!.db + 9)).toBeLessThanOrEqual(1.6);
   await page.mouse.move(x(0.25), ly);
   await page.mouse.down();
-  await page.mouse.move(x(0.3), ly - 19 / 3, { steps: 4 });
+  await page.mouse.move(x(0.3), ly - 24 / 3, { steps: 4 });
   await page.mouse.up();
   expect(await undo(page)).toBe("Move Choir level node · Chorus · Organ");
   lane = (await quad(page)).lanes[1]!;
   expect(lane[1]!.db).toBe(1);
   expect(lane[1]!.u).toBeCloseTo(0.3, 2);
-  await page.mouse.dblclick(x(0.3), ly - 19 / 3);
+  await page.mouse.dblclick(x(0.3), ly - 24 / 3);
   expect(await undo(page)).toBe("Remove Choir level node · Chorus · Organ");
   expect((await quad(page)).lanes[1]!.length).toBe(2);
 
   // The Leslie's speed lane: a click picks a part and its speed buttons set it.
   await view();
-  await page.mouse.click(x(0.2), box.y + 159 + 12);
+  await page.mouse.click(x(0.2), box.y + 201 + 16);
   await expect(win.getByTestId("chorus-seg")).toHaveText("Segment 1 of 3");
   await win.getByTestId("chorus-speed-fast").click();
   expect(await undo(page)).toBe("Leslie Fast · Chorus · Organ");
@@ -440,7 +437,7 @@ test("Quad Chorus: a fast drag keeps where the pointer lets go, as one step", as
   const tl = win.getByTestId("chorus-timeline");
   await tl.scrollIntoViewIfNeeded();
   const t = (await tl.boundingBox())!;
-  const y = (db: number) => t.y + 46 + 3 + ((6 - db) / 30) * 19;
+  const y = (db: number) => t.y + 66 + 3 + ((6 - db) / 30) * 24;
   await page.mouse.move(t.x + 54, y(0));
   await page.mouse.down();
   await page.mouse.move(t.x + 54, y(-6));

@@ -464,7 +464,7 @@ test("meq window: presets, Amount, Link, Output and Match loudness, each one nam
   await expect(page.getByTestId("status")).toContainText("Master EQ · Link off");
   await expect(win.getByTestId("meq-link")).toHaveText("Unlinked · Stereo");
   await expect(win.getByTestId("meq-link")).toHaveAccessibleName("Link off: stereo has its own settings. Turn Link on for Master EQ");
-  await expect(win.getByTestId("meq-lkdesc")).toHaveText("Each bounce has its own bands. Turn Link on to share them again.");
+  await expect(win.getByTestId("meq-lkdesc")).toHaveText("Not linked: each format has its own bands.");
   await win.getByTestId("meq-link").click();
   await expect(page.getByTestId("status")).toContainText("Master EQ · Link on");
   await expect(win.getByTestId("meq-link")).toHaveText("Link");

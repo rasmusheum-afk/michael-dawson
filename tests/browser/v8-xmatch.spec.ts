@@ -62,7 +62,7 @@ test("the Send window sets pre or post fader, filters, mono and balances, each o
   await expect.poll(undo).toBe("Send high-pass · Ch1 to Aux 1");
   await group.getByRole("radio", { name: "Mono" }).click();
   await expect.poll(undo).toBe("Mono send · Ch1 to Aux 1");
-  await expect(group.getByRole("slider", { name: /^Mid-side balance/ })).toHaveCount(0);
+  await expect(group.getByRole("slider", { name: /^Mid-side balance/ })).toHaveAttribute("aria-disabled", "true");
   await group.getByRole("radio", { name: "Stereo" }).click();
   await group.getByRole("slider", { name: "Mid-side balance, Ch1 to Aux 1" }).focus();
   await page.keyboard.press("ArrowRight");

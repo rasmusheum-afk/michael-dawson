@@ -153,9 +153,7 @@ test("one menu at a time: large windows that move; the EQ and the Noise editor o
   expect(e.width * e.height).toBeGreaterThanOrEqual(0.75 * 1280 * 800);
   const g = (await page.getByTestId("eq-graph").boundingBox())!;
   expect(g.width).toBeGreaterThan(e.width - 40);
-  expect(g.height).toBeGreaterThan(200); // the whole window shows at 720 px (owner, 2026-12-21)
-  // The window's body does not scroll, so the wheel over a point is only ever its width.
-  expect(await eq.locator(".md-wbody").evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  expect(g.height).toBeGreaterThanOrEqual(288); // and it scrolls rather than shrink (owner, 2026-12-23)
 
   // Its header drags it; ⌥⇧ and an arrow move it 24 px.
   await page.mouse.move(e.x + e.width / 2, e.y + 20);

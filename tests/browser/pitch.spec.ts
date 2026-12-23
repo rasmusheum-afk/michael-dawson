@@ -150,7 +150,7 @@ test("the Pitch guide follows the melody lane: modes, its words, Tune by ear and
   // Auto-Wow is one step; its sliders and words follow.
   await win.getByTestId("pitch-mode-wow").click();
   await expect.poll(async () => (await state(page)).undo).toBe("Pitch guide Auto-Wow · Voice");
-  await expect(win.getByTestId("pitch-what")).toContainText("Each phrase plays slightly faster or slower");
+  await expect(win.getByTestId("pitch-mode-wow")).toHaveAttribute("title", /^Each phrase plays slightly faster or slower/);
   await expect(win.getByRole("slider", { name: "Use Auto-Dip above" })).toHaveCount(0);
   await expect(win.getByRole("slider", { name: "Retune speed" })).toBeVisible();
   await expect(win.getByTestId("pitch-said")).toHaveText(/(Timing moves by up to \d+ ms inside a phrase|Timing barely changes)\. Every phrase starts on time\./, { timeout: 20_000 });

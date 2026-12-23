@@ -1,6 +1,6 @@
 # Spectral Attenuator (SA)
 
-**Status:** Rebuilt after the owner's High-End Tamer artifact (owner's notes, 2026-12-10): its sound (Print and Live, project format 34; older modules keep version one bit for bit) and its window. Proof: `apps/web/src/session/tamer-parity.test.ts` (identical to the artifact in 4 cases), `cargo test -p modules spectral` (12 tests), `packages/graph/src/spectral.test.ts` (9), `packages/project/src/spectral.test.ts` (4), `tests/browser/spectral.spec.ts` (4). Open items in `docs/spec/gaps.md`.
+**Status:** Revision 10: the window at its artifact's full size again, larger dials, scrolling; its words in H (`tests/browser/v10-windows.spec.ts`). Before that: Rebuilt after the owner's High-End Tamer artifact (owner's notes, 2026-12-10): its sound (Print and Live, project format 34; older modules keep version one bit for bit) and its window. Proof: `apps/web/src/session/tamer-parity.test.ts` (identical to the artifact in 4 cases), `cargo test -p modules spectral` (12 tests), `packages/graph/src/spectral.test.ts` (9), `packages/project/src/spectral.test.ts` (4), `tests/browser/spectral.spec.ts` (4). Open items in `docs/spec/gaps.md`.
 **Sources:** draft pp. 47–48; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: `reference/demos/high-end-tamer.html`.
 **Context class:** Tailed (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 

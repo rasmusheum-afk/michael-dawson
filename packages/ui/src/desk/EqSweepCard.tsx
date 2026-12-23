@@ -238,7 +238,6 @@ export function EqSweepCard(p: SweepCardProps) {
     <section className="md-geq-sweep" aria-label="Sweep" data-guide="eq-sweep">
       <div className="md-geq-swh">
         <h2>Sweep</h2>
-        <span className="md-geq-sub">Find a resonance without adding a point.</span>
         <span style={{ flex: 1 }} />
         <button type="button" className="md-pp-btn md-pp-sm" data-testid="eq-sweep" aria-pressed={p.on} onClick={() => p.turn(!p.on)}>{p.on ? "Sweep is on · press to stop" : "Listen to the sweep"}</button>
       </div>
@@ -331,13 +330,7 @@ export function EqSweepCard(p: SweepCardProps) {
       <div className="md-geq-swb">
         <button type="button" className={`md-pp-btn md-pp-sm${sg === "static" ? " md-pp-primary" : ""}`} data-testid="eq-sweep-static" onClick={() => p.commit("static")}>Make it a static cut{sg === "static" ? " · suggested" : ""}</button>
         <button type="button" className={`md-pp-btn md-pp-sm${sg === "dynamic" ? " md-pp-primary" : ""}`} data-testid="eq-sweep-dynamic" onClick={() => p.commit("dynamic")}>Make it a dynamic cut{sg === "dynamic" ? " · suggested" : ""}</button>
-        <span className="md-geq-small">The point gets exactly the width and depth you heard. A dynamic cut works only when the sound asks for it.</span>
       </div>
-      <p className="md-geq-small md-geq-resnote">
-        Drag along the strip, or drag the tab on the graph, to move through the frequencies. With the sweep on, playback is replaced by the <b>difference</b>: only what a
-        narrow cut there would take out. A resonance shows itself as a thin, ringing tone that the rest of the sound does not explain. Your EQ stays as it is until you press
-        a button above. Bypass sweeps the original instead of the result.
-      </p>
     </section>
   );
 }

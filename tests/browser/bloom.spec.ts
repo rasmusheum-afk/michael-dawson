@@ -79,7 +79,6 @@ test("Bloom after Loom B: the artifact's knobs, strings and dampers, each change
   const win = await open(page);
   // The artifact's window: the lanes and the legend, the knobs with its readouts and defaults.
   await expect(win.getByTestId("bloom-lanes")).toHaveAttribute("role", "application");
-  await expect(win.getByText("Sympathetic resonance: undamped strings that bloom around what you play.")).toBeVisible();
   const out = (id: string) => win.getByTestId(`bloom-${id}-out`);
   await expect(out("wet")).toHaveText("40 %");
   await expect(out("gain")).toHaveText("+9.0 dB");
@@ -90,7 +89,6 @@ test("Bloom after Loom B: the artifact's knobs, strings and dampers, each change
   await expect(win.getByTestId("bloom-dampers")).not.toBeChecked();
   await expect(win.getByTestId("bloom-count")).toHaveText("88 of 88 strings active");
   await expect(win.getByTestId("bloom-state")).toContainText("The ring runs 1.51 s past the clip");
-  await expect(win.getByTestId("bloom-hint")).toContainText("? shows every key.");
   // As in the artifact, the settings sit in the right column with what it is doing under them.
   const side = win.locator("aside");
   for (const g of ["Blend", "Strings", "Resonance"]) await expect(side.getByRole("group", { name: g })).toBeVisible();

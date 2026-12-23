@@ -306,8 +306,8 @@ export function MetricsWindow(p: Props) {
     ? "Bypassed: Master Metrics is not reading the master. Any numbers shown are its last reading."
     : `The master in ${FN[fmt]}, ${chain}, before the master fader, from the song's first clip to its end. ${
         vocal !== null
-          ? `Vocal ${MET_MINUS} rest reads ${stripName(vocal)} as its solo sounds, against the rest of the mix before the master.`
-          : `Vocal ${MET_MINUS} rest is estimated from the mid channel between 300 Hz and 3.4 kHz; choose the vocal's channel or group bus under Vocal for a true reading.`
+          ? `Vocal ${MET_MINUS} rest reads ${stripName(vocal)}.`
+          : `Vocal ${MET_MINUS} rest is estimated: choose the vocal under Vocal for a true reading.`
       }`;
 
   // ---- the frequency stack's shared cursor (the artifact's S.cur, and S.lock on a pin) ----
@@ -470,8 +470,8 @@ export function MetricsWindow(p: Props) {
     );
   })();
   const ltnote = sx?.live
-    ? "Each window ends at the playhead. Integrated runs from the start of the song. The dot sits on the typical range for the Integrated value."
-    : "Level rows show the loudest window in the scope, balance rows the typical (median) window. Integrated covers the whole scope. The dot sits on the typical range; a hollow dot is outside it.";
+    ? "Each window ends at the playhead."
+    : "Levels: the loudest window. Balance: the median window.";
   const showRef = !!R;
   const files = view?.files ?? [];
   const ref = view?.ref ?? null;
@@ -513,7 +513,7 @@ export function MetricsWindow(p: Props) {
       }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
-        <b>Master Metrics</b>
+        <b data-guide="tile:metrics">Master Metrics</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Bypassed: switch Master Metrics back on" : "On: bypass Master Metrics"} onClick={() => p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Master Metrics · Master`, (q) => setMasterBypass(q, id, !mod.bypass))}>{mod.bypass ? "Bypassed" : "On"}</button>
@@ -521,7 +521,7 @@ export function MetricsWindow(p: Props) {
         <button className="md-wb" aria-label="Close Master Metrics" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
-        <div className="md-mq md-mt">
+        <div className="md-mq md-mt" data-guide="met-help">
           <section className="md-pp-card md-mq-bar md-mt-bar" aria-label="Transport and format" data-guide="met-transport">
             <button type="button" className="md-pp-btn md-pp-primary" data-testid="met-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
             {p.formats}
@@ -829,16 +829,6 @@ export function MetricsWindow(p: Props) {
               <p className="md-mq-ro" data-testid="met-tlro" aria-live="polite">{tlro}</p>
             </div>
           </section>
-
-          <div className="md-cq-help md-mq-help" data-guide="met-help">
-            <span><kbd>Space</kbd> play</span>
-            <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> format</span>
-            <span><kbd>X</kbd> mix or reference</span>
-            <span>Hold <kbd>B</kbd> for the reference</span>
-            <span><kbd>L</kbd> <kbd>S</kbd> <kbd>W</kbd> scope</span>
-            <span>Arrow keys move the frequency cursor</span>
-            <span>Measured offline over the whole song from the master's render, after its modules and before the master fader. The typical ranges are illustrative placeholders, not measured from real releases. Loudness follows ITU-R BS.1770 (K-weighted, gated); true peak is an 8× oversampled estimate. Tonal balance is per third octave, aligned on the 250 Hz to 4 kHz average. Without a vocal feed, Vocal {MET_MINUS} rest is estimated from the mid channel between 300 Hz and 3.4 kHz.</span>
-          </div>
         </div>
       </div>
     </div>

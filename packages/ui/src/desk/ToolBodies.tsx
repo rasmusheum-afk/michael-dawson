@@ -49,7 +49,6 @@ export function DitherBody(p: WinProps & { m: DitherModule }) {
           ))}
         </span>
       </div>
-      <p className="md-dim" style={{ fontSize: "calc(12px * var(--md-type, 1))", margin: "6px 0 0" }}>The clip as it would sound at {m.bits} bit, with a little noise (TPDF dither) so quiet parts fade into hiss instead of crunching. Export dithers on its own whenever it lowers the depth; this is for hearing a lower depth on purpose.</p>
     </div>
   );
 }

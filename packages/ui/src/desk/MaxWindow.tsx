@@ -644,7 +644,7 @@ export function MaxWindow(p: Props) {
       }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
-        <b>Maximizer</b>
+        <b data-guide="tile:maximizer">Maximizer</b>
         <span className="md-chip">Master</span>
         <span style={{ flex: 1 }} />
         <button className="md-wb" aria-pressed={mod.bypass} aria-label={mod.bypass ? "Bypassed: switch Maximizer back on" : "On: bypass Maximizer"} onClick={() => { flush(); p.onEdit(`${mod.bypass ? "Unbypass" : "Bypass"} · Maximizer · Master`, (q) => setMasterBypass(q, id, !mod.bypass)); }}>{mod.bypass ? "Bypassed" : "On"}</button>
@@ -652,7 +652,7 @@ export function MaxWindow(p: Props) {
         <button className="md-wb" aria-label="Close Maximizer" onClick={p.onClose}>×</button>
       </header>
       <div className="md-wbody">
-        <div className="md-mq md-mx">
+        <div className="md-mq md-mx" data-guide="max-help">
           <section className="md-pp-card md-mq-bar md-mx-bar" aria-label="Transport and format" data-guide="max-transport">
             <button type="button" className="md-pp-btn md-pp-primary" data-testid="max-play" onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
             {p.formats}
@@ -734,7 +734,7 @@ export function MaxWindow(p: Props) {
                 </div>
               </span>
             </div>
-            <p className="md-mq-note" data-testid="max-lkdesc" data-guide="max-notes">{linked ? "One set of settings drives the mono, stereo and binaural bounces. Each is rendered on its own." : "Each bounce has its own settings. Turn Link on to share them again."}</p>
+            <p className="md-mq-note" data-testid="max-lkdesc" data-guide="max-notes">{linked ? "Linked: one set of settings for mono, stereo and binaural." : "Not linked: each format has its own settings."}</p>
 
             <div className="md-mx-graphs">
               <div className="md-mx-gcol md-mx-g1">
@@ -782,7 +782,6 @@ export function MaxWindow(p: Props) {
                   />
                 </div>
                 <p className="md-mq-ro md-mx-ro" data-testid="max-ro2" data-guide="max-readout">{rich(r2)}</p>
-                <p className="md-mq-note" data-guide="max-notes">The soft shading along the axes shows where the song spends its time. The dot is the playhead. Loudness is measured over a short window (K-weighted, as in LUFS), so Lift and Squeeze follow how loud a passage feels. The limiter works on single peaks, so its ceiling gets its own graph.</p>
               </div>
             </div>
 
@@ -791,7 +790,6 @@ export function MaxWindow(p: Props) {
                 <div className="md-mx-sh">
                   <h3>Lift</h3>
                   <button type="button" className="md-pp-btn md-pp-sm md-mx-pw" aria-pressed={set.lift.on} aria-label={set.lift.on ? "Lift on: switch it off" : "Lift off: switch it on"} title="Switch Lift on or off" data-testid="max-pw-lift" onClick={(e) => { power("lift", "Lift"); release0(e); }}>{set.lift.on ? "On" : "Off"}</button>
-                  <span className="md-mx-sd">Upward compression: brings quiet passages up, and leaves anything under the floor alone.</span>
                 </div>
                 <div className="md-mx-knobs">
                   <PanKnob label="Amount" value={Math.round(set.lift.amt * 100)} min={0} max={100} step={1} def={50} fmt={pc} testId="max-k-lamt"
@@ -814,7 +812,6 @@ export function MaxWindow(p: Props) {
                 <div className="md-mx-sh">
                   <h3>Squeeze</h3>
                   <button type="button" className="md-pp-btn md-pp-sm md-mx-pw" aria-pressed={set.squeeze.on} aria-label={set.squeeze.on ? "Squeeze on: switch it off" : "Squeeze off: switch it on"} title="Switch Squeeze on or off" data-testid="max-pw-squeeze" onClick={(e) => { power("squeeze", "Squeeze"); release0(e); }}>{set.squeeze.on ? "On" : "Off"}</button>
-                  <span className="md-mx-sd">Downward compression: eases loud passages down.</span>
                 </div>
                 <div className="md-mx-knobs">
                   <PanKnob label="Amount" value={Math.round(set.squeeze.amt * 100)} min={0} max={100} step={1} def={50} fmt={pc} testId="max-k-samt"
@@ -834,7 +831,6 @@ export function MaxWindow(p: Props) {
                 <div className="md-mx-sh">
                   <h3>Limit</h3>
                   <button type="button" className="md-pp-btn md-pp-sm md-mx-pw" aria-pressed={set.limit.on} aria-label={set.limit.on ? "Limit on: switch it off" : "Limit off: switch it on"} title="Switch the limiter on or off. Off also removes the push." data-testid="max-pw-limit" onClick={(e) => { power("limit", "Limit"); release0(e); }}>{set.limit.on ? "On" : "Off"}</button>
-                  <span className="md-mx-sd">Soft limiter on true peaks, preceded by push gain or a loudness target.</span>
                 </div>
                 <div className="md-mx-lmode">
                   <span className="md-mq-lab">Set by</span>
@@ -891,18 +887,6 @@ export function MaxWindow(p: Props) {
               </div>
             </div>
           </section>
-
-          <div className="md-cq-help md-mq-help" data-guide="max-help">
-            <span><kbd>Space</kbd> play</span>
-            <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> format</span>
-            <span><kbd>X</kbd> original or maximized</span>
-            <span>Hold <kbd>B</kbd> for the original</span>
-            <span>Hold <kbd>D</kbd> to hear what changed</span>
-            <span><kbd>L</kbd> link</span>
-            <span><kbd>⌘Z</kbd> undo</span>
-            <span>Double-click a handle to reset it</span>
-            <span>Rendered offline over the whole song. True peaks are estimated by 8× oversampling; other meters can read up to about 0.2 dB higher on very sharp transients. Binaural uses MIT KEMAR measurements (Gardner and Martin, MIT Media Lab, 1994) and needs headphones.</span>
-          </div>
         </div>
       </div>
     </div>

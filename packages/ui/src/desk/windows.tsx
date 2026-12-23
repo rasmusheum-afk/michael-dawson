@@ -14,9 +14,10 @@ import {
   removeModule, compUnit, COMP_MEASURES, measureName, setCompTiming, setCurve, setEqBands, setModuleBypass, setModuleAutoGain, setPan, setUtility, isRendered,
   CURVE_MAX, CURVE_MAX_NODES, CURVE_MIN, EQ_MAX_BANDS, EQ_MAX_DB, EQ_MAX_HZ, EQ_MIN_HZ, MODULE_NAMES, UTILITY_MAX_DB, UTILITY_MIN_DB,
   type BandKind, type CompCurve, type CurveNode, type EqBand, type EqModule, type Project, type Track,
+  refuse,
 } from "@md/project";
 import type { DeskProps, DeskWindow } from "./Desk.tsx";
-import { Slider } from "./Slider.tsx";
+import { Slider, type SliderProps } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
 import { SmartBody } from "./SmartBody.tsx";
@@ -61,6 +62,19 @@ export interface FxBar {
   onAutoGain(on: boolean): void;
 }
 
+/** What H says at the window's name: what the module does. The window itself carries no
+ *  introduction (owner's notes, 2026-12-23: the words belong in H, the room to the controls). */
+function aboutKey(key: string, m: Module | null, panPlus: boolean): string {
+  if (!m) return key === "utility" ? "tile:U" : key === "pan" && panPlus ? "pan-plus" : `tile:${key}`;
+  if (m.kind === "noise" || m.kind === "spectral") return `${m.kind}-about`;
+  if (m.kind === "comp" && m.design === "loom") return "comp-about";
+  if (m.kind === "bloom" && m.loom) return "bloom-about";
+  if (m.kind === "rider") return m.smart ? "smart-window" : "rider-about";
+  if (m.kind === "chorus" && m.quad) return "cq";
+  if (m.kind === "reverb" && m.quadReverb) return "rq";
+  return m.kind === "bloom" || m.kind === "pitch" ? m.kind : `tile:${m.kind}`;
+}
+
 export function ModuleWindow(p: WinProps) {
   const t = p.track;
   const m = t.modules.find((x) => x.id === p.win.key) ?? null;
@@ -76,10 +90,11 @@ export function ModuleWindow(p: WinProps) {
   // loudness leveler and Loom B artifacts) are as large, but open beside their strip, as the
   // module windows do, so the strip stays in reach.
   const big = centred || (m?.kind === "comp" && m.design === "loom") || m?.kind === "rider" || (m?.kind === "bloom" && !!m.loom);
-  // A window with one or two controls (Utility, Send, Tape, Dither) opens smaller.
-  const small = p.win.key === "utility" || p.win.key === "send" || m?.kind === "tape" || m?.kind === "dither";
+  // A window with one or two controls (Utility, Tape, Dither) opens smaller; the Send window has
+  // one fixed size, whatever is in it.
+  const small = p.win.key === "utility" || m?.kind === "tape" || m?.kind === "dither";
   const [frame] = useState(() => {
-    const f = frameFor(centred ? "big" : big ? "large" : small ? "small" : "module");
+    const f = frameFor(centred ? "big" : big ? "large" : p.win.key === "send" ? "send" : small ? "small" : "module");
     return centred || p.host ? f : besideStrip(t.id, f);
   });
   const mv = useMovable(() => ({ x: frame.x, y: frame.y }));
@@ -190,7 +205,7 @@ export function ModuleWindow(p: WinProps) {
     <div
       ref={box}
       className={`md-win md-lv md-glass md-mwin${big ? " md-big" : ""}${off ? " md-off" : ""}`}
-      style={{ left: pos.x, top: pos.y, ...(big ? { width: frame.w, height: frame.h ?? undefined, maxWidth: "calc(100vw - 16px)", maxHeight: centred ? "calc(100vh - 16px)" : `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` } : { minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` }), ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
+      style={{ left: pos.x, top: pos.y, ...(big ? { width: frame.w, height: frame.h ?? undefined, maxWidth: "calc(100vw - 16px)", maxHeight: centred ? "calc(100vh - 16px)" : `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` } : p.win.key === "send" ? { width: frame.w, height: frame.h ?? undefined, maxWidth: "calc(100vw - 16px)" } : { minWidth: frame.w, maxWidth: "calc(100vw - 16px)", maxHeight: `calc(100vh - ${Math.max(8, Math.round(pos.y) + 8)}px)` }), ["--h" as string]: livery[0], ["--s" as string]: livery[1] }}
       role="dialog"
       aria-label={p.host ? `${name}, ${p.host} ${t.name}` : t.id === MASTER_ID ? `${name}, the master` : (p.project.groups ?? []).some((g) => g.id === t.id) ? `${name}, group bus ${p.label} ${t.name}` : `${name}, ${p.aux ? "aux" : "channel"} ${p.label} ${t.name}`}
       tabIndex={-1}
@@ -234,7 +249,7 @@ export function ModuleWindow(p: WinProps) {
       }}
     >
       <header {...mv.header} title="Drag to move the window (⌥⇧ and the arrows move it too)" data-guide="window">
-        <b>{name}</b>
+        <b data-guide={aboutKey(p.win.key, m, !!t.panPlus)}>{name}</b>
         <span className="md-chip">{p.label} · {t.name}</span>
         {/* Remove sits by the name, away from × (Nielsen review of revision 4, H3: one slip removed
             the module instead of closing the window). */}
@@ -244,7 +259,6 @@ export function ModuleWindow(p: WinProps) {
             close();
           }}>Remove</button>
         )}
-        {m?.kind === "eq" && <span className="md-wsub">Add a point, drag it. Everything else appears when a point is selected.</span>}
         <span style={{ flex: 1 }} />
         {m && t.id === "master" && <LinkButton project={p.project} id={m.id} name={name} onEdit={p.onEdit} />}
         {p.win.key !== "pan" && p.win.key !== "send" && !(m?.kind === "rider" && m.smart) && (
@@ -264,7 +278,7 @@ export function ModuleWindow(p: WinProps) {
         ) : null}
         <button className="md-wb" aria-label={`Close ${name}`} title="Close (Esc)" onClick={close}>×</button>
       </header>
-      <div className="md-wbody">
+      <div className="md-wbody" data-guide={aboutKey(p.win.key, m, !!t.panPlus)}>
         {p.win.key === "utility" && <UtilityBody {...p} />}
         {p.win.key === "pan" && <PanPlusBody {...p} />}
         {m?.kind === "eq" && <EqBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
@@ -394,13 +408,14 @@ export function paintSetup(c: HTMLCanvasElement): { g: CanvasRenderingContext2D;
   return { g, w, h, v: (n) => css.getPropertyValue(n).trim() };
 }
 
-export function NumberField({ label, unit, value, min, max, onCommit, name, refuse }: { label: string; unit: string; value: number; min: number; max: number; onCommit(v: number): void; /** The screen-reader name when the visible label is elsewhere, such as a column head. */ name?: string; /** Pass a value outside min and max on, so the edit refuses it in words instead of clamping. */ refuse?: boolean }) {
+export function NumberField({ label, unit, value, min, max, onCommit, name, refuse, disabled }: { label: string; disabled?: boolean; unit: string; value: number; min: number; max: number; onCommit(v: number): void; /** The screen-reader name when the visible label is elsewhere, such as a column head. */ name?: string; /** Pass a value outside min and max on, so the edit refuses it in words instead of clamping. */ refuse?: boolean }) {
   return (
     <label>
       {label}{" "}
       <input
         key={value}
         type="number"
+        disabled={disabled}
         defaultValue={Number(value.toFixed(2))}
         min={min}
         max={max}
@@ -698,11 +713,14 @@ function CompBody(p: WinProps & { m: CompCurve; index: number }) {
 
 export const STATE_TEXT = { hatched: "Out of date: renders 250 ms after the last change.", progress: "Rendering…", outlined: "Draft render.", solid: "Rendered and up to date." } as const;
 
-/** The Send tile's window: one level per aux, tapped after the inserts and before the fader (p. 69). */
+/** The Send tile's window: one card per aux with its level (tapped after the inserts, p. 69) and
+ *  its settings, then Compensation. The window has one size and every row is always drawn: what
+ *  does not apply yet rests, it never appears or goes (owner's notes, 2026-12-23: the aux send
+ *  jumped around and the window changed size with what was in it). */
 function SendBody(p: WinProps) {
   const t = p.track;
   const [live, setLive] = useState<{ aux: string; db: number } | null>(null);
-  if (p.project.auxes.length === 0) return <p className="md-hint">No aux yet. Add one with the green + on the right of the Desk, then set the send here.</p>;
+  if (p.project.auxes.length === 0) return <p className="md-hint" data-testid="send-none">No aux yet. Add one with the green + on the right of the Desk, then set the send here.</p>;
   return (
     <div className="md-sends">
       {p.project.auxes.map((a, i) => {
@@ -711,8 +729,9 @@ function SendBody(p: WinProps) {
         const db = au.value;
         const st = sends ? p.renderState(sendNode(t.id, a.id)) : null;
         return (
-          <div className="md-row" key={a.id} onPointerDownCapture={sends ? au.capture : undefined}>
-            <span className="md-lbl" style={{ minWidth: 92 }}>A{i + 1} {a.name}</span>
+          <section className="md-send" key={a.id} data-testid={`send-${a.id}`} aria-label={`Send to ${a.name}`}>
+            <div className="md-send-top" onPointerDownCapture={sends ? au.capture : undefined}>
+            <span className="md-send-name" title={a.name}>A{i + 1} {a.name}</span>
             <Slider
               className={`md-hbar${au.className}`}
               label={`Send to ${a.name}, ${t.name}${au.words}`}
@@ -736,12 +755,13 @@ function SendBody(p: WinProps) {
               <i />
             </Slider>
             <output className="md-val">{fmtDb(db)} dB</output>
-            {st && st !== "solid" && <span className={`md-state md-${st}`}>{st === "hatched" ? "out of date" : "rendering"}</span>}
-            {sends && <SendShapeRow {...p} dest={a} send={t.sends.find((x) => x.aux === a.id)!} />}
-          </div>
+            <span className="md-send-state">{st && st !== "solid" && <span className={`md-state md-${st}`}>{st === "hatched" ? "out of date" : "rendering"}</span>}</span>
+            </div>
+            <SendShapeRow {...p} dest={a} send={t.sends.find((x) => x.aux === a.id) ?? null} />
+          </section>
         );
       })}
-      {t.sends.length > 0 && <CompCard {...p} />}
+      <CompCard {...p} />
     </div>
   );
 }
@@ -749,49 +769,41 @@ function SendBody(p: WinProps) {
 /** A send's own settings (version 8, the owner's list after the original spec): before or after
  *  the fader, a high-pass and a low-pass on what is sent, mono or stereo, and for stereo a
  *  mid-side and a left-right balance. Each change is one named step. */
-function SendShapeRow(p: WinProps & { dest: Track; send: Send }) {
+function SendShapeRow(p: WinProps & { dest: Track; send: Send | null }) {
   const t = p.track;
-  const s = p.send;
+  const idle = p.send === null;
+  const s = p.send ?? { aux: p.dest.id, db: FADER_MIN_DB };
   const name = `${t.name} to ${p.dest.name}`;
+  const rest = "Raise this send first: its settings act on what it sends.";
   const set = (label: string, patch: Parameters<typeof setSendShape>[3]) => p.onEdit(`${label} · ${name}`, (q) => setSendShape(q, t.id, p.dest.id, patch));
   const hz = (f: number) => (f >= 1000 ? `${Number((f / 1000).toFixed(f >= 10_000 ? 1 : 2))} kHz` : `${Math.round(f)} Hz`);
   const logPos = (lo: number, hi: number) => (v: number) => Math.log(v / lo) / Math.log(hi / lo);
   const logAt = (lo: number, hi: number) => (u: number) => Math.round(lo * Math.pow(hi / lo, Math.min(1, Math.max(0, u))));
-  const bal = (v: number, a: string, b: string) => (Math.abs(v) < 0.005 ? "both" : v < 0 ? `${Math.round(-v * 100)} % toward ${a}` : `${Math.round(v * 100)} % toward ${b}`);
+  const bal = (v: number, a: string, b: string) => (Math.abs(v) < 0.005 ? "both" : `${Math.round(Math.abs(v) * 100)} % ${v < 0 ? a : b}`);
+  const row = (label: string, why: string | null, slider: Pick<SliderProps, "label" | "value" | "min" | "max" | "step" | "fine" | "neutral" | "text" | "onCommit"> & Partial<SliderProps>, shown: string) => (
+    <div className={`md-send-row${why ? " md-rest" : ""}`} title={why ?? undefined}>
+      <span className="md-lbl">{label}</span>
+      <Slider className="md-hbar" {...slider} onPreview={() => undefined} disabled={why !== null} {...(why ? { why, onRefuse: () => p.onEdit(`${label} · ${name}`, () => refuse(why)) } : {})}><i /></Slider>
+      <output className="md-val">{shown}</output>
+    </div>
+  );
+  const no = idle ? rest : null;
   return (
-    <div className="md-send-shape" role="group" aria-label={`Send settings, ${name}`} data-testid={`send-shape-${p.dest.id}`} style={{ flexBasis: "100%", display: "grid", gap: 6, paddingLeft: 92 }}>
-      <div className="md-row">
+    <div className="md-send-shape" role="group" aria-label={`Send settings, ${name}`} data-testid={`send-shape-${p.dest.id}`} data-idle={idle || undefined}>
+      <div className="md-send-tabs">
         <span className="md-tabs" role="radiogroup" aria-label={`Tap, ${name}`}>
-          <button role="radio" className="md-tab" aria-checked={!s.post} onClick={() => s.post && set("Pre-fader send", { post: false })} title="Sent before the fader: the fader does not change what the aux hears">Pre-fader</button>
-          <button role="radio" className="md-tab" aria-checked={!!s.post} onClick={() => !s.post && set("Post-fader send", { post: true })} title="Sent after the fader and its lane: pulling the fader down pulls the send down too">Post-fader</button>
+          <button role="radio" className="md-tab" disabled={idle} aria-checked={!s.post} onClick={() => s.post && set("Pre-fader send", { post: false })} title="Sent before the fader: the fader does not change what the aux hears">Pre-fader</button>
+          <button role="radio" className="md-tab" disabled={idle} aria-checked={!!s.post} onClick={() => !s.post && set("Post-fader send", { post: true })} title="Sent after the fader and its lane: pulling the fader down pulls the send down too">Post-fader</button>
         </span>
         <span className="md-tabs" role="radiogroup" aria-label={`Sent as, ${name}`}>
-          <button role="radio" className="md-tab" aria-checked={!s.mono} onClick={() => s.mono && set("Stereo send", { mono: false })}>Stereo</button>
-          <button role="radio" className="md-tab" aria-checked={!!s.mono} onClick={() => !s.mono && set("Mono send", { mono: true, ms: undefined })}>Mono</button>
+          <button role="radio" className="md-tab" disabled={idle} aria-checked={!s.mono} onClick={() => s.mono && set("Stereo send", { mono: false })}>Stereo</button>
+          <button role="radio" className="md-tab" disabled={idle} aria-checked={!!s.mono} onClick={() => !s.mono && set("Mono send", { mono: true, ms: undefined })}>Mono</button>
         </span>
       </div>
-      <div className="md-row">
-        <span className="md-lbl" style={{ minWidth: 70 }}>High-pass</span>
-        <Slider className="md-hbar" label={`High-pass, ${name}`} value={s.hpHz ?? SEND_HP_RANGE[0]} min={SEND_HP_RANGE[0]} max={SEND_HP_RANGE[1]} toPos={logPos(SEND_HP_RANGE[0], SEND_HP_RANGE[1])} fromPos={logAt(SEND_HP_RANGE[0], SEND_HP_RANGE[1])} step={1} fine={1} neutral={SEND_HP_RANGE[0]} text={(v) => (v <= SEND_HP_RANGE[0] ? "off" : hz(v))} onPreview={() => undefined} onCommit={(v) => set("Send high-pass", { hpHz: v <= SEND_HP_RANGE[0] ? undefined : Math.round(v) })}><i /></Slider>
-        <output className="md-val">{s.hpHz === undefined ? "off" : hz(s.hpHz)}</output>
-      </div>
-      <div className="md-row">
-        <span className="md-lbl" style={{ minWidth: 70 }}>Low-pass</span>
-        <Slider className="md-hbar" label={`Low-pass, ${name}`} value={s.lpHz ?? SEND_LP_RANGE[1]} min={SEND_LP_RANGE[0]} max={SEND_LP_RANGE[1]} toPos={logPos(SEND_LP_RANGE[0], SEND_LP_RANGE[1])} fromPos={logAt(SEND_LP_RANGE[0], SEND_LP_RANGE[1])} step={1} fine={1} neutral={SEND_LP_RANGE[1]} text={(v) => (v >= SEND_LP_RANGE[1] ? "off" : hz(v))} onPreview={() => undefined} onCommit={(v) => set("Send low-pass", { lpHz: v >= SEND_LP_RANGE[1] ? undefined : Math.round(v) })}><i /></Slider>
-        <output className="md-val">{s.lpHz === undefined ? "off" : hz(s.lpHz)}</output>
-      </div>
-      {!s.mono && (
-        <div className="md-row">
-          <span className="md-lbl" style={{ minWidth: 70 }}>Mid · Side</span>
-          <Slider className="md-hbar" label={`Mid-side balance, ${name}`} value={s.ms ?? 0} min={-1} max={1} step={0.05} fine={0.01} neutral={0} text={(v) => bal(v, "the mid", "the side")} onPreview={() => undefined} onCommit={(v) => set("Send mid-side balance", { ms: Math.round(v * 100) / 100 })}><i /></Slider>
-          <output className="md-val">{bal(s.ms ?? 0, "mid", "side")}</output>
-        </div>
-      )}
-      <div className="md-row">
-        <span className="md-lbl" style={{ minWidth: 70 }}>Left · Right</span>
-        <Slider className="md-hbar" label={`Left-right balance, ${name}`} value={s.lr ?? 0} min={-1} max={1} step={0.05} fine={0.01} neutral={0} text={(v) => bal(v, "the left", "the right")} onPreview={() => undefined} onCommit={(v) => set("Send left-right balance", { lr: Math.round(v * 100) / 100 })}><i /></Slider>
-        <output className="md-val">{bal(s.lr ?? 0, "left", "right")}</output>
-      </div>
+      {row("High-pass", no, { label: `High-pass, ${name}`, value: s.hpHz ?? SEND_HP_RANGE[0], min: SEND_HP_RANGE[0], max: SEND_HP_RANGE[1], toPos: logPos(SEND_HP_RANGE[0], SEND_HP_RANGE[1]), fromPos: logAt(SEND_HP_RANGE[0], SEND_HP_RANGE[1]), step: 1, fine: 1, neutral: SEND_HP_RANGE[0], text: (v) => (v <= SEND_HP_RANGE[0] ? "off" : hz(v)), onCommit: (v) => set("Send high-pass", { hpHz: v <= SEND_HP_RANGE[0] ? undefined : Math.round(v) }) }, s.hpHz === undefined ? "off" : hz(s.hpHz))}
+      {row("Low-pass", no, { label: `Low-pass, ${name}`, value: s.lpHz ?? SEND_LP_RANGE[1], min: SEND_LP_RANGE[0], max: SEND_LP_RANGE[1], toPos: logPos(SEND_LP_RANGE[0], SEND_LP_RANGE[1]), fromPos: logAt(SEND_LP_RANGE[0], SEND_LP_RANGE[1]), step: 1, fine: 1, neutral: SEND_LP_RANGE[1], text: (v) => (v >= SEND_LP_RANGE[1] ? "off" : hz(v)), onCommit: (v) => set("Send low-pass", { lpHz: v >= SEND_LP_RANGE[1] ? undefined : Math.round(v) }) }, s.lpHz === undefined ? "off" : hz(s.lpHz))}
+      {row("Mid · Side", no ?? (s.mono ? "A mono send has no side: choose Stereo to balance mid and side." : null), { label: `Mid-side balance, ${name}`, value: s.ms ?? 0, min: -1, max: 1, step: 0.05, fine: 0.01, neutral: 0, text: (v) => bal(v, "mid", "side"), onCommit: (v) => set("Send mid-side balance", { ms: Math.round(v * 100) / 100 }) }, s.mono ? "mono" : bal(s.ms ?? 0, "mid", "side"))}
+      {row("Left · Right", no, { label: `Left-right balance, ${name}`, value: s.lr ?? 0, min: -1, max: 1, step: 0.05, fine: 0.01, neutral: 0, text: (v) => bal(v, "left", "right"), onCommit: (v) => set("Send left-right balance", { lr: Math.round(v * 100) / 100 }) }, bal(s.lr ?? 0, "left", "right"))}
     </div>
   );
 }
@@ -804,6 +816,9 @@ function CompCard(p: WinProps) {
   const v = p.sendCompView?.(t.id) ?? null;
   if (!v) return null;
   const s = v.solve;
+  // Nothing sent, or Off: the card stays as it is and its parts rest.
+  const none = t.sends.length === 0;
+  const rest = none || v.mode === "off";
   const sign = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(1)}`;
   const hz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10_000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`);
   return (
@@ -812,25 +827,22 @@ function CompCard(p: WinProps) {
         <b>Compensation</b>
         <div className="md-tabs" role="radiogroup" aria-label={`Send compensation, ${t.name}`}>
           {(Object.keys(SEND_COMP_MODES) as (keyof typeof SEND_COMP_MODES)[]).map((m) => (
-            <button key={m} role="radio" aria-checked={v.mode === m} className="md-tab" disabled={v.locked} onClick={() => v.mode !== m && p.onEdit(`Compensation · ${SEND_COMP_MODES[m]} · ${t.name}`, (q) => setSendComp(q, t.id, { mode: m }))}>{SEND_COMP_MODES[m]}</button>
+            <button key={m} role="radio" aria-checked={v.mode === m} className="md-tab" disabled={v.locked || none} onClick={() => v.mode !== m && p.onEdit(`Compensation · ${SEND_COMP_MODES[m]} · ${t.name}`, (q) => setSendComp(q, t.id, { mode: m }))}>{SEND_COMP_MODES[m]}</button>
           ))}
         </div>
       </div>
-      {v.mode !== "off" && (
-        <>
-          <div className="md-row">
-            <NumberField refuse label="Strength" unit="%" value={Math.round(v.strength * 100)} min={0} max={SEND_COMP_STRENGTH_MAX * 100} onCommit={(x) => p.onEdit(`Compensation strength · ${t.name}`, (q) => setSendComp(q, t.id, { strength: x / 100 }))} />
-            <button className="md-wb" aria-pressed={v.locked} data-testid="send-comp-lock" title="Lock keeps this solve and stops it solving again" disabled={!v.locked && (!s || v.state !== "solid")} onClick={() => p.onEdit(`${v.locked ? "Unlock" : "Lock"} compensation · ${t.name}`, (q) => lockSendComp(q, t.id, v.locked ? null : s))}>
-              {v.locked ? "Locked" : "Lock"}
-            </button>
-          </div>
-          <p className="md-note" data-testid="send-comp-readout">
-            {s ? `${sign(s.offsetDb)} dB${v.peak && Math.abs(v.peak.db) >= 0.05 ? `, ${sign(v.peak.db)} dB @ ${hz(v.peak.hz)}` : ""} · residual ${sign(s.residualLu)} LU${s.limited ? " · Limited" : " · Restored"}` : "Not solved yet."}
-          </p>
-          {s?.limited && <p className="md-note">Limited: the return is as loud as the dry in some band, or a cap was reached. Lower the send or put the fix on the aux.</p>}
-          {v.state && <p className={`md-note md-${v.state}`} role="status" data-testid="send-comp-state" data-state={v.state}>{v.locked ? "Locked: it does not solve again." : COMP_STATE[v.state]}</p>}
-        </>
-      )}
+      <div className={`md-row${rest ? " md-rest" : ""}`}>
+        <NumberField refuse label="Strength" unit="%" disabled={rest} value={Math.round(v.strength * 100)} min={0} max={SEND_COMP_STRENGTH_MAX * 100} onCommit={(x) => p.onEdit(`Compensation strength · ${t.name}`, (q) => setSendComp(q, t.id, { strength: x / 100 }))} />
+        <button className="md-wb" aria-pressed={v.locked} data-testid="send-comp-lock" title="Lock keeps this solve and stops it solving again" disabled={rest || (!v.locked && (!s || v.state !== "solid"))} onClick={() => p.onEdit(`${v.locked ? "Unlock" : "Lock"} compensation · ${t.name}`, (q) => lockSendComp(q, t.id, v.locked ? null : s))}>
+          {v.locked ? "Locked" : "Lock"}
+        </button>
+        <span className="md-note md-comp-read" data-testid="send-comp-readout">
+          {none ? "Nothing is sent yet." : v.mode === "off" ? "Off." : s ? `${sign(s.offsetDb)} dB${v.peak && Math.abs(v.peak.db) >= 0.05 ? `, ${sign(v.peak.db)} dB @ ${hz(v.peak.hz)}` : ""} · residual ${sign(s.residualLu)} LU${s.limited ? " · Limited" : " · Restored"}` : "Not solved yet."}
+        </span>
+      </div>
+      <p className={`md-note md-comp-state${!rest && v.state ? ` md-${v.state}` : ""}`} role="status" data-testid="send-comp-state" data-state={(!rest && v.state) || undefined}>
+        {rest || !v.state ? "" : `${v.locked ? "Locked: it does not solve again." : COMP_STATE[v.state]}${s?.limited ? " Limited: the return is as loud as the dry in some band, or a cap was reached. Lower the send or put the fix on the aux." : ""}`}
+      </p>
     </div>
   );
 }

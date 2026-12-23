@@ -20,11 +20,11 @@ test("send compensation solves in the background, reads out what it does, and Lo
   await page.getByRole("menuitem", { name: "Reverb" }).click();
   await page.getByRole("button", { name: "Send, no sends, Keys" }).click();
   const win = page.getByRole("dialog", { name: /^Send, channel/ });
-  await expect(win.getByTestId("send-comp")).toHaveCount(0); // no send yet
+  await expect(win.getByRole("radio", { name: "Tone + Level" })).toBeDisabled(); // no send yet
   const send = win.getByRole("slider", { name: "Send to Aux 1, Keys" });
   await send.focus();
   await page.keyboard.press("Home"); // 0 dB
-  await expect(win.getByTestId("send-comp")).toBeVisible();
+  await expect(win.getByRole("radio", { name: "Tone + Level" })).toBeEnabled();
 
   await win.getByRole("radio", { name: "Tone + Level" }).click();
   expect((await st(page)).undo).toBe("Compensation · Tone + Level · Keys");
@@ -43,7 +43,7 @@ test("send compensation solves in the background, reads out what it does, and Lo
   const s = await st(page);
   expect(s.undo).toBe("Lock compensation · Keys");
   expect(s.comp!.locked!.offsetDb).toBeLessThan(0);
-  await expect(win.getByTestId("send-comp-state")).toHaveText("Locked: it does not solve again.");
+  await expect(win.getByTestId("send-comp-state")).toContainText("Locked: it does not solve again.");
   await expect(win.getByRole("radio", { name: "Tone", exact: true })).toBeDisabled();
   await page.keyboard.press("ControlOrMeta+z");
   expect((await st(page)).comp!.locked).toBeNull();

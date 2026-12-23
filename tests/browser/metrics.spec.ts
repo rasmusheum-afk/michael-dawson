@@ -96,14 +96,14 @@ test("metrics window: laid out as the artifact, reads the master, and the vocal 
   await win.getByTestId("met-profile").selectOption("loud");
   // Without a feed, Vocal − rest is the estimate and says so.
   await expect(win.getByTestId("met-table").locator('tr[data-k="vr"] th')).toContainText("est.");
-  await expect(win.getByTestId("met-look")).toContainText("estimated from the mid channel between 300 Hz and 3.4 kHz");
+  await expect(win.getByTestId("met-look")).toContainText("Vocal − rest is estimated");
   const n = (await state(page)).n;
   await win.getByTestId("met-vocal").selectOption({ label: "Vox" });
   await expect(page.getByTestId("status")).toContainText("Master Metrics · Vocal feed · Vox");
   const s = await state(page);
   expect(s.n).toBe(n + 1);
   expect(s.vocal).toBe(s.tracks.find(([, name]) => name === "Vox")![0]);
-  await expect(win.getByTestId("met-look")).toContainText("Vocal − rest reads Vox as its solo sounds");
+  await expect(win.getByTestId("met-look")).toContainText("Vocal − rest reads Vox.");
   // Read again with the feed: Vox 6 dB over Bed, and a little more through the K-weighting.
   await expect(win.getByTestId("met-table").locator('tr[data-k="vr"] th')).not.toContainText("est.", { timeout: 40_000 });
   await ready(win);

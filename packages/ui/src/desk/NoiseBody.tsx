@@ -689,7 +689,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
     {
       l: "Overall level",
       v: have ? `${fmtDb(st.levelDb)} dB` : "—",
-      s: p.host === "set" ? "RMS of the set's first clip, processed against the original. Small means the music was left alone." : "RMS of the processed clip against the original. Small means the music was left alone.",
+      s: p.host === "set" ? "RMS of the set's first clip, processed against the original." : "RMS of the processed clip against the original.",
       warn: false,
       id: "noise-tile-level",
     },

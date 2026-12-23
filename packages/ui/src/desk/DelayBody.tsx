@@ -127,7 +127,6 @@ export function DelayBody(p: WinProps & { m: DelayModule }) {
         <NumberField label="Feedback" unit="%" value={m.feedback * 100} min={0} max={90} refuse onCommit={(x) => set("Delay feedback", { feedback: x / 100 })} />
         <NumberField label="Low cut" unit="Hz" name="Low cut, 0 is off" value={m.lowCutHz} min={0} max={2000} refuse onCommit={(x) => set("Delay low cut", { lowCutHz: x })} />
         <NumberField label="High cut" unit="Hz" name="High cut, 0 is off" value={m.highCutHz} min={0} max={20000} refuse onCommit={(x) => set("Delay high cut", { highCutHz: x })} />
-        <small className="md-dim">The cuts act inside the loop: the first echo is whole, each repeat after it loses a little more{cutWords ? ` ${cutWords}` : ""}. 0 turns a cut off.</small>
       </div>
     </div>
   );

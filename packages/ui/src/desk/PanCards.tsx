@@ -87,7 +87,6 @@ export function MonoCard({ c, active, note }: { c: PanCtx; active: boolean; note
   return (
     <section className={`md-pp-card${active ? "" : " md-pp-inactive"}`} data-f="mono" data-guide="pan-mono-card" aria-label={`Mono bounce, ${note}`}>
       <CardHead f="M" title="Mono bounce" note={note} />
-      <p className="md-pp-sub">Where a stereo channel leans when the left and right channels collapse into one.</p>
       {stereo ? (
         <>
           <canvas ref={ref} className="md-pp-cv md-pp-h110" role="img" aria-label="Fold-down weights and left/right correlation over time" data-guide="pan-fold" />
@@ -125,7 +124,6 @@ export function StereoInMono({ c }: { c: PanCtx }) {
       <MonoCard c={c} active note="Heard now" />
       <section className="md-pp-card" data-f="mono" data-guide="pan-mono-keep" aria-label="What goes into the mono bounce">
         <div className="md-pp-fh"><h3>Left / right and mid / side</h3></div>
-        <p className="md-pp-sub">What the mono bounce keeps of this pair: the left and right gains before the fold, and the mid/side balance. In an even fold the side cancels, so more side is quieter in mono.</p>
         <div className="md-pp-knobs">
           <PanKnob label="Left gain" tag="M" value={pp.gl} min={-24} max={6} step={0.5} def={0} fmt={gain} {...c.dial("Left gain", (x, v, alone) => setPanPlusPosition(x, tq.id, "gl", v, alone))} />
           <PanKnob label="Right gain" tag="M" value={pp.gr} min={-24} max={6} step={0.5} def={0} fmt={gain} {...c.dial("Right gain", (x, v, alone) => setPanPlusPosition(x, tq.id, "gr", v, alone))} />
@@ -168,7 +166,6 @@ export function StereoCard({ c, active, note }: { c: PanCtx; active: boolean; no
   return (
     <section className={`md-pp-card${active ? "" : " md-pp-inactive"}`} data-f="stereo" data-guide="pan-stereo-card" aria-label={`Stereo mix, ${note}`}>
       <CardHead f="S" title="Stereo bounce" note={note} />
-      <p className="md-pp-sub">A pan dial for a mono source; left and right gains plus a mid/side balance for a stereo one.</p>
       <canvas ref={ref} className="md-pp-cv md-pp-h150" role="img" aria-label="Goniometer and left, right, mid and side levels" data-guide="pan-gonio" />
       <p className="md-pp-ro">{rho === null ? "" : `Correlation ${rho.toFixed(2)}${rho < 0 ? ". Out-of-phase content folds with a loss." : rho < 0.3 ? ". Wide." : ". Mostly centred."}`}</p>
       <div className="md-pp-knobs">
@@ -416,7 +413,6 @@ export function BinauralCard({ c, active, note, zero }: { c: PanCtx; active: boo
   return (
     <section className={`md-pp-card md-pp-bin${active ? "" : " md-pp-inactive"}`} data-f="bin" data-guide="pan-bin-card" aria-label={`Binaural, ${note}`}>
       <CardHead f="B" title="Binaural bounce" note={note} />
-      <p className="md-pp-sub">Places the channel around the head with a time difference, a level difference and the filtering of an ear. Use headphones.</p>
       <div className="md-pp-bwrap">
         <div className="md-pp-scenebox">
           <canvas

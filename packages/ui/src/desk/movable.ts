@@ -4,9 +4,13 @@
 // header, or with ⌥⇧ and the arrow keys while it has focus.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 
-/** The share of the screen the EQ and the Noise editor take, each way: 0.88 × 0.88 is 77 % of
- *  its area, over the 75 % the owner asked for (owner's notes, 2026-12-10). */
+/** The least share of the screen a large window takes, each way: 0.88 × 0.88 is 77 % of its area,
+ *  over the 75 % the owner asked for (owner's notes, 2026-12-10). */
 export const BIG_SHARE = 0.88;
+/** A large module window is nearly as wide as the screen and reaches its foot (owner's notes,
+ *  2026-12-23: the displays and controls inside were too small), up to this width. */
+const BIG_MAX_W = 1800;
+const SIDE = 12;
 
 export interface Frame {
   readonly x: number;
@@ -15,6 +19,8 @@ export interface Frame {
   /** A fixed height, or null to fit the content (up to `BIG_SHARE` of the screen). */
   readonly h: number | null;
 }
+
+const bigWidth = (W: number) => Math.round(Math.max(W * BIG_SHARE, Math.min(W - 2 * SIDE, BIG_MAX_W)));
 
 const vw = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 const vh = () => (typeof window === "undefined" ? 900 : window.innerHeight);
@@ -28,24 +34,29 @@ export function barBottom(): number {
 
 /** Where a window opens and how big it is: `big` for the EQ and the Noise editor, `large` for the
  *  Compressor (as wide, and as tall as fits below the top bar), `wide` for the Library, `small`
- *  for a window with one or two controls (Utility, Send, Tape, Dither), otherwise a large module
+ *  for a window with one or two controls (Utility, Tape, Dither), `send` for the Send window (one
+ *  size whatever it holds, so it never moves under the pointer; it scrolls inside), otherwise a large module
  *  window or History. Centred, below the top bar. The EQ and the Noise editor keep at least 75 %
  *  of the screen's area even on a short screen, covering the top bar's lower row only when they
  *  must; the Compressor never covers it, so the status line stays in view. */
-export function frameFor(kind: "big" | "large" | "wide" | "module" | "history" | "small"): Frame {
+export function frameFor(kind: "big" | "large" | "wide" | "module" | "history" | "small" | "send"): Frame {
   const W = vw();
   const H = vh();
   const top = barBottom() + 6;
   if (kind === "large") {
-    const w = Math.round(W * BIG_SHARE);
-    const h = Math.round(Math.max(240, Math.min(H * BIG_SHARE, H - top - 8)));
+    const w = bigWidth(W);
+    const h = Math.round(Math.max(240, H - top - 8));
     return { x: Math.round((W - w) / 2), y: top, w, h };
   }
   if (kind === "big" || kind === "wide") {
-    const w = Math.round(W * BIG_SHARE);
+    const w = kind === "big" ? bigWidth(W) : Math.round(W * BIG_SHARE);
     const room = H - top - 8;
-    const h = kind === "big" ? Math.round(Math.max(H * 0.86, Math.min(H * BIG_SHARE, room))) : Math.round(Math.max(240, Math.min(H * 0.8, room)));
+    const h = kind === "big" ? Math.round(Math.max(H * 0.86, room)) : Math.round(Math.max(240, Math.min(H * 0.8, room)));
     return { x: Math.round((W - w) / 2), y: Math.max(8, Math.min(top, H - h - 8)), w, h };
+  }
+  if (kind === "send") {
+    const w = Math.round(Math.min(W - 16, 620));
+    return { x: Math.round((W - w) / 2), y: top, w, h: Math.round(Math.max(240, Math.min(660, H - top - 8))) };
   }
   const [lo, hi, share] = kind === "history" ? [420, 820, 0.56] : kind === "small" ? [480, 640, 0.42] : [560, 1100, 0.64];
   const w = Math.round(Math.min(hi, Math.max(lo, W * share)));

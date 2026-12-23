@@ -618,15 +618,10 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
   const agDb = auto && !onMaster ? (p.autoGainDb?.(t.id, p.index) ?? 0) : null;
   // The master has no whole-song measure for auto gain-match: switched off, it rests there.
   const agRest = onMaster && !auto;
-  // The hint names what this window's keys do here: the lanes' keys only when the lanes are drawn,
-  // X, B and D only where the comparison is (not on the master).
-  const hint = [view ? "Scroll to zoom, click to seek, double-click to reset the view." : "", onMaster ? "" : "X switches Original and Processed; hold B to hear the original, D to hear only what the compressor changes.", "? shows every key."].filter(Boolean).join(" ");
-
   return (
     <div className="md-loom" ref={root}>
       <section className="md-loom-main">
         <div className="md-loom-top">
-          <span data-guide="comp-about">A compressor and gate that listen in momentary {loud ? "LUFS" : shown.detector === "rms" ? "RMS" : "peak"}.</span>
           <span className="md-loom-legend" role="group" aria-label="Legend: input dashed and faint, output solid, gain in its own lane" data-guide={view ? "comp-lanes" : "comp-lanes-empty"}>
             <span><Swatch colour="var(--md-orange)" dash />Input</span>
             <span><Swatch colour="var(--md-teal)" wide />Output</span>
@@ -656,7 +651,6 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
           </span>
           {heard === "removed" && <span className="md-chip" data-testid="comp-difference">The difference (D)</span>}
           <span className="md-loom-time" data-testid="comp-time" data-guide="comp-time" aria-label={`Playhead ${clock(Math.max(0, secs))} of ${clock(n / 1000)}`}>{clock(Math.max(0, secs))} / {clock(n / 1000)}</span>
-          {!onMaster && <p className="md-loom-hint" data-testid="comp-hint" data-guide={view ? "comp-lanes" : "comp-ab"}>{hint}</p>}
         </div>
         <div className="md-loom-stats" data-testid="comp-stats" data-guide="comp-stats">
           {tiles.map(([a, b, c]) => (
@@ -666,7 +660,6 @@ export function LoomCompBody(p: WinProps & { m: CompLoomModule; index: number })
       </section>
       <aside className="md-loom-side" data-guide="comp-controls">
         <canvas ref={tfc} className="md-loom-tf" role="img" data-guide="comp-transfer" data-testid="comp-transfer" onPointerDown={tfDown} onPointerMove={tfMove} onPointerUp={tfUp} onPointerLeave={() => !tfDrag.current && setTfHover(null)} aria-label={`Transfer curve: threshold ${f(shown.threshold, 1)} ${unitL}, ratio ${shown.ratio.toFixed(1)} to 1, knee ${shown.knee.toFixed(1)} ${unitU}; gate below ${f(shown.gate.threshold, 1)} ${unitL}, range ${shown.gate.range} dB.`} />
-        <p className="md-loom-cap" data-guide="comp-transfer">Transfer curve: input along the bottom, output up the side; the dashed diagonal is no processing. Drag the round handle sideways for the threshold and up or down for the ratio, the squares for the knee and (teal) the gate; ⌥ drags finely.</p>
         {GROUPS.map(([group, rows]) => (
           <div key={group} role="group" aria-label={group}>
             <h3>{group}</h3>

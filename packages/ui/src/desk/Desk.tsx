@@ -1155,10 +1155,12 @@ function Strip(p: StripProps) {
         </div>
         <div className="md-grow" />
         {!p.aux && !p.group && tile("send", "send", null, false, t.sends.length === 0 ? "no sends" : `sends to ${t.sends.map((s) => p.project.auxes.find((a) => a.id === s.aux)?.name ?? "an aux").join(", ")}`, sendState(p, t))}
-        {!p.aux && !p.group && t.sends.length > 0 && (
-          // Version 8: the Send tile names its auxes, in the aux's green.
-          <div className="md-sendto" data-testid="send-to" aria-hidden="true">
-            {t.sends.map((s) => <span key={s.aux} title={`Sends to ${p.project.auxes.find((a) => a.id === s.aux)?.name ?? "an aux"}`}>→ {p.project.auxes.find((a) => a.id === s.aux)?.name ?? "aux"}</span>)}
+        {!p.aux && !p.group && p.project.auxes.length > 0 && (
+          // Version 8: the Send tile names its auxes, in the aux's green. One line, kept whether it
+          // sends or not, so the tiles below never move when a send is raised (owner's notes,
+          // 2026-12-23).
+          <div className="md-sendto" data-testid="send-to" aria-hidden="true" data-none={t.sends.length === 0 || undefined} title={t.sends.length ? `Sends to ${t.sends.map((s) => p.project.auxes.find((a) => a.id === s.aux)?.name ?? "an aux").join(", ")}` : undefined}>
+            <span>{t.sends.length ? `→ ${t.sends.map((s) => p.project.auxes.find((a) => a.id === s.aux)?.name ?? "aux").join(", ")}` : "no sends"}</span>
           </div>
         )}
         {tile("pan", "pan", null, false, panWords(panNow) + (panLane.length ? ", automated" : "") + (p.armed.has(laneKey(t.id, PAN)) ? ", armed" : ""))}

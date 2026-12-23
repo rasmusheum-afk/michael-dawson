@@ -1,6 +1,6 @@
 # Aux sends (AUX)
 
-**Status:** Phase 3, marking built: aux strips, the Send tile with a level per aux, the aux rendered in a worker, and a changed aux marks every feeding channel's send out of date (vitest `aux.test.ts`, Playwright `desk.spec.ts`). Phase 6: send compensation (Off, Tone, Tone + Level, Strength, Lock) built (cargo `sendcomp`, vitest `packages/graph/src/sendcomp.test.ts`, Playwright `sendcomp.spec.ts`); open parts in `gaps.md`.
+**Status:** Revision 10: the Send window has one size and draws every aux's settings and Compensation at all times, at rest until they apply; the strip keeps one line for the aux names (`tests/browser/v10-windows.spec.ts`). Before that: Phase 3, marking built: aux strips, the Send tile with a level per aux, the aux rendered in a worker, and a changed aux marks every feeding channel's send out of date (vitest `aux.test.ts`, Playwright `desk.spec.ts`). Phase 6: send compensation (Off, Tone, Tone + Level, Strength, Lock) built (cargo `sendcomp`, vitest `packages/graph/src/sendcomp.test.ts`, Playwright `sendcomp.spec.ts`); open parts in `gaps.md`.
 **Sources:** draft pp. 69–71; build prompt §12 (module tables); revision plan, "Module and pages"; game plan, "Module by module". Demo: none supplied.
 **Context class:** Whole-mix (build prompt §12, the plan's suggestion). **Path:** Rendered (to decide) (`docs/decisions.md`; game plan).
 

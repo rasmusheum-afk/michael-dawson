@@ -173,7 +173,7 @@ function PanPage(p: WinProps) {
     p.onEdit(`${k === "pos" ? "Position" : "Width"} link ${LINK_WORDS[next].toLowerCase()} · Pan+ · ${t.name}`, (x) => setPanPlusLink(x, t.id, k, next));
   };
   return (
-    <div className="md-pp" ref={root} data-guide="pan-plus" style={{ ["--c" as string]: `var(${hue})` }}>
+    <div className="md-pp" ref={root} data-guide="pan-keys" style={{ ["--c" as string]: `var(${hue})` }}>
       <FormatBar p={p} view={view} format={format} match={mix.match} setFmt={setFmt} />
       <Timeline p={p} view={view} format={format} />
       {/* Owner's list, 2026-12-20: the row of channel boxes under the waveform was a relic of the
@@ -208,17 +208,6 @@ function PanPage(p: WinProps) {
         </div>
       </section>
       <Bridge p={p} view={view} format={format} width={mix.width} sectors={sectors} inHead={inHead} />
-      <div className="md-pp-help" data-guide="pan-keys">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> mono, stereo, binaural</span>
-        <span><kbd>M</kbd> hold for mono</span>
-        <span><kbd>[</kbd> <kbd>]</kbd> choose channel</span>
-        <span><kbd>L</kbd> link</span>
-        <span><kbd>⌘</kbd>+drag moves one dial alone</span>
-        <span><kbd>⌥</kbd>+drag is fine control</span>
-        <span>Double-click a dial to reset it</span>
-        <span>Binaural needs headphones. MIT KEMAR measurements (Gardner and Martin, MIT Media Lab, 1994).</span>
-      </div>
     </div>
   );
 }
@@ -304,11 +293,9 @@ function Timeline({ p, view, format }: { p: WinProps; view: PanView | null; form
   return (
     <section className="md-pp-stage" aria-label="Timeline" data-guide="pan-timeline">
       <div className="md-pp-stagebar">
-        <span>Waveform of the format you hear, then a fold-down row:</span>
-        <span><i className="md-pp-key md-pp-lg-safe" aria-hidden="true" />safe (a thin line)</span>
-        <span><i className="md-pp-key md-pp-lg-warn" aria-hidden="true" />some loss (half)</span>
-        <span><i className="md-pp-key md-pp-lg-bad" aria-hidden="true" />heavy loss in mono (whole)</span>
-        <span>Click to seek.</span>
+        <span><i className="md-pp-key md-pp-lg-safe" aria-hidden="true" />safe in mono</span>
+        <span><i className="md-pp-key md-pp-lg-warn" aria-hidden="true" />some loss</span>
+        <span><i className="md-pp-key md-pp-lg-bad" aria-hidden="true" />heavy loss</span>
         <div className="md-pp-time">{fmtT(p.playhead / rate)} / {fmtT(length / rate)}</div>
       </div>
       <canvas
@@ -354,7 +341,6 @@ function Bridge({ p, view, format, width, sectors, inHead }: { p: WinProps; view
   return (
     <section className="md-pp-bridge" aria-label="Master bridge" data-guide="pan-bridge">
       <h2>Master bridge</h2>
-      <p className="md-pp-sub">One mix, three bounces. With Match loudness, Mono and Binaural play as loud as Stereo, so switching formats does not trick the ear.</p>
       <div className="md-pp-panels">
         <div className="md-pp-mp">
           <h3>Mono bounce</h3>

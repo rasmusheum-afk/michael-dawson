@@ -162,7 +162,8 @@ test("on a group bus the Compressor's window says what works there, its lookahea
   await expect(win).toBeFocused();
   // No lanes on a group bus yet: the hint names only X, B and D, and the lanes' Guide card is the
   // one without keys.
-  await expect(win.getByTestId("comp-hint")).toHaveText("X switches Original and Processed; hold B to hear the original, D to hear only what the compressor changes. ? shows every key.");
+  // The words are in H, not in the window (owner's notes, 2026-12-23).
+  await expect(win.locator(".md-loom-hint, .md-loom-cap")).toHaveCount(0);
   await expect(win.getByTestId("comp-lanes")).toHaveAttribute("data-guide", "comp-lanes-empty");
   // Lookahead rests here; pressed, it changes nothing and says why.
   const la = win.getByRole("slider", { name: "Lookahead" });

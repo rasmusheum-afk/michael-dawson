@@ -110,7 +110,27 @@
 .md-state-line { font-size: calc(12px * var(--md-type, 1)); margin: 10px 0 4px; }
 .md-state-line.md-hatched { color: var(--md-amber); }
 .md-state-line.md-progress { color: var(--md-blue); }
-.md-sends { display: flex; flex-direction: column; gap: 8px; }
+.md-sends { display: flex; flex-direction: column; gap: 10px; }
+/* One card per aux: the level on top, then the settings, always all of them. The state and the
+   figures have their own width, so nothing moves while they change. */
+.md-send { border: 1px solid var(--md-line); border-left: 3px solid var(--md-green); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+.md-send-top, .md-send-row { display: grid; align-items: center; gap: 10px; }
+.md-send-top { grid-template-columns: 104px minmax(0, 1fr) 68px 78px; }
+.md-send-name { font: 600 calc(13px * var(--md-type, 1)) var(--md-sans); color: var(--md-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-send-shape { display: grid; gap: 7px; }
+.md-send-tabs { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-left: 114px; }
+.md-send-row { grid-template-columns: 104px minmax(0, 1fr) 78px 68px; }
+.md-send-row > .md-val { white-space: nowrap; }
+.md-send-state { height: 20px; font-size: calc(11px * var(--md-type, 1)); white-space: nowrap; overflow: hidden; }
+.md-send .md-hbar { width: auto; min-width: 0; }
+.md-send .md-hbar::before { background: var(--md-line); }
+.md-send-shape[data-idle] .md-tab, .md-send-row.md-rest, .md-comp .md-rest { opacity: 0.5; }
+.md-sends .md-tab { white-space: nowrap; }
+/* One weight, picked or not: a heavier word would push its neighbours. */
+.md-sends .md-tab:is([aria-checked="true"], [aria-checked="false"]) { font-weight: 600; }
+.md-sends .md-comp { display: grid; gap: 10px; }
+.md-comp-read { flex: 1 1 0; min-width: 0; }
+.md-comp-state { min-height: calc(52px * var(--md-type, 1)); margin: 0; }
 /* Automation: an automated fader's knob wears a ring; an armed one a red ring; a ghost marks the
    lane's value while a hand overrides it (pp. 78–79). The fader's name says so too. */
 .md-fx.md-automated .md-cap { box-shadow: 0 0 0 2px var(--md-blue), 0 2px 5px rgba(0, 0, 0, 0.45); }
@@ -281,7 +301,7 @@
 .md-pan { display: flex; flex-direction: column; gap: 8px; width: 330px; }
 .md-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--md-well); }
 .md-tab { flex: 1; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--md-text-2); font: inherit; cursor: pointer; }
-.md-tab[aria-selected="true"] { background: var(--md-surface-2); color: var(--md-text); border-color: var(--md-line); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.md-tab:is([aria-selected="true"], [aria-checked="true"]) { background: var(--md-surface-2); color: var(--md-text); border-color: var(--md-line); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .md-tab:focus-visible, .md-scene:focus-visible, .md-vbar:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-scene { border-radius: 50%; background: var(--md-well); cursor: crosshair; touch-action: none; }
 .md-col { display: flex; flex-direction: column; gap: 4px; }
@@ -361,7 +381,6 @@
 .md-pp-panner { background: var(--md-surface-1); border: 1px solid var(--md-line); border-top: 3px solid var(--c); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .md-pp-ph { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .md-pp-ph h2 { display: flex; align-items: center; margin: 0; font: 600 calc(15px * var(--md-type, 1)) var(--md-sans); }
-.md-pp-sub { margin: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-pp-lk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-left: auto; }
 .md-pp-lk .md-pp-btn { min-height: 28px; padding: 2px 10px; }
 .md-pp-lk .md-pp-btn[data-s="0"] { color: var(--md-text-2); }
@@ -389,7 +408,7 @@
 .md-pp-cv { display: block; width: 100%; border-radius: 8px; background: var(--md-surface-2); touch-action: none; }
 .md-pp-h110 { height: 110px; }
 .md-pp-h120 { height: 120px; }
-.md-pp-h150 { height: 150px; }
+.md-pp-h150 { height: 230px; }
 .md-pp-ro { margin: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); min-height: 18px; }
 .md-pp-ro b { color: var(--md-text); font-weight: 500; }
 .md-pp-ok { color: var(--md-text-2); }
@@ -400,15 +419,15 @@
 .md-pp-cnote { margin: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-pp-crow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 28px; }
 .md-pp-knobs { display: flex; flex-wrap: wrap; gap: 4px 2px; }
-.md-pp-knob { --kc: var(--c, var(--md-text)); min-width: 64px; box-sizing: border-box; padding: 2px 2px; display: flex; flex-direction: column; align-items: center; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 8px; }
-.md-pp-knob svg { display: block; width: 46px; height: 46px; }
+.md-pp-knob { --kc: var(--c, var(--md-text)); min-width: 74px; box-sizing: border-box; padding: 2px 2px; display: flex; flex-direction: column; align-items: center; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 8px; }
+.md-pp-knob svg { display: block; width: 58px; height: 58px; }
 .md-pp-tr { fill: none; stroke: var(--md-line); stroke-width: 4; stroke-linecap: round; }
 .md-pp-va { fill: none; stroke: var(--kc); stroke-width: 4; stroke-linecap: round; }
 .md-pp-dot { fill: var(--md-text); }
-.md-pp-kv { margin-top: -2px; font: 500 calc(11px * var(--md-type, 1)) var(--md-mono); white-space: nowrap; }
-.md-pp-kl { font-size: calc(11px * var(--md-type, 1)); color: var(--md-text-2); text-align: center; line-height: 1.2; white-space: nowrap; }
+.md-pp-kv { margin-top: -3px; font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); white-space: nowrap; }
+.md-pp-kl { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); text-align: center; line-height: 1.2; white-space: nowrap; }
 .md-pp-knob.md-pp-mini { min-width: 54px; }
-.md-pp-knob.md-pp-mini svg { width: 30px; height: 30px; margin-bottom: -4px; }
+.md-pp-knob.md-pp-mini svg { width: 36px; height: 36px; margin-bottom: -4px; }
 .md-pp-knob.md-pp-mini .md-pp-kv { font-size: calc(10px * var(--md-type, 1)); }
 /* An automated dial: dashed in blue; armed: solid red (as on the tiles). */
 .md-pp-knob.md-automated { outline: 2px dashed var(--md-blue); outline-offset: 1px; }
@@ -431,7 +450,6 @@
 .md-pp-bridge { background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 10px; padding: 12px; }
 .md-pp-bridge .md-pp-knob { --kc: var(--md-text); }
 .md-pp-bridge h2 { margin: 0; font: 600 calc(14px * var(--md-type, 1)) var(--md-sans); }
-.md-pp-bridge > .md-pp-sub { margin: 2px 0 10px; }
 .md-pp-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); gap: 14px; }
 .md-pp-mp h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font: 600 calc(13px * var(--md-type, 1)) var(--md-sans); }
 .md-pp-mp dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 8px; font-size: calc(12px * var(--md-type, 1)); }
@@ -441,8 +459,6 @@
 .md-pp-polar { aspect-ratio: 1 / 1; }
 .md-pp-compat { margin-top: 10px; border-top: 1px solid var(--md-line); padding-top: 8px; }
 .md-pp-compat h3 { margin: 0 0 4px; font: 600 calc(11px * var(--md-type, 1)) var(--md-sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--md-text-2); }
-.md-pp-help { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
-.md-pp-help kbd { border: 1px solid var(--md-line); border-radius: 4px; padding: 0 5px; background: var(--md-surface-1); color: var(--md-text); }
 @container (max-width: 1000px) {
   .md-pp-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .md-pp-cards > .md-pp-bin { grid-column: 1 / -1; }
@@ -773,7 +789,6 @@
 .md-loom-ab button:disabled { opacity: 0.45; cursor: not-allowed; }
 .md-loom-ab button:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-loom-time { margin-left: auto; font: calc(12px * var(--md-type, 1)) var(--md-mono); color: var(--md-text-2); font-variant-numeric: tabular-nums; }
-.md-loom-hint { flex: 1 0 100%; margin: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-3); }
 /* The figures wrap onto a second row on a narrow window rather than cutting their values short. */
 .md-loom-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 12px; padding: 10px 0 2px; border-top: 1px solid var(--md-line); }
 .md-loom-t { display: flex; flex-direction: column; border-left: 3px solid var(--md-line); padding-left: 10px; min-width: 0; }
@@ -782,7 +797,6 @@
 .md-loom-t i { font-style: normal; font-size: calc(12px * var(--md-type, 1)); color: var(--md-teal); overflow-wrap: anywhere; }
 .md-loom-side { overflow-y: auto; min-height: 0; padding: 0 6px 6px 0; }
 .md-loom-tf { display: block; width: 100%; aspect-ratio: 1; border-radius: 12px; background: color-mix(in srgb, var(--md-line) 30%, transparent); }
-.md-loom-cap { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-3); margin: 6px 0 2px; }
 .md-loom-side h3 { font: 600 calc(12.5px * var(--md-type, 1)) var(--md-sans); letter-spacing: 0.03em; margin: 14px 0 6px; color: var(--md-pink); }
 .md-loom-row { margin-bottom: 7px; }
 .md-loom-rl { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: calc(13px * var(--md-type, 1)); font-weight: 500; }
@@ -812,7 +826,7 @@
 .md-loom-chk label:has(input[aria-disabled="true"]) { color: var(--md-text-3); }
 .md-loom-msg { margin: 8px 0 0; min-height: 18px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-3); }
 /* On a short screen the hint gives way (its keys are in the Guide and the lanes' name). */
-@media (max-height: 700px) { .md-loom-cvw { min-height: 140px; } .md-loom-t b { font-size: calc(16px * var(--md-type, 1)); } .md-loom-hint { display: none; } }
+@media (max-height: 700px) { .md-loom-cvw { min-height: 140px; } .md-loom-t b { font-size: calc(16px * var(--md-type, 1)); } }
 
 /* The EQ after the owner's Graph EQ artifact (reference/demos/graph-eq.html), in the dark plum: the
    toolbar, the view row, the graph taking what is left, the regions under it, the room row with
@@ -863,11 +877,10 @@
 .md-geq-tightsl { display: inline-flex; align-items: center; gap: 8px; }
 .md-geq-tightsl input { width: 120px; margin: 0; }
 .md-geq-tightsl output { min-width: 7ch; color: var(--md-text); }
-.md-geq-vhint { margin: 0; height: 16px; font-size: calc(12px * var(--md-type, 1)); line-height: 16px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The graph: a frame drawn inside it (amber while you hear only part of the sound or the sweep),
    a ring when it has the keyboard. */
-.md-geq .md-geq-gvw { flex: 1 1 0; min-height: 290px; overflow: hidden; border-radius: 8px; background: var(--md-well); outline: 2px solid var(--md-line); outline-offset: -2px; }
+.md-geq .md-geq-gvw { flex: 1 1 0; min-height: 288px; overflow: hidden; border-radius: 8px; background: var(--md-well); outline: 2px solid var(--md-line); outline-offset: -2px; }
 .md-geq-gvw.md-geq-amber { outline-color: var(--md-amber); }
 .md-geq-gvw:focus-within { box-shadow: 0 0 0 2px var(--md-blue); }
 .md-geq-gvw > canvas.md-graph { background: transparent; }
@@ -913,9 +926,9 @@
 .md-geq-m { font: 500 calc(11.5px * var(--md-type, 1)) var(--md-mono); color: var(--md-text-2); }
 
 /* The point panel and the Sweep, side by side. */
-.md-geq .md-geq-lower { flex: 0 1 220px; min-height: 132px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.md-geq .md-geq-lower { flex: 0 0 272px; min-height: 132px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
 .md-geq-lower.md-geq-one { grid-template-columns: minmax(0, 1fr); }
-.md-geq-lower > * { min-height: 0; margin: 0; overflow: auto; box-sizing: border-box; border-radius: 8px; background: var(--md-surface-1); padding: 8px 12px; scrollbar-width: thin; }
+.md-geq-lower > * { min-height: 0; margin: 0; overflow: auto; box-sizing: border-box; border-radius: 8px; background: var(--md-surface-1); padding: 6px 12px; scrollbar-width: thin; }
 .md-geq-hint { display: flex; align-items: center; justify-content: center; text-align: center; color: var(--md-text-2); font-size: calc(13.5px * var(--md-type, 1)); }
 .md-geq-hint b { color: var(--md-text); font-weight: 600; }
 .md-geq-npan { display: flex; flex-direction: column; gap: 8px; }
@@ -947,11 +960,10 @@
 .md-geq-mw canvas { flex: 1; min-width: 0; height: 26px; display: block; border: 1px solid var(--md-line); border-radius: 6px; box-sizing: border-box; touch-action: none; cursor: ew-resize; }
 .md-geq-mw canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-geq .md-geq-morepop { width: min(460px, calc(100vw - 48px)); overflow: auto; }
-.md-geq-sweep { display: flex; flex-direction: column; gap: 6px; }
+.md-geq-sweep { display: flex; flex-direction: column; gap: 4px; }
 .md-geq-sweep > * { flex: none; }
 .md-geq-swh { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .md-geq-swh h2 { margin: 0; font: 600 calc(13px * var(--md-type, 1)) var(--md-sans); }
-.md-geq-sub { min-width: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-geq-strip { display: block; width: 100%; height: 76px; border-radius: 6px; background: var(--md-well); touch-action: none; cursor: ew-resize; }
 .md-geq-strip:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-geq-read { margin: 0; font-size: calc(12.5px * var(--md-type, 1)); color: var(--md-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -962,9 +974,6 @@
 .md-geq-swc > .md-geq-fld:first-child { flex: 1 1 250px; }
 .md-geq-swc > .md-geq-fld:last-child { flex: 0 1 auto; }
 .md-geq-swb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.md-geq-resnote { margin: 0; line-height: 1.45; }
-.md-geq-help { margin: 0; height: 16px; font-size: calc(11.5px * var(--md-type, 1)); line-height: 16px; color: var(--md-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.md-geq-help kbd { padding: 0 4px; border: 1px solid var(--md-line); border-radius: 4px; background: var(--md-surface-1); color: var(--md-text); }
 
 /* Chorus's window, laid out as the Quad Chorus artifact (a page of its own, as the EQ's): the
    presets and Detail, the timeline, the transport, the four module cards beside the Blend pad and
@@ -974,12 +983,10 @@
 .md-cq-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .md-cq-presets { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; }
 .md-cq-presets .md-pp-btn { min-height: 30px; padding: 3px 11px; }
-.md-cq-tip { margin: -4px 0 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-cq-stage { display: flex; flex-direction: column; gap: 8px; }
 .md-cq-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .md-cq-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-cq-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-.md-cq-hint { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-cq-time { margin-left: auto; font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); color: var(--md-text-2); }
 /* Every control's focus is the window's blue ring; inside a segment it sits inside, as the
    segment clips what is outside it. */
@@ -988,7 +995,7 @@
 /* The border sits on the wrapper: the canvas's box is what it draws, so the pointer lands where
    the lanes are drawn. */
 .md-cq-tlw { position: relative; border: 1px solid var(--md-line); border-radius: 10px; background: var(--md-well); }
-.md-cq-tl { display: block; width: 100%; height: 206px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: none; }
+.md-cq-tl { display: block; width: 100%; height: 256px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: none; }
 .md-cq-tl:focus-visible, .md-cq-pad:focus-visible, .md-cq-tc:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
 .md-cq-ph { position: absolute; width: 1.5px; background: var(--md-text); pointer-events: none; }
 .md-cq-tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -1027,7 +1034,7 @@
 .md-cq-crow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 30px; }
 .md-cq-note { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-cq-knobs { gap: 4px 0; }
-.md-cq-knobs .md-pp-knob { min-width: 56px; }
+.md-cq-knobs .md-pp-knob { min-width: 74px; }
 .md-cq-neg { flex-direction: row; flex-wrap: wrap; gap: 12px 32px; }
 .md-cq-ng { display: flex; flex-direction: column; gap: 6px; }
 .md-cq-ng h4, .md-cq-box h3 { margin: 0; font: 600 calc(11px * var(--md-type, 1)) var(--md-sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--md-text-2); }
@@ -1037,14 +1044,11 @@
 .md-cq-agree i { display: block; width: 12px; height: 12px; border-radius: 2px; }
 .md-cq-agtxt { font-size: calc(11px * var(--md-type, 1)); color: var(--md-text-2); max-width: 150px; line-height: 1.25; }
 .md-cq-box { gap: 0; }
-.md-cq-sub { margin: 2px 0 8px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
-.md-cq-pad { display: block; width: 100%; aspect-ratio: 5 / 4; max-height: 300px; border-radius: 8px; background: var(--md-well); touch-action: none; cursor: grab; }
+.md-cq-pad { display: block; width: 100%; margin-top: 10px; aspect-ratio: 5 / 4; max-height: 300px; border-radius: 8px; background: var(--md-well); touch-action: none; cursor: grab; }
 .md-cq-tgh { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text); }
 .md-cq-tgh span { color: var(--md-text-2); }
 .md-cq-tgh .md-pp-btn { margin-left: auto; }
-.md-cq-tc { display: block; width: 100%; height: 150px; margin-top: 6px; border-radius: 8px; background: var(--md-well); touch-action: none; }
-.md-cq-help { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
-.md-cq-help kbd { font: 500 calc(11px * var(--md-type, 1)) var(--md-mono); border: 1px solid var(--md-line); border-radius: 4px; padding: 0 5px; background: var(--md-surface-1); color: var(--md-text); }
+.md-cq-tc { display: block; width: 100%; height: 170px; margin-top: 6px; border-radius: 8px; background: var(--md-well); touch-action: none; }
 /* A narrow window stacks the columns, the artifact's order: Blend, the cards, Territory, Negotiate. */
 @container (max-width: 900px) {
   .md-cq-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1058,7 +1062,7 @@
 @media (prefers-reduced-motion: reduce) { .md-cq-spin, .md-cq-status[data-s="busy"]::before { animation: none; } }
 /* Reverb after the owner's Quad Reverb artifact: the Chorus's frame (md-cq-*), and these. */
 .md-cq-status[data-s="err"] { color: var(--md-text); border-color: var(--md-orange); }
-.md-rq-stage { display: block; width: 100%; height: 176px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: pan-y; }
+.md-rq-stage { display: block; width: 100%; height: 220px; border-radius: 9px; background: var(--md-well); cursor: pointer; touch-action: pan-y; }
 .md-rq-stage[data-view="impulse"] { cursor: default; }
 .md-rq-pt { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
 .md-rq-pt-fill { background: var(--c); border-color: var(--c); color: var(--md-surface-1); }
@@ -1077,7 +1081,7 @@
 .md-rq-arw:hover:not(:disabled) { background: var(--md-surface-2); color: var(--md-text); }
 .md-rq-arw:disabled { opacity: 0.3; cursor: default; }
 .md-rq .md-cq-knobs { column-gap: 2px; }
-.md-rq .md-cq-knobs .md-pp-knob { min-width: 64px; }
+.md-rq .md-cq-knobs .md-pp-knob { min-width: 78px; }
 .md-rq .md-cq-agtxt { max-width: 110px; }
 .md-cq-agree i.md-rq-inv { background-image: linear-gradient(135deg, transparent 42%, var(--md-bg) 42%, var(--md-bg) 58%, transparent 58%); }
 /* A control that Tab scrolls into view keeps its whole focus ring inside the scrolling body. */
@@ -1113,7 +1117,7 @@
 .md-st-srcn b { color: var(--md-text); font-weight: 500; }
 /* The display is a shade lighter than its card, as the artifact's, so the shading outside the
    range (the card's colour over it) reads darker. */
-.md-st-cvw { position: relative; height: clamp(300px, 52cqw, 380px); border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-st-cvw { position: relative; height: clamp(300px, calc(100vh - 460px), 640px); border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
 .md-st-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .md-st-lab { font: 600 calc(11px * var(--md-type, 1)) var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text-2); }
 .md-st-rng { display: grid; grid-template-columns: auto minmax(0, 1fr) 7ch auto minmax(0, 1fr) 7ch; align-items: center; gap: 6px 10px; }
@@ -1126,17 +1130,15 @@
 .md-st-leg i.md-st-li-cut { border-color: var(--md-orange); border-top-width: 6px; opacity: 0.6; }
 .md-st-leg i.md-st-li-mk { border-color: var(--md-orange); border-top-style: dotted; }
 .md-st-ro { margin: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); min-height: 18px; }
-.md-st-ro b, .md-st-look b, .md-st-kds b { color: var(--md-text); font-weight: 500; }
+.md-st-ro b, .md-st-look b { color: var(--md-text); font-weight: 500; }
 .md-st-cg2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .md-st-pnl { background: var(--md-surface-2); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .md-st-pnl h3 { margin: 0 0 8px; font: 600 calc(11px * var(--md-type, 1)) var(--md-sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-text); }
 .md-st-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-.md-st-knobs .md-pp-knob { width: 84px; min-width: 84px; }
-.md-st-knobs .md-pp-knob svg { width: 56px; height: 56px; }
+.md-st-knobs .md-pp-knob { width: 104px; min-width: 104px; }
+.md-st-knobs .md-pp-knob svg { width: 78px; height: 78px; }
 .md-st-knobs .md-pp-kv { font-size: calc(12px * var(--md-type, 1)); }
 .md-st-knobs .md-pp-kl { font-size: calc(12px * var(--md-type, 1)); }
-.md-st-kds { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
-.md-st-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; background: var(--kc); }
 .md-st-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .md-st-tile { display: flex; flex-direction: column; gap: 1px; background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .md-st-tl { font-size: calc(11px * var(--md-type, 1)); color: var(--md-text-2); }
@@ -1155,10 +1157,7 @@
 .md-st-f select { font: 500 calc(12px * var(--md-type, 1)) var(--md-sans); color: var(--md-text); background: var(--md-surface-1); border: 1px solid var(--md-line); border-radius: 8px; padding: 4px 8px; min-height: 28px; max-width: 100%; }
 .md-st-f select option { background: var(--md-surface-1); color: var(--md-text); }
 .md-st-f .md-pp-seg { align-self: flex-start; }
-.md-st-d { font-size: calc(11.5px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-st-trimv { font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); color: var(--md-text); text-transform: none; letter-spacing: 0; margin-left: 4px; }
-.md-st-help { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
-.md-st-help kbd { font: 500 calc(11px * var(--md-type, 1)) var(--md-mono); border: 1px solid var(--md-line); border-radius: 4px; padding: 0 5px; background: var(--md-surface-1); color: var(--md-text); }
 @container (max-width: 860px) { .md-st-cg2 { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 760px) { .md-st-status { margin-left: 0; } }
 @container (max-width: 520px) {
@@ -1173,24 +1172,35 @@
 /* The Noise editor after the owner's spectrogram noise editor artifact: its three cards, the
    spectrogram with the spectrum strip beside it (rows on the same pitches), Floor and Ceiling with
    the colour bar and the legend, the Subtraction sliders with what each does, and the areas table. */
-.md-nz-ed { gap: 10px; border-top: 3px solid var(--md-teal); }
-.md-nz-heard { flex: 1 1 140px; min-width: 0; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
+.md-nz { gap: 8px; }
+.md-nz-ed { gap: 6px; padding: 8px 10px; border-top: 3px solid var(--md-teal); }
+/* One bar over the picture: play, what is heard, the drawing kind and the zoom, on fixed lines. */
+.md-nz .md-st-bar { gap: 6px 14px; padding: 8px 10px 13px; }
+.md-nz .md-st-bar .md-pp-primary, .md-nz .md-st-bar .md-pp-seg button { min-height: 32px; padding: 3px 12px; }
+.md-nz-rec { min-width: 0; font-size: calc(12.5px * var(--md-type, 1)); color: var(--md-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-nz-rec b { color: var(--md-text); font-weight: 600; }
+.md-nz-bar2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.md-nz .md-st-look { flex: 1 1 160px; min-width: 0; font-size: calc(12px * var(--md-type, 1)); }
 .md-nz-tbg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.md-nz-sp { margin-left: 10px; }
 .md-nz-view { font: 500 calc(11px * var(--md-type, 1)) var(--md-mono); color: var(--md-text-2); white-space: nowrap; }
 .md-nz-swn, .md-nz-swa { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
 .md-nz-swn { border-top-style: dashed; border-color: var(--md-cyan); }
 .md-nz-swa { border-color: var(--md-amber); }
 .md-pp-seg button[aria-pressed="true"] .md-nz-swa { border-color: color-mix(in srgb, var(--md-amber) 62%, var(--md-bg)); }
 .md-pp-seg button[aria-pressed="true"] .md-nz-swn { border-color: color-mix(in srgb, var(--md-cyan) 62%, var(--md-bg)); }
-.md-nz-ovw { display: block; width: 100%; height: 26px; border-radius: 6px; background: var(--md-surface-2); cursor: pointer; touch-action: none; }
+.md-nz-ovw { display: block; width: 100%; height: 34px; border-radius: 6px; background: var(--md-surface-2); cursor: pointer; touch-action: none; }
 .md-nz-ovw:focus-visible, .md-nz-sgc canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
 .md-nz-edwrap { display: flex; gap: 8px; align-items: stretch; }
-.md-nz-sgc { position: relative; flex: 1 1 auto; min-width: 0; height: clamp(270px, 58cqw, calc(100vh - 470px)); border-radius: 8px; overflow: hidden; background: var(--md-surface-2); }
+.md-nz-sgc { position: relative; flex: 1 1 auto; min-width: 0; height: calc(100vh - 380px); min-height: 320px; border-radius: 8px; overflow: hidden; background: var(--md-surface-2); }
 .md-nz-sgc canvas, .md-nz-spc canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .md-nz-sgc canvas:last-child { touch-action: none; }
-.md-nz-spc { position: relative; flex: 0 0 auto; width: clamp(96px, 17%, 168px); min-height: 270px; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
-.md-nz-disp { gap: 8px 16px; }
+.md-nz-spc { position: relative; flex: 0 0 auto; width: clamp(96px, 11%, 150px); min-height: 0; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
+.md-nz-disp { gap: 4px 14px; }
+.md-nz .md-nz-amt input { width: 90px; }
+.md-nz .md-nz-cbar { width: 90px; }
+.md-nz .md-nz-leg { gap: 4px 11px; }
+/* The readout keeps its place, so nothing moves while the pointer does. */
+.md-nz-disp .md-st-ro { flex: 0 0 auto; width: 31ch; margin: 0; min-height: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-nz-amt { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-nz-amt input { width: 110px; accent-color: var(--md-blue); }
 .md-nz-amt output { font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); color: var(--md-text); min-width: 3.6ch; }
@@ -1209,7 +1219,6 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-nz-sl label, .md-nz-sll { font-size: calc(12.5px * var(--md-type, 1)); color: var(--md-text); }
 .md-nz-sl input[type="range"] { width: 100%; min-width: 0; accent-color: var(--md-blue); margin: 0; height: 28px; }
 .md-nz-sl output { font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); text-align: right; color: var(--md-text); }
-.md-nz-d { grid-column: 1 / -1; font-size: calc(11.5px * var(--md-type, 1)); color: var(--md-text-2); margin-top: -3px; }
 .md-nz-sl.md-nz-row2 { grid-template-columns: minmax(86px, 0.8fr) 1fr; }
 .md-nz-sl.md-nz-row2 > .md-pp-seg, .md-nz-sl.md-nz-row2 > .md-pp-btn { justify-self: start; }
 .md-nz-tw { overflow-x: auto; }
@@ -1307,7 +1316,7 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mq-fld { display: flex; flex-direction: column; gap: 2px; font-size: calc(11px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-mq-dyn { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
 .md-mq-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-.md-mq-knobs .md-pp-knob, .md-mq-outbox .md-pp-knob { --kc: var(--md-blue); width: 70px; }
+.md-mq-knobs .md-pp-knob, .md-mq-outbox .md-pp-knob { --kc: var(--md-blue); width: 78px; }
 .md-mq-dyninfo { max-width: 260px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 4px; }
 .md-mq-dyninfo b { color: var(--md-text); font-weight: 500; }
 .md-mq-act { font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); color: var(--md-text); }
@@ -1335,27 +1344,26 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mxwin > .md-wbody { overflow-y: auto; }
 .md-mxwin > header .md-wb:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
 .md-mx-card { gap: 12px; border-top: 3px solid var(--md-blue); }
-.md-mx-graphs { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
+.md-mx .md-mq-heard { white-space: normal; }
+.md-mx-graphs { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; justify-content: space-evenly; }
 .md-mx-gcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.md-mx-g1 { flex: 0 1 440px; width: 100%; max-width: 440px; }
-.md-mx-g2 { flex: 1 1 320px; }
+.md-mx-g1, .md-mx-g2 { flex: 1 1 380px; max-width: 560px; }
 .md-mx-gtitle { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
 .md-mx-gtitle b { color: var(--md-text); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: calc(11px * var(--md-type, 1)); margin-right: 6px; }
 .md-mx-gwrap { position: relative; border-radius: 8px; background: var(--md-surface-2); overflow: hidden; }
 .md-mx-gwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .md-mx .md-mx-gwrap canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: -2px; }
 .md-mx-sq { aspect-ratio: 1 / 1; }
-.md-mx-pk { height: 272px; }
+.md-mx-pk { aspect-ratio: 1 / 0.77; }
 .md-mx-ro { min-height: 36px; }
 .md-mx-stages { display: flex; flex-wrap: wrap; gap: 10px; }
 .md-mx-stage { flex: 1 1 250px; min-width: 0; border: 1px solid var(--md-line); border-top: 3px solid var(--sc); border-radius: 8px; background: var(--md-surface-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
 .md-mx-sh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .md-mx-stage h3 { margin: 0; font: 600 calc(14px * var(--md-type, 1)) var(--md-sans); }
-.md-mx-sd { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); flex: 1 1 100%; }
 .md-mx-stage.md-off :is(.md-mx-knobs, .md-mx-more, .md-mx-lmode) { opacity: 0.5; }
 .md-mx-pw { margin-left: auto; font: 500 calc(11px * var(--md-type, 1)) var(--md-mono); min-width: 44px; }
 .md-mx-knobs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-.md-mx-knobs .md-pp-knob { --kc: var(--sc); width: 70px; }
+.md-mx-knobs .md-pp-knob { --kc: var(--sc); width: 78px; }
 .md-mx-more summary { cursor: pointer; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); padding: 2px 0; }
 .md-mx-more[open] summary { margin-bottom: 4px; }
 .md-mx-lmode { display: flex; align-items: center; gap: 8px; }
@@ -1368,7 +1376,7 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-mx-card { padding: 14px; }
 .md-mx .md-pp-btn.md-pp-sm { min-height: 28px; padding: 3px 10px; }
 .md-mx .md-mx-pw { font: 500 calc(12px * var(--md-type, 1)) var(--md-mono); }
-.md-mx-knobs .md-pp-knob svg { width: 48px; height: 48px; }
+.md-mx-knobs .md-pp-knob svg { width: 58px; height: 58px; }
 .md-mx .md-mq-status { width: 210px; }
 /* The time and the status pill go to the second row together, the time at the left and the pill
    at the right, as on the artifact's 1 040 px page, so the heard line keeps the first row's room. */
@@ -1549,7 +1557,8 @@ i.md-nz-li-p { border-top-color: var(--md-teal); }
 .md-out.md-to-group { color: color-mix(in srgb, var(--md-group) 70%, #fff); border-color: var(--md-group); background: color-mix(in srgb, var(--md-group) 14%, transparent); }
 .md-out.md-to-master { color: color-mix(in srgb, var(--md-crimson) 55%, #fff); border-color: color-mix(in srgb, var(--md-crimson) 70%, transparent); }
 .md-out { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
-.md-sendto { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 0; }
+.md-sendto { display: grid; margin: 2px 0 0; }
+.md-sendto[data-none] span { color: var(--md-text-3); border-color: var(--md-line); background: none; }
 .md-sendto span { font: 600 calc(10.5px * var(--md-type, 1)) var(--md-mono); color: color-mix(in srgb, var(--md-green) 65%, #fff); border: 1px solid color-mix(in srgb, var(--md-green) 70%, transparent); background: color-mix(in srgb, var(--md-green) 12%, transparent); border-radius: 999px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 /* Version 8: the channel that keys a Compressor or a Volume shaper, named on its tile. */
 .md-mod { position: relative; }
@@ -1569,10 +1578,9 @@ button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 .md-guide-card p.md-guide-term { color: var(--md-text-2); font-size: calc(12px * var(--md-type, 1)); border-left: 2px solid var(--md-line); padding-left: 8px; margin: 6px 0; }
 .md-guide-keys li.md-guide-keys-more { background: transparent; border-style: dashed; color: var(--md-text-2); }
 
-/* ---- Revision 9: everything fits the screen (owner's list, 2026-12-21) ----
-   A strip's tiles scroll inside the strip, so its fader, M, S and name stay in view however many
-   modules it holds. The long module windows lay their parts side by side where the window is wide
-   enough and take their graphs' heights from the screen's, so they show whole on a laptop. */
+/* ---- Revision 9: a strip's tiles scroll inside the strip, so its fader, M, S and name stay in
+   view however many modules it holds. (Revision 9 also squeezed the module windows to show whole;
+   revision 10 took that back: they keep their size and scroll.) */
 .md-console { height: 100%; min-height: 430px; }
 .md-desk-chans, .md-desk-side { min-height: 0; }
 .md-strip { min-height: 0; }
@@ -1591,128 +1599,8 @@ button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 /* The Guide's bar sits at the bottom right, clear of Play and the top bar. */
 .md-guide-bar { top: auto; bottom: 8px; }
 
-@container (min-width: 1060px) {
-  /* Reverb and Chorus: the four engines in one row; the shared controls under them in another. */
-  .md-cq-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
-  .md-cq-left, .md-cq-right, .md-cq-quads { display: contents; }
-  .md-cq-quad { grid-column: span 3; }
-  .md-cq-neg { grid-column: span 4; align-self: stretch; gap: 8px 18px; }
-  .md-cq-box { grid-column: span 3; align-self: stretch; }
-  .md-cq-box ~ .md-cq-box { grid-column: span 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: max-content; column-gap: 12px; }
-  .md-cq-box ~ .md-cq-box > :is(h3, .md-cq-sub, .md-rq-prio) { grid-column: 1 / -1; }
-  .md-cq-box ~ .md-cq-box > .md-cq-tgh { grid-row: 3; }
-  .md-cq-box ~ .md-cq-box > .md-cq-tc { grid-row: 4; }
-  .md-cq-quad .md-cq-knobs { flex-wrap: nowrap; }
-  .md-cq-quad .md-cq-knobs .md-pp-knob { min-width: 0; flex: 0 1 64px; }
-  .md-cq .md-cq-neg .md-cq-agtxt { max-width: 84px; }
-  .md-cq-qh { gap: 6px; }
-  .md-cq-qh .md-pp-seg { flex: none; }
-  .md-cq-qh .md-pp-seg button { padding-left: 6px; padding-right: 6px; }
-  .md-rq-lib { flex-wrap: nowrap; }
-  .md-rq-lib .md-cq-note { flex: 1 1 0; min-width: 0; line-height: 1.25; }
-  .md-cq-quad, .md-cq-neg, .md-cq-box { padding: 8px 10px; }
-  .md-cq-quad { gap: 6px; }
-  .md-cq-qv { height: clamp(70px, 9vh, 150px); }
-  .md-cq-pad { aspect-ratio: auto; height: clamp(110px, 15vh, 300px); }
-  .md-cq-tgh { margin-top: 4px; }
-  .md-cq-tc { height: clamp(48px, 8vh, 150px); margin-top: 4px; }
-  .md-rq-prio { margin-top: 6px; }
-  .md-rq-stage { height: clamp(64px, 8.5vh, 176px); }
-
-}
-
-/* A large window's width is its own, so its body can be the container its parts lay out by. */
-.md-big > .md-wbody { container: md-win / inline-size; }
-@container md-win (min-width: 1060px) {
-  .md-cq { gap: 7px; }
-  /* The loudness line shares the last line with the keys. */
-  .md-cq:not(.md-nz, .md-st) { flex-flow: row wrap; }
-  .md-cq:not(.md-nz, .md-st) > * { flex: 0 0 100%; min-width: 0; }
-  .md-cq:not(.md-nz, .md-st) > :is(.md-cq-info, .md-cq-help) { order: 1; flex: 0 1 auto; margin: 0 16px 0 0; }
-
-  /* Noise and Spectral: the picture on the left, its controls beside it. */
-  .md-nz, .md-st { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
-  .md-nz { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
-  /* Two lines are kept for the hint, so the picture stays put while its words change. */
-  .md-nz .md-st-look { min-height: calc(36px * var(--md-type, 1)); }
-  .md-nz .md-nz-amt input { width: 64px; }
-  .md-nz .md-nz-cbar { width: 80px; }
-  .md-nz .md-st-tile { padding: 4px 10px; }
-  .md-nz .md-nz-sl { margin-top: 0; }
-  :is(.md-nz, .md-st) > * { grid-column: 1 / -1; }
-  :is(.md-nz, .md-st) > :is(.md-st-ed, .md-nz-ed) { grid-column: 1; }
-  :is(.md-nz, .md-st) > .md-st-ctl { grid-column: 2; }
-  :is(.md-nz, .md-st) .md-st-cg2 { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .md-nz .md-nz-sgc { height: clamp(230px, calc(100vh - 500px), 560px); }
-  .md-nz .md-nz-spc { min-height: 0; }
-  .md-st .md-st-cvw { height: clamp(220px, calc(100vh - 575px), 480px); }
-
-  /* Pan+: the panner and what the three formats keep of it, side by side. */
-  .md-pp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 8px 10px; }
-  .md-pp .md-pp-tl { height: clamp(60px, 9vh, 96px); }
-  .md-pp > * { grid-column: 1 / -1; }
-  .md-pp > .md-pp-panner { grid-column: 1; }
-  .md-pp > .md-pp-bridge { grid-column: 2; }
-  .md-pp .md-pp-bridge .md-pp-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .md-pp .md-pp-bridge .md-pp-mp:last-child { grid-column: 1 / -1; }
-  .md-pp .md-pp-cell { grid-template-columns: minmax(0, 1fr); }
-  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
-  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) > :is(.md-pp-fh, .md-pp-sub) { grid-column: 1 / -1; }
-  .md-pp .md-pp-cell > .md-pp-card:not(.md-pp-bin, .md-pp-choice) > .md-pp-cv { grid-row: 3 / span 2; }
-  .md-pp .md-pp-h150 { height: clamp(90px, 14vh, 150px); }
-
-  /* The Master EQ: the graph and the song on the left, the selected point and the readings beside. */
-  .md-mq-eqc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); align-items: start; gap: 8px 12px; }
-  .md-mq-eqc > * { grid-column: 1 / -1; }
-  .md-mq-eqc > .md-mq-note, .md-mq-eqc > .md-mq-gopt { grid-column: 1; }
-  .md-mq-eqc > .md-mq-note + .md-mq-note, .md-mq-eqc > .md-mq-refs { grid-column: 2; }
-  .md-mq-eqc > :is(.md-mq-refs, .md-mq-gopt) { grid-row: 3; }
-  .md-mq-eqc > .md-mq-gwrap { grid-column: 1; grid-row: 4 / span 4; height: clamp(230px, calc(100vh - 535px), 520px); }
-  .md-mq-eqc > .md-mq-ro { grid-column: 1; grid-row: 8; }
-  .md-mq-eqc > .md-mq-strip { grid-column: 1; grid-row: 9; height: 72px; }
-  .md-mq-eqc > .md-mq-ro ~ .md-mq-note { grid-column: 2; grid-row: 4; }
-  .md-mq-eqc > .md-mq-nodes { grid-column: 2; grid-row: 5; }
-  .md-mq-eqc > .md-mq-np { grid-column: 2; grid-row: 6; }
-  .md-mq-eqc > .md-mq-bottom { grid-column: 2; grid-row: 7 / span 3; }
-
-  /* The Maximizer: the two graphs and the song on the left, the three stages beside them. */
-  .md-mx-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 0.55fr); align-items: start; gap: 8px 12px; }
-  .md-mx .md-mq-heard { white-space: normal; }
-  .md-mx-card > * { grid-column: 1 / -1; }
-  .md-mx-card > .md-mx-graphs { grid-column: 1; }
-  .md-mx-card > .md-mx-strip { grid-column: 1; height: clamp(112px, 12.5vh, 168px); }
-  .md-mx-card > .md-mx-stages { grid-column: 2; grid-row: 3 / span 2; flex-flow: column nowrap; gap: 8px; }
-  .md-mx-stages > .md-mx-stage { flex: none; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 5px 10px; }
-  .md-mx-stage > * { grid-column: 1; }
-  .md-mx-stage > .md-mx-knobs { grid-column: 2; grid-row: 1 / span 2; }
-  .md-mx-stage > :is(.md-mx-more[open], .md-mx-pushnote) { grid-column: 1 / -1; }
-  .md-mx-graphs > .md-mx-g1 { flex: 0 0 clamp(230px, 36vh, 440px); }
-  .md-mx-graphs > .md-mx-g2 { flex: 1 1 0; }
-  .md-mx-pk { height: clamp(170px, 27vh, 272px); }
-
-  /* Master Metrics: the table, the stereo picture and the song on the left, the spectra beside. */
-  .md-mt-card { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 8px 14px; }
-  .md-mt-card > * { grid-column: 1 / -1; }
-  .md-mt-card > .md-mt-top2 { grid-column: 1; grid-row: 3; }
-  .md-mt-card > .md-mt-stack { grid-column: 2; grid-row: 3 / span 2; }
-  .md-mt-card > .md-mt-sp { grid-column: 1; grid-row: 4; }
-  .md-mt-lt :is(td, tbody th) { padding-top: 3px; padding-bottom: 3px; }
-  .md-mt-lcol { gap: 8px; }
-  .md-mt-tile { padding: 5px 10px; }
-  .md-mt-ct { height: clamp(80px, 11vh, 172px); }
-  .md-mt-cd { height: clamp(90px, 13vh, 210px); }
-  .md-mt-cr { height: clamp(60px, 8vh, 124px); }
-  .md-mt-stack { gap: 6px; }
-  .md-mt-gon { width: clamp(130px, 19vh, 230px); height: clamp(130px, 19vh, 230px); }
-  .md-mt-bands button { white-space: nowrap; }
-  .md-mt-bands { flex-wrap: wrap; }
-  .md-mt-bands button { padding-left: 8px; padding-right: 8px; }
-  .md-mt-chip3 { flex-basis: 50px; padding: 3px 6px; }
-  .md-mt .md-mt-tl { height: clamp(60px, 9vh, 178px); }
-}
 /* The Deck's Fit button is as wide as its word at every text size. */
 .md-mini[aria-label^="Fit"] { width: auto; min-width: 21px; padding: 0 3px; }
-@media (max-height: 800px) { .md-geq .md-geq-gvw { min-height: 210px; } }
 
 /* Smart-rider after the owner's plug-in description (2026-12-23): the display on top takes what
    the dials, switches and readouts leave, and never less than it needs; the window scrolls. */

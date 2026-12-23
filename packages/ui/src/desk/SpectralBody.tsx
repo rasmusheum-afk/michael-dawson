@@ -344,8 +344,7 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
   };
 
   return (
-    <div className="md-cq md-st" ref={root}>
-      <p className="md-cq-tip" data-guide="spectral-about">Finds narrow, lingering bumps in the high-mids and highs of the clip and turns them down only where they stick out.</p>
+    <div className="md-cq md-st" ref={root} data-guide="spectral-keys">
       {!tamer && (
         <div className="md-st-old" data-guide="spectral-use-tamer">
           <span>This Spectral Attenuator is from before the High-End Tamer: it keeps version one's thresholds (10, 6.3 and 4 dB) and coarser hop, and renders its Output trim, so the project sounds as it did.</span>
@@ -430,7 +429,7 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
           <span><i className="md-st-li-cut" />cut</span>
           <span><i className="md-st-li-mk" />resonance found</span>
         </div>
-        <p className="md-st-ro" id={`md-st-ro-${m.id}`} data-testid="spectral-readout" data-guide="spectral-readout">{readout ?? "Move over the display for the level and the cut at a frequency. Drag the two edges to set the range that is processed."}</p>
+        <p className="md-st-ro" id={`md-st-ro-${m.id}`} data-testid="spectral-readout" data-guide="spectral-readout">{readout ?? "Drag an edge to set the range"}</p>
         <p className="md-st-ro" id={`md-st-marks-${m.id}`} data-testid="spectral-marks" data-guide="spectral-marks">
           {found ?? (
             <>
@@ -453,20 +452,15 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
             <h3>Tamer</h3>
             <div className="md-st-knobs">
               <div style={{ ["--c" as string]: "var(--md-orange)" }}>
-                <PanKnob label="Depth" value={depth} min={0} max={100} step={1} def={50} fmt={(x) => `${Math.round(x)} %`} testId="spectral-depth" onPreview={() => undefined} onCommit={(x) => set("Spectral depth", { depth: x / 100 })} />
+                <PanKnob label="Depth" value={depth} min={0} max={100} step={1} def={50} fmt={(x) => `${Math.round(x)} %`} testId="spectral-depth" tip={knobDesc.depth} onPreview={() => undefined} onCommit={(x) => set("Spectral depth", { depth: x / 100 })} />
               </div>
               <div style={{ ["--c" as string]: "var(--md-teal)" }}>
-                <PanKnob label="Sensitivity" value={sensIdx} min={0} max={2} step={1} notches def={1} fmt={(x) => SENS_NAMES[clamp(Math.round(x), 0, 2)]!} testId="spectral-sens" onPreview={() => undefined} onCommit={(x) => set("Spectral sensitivity", { sensitivity: SPECTRAL_SENSITIVITY[clamp(Math.round(x), 0, 2)]!.id })} />
+                <PanKnob label="Sensitivity" value={sensIdx} min={0} max={2} step={1} notches def={1} fmt={(x) => SENS_NAMES[clamp(Math.round(x), 0, 2)]!} testId="spectral-sens" tip={knobDesc.sens} onPreview={() => undefined} onCommit={(x) => set("Spectral sensitivity", { sensitivity: SPECTRAL_SENSITIVITY[clamp(Math.round(x), 0, 2)]!.id })} />
               </div>
               <div style={{ ["--c" as string]: "var(--md-purple)" }}>
-                <PanKnob label="Speed" value={speed} min={0} max={100} step={1} def={50} fmt={(x) => speedName(x)} testId="spectral-speed" onPreview={() => undefined} onCommit={(x) => set("Spectral speed", { speed: x / 100 })} />
+                <PanKnob label="Speed" value={speed} min={0} max={100} step={1} def={50} fmt={(x) => speedName(x)} testId="spectral-speed" tip={knobDesc.speed} onPreview={() => undefined} onCommit={(x) => set("Spectral speed", { speed: x / 100 })} />
               </div>
             </div>
-            <ul className="md-st-kds">
-              <li style={{ ["--kc" as string]: "var(--md-orange)" }}><span className="md-st-sw" aria-hidden="true" /><b>Depth</b> <span data-testid="spectral-kd-depth">{knobDesc.depth}</span></li>
-              <li style={{ ["--kc" as string]: "var(--md-teal)" }}><span className="md-st-sw" aria-hidden="true" /><b>Sensitivity</b> <span data-testid="spectral-kd-sens">{knobDesc.sens}</span></li>
-              <li style={{ ["--kc" as string]: "var(--md-purple)" }}><span className="md-st-sw" aria-hidden="true" /><b>Speed</b> <span data-testid="spectral-kd-speed">{knobDesc.speed}</span></li>
-            </ul>
           </div>
           <div className="md-st-tiles" role="group" aria-label="Results" data-guide="spectral-tiles">
             {tiles.map(([label, value, sub, id]) => (
@@ -484,10 +478,10 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
             <>
               <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Window">
                 {(["live", "print"] as const).map((x) => (
-                  <button key={x} type="button" aria-pressed={tamer === x} data-testid={`spectral-mode-${x}`} onKeyDown={segKeys} onClick={(e) => { if (tamer !== x) set(`Spectral mode ${x === "live" ? "Live" : "Print"}`, { tamer: { mode: x } }); release0(e); }}>{x === "live" ? "Live" : "Print"}</button>
+                  <button key={x} type="button" aria-pressed={tamer === x} data-testid={`spectral-mode-${x}`} title={x === "print" ? "The longer window: the sharper setting, for printing and mixing" : "Half the window: lower delay, a little less precise on the narrowest resonances"} onKeyDown={segKeys} onClick={(e) => { if (tamer !== x) set(`Spectral mode ${x === "live" ? "Live" : "Print"}`, { tamer: { mode: x } }); release0(e); }}>{x === "live" ? "Live" : "Print"}</button>
                 ))}
               </div>
-              <span className="md-st-note" data-testid="spectral-mode-note">{tamer === "print" ? `${win}-sample window (${winMs} ms): the sharper setting, for printing and mixing. A plug-in would report about ${winMs} ms of delay.` : `${win}-sample window (${winMs} ms): lower delay, a little less precise on the narrowest resonances.`}</span>
+              <span className="md-st-note" data-testid="spectral-mode-note">{`${win}-sample window, ${winMs} ms`}</span>
             </>
           ) : (
             <span className="md-st-note">Version one: a {win}-sample window with a quarter hop.</span>
@@ -498,19 +492,17 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
           <div className="md-st-adg">
             <div className="md-st-f">
               <label className="md-st-lab" htmlFor={`md-st-sharp-${m.id}`}>Sharpness</label>
-              <select id={`md-st-sharp-${m.id}`} data-testid="spectral-sharp" value={String(sharp.octaves)} onChange={(e) => set("Spectral sharpness", { sharpness: SPECTRAL_SHARPNESS.find((x) => String(x.octaves) === e.currentTarget.value)!.octaves })}>
+              <select id={`md-st-sharp-${m.id}`} data-testid="spectral-sharp" title="How narrow a bump has to be to count as a resonance. Narrow finds only the sharpest rings and leaves broad tone alone." value={String(sharp.octaves)} onChange={(e) => set("Spectral sharpness", { sharpness: SPECTRAL_SHARPNESS.find((x) => String(x.octaves) === e.currentTarget.value)!.octaves })}>
                 {SPECTRAL_SHARPNESS.map((x) => <option key={x.name} value={String(x.octaves)}>{x.name} ({x.words})</option>)}
               </select>
-              <span className="md-st-d">How narrow a bump has to be to count as a resonance. Narrow finds only the sharpest rings and leaves broad tone alone.</span>
             </div>
             <div className="md-st-f">
               <span className="md-st-lab">Stereo</span>
               <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Stereo handling">
                 {(["coupled", "independent"] as const).map((x) => (
-                  <button key={x} type="button" aria-pressed={m.stereo === x} data-testid={`spectral-stereo-${x}`} onKeyDown={segKeys} onClick={(e) => { if (m.stereo !== x) set("Spectral stereo", { stereo: x }); release0(e); }}>{x === "coupled" ? "Coupled" : "Independent"}</button>
+                  <button key={x} type="button" aria-pressed={m.stereo === x} data-testid={`spectral-stereo-${x}`} title={x === "coupled" ? "Cuts both channels by the same amount and keeps the image steady" : "Follows each side on its own"} onKeyDown={segKeys} onClick={(e) => { if (m.stereo !== x) set("Spectral stereo", { stereo: x }); release0(e); }}>{x === "coupled" ? "Coupled" : "Independent"}</button>
                 ))}
               </div>
-              <span className="md-st-d">Coupled cuts both channels by the same amount and keeps the image steady. Independent follows each side on its own.</span>
             </div>
             <div className="md-st-f">
               <label className="md-st-lab" htmlFor={`md-st-trim-${m.id}`}>Output trim <output className="md-st-trimv" data-testid="spectral-trim-v">{`${trim > 0 ? "+" : trim < 0 ? MINUS : ""}${Math.abs(trim).toFixed(1)} dB`}</output></label>
@@ -522,6 +514,7 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
                 step={0.5}
                 value={trim}
                 data-testid="spectral-trim"
+                title={tamer ? "Applied to Processed when you listen, on top of Match level" : "Rendered into the clip, as before the High-End Tamer"}
                 aria-valuetext={`${trim > 0 ? "+" : trim < 0 ? MINUS : ""}${Math.abs(trim).toFixed(1)} dB`}
                 onChange={(e) => {
                   const x = +e.currentTarget.value;
@@ -533,27 +526,15 @@ export function SpectralBody(p: WinProps & { m: SpectralModule }) {
                 onBlur={flushTrim}
                 onPointerUp={flushTrim}
               />
-              <span className="md-st-d">{tamer ? "Applied to Processed when you listen, on top of Match level." : "Rendered into the clip, as before the High-End Tamer."}</span>
             </div>
             {(!tamer || m.mix !== 1) && (
               <div className="md-st-f">
                 <NumberField label="Mix" unit="%" value={m.mix * 100} min={0} max={100} refuse onCommit={(x) => set("Spectral mix", { mix: x / 100 })} />
-                <span className="md-st-d">How much of the change is applied (version one's setting; the High-End Tamer applies all of it).</span>
               </div>
             )}
           </div>
-          <p className="md-st-d" style={{ margin: "8px 0 0" }}>{sharp.name}: {sharp.words}. Like EQ, it runs where it sits in the chain: on this clip, before the channel.</p>
         </details>
       </section>
-
-      <div className="md-st-help" data-guide="spectral-keys">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>1</kbd>–<kbd>3</kbd> what you hear</span>
-        <span><kbd>X</kbd> Original or Processed, hold <kbd>B</kbd> Original, hold <kbd>D</kbd> Delta</span>
-        <span><kbd>←</kbd> <kbd>→</kbd> move the playhead (<kbd>⇧</kbd> 5 s)</span>
-        <span>Double-click a knob to reset it. Arrow keys move a focused knob.</span>
-        <span>The whole clip renders again after every change, and the old render is drawn faint until it has. Speed looks both ahead and back in time because the whole clip is processed at once.</span>
-      </div>
     </div>
   );
 }

@@ -35,10 +35,9 @@ const mono = (p: Paint) => `11px ${p.v("--md-mono")}`;
 const sans = (p: Paint) => `500 11px ${p.v("--md-sans")}`;
 const sgn = (v: number, d: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
 
-/** The timeline's geometry, in CSS pixels of its 206 px canvas (the artifact's 256 px, made
- *  shorter so the window shows whole, owner's list, 2026-12-21): the source
+/** The artifact's timeline geometry (`TL`), in CSS pixels of its 256 px canvas: the source
  *  waveform, four level lanes, the Leslie's speed lane and the time axis, behind a 54 px gutter. */
-export const TL = { gl: 54, gr: 8, wy: 6, wh: 36, ly: 46, lh: 25, lg: 3, sy: 159, sh: 24, ay: 187, h: 206 } as const;
+export const TL = { gl: 54, gr: 8, wy: 6, wh: 54, ly: 66, lh: 30, lg: 3, sy: 201, sh: 32, ay: 237, h: 256 } as const;
 export const laneTop = (i: number) => TL.ly + i * (TL.lh + TL.lg);
 export const dbY = (i: number, db: number) => laneTop(i) + 3 + ((6 - clamp(db, -24, 6)) / 30) * (TL.lh - 6);
 export const yDb = (i: number, y: number) => clamp(6 - ((y - laneTop(i) - 3) / (TL.lh - 6)) * 30, -24, 6);

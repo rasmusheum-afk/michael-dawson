@@ -79,7 +79,6 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   await expect(side.getByTestId("rider-stats")).toBeVisible();
   const [lv, st] = await Promise.all([side.getByRole("group", { name: "Leveling", exact: true }).boundingBox(), side.getByTestId("rider-state").boundingBox()]);
   expect(st!.y).toBeGreaterThan(lv!.y);
-  await expect(win.getByTestId("rider-hint")).toContainText("? shows every key.");
 
   // Leveling: an arrow on a setting is one step, and the curve is made again.
   const label = () => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);

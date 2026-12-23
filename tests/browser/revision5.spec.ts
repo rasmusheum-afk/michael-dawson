@@ -193,7 +193,6 @@ test("the Compressor's transfer curve has input along the bottom, and its thresh
   await page.getByRole("menuitem", { name: "Compressor" }).click();
   await page.getByRole("button", { name: "Compressor, Tone" }).click();
   const win = page.getByRole("dialog", { name: /^Compressor, channel/ });
-  await expect(win.locator(".md-loom-cap")).toContainText("input along the bottom, output up the side");
   const before = await page.evaluate(() => (window as unknown as { mdSession: { project: { tracks: { modules: { kind: string; threshold?: number }[] }[] } } }).mdSession.project.tracks[0]!.modules.find((m) => m.threshold !== undefined)!.threshold!);
   const tf = win.getByTestId("comp-transfer");
   const b = (await tf.boundingBox())!;

@@ -40,7 +40,6 @@ test.beforeEach(async ({ page }) => {
 test("presets preview, then apply; A and B; Bypass, Delta and Listen latch and hold", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await expect(page.getByRole("dialog", { name: /^EQ, channel/ })).toContainText("Add a point, drag it.");
   // Presets: pointing at one changes nothing; choosing it is one step.
   await page.getByTestId("eq-presets").click();
   const menu = page.getByRole("menu", { name: "Presets" });
@@ -193,9 +192,12 @@ test("the point's menu, Tighten the low end, the Options and the keys", async ({
   expect((await eq(page)).bands).toEqual([]);
   expect(await undoLabel(page)).toBe("EQ start over · Channel 1");
   await page.screenshot({ path: "test-results/eq-window.png" });
-  // The window at the owner's size does not scroll: the graph keeps its room.
+  // On a laptop's screen the window does not scroll: the graph has its room without it.
+  await page.getByRole("button", { name: "Close EQ" }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "EQ, Channel 1" }).click();
   const body = page.locator(".md-wbody");
-  expect(await body.evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+  await expect.poll(() => body.evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
   expect(errors).toEqual([]);
 });
 

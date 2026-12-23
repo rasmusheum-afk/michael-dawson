@@ -76,7 +76,6 @@ test("the Master Compressor opens the Compressor's window on the master, and its
   await expect(win.getByTestId("comp-lanes")).toHaveAttribute("aria-label", /^Waveform, LUFS and gain over time/, { timeout: 20_000 });
   await expect(win.getByTestId("comp-status")).not.toBeEmpty();
   // No hint promises lane keys or X, B and D here; X changes nothing on the master.
-  await expect(win.getByTestId("comp-hint")).toHaveCount(0);
   await expect(win).toBeFocused();
   await page.keyboard.press("x");
   await expect(win.getByRole("radio", { name: "Original" })).toHaveAttribute("aria-checked", "false");

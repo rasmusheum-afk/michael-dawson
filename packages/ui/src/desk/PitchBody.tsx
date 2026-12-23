@@ -1110,7 +1110,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           }}>Listen</button>
           <button type="button" className="md-wb" data-testid="pitch-trim-reset" onClick={() => (inClip.some((n) => trimOf(n) !== 0) ? setTrim(0, inClip) : no("These notes are not tuned by ear."))}>Reset</button>
         </div>
-        <p className="md-hint">Moves {inClip.length > 1 ? "these notes" : "this note"} in this clip only. The melody and the bank stay as they are. The keys [ and ] nudge by 1 ¢.</p>
       </div>
     );
   };
@@ -1152,7 +1151,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           <button type="button" className="md-wb" data-testid="pitch-glide-reset" onClick={() => commit(`Reset glide curve ${melodyNoteName(A)} → ${melodyNoteName(Bn)}`, saved.map((n, j) => (j === glideI ? { ...n, glide: { ...g, ...GLIDE_EASE } } : n)), sel)}>Reset curve</button>
           <button type="button" className="md-wb" data-testid="pitch-glide-remove" onClick={deleteSel}>Remove glide</button>
         </div>
-        <p className="md-hint">Drag the round handles to bend the curve. Drag the square ends to change where it starts and stops.</p>
       </>
     );
   } else if (picked.length > 1) {
@@ -1165,7 +1163,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           <button type="button" className="md-wb" onClick={() => setSel(null)}>Deselect</button>
         </div>
         {trimBlock(picked)}
-        <p className="md-hint">Drag any selected note to move them all. ↑ ↓ change pitch (Shift 10 ¢, Alt 1 ¢). ← → move in time (Shift 100 ms).</p>
       </>
     );
   } else if (picked.length === 1) {
@@ -1204,7 +1201,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           )}
         </div>
         {trimBlock(picked)}
-        <p className="md-hint">Arrow keys: ↑ ↓ one semitone, with Shift 10 ¢, with Alt 1 ¢. ← → move in time.</p>
       </>
     );
   } else {
@@ -1235,7 +1231,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
             </select>
           </label>
         )}
-        <p className="md-hint">{tool === "draw" ? "Draw tool: click in the roll to add a note, drag to set its length." : "Select tool: drag a box to select notes, then drag any of them to move them together. Double-click to add a note."}</p>
       </>
     );
   }
@@ -1314,23 +1309,21 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
                 tabIndex={m.mode === x ? 0 : -1}
                 className={m.mode === x ? "md-on" : ""}
                 data-testid={`pitch-mode-${x}`}
+                title={MODE_WHAT[x]}
                 onKeyDown={(e) => rove(e, MODES, i, (y) => y !== m.mode && edit(`Pitch guide ${MODE_NAME[y]}`, { mode: y }))}
                 onClick={() => x !== m.mode && edit(`Pitch guide ${MODE_NAME[x]}`, { mode: x })}
               >{MODE_NAME[x]}</button>
             ))}
           </span>
-          <p className="md-hint" data-testid="pitch-what">{MODE_WHAT[m.mode]}</p>
         </section>
         {m.mode === "pivot" && (
           <section data-guide="pitch-controls">
             {slider("pivotMs", "Use Auto-Dip above", 1, 5, (x) => `${Math.round(x)} ms`, "pitch-pivot", ["Stricter", "More Auto-Wow"])}
-            <p className="md-hint">Timing shift is how far a phrase would move if Auto-Wow fixed all of it. 30 ms is within the normal timing spread between ensemble players.</p>
           </section>
         )}
         {m.mode !== "dip" && (
           <section data-guide="pitch-controls">
             {m.mode === "pivot" && <h3>Auto-Wow</h3>}
-            {m.mode === "wow" && <p className="md-hint">Plays each phrase a little faster or slower, like tape. Nothing else is processed, so it stays clean.</p>}
             {slider("speed", "Retune speed", 100, 1, () => speedText(speed), "pitch-speed", ["Slow", "Fast"], vibText(speed))}
           </section>
         )}
@@ -1360,7 +1353,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
             <input type="checkbox" checked={m.anyOctave} data-testid="pitch-octave" onChange={(e) => edit(e.target.checked ? "Any octave counts as in tune" : "Only the written octave counts", { anyOctave: e.target.checked })} />
             <span>Any octave counts as in tune</span>
           </label>
-          <p className="md-hint">Quiet passages, creaky voice and unsteady readings are skipped automatically.</p>
         </details>
         <p className={`md-state-line md-${st}`} role="status" data-testid="pitch-state">{STATE_TEXT[st]}</p>
         <section data-guide="pitch-align">
@@ -1389,7 +1381,6 @@ export function PitchBody(p: WinProps & { m: PitchModule }) {
           {saved.length > 0 && (
             <button type="button" className="md-wb md-pg-wide" data-testid="pitch-match" title="Slide the melody to where the voice agrees with it most" onClick={onMatch}>Match melody to audio</button>
           )}
-          <p className="md-hint">Move the clip itself on the Deck.</p>
         </section>
         <section className="md-pg-sel" aria-live="polite" data-testid="pitch-sel" data-guide="pitch-sel">{selBox}</section>
       </aside>

@@ -868,7 +868,7 @@ export function ReverbQuadBody(p: WinProps & { m: ReverbModule & { quadReverb: Q
   };
 
   return (
-    <div className="md-cq md-rq" ref={root} data-testid="reverb" data-guide="rq">
+    <div className="md-cq md-rq" ref={root} data-testid="reverb" data-guide="rq-keys">
       <div className="md-cq-top">
         <div className="md-cq-presets" role="group" aria-label="Presets" data-guide="rq-presets">
           {REVERB_PRESETS.map((x) => (
@@ -976,7 +976,6 @@ export function ReverbQuadBody(p: WinProps & { m: ReverbModule & { quadReverb: Q
         <div className="md-cq-right">
           <section className="md-pp-card md-cq-box" aria-label="Balance" data-guide="rq-balance">
             <h3>Balance</h3>
-            <p className="md-cq-sub">Drag the puck toward an engine. The corners match the engine cards.</p>
             <canvas
               ref={pad}
               className="md-cq-pad"
@@ -1025,7 +1024,6 @@ export function ReverbQuadBody(p: WinProps & { m: ReverbModule & { quadReverb: Q
           </section>
           <section className="md-pp-card md-cq-box" aria-label="Territory" data-guide="rq-territory">
             <h3>Territory</h3>
-            <p className="md-cq-sub">Give each engine its share of the tail and of the spectrum. Drag the white nodes.</p>
             <div className="md-cq-tgh">Age <span>when each engine speaks</span>
               <button type="button" className="md-pp-btn md-pp-sm" data-testid="reverb-even-age" aria-label="Even age territory" disabled={isEven(s.age)} onClick={() => set("Even age territory", { age: REVERB_EVEN_SHARES })}>Even</button>
             </div>
@@ -1050,15 +1048,6 @@ export function ReverbQuadBody(p: WinProps & { m: ReverbModule & { quadReverb: Q
             </div>
           </section>
         </div>
-      </div>
-      <div className="md-cq-help" data-guide="rq-keys">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>X</kbd> original, hold <kbd>B</kbd></span>
-        <span><kbd>D</kbd> hold for reverb only</span>
-        <span><kbd>1</kbd>–<kbd>4</kbd> solo an engine</span>
-        <span><kbd>0</kbd> clear solo and mute</span>
-        <span><kbd>←</kbd> <kbd>→</kbd> seek</span>
-        <span>Double-click a dial to reset it</span>
       </div>
     </div>
   );

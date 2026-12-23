@@ -660,7 +660,6 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
 
   // ---- what is shown above the cards ----
   const preset = chorusPresetOf(s);
-  const tip = preset ? CHORUS_PRESETS.find((x) => x.name === preset)!.tip : "Custom settings";
   const status = state === "hatched" ? "Updating…" : state !== "solid" || !st ? "Rendering…" : "Ready";
   const info = v?.matchDb !== null && v?.matchDb !== undefined ? `Mix loudness matched to the original (${sgn(v.matchDb, 1)} dB)` : "Loudness not matched";
   const dur = length / rate;
@@ -755,11 +754,10 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
             <>
               <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Doubler mode">
                 {(["tape", "natural"] as const).map((md) => (
-                  <button key={md} type="button" aria-pressed={s.dbl.mode === md} data-testid={`chorus-mode-${md}`} onClick={() => s.dbl.mode !== md && set(`Doubler ${md === "tape" ? "Tape" : "Natural"}`, { dbl: { mode: md } })}>{md === "tape" ? "Tape" : "Natural"}</button>
+                  <button key={md} type="button" aria-pressed={s.dbl.mode === md} data-testid={`chorus-mode-${md}`} title={md === "tape" ? "The speed drifts like a second tape machine, so the pitch wanders with the delay" : "The copy is retimed only in the gaps between phrases, as a second singer would do"} onClick={() => s.dbl.mode !== md && set(`Doubler ${md === "tape" ? "Tape" : "Natural"}`, { dbl: { mode: md } })}>{md === "tape" ? "Tape" : "Natural"}</button>
                 ))}
               </div>
               <button type="button" className="md-pp-btn md-pp-sm" data-testid="chorus-wobble" title="Cast the tape's wander again from the next seed: the same seed always gives the same wobble" onClick={() => set("New Doubler wobble", { dbl: { seed: nextChorusSeed(q.dbl.seed) } })}>New wobble</button>
-              <span className="md-cq-note">{s.dbl.mode === "tape" ? "Speed drifts like a second machine" : "Retimes only in the gaps between phrases"}</span>
             </>
           )}
           {e === 1 && (
@@ -795,7 +793,7 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
   };
 
   return (
-    <div className="md-cq" ref={root} data-testid="chorus" data-guide="cq">
+    <div className="md-cq" ref={root} data-testid="chorus" data-guide="cq-keys">
       <div className="md-cq-top">
         <div className="md-cq-presets" role="group" aria-label="Presets" data-guide="cq-presets">
           {CHORUS_PRESETS.map((x) => (
@@ -808,14 +806,12 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
         </div>
         <button type="button" className="md-pp-btn" aria-pressed={detail} data-testid="chorus-detail" data-guide="cq-detail" title="Show every dial (the rates, Slew, Air, Feedback, Crossover, the cuts and Width)" onClick={() => setDetail(!detail)}>Detail</button>
       </div>
-      <p className="md-cq-tip" data-testid="chorus-tip">{tip}</p>
 
       <section className="md-cq-stage" aria-label="Timeline" data-guide="cq-timeline">
         <div className="md-cq-bar">
           <div className="md-cq-legend" aria-hidden="true">
             {MODS.map((e) => <span key={e} style={{ ["--c" as string]: `var(${CQ_COLOURS[e]})` }}><i />{CQ_NAMES[e]}</span>)}
           </div>
-          <span className="md-cq-hint">Drag a level node. Double-click a lane to add or remove one. Click a Leslie segment to select it.</span>
           <button type="button" className="md-pp-btn md-pp-sm" data-testid="chorus-flatten" disabled={lanesFlat} onClick={() => set("Flatten lanes", { lanes: [flat(), flat(), flat(), flat()] })}>Flatten lanes</button>
           <span className="md-cq-time" data-testid="chorus-time" aria-label={`Playhead ${fmtT(clamp(pos / rate, 0, dur))} of ${fmtT(dur)}`}>{fmtT(clamp(pos / rate, 0, dur))} / {fmtT(dur)}</span>
         </div>
@@ -902,7 +898,6 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
         <div className="md-cq-right">
           <section className="md-pp-card md-cq-box" aria-label="Blend" data-guide="cq-blend">
             <h3>Blend</h3>
-            <p className="md-cq-sub">Drag the puck toward a module. The corners match the module cards.</p>
             <canvas
               ref={pad}
               className="md-cq-pad"
@@ -951,7 +946,6 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
           </section>
           <section className="md-pp-card md-cq-box" aria-label="Territory" data-guide="cq-territory">
             <h3>Territory</h3>
-            <p className="md-cq-sub">Give each module its part of the spectrum. Drag the white nodes.</p>
             <div className="md-cq-tgh">Frequency <span>where each module speaks</span>
               <button type="button" className="md-pp-btn md-pp-sm" data-testid="chorus-even" disabled={even} onClick={() => set("Even territory", { freq: Array.from({ length: s.freq.length }, () => [0.25, 0.25, 0.25, 0.25] as const) })}>Even</button>
             </div>
@@ -1019,16 +1013,6 @@ export function ChorusQuadBody(p: WinProps & { m: ChorusModule & { quad: ChorusQ
             />
           </section>
         </div>
-      </div>
-      <div className="md-cq-help" data-guide="cq-keys">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>X</kbd> original, hold <kbd>B</kbd></span>
-        <span><kbd>D</kbd> hold for chorus only</span>
-        <span><kbd>M</kbd> hold for mono</span>
-        <span><kbd>1</kbd>–<kbd>4</kbd> solo a module</span>
-        <span><kbd>0</kbd> clear solo and mute</span>
-        <span><kbd>←</kbd> <kbd>→</kbd> seek</span>
-        <span>Double-click a dial to reset it</span>
       </div>
     </div>
   );

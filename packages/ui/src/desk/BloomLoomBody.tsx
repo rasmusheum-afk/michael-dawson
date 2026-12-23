@@ -518,7 +518,6 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
     <div className="md-loom md-bloom-loom" ref={root} data-testid="bloom" data-guide="bloom">
       <section className="md-loom-main">
         <div className="md-loom-top">
-          <span data-guide="bloom-about">Sympathetic resonance: undamped strings that bloom around what you play.</span>
           <span className="md-loom-legend" role="group" aria-label="Legend: the clip in orange, the resonance in teal" data-guide="bloom-lanes">
             <span><Swatch colour="var(--md-orange)" wide />Input</span>
             <span><Swatch colour="var(--md-teal)" wide />Resonance</span>
@@ -576,9 +575,8 @@ export function BloomLoomBody(p: WinProps & { m: BloomModule & { loom: BloomLoom
             ))}
           </span>
           <span className="md-loom-time" data-testid="bloom-time" data-guide="bloom-time" aria-label={`Playhead ${clock(secs)} of the clip's ${clock(length / rate)}`}>{clock(secs)} / {clock(length / rate)}</span>
-          <p className="md-loom-hint" data-testid="bloom-hint" data-guide="bloom-lanes">Automation: click a lane to add a point, drag to move it, right-click a point to delete it. In the damper lane each click flips the dampers down or up. Without points, the knob value is used. X switches Original and Blend; hold B for the original, D for the resonance only. ? shows every key.</p>
         </div>
-        <h3 className="md-bloom-h">{follow ? "Strings (following the chord lane)" : "Strings (click a key to toggle it)"}</h3>
+        <h3 className="md-bloom-h">{follow ? "Strings, following the chord lane" : "Strings"}</h3>
         <div className="md-bloom-kbt" data-guide="bloom-strings">
           <button className="md-wb md-pill" data-testid="bloom-follow" data-guide="bloom-follow" aria-pressed={follow} onClick={() => edit(follow ? "Follow chords off" : "Follow chords", (q) => setBloomFollow(q, t.id, m.id, !follow))} title="Follow chords: the strings are the chord lane's notes, changing with each chord. Notes two chords share ring on; the others are damped; where the lane is empty every string is damped.">{follow ? "✓ Follow chords" : "Follow chords"}</button>
           <button className="md-wb md-pill" data-testid="bloom-all" disabled={follow} onClick={() => strings("All strings", "1".repeat(88))}>All</button>

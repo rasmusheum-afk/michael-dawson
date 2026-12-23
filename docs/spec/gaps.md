@@ -1727,3 +1727,37 @@ How the owner's words were read, where they left a choice, and what is still ope
   sixteenths; finer cuts are made with ⌘ held.
 - **Known on this machine only.** `engine-spike.spec.ts` (60 s of playback) times out in the cloud
   container, with revision 8.1 as well.
+
+## Revision 10 (owner's notes, 2026-12-23)
+
+How the owner's words and the Smart-Rider description were read, and what is still open.
+- **The highlight.** A click on a highlighted clip lets the whole highlight go, and playback then
+  follows the timeline, also while it plays; a clip highlighted while it plays loops at once. Double-click still highlights a clip. C with nothing
+  highlighted cuts the selected channel's clip under the playhead.
+- **Smart-Rider, dragging in the display.** The description says a drag both pans and selects a
+  loop. A drag selects the loop; the trackpad scrolls and pinches.
+- **Smart-Rider, thresholds.** The Details values stop at the ranges the detectors were tested in.
+- **Smart-Rider, the net gain.** Computed over 10 ms of energy and drawn to within 0.5 dB, the
+  stages' lanes to within 0.25 dB, their points at least 1 ms apart. The low band takes the deeper
+  of its own dip and the pop's.
+- **Smart-Rider, Write in selection** runs the whole analysis and keeps the new gains only inside
+  the selection. The written gains follow their clips when these move.
+  Refused when a Focus or "Dip below" changed since: those split the sound for the whole song.
+- **Smart-Rider reads its own channel**, to two seconds past its last clip; later tails keep the
+  last gain. A copy of a clip takes the gains written for the same audio.
+- **Smart-Rider has no golden test yet**: `tests/golden/` needs the owner's yes. Its unit and parity
+  tests hold the sound. The engine's version number is unchanged, as nothing older used it.
+- **An older Smart-rider keeps its sound** until "Use the new Smart-rider" is pressed.
+- **The Noise Editor's trackpad.** "The mousepad controls scroll and zoom on the timeline, with
+  Shift on the frequency spectrum": a stroke along the axis scrolls, a stroke across it zooms, a
+  pinch zooms. A mouse's wheel zooms time, and pitch with Shift. The ⌥⇧ stroke is gone.
+- **The Noise Editor beside RX.** Its layout is followed where MD has the parts: the bar, the
+  overview, the picture over the whole width, the levels under it. The settings are under the
+  picture, by scrolling. RX's brush, lasso and wand are not built.
+- **Window sizes.** Revision 9's side-by-side layouts of the module windows are taken back. They
+  open nearly as wide as the screen and down to its foot, and scroll.
+- **Words into H.** Kept in the windows: names, values, states, warnings, and what to do first when
+  a window is empty. Everything else is in H: at the window's name what it does, on the empty
+  surface its keys, and on each control what that control does.
+- **The Send window.** One size. An aux's settings show before its send is raised, at rest, and say
+  why. The strip keeps one line for the names of its auxes.
