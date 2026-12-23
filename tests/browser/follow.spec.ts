@@ -133,6 +133,8 @@ test("at 44.1 kHz a part 46 ms late lands within 5 ms; a part with no beat is re
   await page.getByTestId("import-input").setInputFiles([{ name: "Drums.wav", mimeType: "audio/wav", buffer: drumsWav(RATE, 0.5).wav }]);
   await expect.poll(async () => (await clips(page)).length).toBe(1);
   await page.getByTestId("import-input").setInputFiles([{ name: "Perc.wav", mimeType: "audio/wav", buffer: drumsWav(RATE, 0.546).wav }]);
+  // One import after the other, so the channels come in this order.
+  await expect.poll(async () => (await clips(page)).length).toBe(2);
   await page.getByTestId("import-input").setInputFiles([{ name: "Pad.wav", mimeType: "audio/wav", buffer: sineWav(8, 220, RATE) }]);
   await expect.poll(async () => (await clips(page)).length).toBe(3);
   const select = (id: string) => page.evaluate((x) => {
