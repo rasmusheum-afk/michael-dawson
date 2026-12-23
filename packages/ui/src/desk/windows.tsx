@@ -19,6 +19,7 @@ import type { DeskProps, DeskWindow } from "./Desk.tsx";
 import { Slider } from "./Slider.tsx";
 import { NoiseBody } from "./NoiseBody.tsx";
 import { RiderBody } from "./RiderBody.tsx";
+import { SmartBody } from "./SmartBody.tsx";
 import { PitchBody } from "./PitchBody.tsx";
 import { BloomBody } from "./BloomBody.tsx";
 import { BloomLoomBody } from "./BloomLoomBody.tsx";
@@ -246,7 +247,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "eq" && <span className="md-wsub">Add a point, drag it. Everything else appears when a point is selected.</span>}
         <span style={{ flex: 1 }} />
         {m && t.id === "master" && <LinkButton project={p.project} id={m.id} name={name} onEdit={p.onEdit} />}
-        {p.win.key !== "pan" && p.win.key !== "send" && (
+        {p.win.key !== "pan" && p.win.key !== "send" && !(m?.kind === "rider" && m.smart) && (
           <button className="md-wb" aria-pressed={off} aria-label={off ? `Switch ${name} back on` : `Bypass ${name}`} title="Bypass (⌥-click the tile)" onClick={bypass}>{off ? "Bypassed" : "On"}</button>
         )}
         {p.fx ? (
@@ -271,7 +272,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "comp" && m.design === "loom" && <LoomCompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "reverb" && (m.quadReverb ? <ReverbQuadBody {...p} m={{ ...m, quadReverb: m.quadReverb }} /> : <ReverbBody {...p} m={m} />)}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
-        {m?.kind === "rider" && <RiderBody {...p} m={m} />}
+        {m?.kind === "rider" && (m.smart ? <SmartBody {...p} m={{ ...m, smart: m.smart }} /> : <RiderBody {...p} m={m} />)}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && (m.loom ? <BloomLoomBody {...p} m={{ ...m, loom: m.loom }} /> : <BloomBody {...p} m={m} />)}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}

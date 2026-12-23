@@ -286,6 +286,22 @@ export const CONTROL_CARDS: Readonly<Record<string, Texts>> = {
     "Events": "Step through with N and P while you listen. Return keeps a decision for good, Delete undoes it.",
     "": "One thing Smart-rider did: when, what, and by how much. Return keeps it, Delete undoes it.",
   },
+  "smart-ab": {
+    "Original": "The channel without its Smart-rider, for as long as you listen. Nothing in the song changes.",
+    "Smart-rider": "The channel as the mix plays it, with Smart-rider at work.",
+  },
+  "smart-mode": {
+    "Write": "Smart-rider writes the lane again whenever the audio or a dial changes. Start here.",
+    "Read": "Plays the lane as it stands, with your edits, and leaves it alone. The dials wait.",
+    "Off": "The channel without Smart-rider. The lane and the settings are kept for later.",
+  },
+  "smart-stages": {
+    "Ride": "Lifts quiet words and lowers loud ones, looking ahead so it moves before the sound does.",
+    "Ess": "Ducks sharp “s” and “sh” sounds, in the treble only, so the word itself keeps its body.",
+    "Breath": "Takes breaths down so they don't jump out once the level is even. Switch it off where a breath should be heard.",
+    "Click": "Dips the tiny clicks a mouth makes, for a few milliseconds each.",
+    "Pop": "Takes down the bass thump of a “p” or “b” into the microphone, below 120 Hz only.",
+  },
   // ---- Saturation ----
   "sat-dials": {
     "Amount": "How hard the sound is driven. Turn it up until you hear it, then back until you only feel it.",

@@ -11,7 +11,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { rideNode } from "@md/graph";
 import {
-  acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_BALANCE_DB, RIDER_BALANCE_RANGE, RIDER_BREATH_EXTRA_DB, RIDER_DEFAULTS, RIDER_DROP_MS, ENGINE_DROP_MS, RIDER_RANGE_DB, RIDER_SPEEDS, RIDER_TAIL_LIFT_DB, RIDER_TAIL_LIFT_RANGE, pinnedDepth, rideSum, setEventDepth, setRider, shownEvents,
+  useNewSmart as withNewSmart, acceptEvent, detectorOf, dismissEvent, isPinned, LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, refuse, restorePin, rideClock, RIDE_KIND_NAMES, RIDER_BALANCE_DB, RIDER_BALANCE_RANGE, RIDER_BREATH_EXTRA_DB, RIDER_DEFAULTS, RIDER_DROP_MS, ENGINE_DROP_MS, RIDER_RANGE_DB, RIDER_SPEEDS, RIDER_TAIL_LIFT_DB, RIDER_TAIL_LIFT_RANGE, pinnedDepth, rideSum, setEventDepth, setRider, shownEvents,
   type RideDetectorName, type RideEvent, type RideLevel, type RiderLeveler, type RiderModule,
 } from "@md/project";
 import { Swatch, TYPING } from "./LoomCompBody.tsx";
@@ -552,6 +552,7 @@ export function RiderBody(p: WinProps & { m: RiderModule }) {
       <section className="md-loom-main">
         <div className="md-loom-top">
           <span data-guide="rider-about" data-testid="rider-reads">Levels the singing or playing and ducks sibilance and breaths a little. Reads: after {v?.reads ?? "the clips"} · Writes: fader lane</span>
+          <button className="md-wb md-pill" data-testid="rider-new" data-guide="rider-new" onClick={() => edit("Use the new Smart-rider", (q) => withNewSmart(q, t.id, m.id))}>Use the new Smart-rider</button>
           <span className="md-loom-legend" role="group" aria-label="Legend: original dashed and faint, processed solid, the ride glowing in its own lane" data-guide="rider-lanes">
             <span><Swatch colour="var(--md-orange)" dash />Original</span>
             <span><Swatch colour="var(--md-teal)" wide />Processed</span>

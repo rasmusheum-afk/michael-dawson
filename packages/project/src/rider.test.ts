@@ -12,7 +12,7 @@ function withRider(): { p: Project; strip: string; m: RiderModule } {
   if (!r.ok) throw new Error(r.reason);
   // As a Smart-rider from before revision 7 holds it (pops and clicks on, no Balance, no
   // Tail-lift), so these tests read the events' own depths.
-  p = { ...r.project, tracks: r.project.tracks.map((tr) => ({ ...tr, modules: tr.modules.map((x) => (x.kind === "rider" ? (({ balanceDb: _b, tailLiftDb: _t, ...rest }) => ({ ...rest, transients: { ...rest.transients, on: true } }))(x) : x)) })) };
+  p = { ...r.project, tracks: r.project.tracks.map((tr) => ({ ...tr, modules: tr.modules.map((x) => (x.kind === "rider" ? (({ smart: _s, balanceDb: _b, tailLiftDb: _t, ...rest }) => ({ ...rest, transients: { ...rest.transients, on: true } }))(x) : x)) })) };
   const m = findStrip(p, strip)!.strip.modules[0] as RiderModule;
   return { p, strip, m };
 }

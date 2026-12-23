@@ -20,6 +20,14 @@ function voice(): Buffer {
   return monoWav(x, rate);
 }
 
+/** The Smart-rider of revision 9 and earlier, as an older project holds it (the new one:
+ *  smart.spec.ts). */
+const older = (page: Page) =>
+  page.evaluate(() => {
+    const s = (window as unknown as { mdSession: { edit(label: string, f: (q: { tracks: { modules: { kind: string }[] }[] }) => unknown): unknown } }).mdSession;
+    s.edit("Older Smart-rider", (q) => ({ ok: true, project: { ...q, tracks: q.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ smart: _s, ...rest }: { smart?: unknown; kind: string }) => rest)(m) : m)) })) } }));
+  });
+
 const pins = (page: Page) => page.evaluate(() => ((window as unknown as W).mdSession.project.tracks[0]!.modules.find((m) => m.kind === "rider")!.pins ?? []).length);
 
 test("Smart-rider finds the clicks and levels the loud phrase with the loudness leveler's curve; N, Return and Delete pin rides; X, B and D", async ({ page }) => {
@@ -29,6 +37,7 @@ test("Smart-rider finds the clicks and levels the loud phrase with the loudness 
   await page.getByRole("tab", { name: "Desk" }).click();
   await page.getByRole("button", { name: /^Add module to / }).first().click();
   await page.getByRole("menuitem", { name: "Smart-rider" }).click();
+  await older(page);
   await page.getByRole("button", { name: /^Smart-rider, / }).first().click();
   const win = page.getByRole("dialog", { name: /^Smart-rider, channel/ });
   await expect(win).toBeVisible();
@@ -218,6 +227,7 @@ test("a Smart-rider from before the loudness leveler keeps its phrase Leveler un
   await page.getByRole("tab", { name: "Desk" }).click();
   await page.getByRole("button", { name: /^Add module to / }).first().click();
   await page.getByRole("menuitem", { name: "Smart-rider" }).click();
+  await older(page);
   // As a project from before format 28 holds it: no Leveler settings, Range 12.
   await page.evaluate(() => {
     const s = (window as unknown as { mdSession: { edit(label: string, f: (q: { tracks: { modules: { kind: string }[] }[] }) => unknown): unknown } }).mdSession;
@@ -247,6 +257,7 @@ test("every part of Smart-rider's window has a Guide entry that fits its card", 
   await page.getByRole("tab", { name: "Desk" }).click();
   await page.getByRole("button", { name: /^Add module to / }).first().click();
   await page.getByRole("menuitem", { name: "Smart-rider" }).click();
+  await older(page);
   await page.getByRole("button", { name: /^Smart-rider, / }).first().click();
   const win = page.getByRole("dialog", { name: /^Smart-rider, channel/ });
   await expect(win.getByTestId("rider-state")).toHaveText(/^Done/, { timeout: 15_000 });

@@ -4095,3 +4095,203 @@ pub unsafe extern "C" fn md_guide_render(l: *mut f32, r: *mut f32, n: usize, rat
     }
     1
 }
+
+// ---- Smart-rider after the owner's description of 2026-12-23 (modules::smart). ----
+
+use modules::smart::{self, Prepared, Run, SubPiece, Table};
+use std::rc::Rc;
+
+unsafe fn pair<'a>(l: *const f32, r: *const f32, n: usize) -> (&'a [f32], Option<&'a [f32]>) {
+    (std::slice::from_raw_parts(l, n), if r.is_null() { None } else { Some(std::slice::from_raw_parts(r, n)) })
+}
+
+/// Read a channel for Smart-rider: null when it is empty or nearly silent.
+///
+/// # Safety
+/// `l` (and `r` if not null) must point to `n` f32 samples. Free the result with `md_smart_free`.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_prepare(l: *const f32, r: *const f32, n: usize, rate: f64) -> *mut Prepared {
+    if l.is_null() || n == 0 {
+        return std::ptr::null_mut();
+    }
+    let (l, r) = pair(l, r, n);
+    smart::prepare(l, r, rate).map_or(std::ptr::null_mut(), |p| Box::into_raw(Box::new(p)))
+}
+
+/// # Safety
+/// `p` must come from `md_smart_prepare` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_free(p: *mut Prepared) {
+    if !p.is_null() {
+        drop(Box::from_raw(p));
+    }
+}
+
+/// `out` gets the ticks, samples per tick, the channel's average (LUFS) and its peak.
+///
+/// # Safety
+/// `p` must be live; `out` must point to 4 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_info(p: *const Prepared, out: *mut f64) {
+    if let Some(p) = p.as_ref() {
+        std::slice::from_raw_parts_mut(out, 4).copy_from_slice(&[p.nt as f64, p.tick as f64, p.average, p.peak]);
+    }
+}
+
+/// Run the stages with `params` (47 f64, see `smart::Params`) over the channel `p` was read from.
+///
+/// # Safety
+/// `p` must be live and `l`/`r`/`n` the audio it was made from. Free with `md_smart_run_free`.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_run(p: *mut Prepared, l: *const f32, r: *const f32, n: usize, params: *const f64) -> *mut Run {
+    let (Some(p), Some(q)) = (p.as_mut(), smart::Params::from_slice(std::slice::from_raw_parts(params, smart::PARAMS))) else { return std::ptr::null_mut() };
+    if n != p.n {
+        return std::ptr::null_mut();
+    }
+    let (l, r) = pair(l, r, n);
+    Box::into_raw(Box::new(p.run(l, r, &q)))
+}
+
+/// Play six written curves (ride, ess, breath, click, pop, net; a value per tick each) over the
+/// channel as it is now, with the level match they were written with.
+///
+/// # Safety
+/// As `md_smart_run`; `curves` must point to 6 × ticks f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_replay(p: *mut Prepared, l: *const f32, r: *const f32, n: usize, params: *const f64, curves: *const f32, match_db: f64) -> *mut Run {
+    let (Some(p), Some(q)) = (p.as_mut(), smart::Params::from_slice(std::slice::from_raw_parts(params, smart::PARAMS))) else { return std::ptr::null_mut() };
+    if n != p.n {
+        return std::ptr::null_mut();
+    }
+    let (l, r) = pair(l, r, n);
+    let c = std::slice::from_raw_parts(curves, 6 * p.nt);
+    let part = |i: usize| c[i * p.nt..(i + 1) * p.nt].to_vec();
+    Box::into_raw(Box::new(p.replay(l, r, [part(0), part(1), part(2), part(3), part(4), part(5)], &q, match_db)))
+}
+
+/// # Safety
+/// `x` must come from `md_smart_run` or `md_smart_replay` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_run_free(x: *mut Run) {
+    if !x.is_null() {
+        drop(Box::from_raw(x));
+    }
+}
+
+/// `out` gets 12 values: the level match (dB), the peak, the swing before and after, the time
+/// under any dip, ess, breath, click and pop, the waveform bins, the sub pieces and their samples.
+///
+/// # Safety
+/// `x` must be live; `out` must point to 12 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_run_stats(x: *const Run, out: *mut f64) {
+    if let Some(x) = x.as_ref() {
+        let u = x.under;
+        let total: usize = x.subs.iter().map(|s| s.l.len()).sum();
+        std::slice::from_raw_parts_mut(out, 12).copy_from_slice(&[x.match_db, x.peak, x.swing[0], x.swing[1], u[0], u[1], u[2], u[3], u[4], x.shape[0].len() as f64, x.subs.len() as f64, total as f64]);
+    }
+}
+
+/// Copy a run out: the six curves, the four waveform lines (low and high, before and after), and
+/// the sub pieces: `at_len` gets each piece's start then its length, `sub` every left part, then
+/// every right part when the channel is stereo.
+///
+/// # Safety
+/// Every pointer must have room for what `md_smart_run_stats` counts.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_run_read(x: *const Run, curves: *mut f32, shape: *mut f32, at_len: *mut f64, sub: *mut f32, stereo: u32) {
+    let Some(x) = x.as_ref() else { return };
+    let nt = x.ride.len();
+    for (i, v) in [&x.ride, &x.ess, &x.breath, &x.click, &x.pop, &x.net].iter().enumerate() {
+        std::slice::from_raw_parts_mut(curves.add(i * nt), nt).copy_from_slice(v);
+    }
+    for (i, v) in x.shape.iter().enumerate() {
+        std::slice::from_raw_parts_mut(shape.add(i * v.len()), v.len()).copy_from_slice(v);
+    }
+    let mut at = 0;
+    for (i, s) in x.subs.iter().enumerate() {
+        *at_len.add(2 * i) = s.at as f64;
+        *at_len.add(2 * i + 1) = s.l.len() as f64;
+        std::slice::from_raw_parts_mut(sub.add(at), s.l.len()).copy_from_slice(&s.l);
+        at += s.l.len();
+    }
+    if stereo != 0 {
+        for s in &x.subs {
+            std::slice::from_raw_parts_mut(sub.add(at), s.r.len()).copy_from_slice(&s.r);
+            at += s.r.len();
+        }
+    }
+}
+
+/// The gains a chain plays: `lanes` holds ride, ess, breath, click and pop (dB, `nt` each),
+/// `focus` the three dips' focus, `edit` (or null) what the net gain lane adds, and the sub pieces
+/// as `md_smart_run_read` gave them.
+///
+/// # Safety
+/// Pointers must hold what the counts say. Free with `md_smart_table_free`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn md_smart_table(rate: f64, lanes: *const f32, nt: usize, focus: *const f64, edit: *const f32, match_db: f64, at_len: *const f64, pieces: usize, sub: *const f32, total: usize, stereo: u32) -> *mut Rc<Table> {
+    let v = std::slice::from_raw_parts(lanes, 5 * nt);
+    let f = std::slice::from_raw_parts(focus, 3);
+    let al = if pieces == 0 { &[][..] } else { std::slice::from_raw_parts(at_len, 2 * pieces) };
+    let len = if stereo != 0 { 2 * total } else { total };
+    let data = if len == 0 { &[][..] } else { std::slice::from_raw_parts(sub, len) };
+    let mut subs = Vec::with_capacity(pieces);
+    let mut o = 0;
+    for i in 0..pieces {
+        let n = al[2 * i + 1] as usize;
+        subs.push(SubPiece { at: al[2 * i] as usize, l: data[o..o + n].to_vec(), r: if stereo != 0 { data[total + o..total + o + n].to_vec() } else { Vec::new() } });
+        o += n;
+    }
+    let e = if edit.is_null() { None } else { Some(std::slice::from_raw_parts(edit, nt)) };
+    let part = |i: usize| &v[i * nt..(i + 1) * nt];
+    Box::into_raw(Box::new(Rc::new(Table::new(rate, &[part(0), part(1), part(2), part(3), part(4)], &[f[0], f[1], f[2]], e, match_db, subs))))
+}
+
+/// Let a table go; a chain that plays it keeps it until it is given another.
+///
+/// # Safety
+/// `t` must come from `md_smart_table` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_table_free(t: *mut Rc<Table>) {
+    if !t.is_null() {
+        drop(Box::from_raw(t));
+    }
+}
+
+/// Smart-rider in slot `i`, playing `t` (null: it passes its input on).
+///
+/// # Safety
+/// `c` must be a live chain and `t` null or a live table.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_smart(c: *mut Chain, i: usize, t: *const Rc<Table>) {
+    if let Some(c) = c.as_mut() {
+        c.set_smart(i, t.as_ref().cloned());
+    }
+}
+
+/// The song sample the next `md_chain_process` starts at (its input's first sample).
+///
+/// # Safety
+/// `c` must be a live handle from `md_chain_new`.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_at(c: *mut Chain, at: f64) {
+    if let Some(c) = c.as_mut() {
+        c.at = at as i64;
+    }
+}
+
+/// A curve as breakpoints (`smart::thin`): the ticks kept, into `out`; returns how many there are.
+///
+/// # Safety
+/// `v` must point to `n` f32 and `out` to `cap` f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_smart_thin(v: *const f32, n: usize, tol: f64, gap: usize, out: *mut f64, cap: usize) -> usize {
+    let k = smart::thin(std::slice::from_raw_parts(v, n), tol, gap);
+    let o = std::slice::from_raw_parts_mut(out, cap);
+    for (a, b) in o.iter_mut().zip(&k) {
+        *a = *b as f64;
+    }
+    k.len()
+}

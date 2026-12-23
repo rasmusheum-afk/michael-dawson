@@ -21,6 +21,7 @@ export * from "./lanes.ts";
 export * from "./file.ts";
 export * from "./presets.ts";
 export * from "./rider.ts";
+export * from "./smart.ts";
 export * from "./bloom.ts";
 export * from "./chorus.ts";
 export * from "./reverb.ts";

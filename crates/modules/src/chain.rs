@@ -445,6 +445,8 @@ pub enum Slot {
     /// its longest lookahead whatever the setting, bypassed or not, so neither a new lookahead
     /// nor switching moves the timing; it glides in and out.
     Loom { comp: alloc::boxed::Box<Loom>, bypass: bool },
+    /// Smart-rider (owner's description, 2026-12-23): gains per band read at the song's position.
+    Smart { rider: alloc::boxed::Box<crate::smart::Slot> },
 }
 
 pub struct Chain {
@@ -452,6 +454,8 @@ pub struct Chain {
     pub slots: Vec<Slot>,
     /// Auto-gain after each slot, where it is switched on (owner's notes, 2026-12-10).
     pub gains: Vec<Option<AutoGain>>,
+    /// The song sample the next block's input starts at, for a slot that reads the time line.
+    pub at: i64,
 }
 
 /// How long auto-gain takes to follow a new level: a one-pole glide with this time constant.
@@ -1601,7 +1605,7 @@ pub fn corr_series(l: &[f32], r: &[f32], rate: f64, rho: &mut [f32], low: &mut [
 
 impl Chain {
     pub fn new(rate: f64) -> Chain {
-        Chain { rate, slots: Vec::new(), gains: Vec::new() }
+        Chain { rate, slots: Vec::new(), gains: Vec::new(), at: 0 }
     }
 
     /// Keep the first `n` slots.
@@ -1969,6 +1973,18 @@ impl Chain {
         self.place(i, Slot::Sat { sat, bypass, old: None, fade: 0 });
     }
 
+    /// Smart-rider in slot `i`, playing `table` (none: bypassed, or not analysed yet).
+    pub fn set_smart(&mut self, i: usize, table: Option<alloc::rc::Rc<crate::smart::Table>>) {
+        if let Some(Slot::Smart { rider }) = self.slots.get_mut(i) {
+            rider.set(table);
+            return;
+        }
+        let ramp = libm::round(crate::binaural::SWITCH_MS / 1000.0 * self.rate) as usize;
+        let mut rider = alloc::boxed::Box::new(crate::smart::Slot::new(self.rate, ramp));
+        rider.set(table);
+        self.place(i, Slot::Smart { rider });
+    }
+
     /// How many samples late the chain's output is (Saturation's oversampling, bypassed or not).
     pub fn latency(&self) -> usize {
         self.slots.iter().map(slot_latency).sum()
@@ -2035,6 +2051,7 @@ impl Chain {
                     *fade = 0;
                 }
                 Slot::Loom { comp, .. } => comp.reset(),
+                Slot::Smart { rider } => rider.reset(),
             }
         }
     }
@@ -2043,7 +2060,14 @@ impl Chain {
     pub fn process(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
         let rate = self.rate;
         let ramp = (libm::round(RAMP_MS / 1000.0 * rate) as usize).max(1);
+        // Each slot hears the song as late as the slots before it make it.
+        let mut at = self.at;
         for (i, s) in self.slots.iter_mut().enumerate() {
+            if let Slot::Smart { rider } = s {
+                rider.process(at, l, r.as_deref_mut());
+                continue;
+            }
+            at -= slot_latency(s) as i64;
             let bypassed = matches!(s, Slot::Utility { .. }) || matches!(s, Slot::Eq { bypass: true, .. } | Slot::Comp { bypass: true, .. } | Slot::Sat { bypass: true, .. } | Slot::Loom { bypass: true, .. });
             let mut gone = false;
             match self.gains.get_mut(i) {
@@ -2136,6 +2160,8 @@ fn run_slot(s: &mut Slot, rate: f64, l: &mut [f32], mut r: Option<&mut [f32]>) {
         },
         // It reads its input bypassed too, and glides in and out by itself.
         Slot::Loom { comp, .. } => comp.process(l, r.as_deref_mut()),
+        // Run by the chain itself, which knows the time.
+        Slot::Smart { .. } => {}
     }
 }
 

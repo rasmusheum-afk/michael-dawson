@@ -9,11 +9,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { useChainMore } from "./chainMore.ts";
 import type { ShaperView } from "./ShaperBody.tsx";
-import { auxNode, sendNode, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type SmartRun, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
   setCompKey, setShaper, masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, moveStrip, setHue, HUE_NAMES, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type MelodyNote, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
+  type SmartWritten,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { DESK_FADER, Slider } from "./Slider.tsx";
@@ -380,6 +381,24 @@ export interface RiderView {
 
 /** What Smart-rider's window draws (the loudness leveler artifact's lanes and figures for the
  *  whole ride as the mix plays it). */
+/** The owner's Smart-Rider's window (its description, 2026-12-23): what the engine made of the
+ *  channel, the lane as points, and what the module is doing. */
+export interface SmartView {
+  readonly state: "empty" | "analysing" | "ready" | "failed";
+  readonly message: string | null;
+  readonly parts: { readonly done: number; readonly total: number } | null;
+  /** The last result: it stays while the next is made. */
+  readonly run: SmartRun | null;
+  /** The gains as Read would play them, or plays them; null until there are some. */
+  readonly written: SmartWritten | null;
+  /** In Read: the input changed since the gains were written. */
+  readonly stale: boolean;
+  /** The song's first clip and its length, project samples. */
+  readonly from: number;
+  readonly length: number;
+  readonly rate: number;
+}
+
 export interface RiderLanesView {
   /** "ready": drawn for the ride as it is; "measuring": a newer one is being made (the last
    *  stays on screen); "empty": nothing to draw yet, `message` says why. */
@@ -573,6 +592,15 @@ export interface DeskProps {
   satLoud?(stripId: string, moduleId: string, m: Omit<SatModule, "id" | "kind" | "bypass">): SatLoud;
   riderView?(stripId: string): RiderView | null;
   riderLanes?(stripId: string): RiderLanesView;
+  smartView?(stripId: string): SmartView | null;
+  /** Read the channel again. */
+  onSmartAgain?(stripId: string): void;
+  /** Write only this stretch of the lane again. */
+  onSmartWriteIn?(stripId: string, span: { readonly from: number; readonly to: number } | null): void;
+  /** Highlight a stretch of the channel, which playback loops (null: none). */
+  onLoopSpan?(stripId: string, span: { readonly from: number; readonly to: number } | null): void;
+  /** The stretch highlighted on this channel, if any. */
+  loopSpan?(stripId: string): { readonly from: number; readonly to: number } | null;
   /** The LUFS compressor's lanes and figures for the settings shown. */
   compView?(stripId: string, m: CompLoomModule): CompView;
   /** Which compressor is heard bypassed from its window, if any. View state. */

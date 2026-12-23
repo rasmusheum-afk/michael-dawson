@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, sameSides, stemFileNames, stemProject, stemTargets, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, SmartRides, type SmartRun, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, sameSides, stemFileNames, stemProject, stemTargets, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -25,6 +25,8 @@ export type MixRequest =
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
   /** Run a strip's Smart-rider analysis on the signal at its slot (pp. 67–69). */
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
+  /** Smart-rider's gains at its dials' settings now, for "Write in selection" while it reads. */
+  | { readonly type: "smartfresh"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** The Compressor window's lanes and figures: the artifact's render of what the compressor
    *  hears at its settings (owner's LUFS compressor artifact, 2026-12-10). */
   | { readonly type: "compview"; readonly id: number; readonly strip: string; readonly module: string; readonly key: string; readonly gains: [string, AutoGainValue][]; readonly project: Project }
@@ -101,7 +103,10 @@ export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer>; readonly looks: readonly (readonly [string, ReverbLook])[] }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
-  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly message?: string }
+  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly smart?: SmartRun | null; readonly message?: string }
+  /** How many of the three parts of Smart-rider's analysis are done. */
+  | { readonly type: "ridepart"; readonly strip: string; readonly key: string; readonly done: number }
+  | { readonly type: "smartfresh"; readonly strip: string; readonly key: string; readonly run: SmartRun | null; readonly message?: string }
   | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
   | { readonly type: "rideview"; readonly strip: string; readonly key: string; readonly view: RideLanes | null; readonly message?: string }
   /** `spectrum` only when it was asked for; `levels` by each band's detector key. */
@@ -147,7 +152,7 @@ function dropCache(e: Engine, sid: string): void {
 const clipStats = new Map<string, [string, ClipStats][]>();
 const clipErrors = new Map<string, string>();
 
-function ensureClips(e: Engine, p: Project): void {
+function ensureClips(e: Engine, p: Project, chains = true): void {
   const want = new Set<string>();
   for (const t of p.tracks) {
     for (const c of t.clips) {
@@ -180,6 +185,17 @@ function ensureClips(e: Engine, p: Project): void {
     dropCache(e, sid);
     fxKeys.delete(sid);
   }
+  // The owner's Smart-Rider plays in the chains, so every render that runs them needs its gains.
+  if (chains) smartOf(e).ensure(p, sources);
+}
+
+let smartRides: SmartRides | null = null;
+const smartOf = (e: Engine): SmartRides => (smartRides ??= new SmartRides(e));
+
+/** What a run's reply carries: copies, as the worker keeps its own for its renders. */
+function runCopy(r: SmartRun): { readonly run: SmartRun; readonly move: ArrayBuffer[] } {
+  const c = { ...r, ride: r.ride.slice(), ess: r.ess.slice(), breath: r.breath.slice(), click: r.click.slice(), pop: r.pop.slice(), net: r.net.slice(), inLo: r.inLo.slice(), inHi: r.inHi.slice(), outLo: r.outLo.slice(), outHi: r.outHi.slice(), subAt: r.subAt.slice(), sub: r.sub.slice() };
+  return { run: c, move: [c.ride, c.ess, c.breath, c.click, c.pop, c.net, c.inLo, c.inHi, c.outLo, c.outHi, c.subAt, c.sub].map((x) => x.buffer) };
 }
 
 /** Each strip's Smart-rider analysis (events and the Leveler's curve) and the key it was made with. */
@@ -188,7 +204,7 @@ const rideEvents = new Map<string, { readonly key: string; readonly found: RideA
 /** Every Smart-rider of the project has events found from its current input. */
 function ensureRides(e: Engine, p: Project): void {
   for (const t of p.tracks) {
-    const key = rideKey(p, t, e.version);
+    const key = riderSlot(t)?.m.smart ? null : rideKey(p, t, e.version);
     if (key === null) {
       rideEvents.delete(t.id);
       continue;
@@ -703,7 +719,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "keyed" ? "keyed" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "keyed" ? "keyed" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "smartfresh" ? `sf:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -731,6 +747,7 @@ function clearCaches(e: Engine): void {
   masterCache.clear();
   bins.clear();
   rideEvents.clear();
+  smartRides?.clear();
   solves.clear();
   compInput = null;
   rideInput = null;
@@ -742,7 +759,7 @@ function clearCaches(e: Engine): void {
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "keyed" | "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
+type Job = Extract<MixRequest, { type: "smartfresh" | "keyed" | "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -764,6 +781,7 @@ function drain(): void {
   }
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
+  else if (m.type === "smartfresh") runSmartFresh(engine, m);
   else if (m.type === "compview" && m.strip === MASTER_ID) {
     // The master's Compressor reads the whole mix: the queue goes on when it is done (a bug scan
     // of revision 8 found the queue stopped behind it).
@@ -888,7 +906,7 @@ function runAux(e: Engine, m: Extract<MixRequest, { type: "render" }>): void {
 
 function runClip(e: Engine, m: Extract<MixRequest, { type: "clipfx" }>): void {
   const sid = fxSourceId(m.clip);
-  ensureClips(e, m.project);
+  ensureClips(e, m.project, false);
   const why = clipErrors.get(m.clip);
   const b = sources.get(sid);
   const channels = !why && b && fxKeys.has(sid) ? b.channels.map((x) => e.read(x)) : null;
@@ -898,12 +916,31 @@ function runClip(e: Engine, m: Extract<MixRequest, { type: "clipfx" }>): void {
   self.postMessage(reply, channels ? channels.map((x) => x.buffer) : []);
 }
 
+function runSmartFresh(e: Engine, m: Extract<MixRequest, { type: "smartfresh" }>): void {
+  try {
+    ensureClips(e, m.project, false);
+    const t = m.project.tracks.find((x) => x.id === m.strip);
+    const got = t ? smartOf(e).find(m.project, t, sources) : null;
+    if (!got) throw new Error("the channel has no audio to read");
+    const { run, move } = runCopy(got);
+    self.postMessage({ type: "smartfresh", strip: m.strip, key: m.key, run } satisfies MixReply, move);
+  } catch (err) {
+    self.postMessage({ type: "smartfresh", strip: m.strip, key: m.key, run: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
 function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
   try {
-    ensureClips(e, m.project);
+    ensureClips(e, m.project, false);
     const t = m.project.tracks.find((x) => x.id === m.strip);
     const key = t ? rideKey(m.project, t, e.version) : null;
     if (!t || key === null) throw new Error("That channel has no Smart-rider any more.");
+    if (riderSlot(t)?.m.smart) {
+      const got = smartOf(e).find(m.project, t, sources, (done) => self.postMessage({ type: "ridepart", strip: m.strip, key: m.key, done } satisfies MixReply));
+      const out = got && runCopy(got);
+      self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: [], smart: out ? out.run : null } satisfies MixReply, out ? out.move : []);
+      return;
+    }
     let got = rideEvents.get(t.id);
     if (got?.key !== key) {
       got = { key, found: analyseRide(e, m.project, t, sources) };

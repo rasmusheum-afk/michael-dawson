@@ -8,6 +8,7 @@ import { beatAt, beatTime, type Grid } from "./grid.ts";
 import { bakeNodes } from "./beats.ts";
 import { bump, done, refuse, type Clip, type Edit, type LanePoint, type Module, type Project, type Track } from "./model.ts";
 import { samples } from "./samples.ts";
+import { cutWritten } from "./smart.ts";
 
 /** The span a ripple cut of [from, to) removes: rounded to the nearest beat lines. */
 export function rippleSpan(p: Project, from: number, to: number): { a: number; b: number; from: number; to: number } | string {
@@ -28,6 +29,7 @@ function shiftPoints<T extends { readonly at: number }>(pts: readonly T[], from:
 function shiftModule(m: Module, from: number, to: number): Module {
   if (m.kind !== "rider") return m;
   const d = to - from;
+  if (m.smart?.written) return { ...m, smart: { ...m.smart, written: cutWritten(m.smart.written, from, to) } };
   return { ...m, pins: m.pins.filter((x) => x.to <= from || x.from >= to).map((x) => (x.from >= to ? { ...x, from: samples(x.from - d), to: samples(x.to - d), points: shiftPoints<LanePoint>(x.points, from, to) } : x)) };
 }
 

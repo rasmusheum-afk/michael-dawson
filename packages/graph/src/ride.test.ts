@@ -63,6 +63,9 @@ function setup(withComp: boolean, phrases = true) {
   }
   const r = addModule(p, strip, "rider");
   p = ok(r);
+  // These prove the Smart-rider of revision 9 and earlier, which older projects keep (the new one:
+  // smart.test.ts).
+  p = { ...p, tracks: p.tracks.map((x) => ({ ...x, modules: x.modules.map((m) => (m.kind === "rider" ? (({ smart: _s, ...rest }) => rest)(m) : m)) })) };
   if (phrases) p = { ...p, tracks: p.tracks.map((x) => ({ ...x, modules: x.modules.map((m) => (m.kind === "rider" ? (({ leveler: _l, ...rest }) => rest)(m) : m)) })) };
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(phrases ? voice() : steps())] }]]);
   return { p, strip, comp, rider: r.ok ? r.id! : "", sources };

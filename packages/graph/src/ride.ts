@@ -11,6 +11,7 @@ import { laneDbAt, LEVELER_DEFAULTS, resolveTrack, rideCurve, samples, type Lane
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
+import { smartKey } from "./smart.ts";
 
 /** The strip's Smart-rider (the first, bypassed or not) and its place among the modules. */
 export function riderSlot(t: Track): { readonly m: RiderModule; readonly at: number } | null {
@@ -26,6 +27,7 @@ export function rideKey(p: Project, t: Track, engineVersion: number): string | n
   const s = riderSlot(t);
   const at = rideInputAt(p, t, engineVersion);
   if (!s || !at) return null;
+  if (s.m.smart) return smartKey(s.m.smart, JSON.stringify(at));
   // Every detector always runs; its switch, like Intensity, only scales the ride (p. 69, flag 4).
   // The Leveler's settings change its curve, so they are part of the analysis.
   // Balance and Tail-lift set the dips and lifts from what the analysis reports; whether it reports
@@ -90,7 +92,8 @@ export function ridesOf(p: Project, found: ReadonlyMap<string, RideAnalysis>, cu
   for (const t of p.tracks) {
     const s = riderSlot(t);
     const a = s ? found.get(t.id) : undefined;
-    if (!s || s.m.bypass || !a) continue;
+    // The owner's Smart-Rider plays in the chain, not at the fader.
+    if (!s || s.m.bypass || s.m.smart || !a) continue;
     const c = curveOf(t.id, s.m, a);
     if (c.some((x) => x.db !== 0)) out.set(t.id, c as LanePoint[]);
   }

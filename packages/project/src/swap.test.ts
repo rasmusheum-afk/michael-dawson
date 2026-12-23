@@ -184,7 +184,7 @@ describe("format 41, when takes lay over clips", () => {
     const old = JSON.parse(JSON.stringify({ ...p, format: 41, nextId: 91, tracks: p.tracks.map((t, i) => ({ ...t, takes: i ? [] : [take] })), auxes: [] }));
     const r = parseProject(old);
     if (!r.ok) throw new Error(r.reason);
-    expect(r.migrated).toEqual([41]);
+    expect(r.migrated).toEqual([41, 42]);
     expect(spans(r.value)).toEqual([["lead", 2, 3, 0], ["lead 2", 3, 4, 1], ["lead", 4, 10, 2]]);
     expect("takes" in r.value.tracks[0]!).toBe(false);
   });

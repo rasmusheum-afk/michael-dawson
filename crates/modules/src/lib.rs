@@ -30,6 +30,7 @@ pub mod chorus_quad;
 pub mod delay;
 pub mod spectral;
 pub mod sendcomp;
+pub mod smart;
 pub mod test_node;
 pub mod tools;
 

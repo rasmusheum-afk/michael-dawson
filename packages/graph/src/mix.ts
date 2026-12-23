@@ -111,7 +111,7 @@ export function renderChannel(engine: Engine, project: Project, track: Track, so
   if (lat > 0 && !chains.primed(track.id)) {
     const pre = renderTrack(engine, project, track, sources, from, lat);
     try {
-      chains.process(track.id, pre.l, pre.stereo ? pre.r : null);
+      chains.process(track.id, pre.l, pre.stereo ? pre.r : null, from);
     } finally {
       freeTrack(engine, pre);
     }
@@ -119,7 +119,7 @@ export function renderChannel(engine: Engine, project: Project, track: Track, so
   chains.markPrimed(track.id);
   const t = renderTrack(engine, project, track, sources, from + lat, length);
   try {
-    chains.process(track.id, t.l, t.stereo ? t.r : null);
+    chains.process(track.id, t.l, t.stereo ? t.r : null, from + lat);
   } catch (e) {
     freeTrack(engine, t);
     throw e;

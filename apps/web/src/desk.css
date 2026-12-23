@@ -1713,3 +1713,49 @@ button.md-chip:hover:not(:disabled) { background: var(--md-surface-3); }
 /* The Deck's Fit button is as wide as its word at every text size. */
 .md-mini[aria-label^="Fit"] { width: auto; min-width: 21px; padding: 0 3px; }
 @media (max-height: 800px) { .md-geq .md-geq-gvw { min-height: 210px; } }
+
+/* Smart-rider after the owner's plug-in description (2026-12-23): the display on top takes what
+   the dials, switches and readouts leave, and never less than it needs; the window scrolls. */
+.md-smart { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.md-smart-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.md-smart .md-wb.md-pill { border-radius: 999px; padding: 6px 16px; font: 500 calc(13px * var(--md-type, 1)) var(--md-sans); color: var(--md-text); }
+.md-smart .md-wb.md-pill[aria-disabled="true"], .md-smart .md-wb.md-pill:disabled { opacity: 0.5; }
+.md-smart-stale { border: 1px solid var(--md-amber); color: var(--md-amber); border-radius: 999px; padding: 4px 12px; font-size: calc(12px * var(--md-type, 1)); }
+.md-smart-stale::before { content: "⚠ "; }
+.md-smart-view { position: relative; flex: 1 0 clamp(380px, 52vh, 760px); min-height: 380px; }
+.md-smart-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 8px; touch-action: none; }
+.md-smart-view canvas:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-smart-none { position: absolute; inset: 0 0 0 118px; display: grid; place-content: center; margin: 0; color: var(--md-text-2); pointer-events: none; text-align: center; }
+.md-smart-bar { position: absolute; left: 118px; right: 0; top: 0; height: 4px; border-radius: 2px; background: var(--md-line); overflow: hidden; pointer-events: none; }
+.md-smart-bar i { display: block; height: 100%; background: var(--md-green); }
+.md-smart-dials { display: flex; justify-content: space-evenly; gap: 16px; flex: none; }
+.md-smart-dials .md-pp-knob { --kc: var(--md-green); min-width: 118px; }
+.md-smart-dials .md-pp-knob svg { width: 92px; height: 92px; }
+.md-smart-dials .md-pp-kv { font-size: calc(15px * var(--md-type, 1)); margin-top: -10px; }
+.md-smart-dials .md-pp-kv em { font: 600 calc(11px * var(--md-type, 1)) var(--md-sans); color: var(--md-amber); margin-left: 6px; }
+.md-smart-dials .md-pp-kv em::before { content: "● "; }
+.md-smart-dials .md-pp-kl { font-size: calc(14px * var(--md-type, 1)); font-weight: 600; color: var(--md-text); }
+.md-smart-dials.md-wait .md-pp-knob { opacity: 0.62; }
+.md-smart-dials .md-pp-knob[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.md-smart-row { display: flex; align-items: center; gap: 14px 30px; flex-wrap: wrap; flex: none; }
+.md-smart-stages { display: flex; gap: 8px; flex-wrap: wrap; }
+.md-smart-stage { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--md-outline); border-radius: 999px; padding: 7px 15px; background: none; color: var(--md-text-2); font: 500 calc(13px * var(--md-type, 1)) var(--md-sans); cursor: pointer; text-decoration: line-through; }
+.md-smart-stage i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); box-sizing: border-box; }
+.md-smart-stage[aria-checked="true"] { background: var(--md-surface-3); color: var(--md-text); border-color: var(--c); text-decoration: none; }
+.md-smart-stage[aria-checked="true"] i { background: var(--c); }
+.md-smart-stage:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 1px; }
+.md-smart-stage:disabled { opacity: 0.45; cursor: default; }
+.md-smart-read { display: grid; gap: 2px; min-width: 124px; }
+.md-smart-read span { font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }
+.md-smart-read b { font: 500 calc(15px * var(--md-type, 1)) var(--md-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.md-smart-under { position: relative; height: 6px; border-radius: 3px; background: var(--md-line); }
+.md-smart-under i { display: block; height: 100%; max-width: 100%; border-radius: 3px; background: var(--md-green); }
+.md-smart-under s { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--md-text-2); }
+.md-smart-read.md-over b { color: var(--md-amber); }
+.md-smart-read.md-over .md-smart-under i { background: var(--md-amber); }
+.md-smart-details { flex: none; border: 1px solid var(--md-line); border-radius: 10px; padding: 8px 14px; }
+.md-smart-details summary { cursor: pointer; font-weight: 600; }
+.md-smart-details summary:focus-visible { outline: 2px solid var(--md-blue); outline-offset: 2px; }
+.md-smart-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 28px; padding-top: 6px; }
+.md-smart-groups h3 { font: 600 calc(13px * var(--md-type, 1)) var(--md-sans); margin: 8px 0 6px; color: var(--md-green); }
+.md-smart-status { flex: none; margin: 0; min-height: 18px; font-size: calc(12px * var(--md-type, 1)); color: var(--md-text-2); }

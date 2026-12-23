@@ -143,6 +143,19 @@ interface Exports {
   md_switch_fade(old: number, neu: number, n: number, from: number, at: number, rate: number): void;
   md_switch_len(rate: number): number;
   md_switch_weight(t: number, at: number, rate: number): number;
+  md_smart_prepare(l: number, r: number, n: number, rate: number): number;
+  md_smart_free(p: number): void;
+  md_smart_info(p: number, out: number): void;
+  md_smart_run(p: number, l: number, r: number, n: number, params: number): number;
+  md_smart_replay(p: number, l: number, r: number, n: number, params: number, curves: number, matchDb: number): number;
+  md_smart_run_free(x: number): void;
+  md_smart_run_stats(x: number, out: number): void;
+  md_smart_run_read(x: number, curves: number, shape: number, atLen: number, sub: number, stereo: number): void;
+  md_smart_table(rate: number, lanes: number, nt: number, focus: number, edit: number, matchDb: number, atLen: number, pieces: number, sub: number, total: number, stereo: number): number;
+  md_smart_table_free(t: number): void;
+  md_smart_thin(v: number, n: number, tol: number, gap: number, out: number, cap: number): number;
+  md_chain_set_smart(c: number, i: number, table: number): void;
+  md_chain_at(c: number, at: number): void;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, reference: number, rate: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
@@ -2123,6 +2136,141 @@ export class Engine {
     }
   }
 
+  /** Smart-rider (owner's description, 2026-12-23): read a channel once. Null when it is empty
+   *  or nearly silent. Free it with `smartFree`. */
+  smartPrepare(input: readonly EngineBuffer[], rate: number): SmartPrepared | null {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    const ptr = x.md_smart_prepare(l.ptr, r ? r.ptr : 0, l.length, rate);
+    if (ptr === 0) return null;
+    const out = x.md_alloc_f64(4);
+    try {
+      x.md_smart_info(ptr, out);
+      const [ticks, tick, average, peak] = new Float64Array(x.memory.buffer, out, 4);
+      return { ptr, rate, ticks: ticks!, tick: tick!, average: average!, peak: peak! };
+    } finally {
+      x.md_free_f64(out, 4);
+    }
+  }
+
+  smartFree(p: SmartPrepared): void {
+    this.#x.md_smart_free(p.ptr);
+  }
+
+  /** Run Smart-rider's stages over the channel `p` was read from: with `written`, those curves
+   *  (a value per tick each) in place of the detectors' and the ride's. */
+  smartRun(p: SmartPrepared, input: readonly EngineBuffer[], params: readonly number[], written?: { readonly curves: readonly Float32Array[]; readonly matchDb: number }): SmartRun {
+    const x = this.#x;
+    const l = input[0]!;
+    const r = input[1] ?? null;
+    if (params.length !== 47) throw new RangeError(`Smart-rider takes 47 settings, got ${params.length}.`);
+    const pp = x.md_alloc_f64(47);
+    const cp = written ? x.md_alloc(6 * p.ticks) : 0;
+    let run = 0;
+    try {
+      new Float64Array(x.memory.buffer, pp, 47).set(params);
+      if (written) {
+        const c = new Float32Array(x.memory.buffer, cp, 6 * p.ticks);
+        written.curves.forEach((v, i) => c.set(v.subarray(0, p.ticks), i * p.ticks));
+        run = x.md_smart_replay(p.ptr, l.ptr, r ? r.ptr : 0, l.length, pp, cp, written.matchDb);
+      } else run = x.md_smart_run(p.ptr, l.ptr, r ? r.ptr : 0, l.length, pp);
+      if (run === 0) throw new RangeError("Smart-rider's settings are out of range.");
+      const sp = x.md_alloc_f64(12);
+      x.md_smart_run_stats(run, sp);
+      const st = new Float64Array(x.memory.buffer, sp, 12).slice();
+      x.md_free_f64(sp, 12);
+      const [bins, pieces, total] = [st[9]!, st[10]!, st[11]!];
+      const stereo = r !== null;
+      const subLen = Math.max(1, total * (stereo ? 2 : 1));
+      const a = x.md_alloc(6 * p.ticks);
+      const b = x.md_alloc(4 * bins);
+      const c = x.md_alloc_f64(Math.max(1, 2 * pieces));
+      const d = x.md_alloc(subLen);
+      x.md_smart_run_read(run, a, b, c, d, stereo ? 1 : 0);
+      const curves = new Float32Array(x.memory.buffer, a, 6 * p.ticks);
+      const part = (i: number) => curves.slice(i * p.ticks, (i + 1) * p.ticks);
+      const sh = new Float32Array(x.memory.buffer, b, 4 * bins);
+      const line = (i: number) => sh.slice(i * bins, (i + 1) * bins);
+      const out: SmartRun = {
+        rate: p.rate, tick: p.tick, average: p.average, peak: p.peak,
+        ride: part(0), ess: part(1), breath: part(2), click: part(3), pop: part(4), net: part(5),
+        inLo: line(0), inHi: line(1), outLo: line(2), outHi: line(3),
+        subAt: new Float64Array(x.memory.buffer, c, 2 * pieces).slice(), sub: new Float32Array(x.memory.buffer, d, total * (stereo ? 2 : 1)).slice(), stereo,
+        matchDb: st[0]!, peakOut: st[1]!, swing: st[2]!, swingOut: st[3]!, under: { any: st[4]!, ess: st[5]!, breath: st[6]!, click: st[7]!, pop: st[8]! },
+      };
+      x.md_free(a, 6 * p.ticks);
+      x.md_free(b, 4 * bins);
+      x.md_free_f64(c, Math.max(1, 2 * pieces));
+      x.md_free(d, subLen);
+      return out;
+    } finally {
+      if (run) x.md_smart_run_free(run);
+      x.md_free_f64(pp, 47);
+      if (cp) x.md_free(cp, 6 * p.ticks);
+    }
+  }
+
+  /** The gains a chain plays for a run: `edit` (dB per tick) is what the net gain lane adds. */
+  smartTable(run: SmartRun, focus: readonly [number, number, number], edit: Float32Array | null): SmartTable {
+    const x = this.#x;
+    const nt = run.ride.length;
+    const pieces = run.subAt.length / 2;
+    const a = x.md_alloc(5 * nt);
+    const f = x.md_alloc_f64(3);
+    const e = edit ? x.md_alloc(nt) : 0;
+    const c = x.md_alloc_f64(Math.max(1, 2 * pieces));
+    const d = x.md_alloc(Math.max(1, run.sub.length));
+    try {
+      const v = new Float32Array(x.memory.buffer, a, 5 * nt);
+      [run.ride, run.ess, run.breath, run.click, run.pop].forEach((q, i) => v.set(q, i * nt));
+      new Float64Array(x.memory.buffer, f, 3).set(focus);
+      if (edit) new Float32Array(x.memory.buffer, e, nt).set(edit);
+      new Float64Array(x.memory.buffer, c, 2 * pieces).set(run.subAt);
+      new Float32Array(x.memory.buffer, d, run.sub.length).set(run.sub);
+      return { ptr: x.md_smart_table(run.rate, a, nt, f, e, run.matchDb, c, pieces, d, run.stereo ? run.sub.length / 2 : run.sub.length, run.stereo ? 1 : 0) };
+    } finally {
+      x.md_free(a, 5 * nt);
+      x.md_free_f64(f, 3);
+      if (edit) x.md_free(e, nt);
+      x.md_free_f64(c, Math.max(1, 2 * pieces));
+      x.md_free(d, Math.max(1, run.sub.length));
+    }
+  }
+
+  smartTableFree(t: SmartTable): void {
+    this.#x.md_smart_table_free(t.ptr);
+  }
+
+  /** A curve as breakpoints, as [sample, hundredths of a dB, …]: a point stays where the curve
+   *  leaves the line between its neighbours by more than `tol` dB, never closer than 1 ms. */
+  smartThin(v: Float32Array, tick: number, tol: number): number[] {
+    const x = this.#x;
+    if (v.length === 0) return [];
+    const a = x.md_alloc(v.length);
+    const o = x.md_alloc_f64(v.length);
+    try {
+      new Float32Array(x.memory.buffer, a, v.length).set(v);
+      const n = x.md_smart_thin(a, v.length, tol, 2, o, v.length);
+      const out: number[] = [];
+      for (const t of new Float64Array(x.memory.buffer, o, n)) out.push(t * tick + (tick >> 1), Math.round(v[t]! * 100));
+      return out;
+    } finally {
+      x.md_free(a, v.length);
+      x.md_free_f64(o, v.length);
+    }
+  }
+
+  /** Smart-rider in a chain's slot, playing `t` (null: it passes its input on). */
+  chainSmart(c: ChainHandle, slot: number, t: SmartTable | null): void {
+    this.#x.md_chain_set_smart(c, slot, t ? t.ptr : 0);
+  }
+
+  /** The song sample the chain's next input starts at. */
+  chainAt(c: ChainHandle, at: number): void {
+    this.#x.md_chain_at(c, at);
+  }
+
   /** Smart-rider's analysis (pp. 67–69) over a mono sum of one or two channels: the events it
    *  would ride, each a trapezoid at unit strength in samples of the input. */
   riderAnalyse(input: readonly EngineBuffer[], rate: number, p: RiderDetectors): RiderEvent[] {
@@ -2643,6 +2791,51 @@ export function reverbQuadValues(p: ReverbQuadParams): number[] {
   ];
   if (v.length !== REVERB_Q_PARAMS) throw new RangeError("Reverb's settings did not pack.");
   return v;
+}
+
+/** A channel Smart-rider has read (owner's description, 2026-12-23), in the engine's memory. */
+export interface SmartPrepared {
+  readonly ptr: number;
+  readonly rate: number;
+  /** Ticks of about half a millisecond, and the samples in one. */
+  readonly ticks: number;
+  readonly tick: number;
+  /** The channel's average loudness, LUFS, and its peak. */
+  readonly average: number;
+  readonly peak: number;
+}
+
+/** The gains a chain plays for Smart-rider, in the engine's memory. */
+export interface SmartTable {
+  readonly ptr: number;
+}
+
+/** What Smart-rider's settings made of a channel: each stage in dB per tick, the net gain, the
+ *  waveforms (two ticks a bin) before and after, the sub band where a pop is, and the figures. */
+export interface SmartRun {
+  readonly rate: number;
+  readonly tick: number;
+  readonly average: number;
+  readonly peak: number;
+  readonly ride: Float32Array;
+  readonly ess: Float32Array;
+  readonly breath: Float32Array;
+  readonly click: Float32Array;
+  readonly pop: Float32Array;
+  readonly net: Float32Array;
+  readonly inLo: Float32Array;
+  readonly inHi: Float32Array;
+  readonly outLo: Float32Array;
+  readonly outHi: Float32Array;
+  readonly subAt: Float64Array;
+  readonly sub: Float32Array;
+  readonly stereo: boolean;
+  readonly matchDb: number;
+  readonly peakOut: number;
+  readonly swing: number;
+  readonly swingOut: number;
+  /** Share of the time (0 to 1) under any dip of more than half a dB, and under each. */
+  readonly under: { readonly any: number; readonly ess: number; readonly breath: number; readonly click: number; readonly pop: number };
 }
 
 /** Smart-rider's detector switches and Sensitivities (0 to 1). */

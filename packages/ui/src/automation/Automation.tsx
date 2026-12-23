@@ -6,10 +6,11 @@
 // turns it off, ⇧ keeps time (only the value moves), ⌥ copies. Delete removes the picked points.
 // Typing filters the lanes by name. Every change is one named step.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { addLane, laneParam, moduleParams, paramRef, paramText, type ParamSpec, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
+import { addLane, addLanePoint, curveAt, deleteLanePoint, moveLanePoint, smartOf, smartRead, SMART_LANE_BOTTOM, SMART_LANE_TOP, type SmartCurve, laneParam, moduleParams, paramRef, paramText, type ParamSpec, laneSet, moveLaneSetPoints, setLaneSet, controlValue, laneKey, laneName, laneOf, parseLaneKey, PAN, FADER, type LaneRef, detectorOf, eighthLine, restorePin, rideClock, riderOf, FADER_MAX_DB, FADER_MIN_DB, laneDbAt, samples, setLanePoints, addMotionLane, setMotionPoints, placeAt, positionOf, type PlacePoint, type Edit, type Lane, type LanePoint, type Project, type Track } from "@md/project";
 import { COLUMN_W, gridLines, snapToLine, tAt, timeLabel, xOf, type DeckView } from "../deck/geometry.ts";
 import { dbAt, fmtDb, posOf } from "../desk/taper.ts";
-import type { RiderView } from "../desk/Desk.tsx";
+import type { RiderView, SmartView } from "../desk/Desk.tsx";
+import { dense } from "../desk/SmartBody.tsx";
 import { TICK_H } from "../desk/RiderBody.tsx";
 
 export interface AutomationProps {
@@ -21,6 +22,8 @@ export interface AutomationProps {
   onSay(text: string, refusal?: boolean): void;
   /** Smart-rider's ride on a strip, drawn in the fader lane's own ride row (p. 68). */
   riderView?(stripId: string): RiderView | null;
+  /** The owner's Smart-Rider on a strip: its net gain lane is edited here too. */
+  smartView?(stripId: string): SmartView | null;
 }
 
 const LANE_H = 96;
@@ -172,6 +175,7 @@ export function Automation(props: AutomationProps) {
   const strips = [...p.tracks, ...p.auxes];
   // A strip whose Smart-rider is on has its ride drawn under its fader lane.
   const rides = strips.filter((st) => riderOf(st) && (!filter.trim() || `Fader · Smart-rider · ${st.name}`.toLowerCase().includes(filter.trim().toLowerCase()))).map((st) => st.id);
+  const smarts = strips.filter((st) => smartOf(st) && (!filter.trim() || `Net gain · Smart-rider · ${st.name}`.toLowerCase().includes(filter.trim().toLowerCase()))).map((st) => st.id);
   // Every control that has no lane yet: each strip's fader and pan, and each channel's sends.
   const addable = strips.flatMap((s) => {
     const refs: LaneRef[] = [FADER, PAN, ...(p.tracks.includes(s) ? s.sends.map((x) => ({ target: "send" as const, aux: x.aux })) : [])];
@@ -259,7 +263,7 @@ export function Automation(props: AutomationProps) {
       </div>
       <Ruler project={p} view={view} width={width} onView={props.onView} />
       <div ref={lanesBox} style={{ overflowY: "auto", minHeight: 0, flex: 1 }} role="list" aria-label="Lanes">
-        {rows.length === 0 && rides.length === 0 && binRows.length === 0 ? (
+        {rows.length === 0 && rides.length === 0 && smarts.length === 0 && binRows.length === 0 ? (
           <p className="md-hint" style={{ padding: 16 }} data-testid="lanes-empty">
             {filter ? "No lane matches that name." : "No automated controls yet. Hold A and click a fader or a pan in the Desk, or add a lane above."}
           </p>
@@ -276,6 +280,7 @@ export function Automation(props: AutomationProps) {
             }),
             ...strips.flatMap((st) => [
               ...rows.filter((r) => r.strip.id === st.id && r.lane.set === undefined).map((r) => <LaneRow key={r.lane.id} row={r} {...props} width={width} pick={pick?.lane === r.lane.id ? pick : null} onPick={setPick} onHold={(h) => (hold.current = h)} chosen={chosen.has(r.lane.id)} onChoose={choose} />),
+              ...(smarts.includes(st.id) ? [<SmartLaneRow key={`smart-${st.id}`} {...props} strip={st} width={width} />] : []),
               ...(rides.includes(st.id) ? [<RideRow key={`ride-${st.id}`} {...props} strip={st} width={width} />] : []),
               ...(binRows.includes(st as Track) ? [<BinauralRow key={`bin-${st.id}`} {...props} strip={st as Track} width={width} />] : []),
             ]),
@@ -692,6 +697,167 @@ function RideRow(props: AutomationProps & { strip: Track; width: number }) {
             return;
           }
           props.onView({ ...view, playhead: at });
+        }}
+      />
+    </div>
+  );
+}
+
+/** The owner's Smart-Rider's net gain lane (its description: "Editing the net gain lane"), with the
+ *  window's own gestures: a click adds a point, a drag moves one (⌥ or ⇧ fine), a right-click
+ *  deletes it. Touching it goes from Write to Read. */
+function SmartLaneRow(props: AutomationProps & { strip: Track; width: number }) {
+  const { project: p, view, strip, width } = props;
+  const c = useRef<HTMLCanvasElement>(null);
+  const [draft, setDraft] = useState<SmartCurve | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const drag = useRef<{ x: number; y: number; i: number | null; base: SmartCurve; last: SmartCurve | null; moved: boolean } | null>(null);
+  const m = smartOf(strip);
+  const v = props.smartView?.(strip.id) ?? null;
+  const written = v?.written ?? null;
+  const lane = draft ?? written?.lane ?? null;
+  const gap = Math.max(1, Math.round(p.rate / 1000));
+  const y = (h: number) => 4 + ((SMART_LANE_TOP - h) / (SMART_LANE_TOP - SMART_LANE_BOTTOM)) * (LANE_H - 8);
+  const valueAt = (py: number) => SMART_LANE_TOP - ((py - 4) / (LANE_H - 8)) * (SMART_LANE_TOP - SMART_LANE_BOTTOM);
+  const V = { a: tAt(p, view, 0), b: tAt(p, view, width) };
+  const crowded = lane !== null && dense(lane, V, width);
+  const value = lane && !m?.bypass ? curveAt(lane, view.playhead) / 100 : 0;
+  useEffect(() => {
+    const cv = c.current;
+    const g = cv && setup(cv, width, LANE_H);
+    if (!g) return;
+    const css = getComputedStyle(cv!);
+    const col = (n: string) => css.getPropertyValue(n).trim();
+    for (const d of [0, -12, -24]) {
+      g.fillStyle = col(d === 0 ? "--md-text-3" : "--md-line");
+      g.fillRect(0, Math.round(y(d * 100)), width, 1);
+    }
+    const line = (k: SmartCurve, colour: string, w: number) => {
+      g.strokeStyle = colour;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(0, y(curveAt(k, V.a)));
+      for (let i = 0; i < k.length; i += 2) if (k[i]! > V.a && k[i]! < V.b) g.lineTo(xOf(p, view, k[i]!), y(k[i + 1]!));
+      g.lineTo(width, y(curveAt(k, V.b)));
+      g.stroke();
+    };
+    if (lane && written) {
+      if (lane !== written.net) line(written.net, col("--md-text-3"), 1);
+      g.globalAlpha = m?.bypass ? 0.4 : 1;
+      line(lane, col("--md-green"), 1.6);
+      if (!crowded) for (let i = 0; i < lane.length; i += 2) {
+        if (lane[i]! < V.a || lane[i]! > V.b) continue;
+        g.fillStyle = col(picked === i / 2 ? "--md-text" : "--md-green");
+        g.beginPath();
+        g.arc(xOf(p, view, lane[i]!), y(lane[i + 1]!), picked === i / 2 ? 5 : 3.4, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    g.fillStyle = col("--md-text");
+    g.fillRect(Math.round(xOf(p, view, view.playhead)), 0, 1, LANE_H);
+  });
+  if (!m) return null;
+  const step = (label: string, next: SmartCurve | string) => {
+    if (typeof next === "string") return props.onSay(next, true);
+    if (!written) return props.onSay("Smart-rider is still analysing the channel. Its lane can be edited as soon as it is written.", true);
+    const why = props.onEdit(`${label} · Net gain · ${strip.name}`, (q) => smartRead(q, strip.id, m.id, { ...written, lane: next }));
+    if (why) props.onSay(why, true);
+  };
+  const near = (x: number, py: number): number | null => {
+    if (!lane || crowded) return null;
+    let best: number | null = null;
+    let d = HIT_PX + 2;
+    for (let i = 0; i < lane.length; i += 2) {
+      const e = Math.hypot(xOf(p, view, lane[i]!) - x, y(lane[i + 1]!) - py);
+      if (e < d) {
+        d = e;
+        best = i / 2;
+      }
+    }
+    return best;
+  };
+  const place = (e: { clientX: number; clientY: number }) => {
+    const r = c.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const text = `${value > 0.05 ? "+" : value < -0.05 ? "−" : ""}${Math.abs(value).toFixed(1)} dB`;
+  const mode = m.bypass ? "off" : m.smart.mode;
+  return (
+    <div className="md-row md-lane" role="listitem" style={{ gap: 0, alignItems: "stretch" }} data-testid="smart-lane" data-guide="smart-lane">
+      <div className="md-lane-head" style={{ width: COLUMN_W, borderLeft: `4px solid var(--md-hue-${strip.hue % 8})` }}>
+        <b>Smart-rider · net gain</b>
+        <span>{strip.name} · {mode}</span>
+        <span className="md-mono">{lane ? text : v?.state === "analysing" ? "analysing…" : "no audio"}</span>
+      </div>
+      <canvas
+        ref={c}
+        className="md-lane-canvas"
+        style={{ width, height: LANE_H }}
+        tabIndex={0}
+        role="application"
+        data-testid="smart-lane-canvas"
+        aria-label={`Net gain · Smart-rider · ${strip.name}, ${mode}: ${lane ? lane.length / 2 : 0} points, ${text} at the playhead.`}
+        aria-description="A click adds a point, a drag moves one, a right-click deletes it. Return adds one at the playhead; Page Up and Page Down pick a point, the arrows move it, Delete removes it."
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          const at = place(e);
+          const i = near(at.x, at.y);
+          e.currentTarget.focus();
+          if (e.button === 2 && i !== null && lane) {
+            setPicked(null);
+            return step("Delete point", deleteLanePoint(lane, i));
+          }
+          if (e.button !== 0 || !lane) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setPicked(i);
+          drag.current = { ...at, i, base: lane, last: null, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const at = place(e);
+          if (!d.moved && Math.hypot(at.x - d.x, at.y - d.y) < DRAG_PX) return;
+          d.moved = true;
+          if (d.i === null) return;
+          const k = e.altKey || e.shiftKey ? 0.2 : 1;
+          d.last = moveLanePoint(d.base, d.i, d.base[2 * d.i]! + (tAt(p, view, at.x) - tAt(p, view, d.x)) * k, d.base[2 * d.i + 1]! + (valueAt(at.y) - valueAt(d.y)) * k, gap);
+          setDraft(d.last);
+        }}
+        onPointerUp={() => {
+          const d = drag.current;
+          drag.current = null;
+          setDraft(null);
+          if (!d) return;
+          if (d.i !== null) return d.last ? step("Move point", d.last) : undefined;
+          if (d.moved) return;
+          if (crowded) return props.onSay("The points lie too close together here to edit. Zoom in first.", true);
+          step("Add point", addLanePoint(d.base, tAt(p, view, d.x), gap, valueAt(d.y)));
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setDraft(null);
+        }}
+        onKeyDown={(e) => {
+          if (!lane || e.metaKey || e.ctrlKey) return;
+          const n = lane.length / 2;
+          const on = picked !== null && picked < n ? picked : null;
+          const fine = e.altKey || e.shiftKey;
+          if (e.key === "PageDown" || e.key === "PageUp") {
+            let i = on === null ? 0 : Math.max(0, Math.min(n - 1, on + (e.key === "PageDown" ? 1 : -1)));
+            if (on === null) while (i < n - 1 && lane[2 * i]! < view.playhead) i++;
+            setPicked(i);
+          } else if (e.key === "Enter") step("Add point", addLanePoint(lane, view.playhead, gap));
+          else if (on !== null && (e.key === "Delete" || e.key === "Backspace")) {
+            setPicked(null);
+            step("Delete point", deleteLanePoint(lane, on));
+          } else if (on !== null && e.key.startsWith("Arrow")) {
+            const dt = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            const dv = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+            step("Move point", moveLanePoint(lane, on, lane[2 * on]! + dt * (fine ? 1 : 10) * gap, lane[2 * on + 1]! + dv * (fine ? 10 : 100), gap));
+          } else return;
+          e.preventDefault();
+          e.stopPropagation();
         }}
       />
     </div>

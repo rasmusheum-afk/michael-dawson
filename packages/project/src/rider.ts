@@ -7,6 +7,7 @@ import { withModule } from "./desk.ts";
 import { laneDbAt } from "./lanes.ts";
 import { refuse, type Edit, type LanePoint, type Project, type RideDetectorName, type RidePin, type RiderLeveler, type RiderModule } from "./model.ts";
 import { samples } from "./samples.ts";
+import { checkSmart } from "./smart.ts";
 
 /** One ride Smart-rider found, as the engine reports it (samples of the project, dB at unit
  *  strength): zero at `lead`, `depthDb` from `start` to `end`, zero again at `tail`. */
@@ -133,6 +134,10 @@ export const RIDER_RANGE_DB: readonly [number, number] = [1, 24];
 
 /** The same checks as the window's, so a file cannot hold what the window would refuse. */
 export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): string | null {
+  if (m.smart) {
+    const why = checkSmart(m.smart);
+    if (why) return why;
+  }
   if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Amount goes from 0 to 200 %.";
   if (!(m.rangeDb >= RIDER_RANGE_DB[0] && m.rangeDb <= RIDER_RANGE_DB[1])) return `Range goes from ${RIDER_RANGE_DB[0]} to ${RIDER_RANGE_DB[1]} dB.`;
   if (m.balanceDb !== undefined && !(m.balanceDb >= RIDER_BALANCE_RANGE[0] && m.balanceDb <= RIDER_BALANCE_RANGE[1])) return `Balance goes from ${RIDER_BALANCE_RANGE[0]} to ${RIDER_BALANCE_RANGE[1]} dB under the singing.`;
@@ -399,8 +404,9 @@ export function rideStats(points: readonly LanePoint[], length: number): { reado
   return { share: length > 0 ? Math.min(1, away / length) : 0, cut, lift };
 }
 
-/** The Smart-rider on a strip that writes its fader lane: the first one, if it is not bypassed. */
+/** The Smart-rider on a strip that writes its fader lane: the first one, if it is not bypassed.
+ *  The owner's Smart-Rider (format 43) writes a lane of its own (`smartOf`). */
 export function riderOf(t: { readonly modules: readonly { readonly kind: string }[] }): RiderModule | null {
   const m = t.modules.find((x) => x.kind === "rider") as RiderModule | undefined;
-  return m && !m.bypass ? m : null;
+  return m && !m.bypass && !m.smart ? m : null;
 }

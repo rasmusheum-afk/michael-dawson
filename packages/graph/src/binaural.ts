@@ -30,7 +30,7 @@ export function binauralKey(p: Project, given: Track, engineVersion: number): st
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
   const pieces = resolveTrack(t, p.rate, p.pool).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
   const fx = t.clips.map((c) => clipFxKey(p, t, c, engineVersion));
-  const live = t.modules.filter((m) => m.kind !== "rider").map(({ id: _id, ...rest }) => rest);
+  const live = t.modules.filter((m) => m.kind !== "rider" || m.smart).map(({ id: _id, ...rest }) => rest);
   return JSON.stringify({ v: engineVersion, rate: p.rate, length: projectLength(p), pieces, fx, utility: t.utility, live, path: pathOf(t, p), ears: binauralParams(p, t) });
 }
 

@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 42;
+export const PROJECT_FORMAT = 43;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -454,6 +454,107 @@ export interface RiderModule {
   /** Sibilance and breaths' drop, whole ms (version 8: about 10 ms, reached as the sound starts).
    *  Absent: the engine's 20 ms, as before. */
   readonly dropMs?: number;
+  /** The owner's Smart-Rider (its plug-in description, 2026-12-23; format 43): every new
+   *  Smart-rider has it, and then nothing above is read. Absent (a project from before): the
+   *  Smart-rider that writes the fader's ride, as it sounded. */
+  readonly smart?: RiderSmart;
+}
+
+/** Smart-Rider's five stages, in the order its window lists them. */
+export type SmartStage = "ride" | "ess" | "breath" | "click" | "pop";
+
+/** Every setting of the owner's Smart-Rider ("Processing settings in detail"), under the names of
+ *  its Details drawer. Times in ms (Adaptation in seconds), levels in LU against the channel's
+ *  average, Strength, Focus and Voicing cue 0 to 1. */
+export interface SmartSettings {
+  readonly target: number;
+  readonly strength: number;
+  readonly dead: number;
+  readonly boost: number;
+  readonly cut: number;
+  readonly floor: number;
+  readonly fall: number;
+  readonly rise: number;
+  readonly look: number;
+  readonly essThr: number;
+  readonly essDepth: number;
+  readonly essFocus: number;
+  readonly essQuiet: number;
+  readonly essLook: number;
+  readonly essAttack: number;
+  readonly essHold: number;
+  readonly essRelease: number;
+  readonly brThr: number;
+  readonly brDepth: number;
+  readonly brFocus: number;
+  readonly brLoud: number;
+  readonly brBright: number;
+  readonly brMin: number;
+  readonly brLook: number;
+  readonly brAttack: number;
+  readonly brHold: number;
+  readonly brRelease: number;
+  readonly voicing: number;
+  readonly adapt: number;
+  readonly ckThr: number;
+  readonly ckAround: number;
+  readonly ckDepth: number;
+  readonly ckFocus: number;
+  readonly ckHold: number;
+  readonly ckRelease: number;
+  readonly ppCentre: number;
+  readonly ppBelow: number;
+  readonly ppThr: number;
+  readonly ppLoud: number;
+  readonly ppDepth: number;
+  readonly ppHold: number;
+  readonly ppRelease: number;
+}
+
+/** The dials that stand for several settings: Speed (×), Dips (0 to 1) and Sensitivity (dB).
+ *  Ride is Strength itself. */
+export interface SmartDials {
+  readonly speed: number;
+  readonly dips: number;
+  readonly sens: number;
+}
+
+/** A curve as its automation points: project sample and hundredths of a dB in turn, rising in
+ *  time, straight lines between them and level beyond them. */
+export type SmartCurve = readonly number[];
+
+/** What Read plays (the description's "Write and Read"): the engine's gains as they were written,
+ *  the settings and the input they came from, and the net gain lane with its edits. */
+export interface SmartWritten {
+  /** A mark of the input it was written from: while the input still has it, the engine's exact
+   *  gains play. A "~" before it: put together from more than one pass (Write in selection), so
+   *  the written curves always play. */
+  readonly input: string;
+  /** The settings and switches written with, in the engine's order. */
+  readonly params: readonly number[];
+  readonly ride: SmartCurve;
+  readonly ess: SmartCurve;
+  readonly breath: SmartCurve;
+  readonly click: SmartCurve;
+  readonly pop: SmartCurve;
+  /** The net gain as written, and the lane: the same until a point is touched. */
+  readonly net: SmartCurve;
+  readonly lane: SmartCurve;
+  /** The level match, one number kept in the module. */
+  readonly matchDb: number;
+  /** Where the channel's clips lay: the lane belongs to them and goes where they go. */
+  readonly clips: readonly { readonly id: string; readonly start: number; readonly length: number; readonly from: number }[];
+}
+
+export interface RiderSmart {
+  /** Write keeps the lane up to date with the audio and the dials; Read plays the lane as it is.
+   *  Off is the module's own power switch. */
+  readonly mode: "write" | "read";
+  readonly on: Readonly<Record<SmartStage, boolean>>;
+  readonly dials: SmartDials;
+  readonly set: SmartSettings;
+  /** Only in Read. */
+  readonly written?: SmartWritten;
 }
 
 /** The loudness leveler artifact's five settings (its Leveling panel). */

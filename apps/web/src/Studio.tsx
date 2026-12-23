@@ -740,6 +740,7 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             onEdit={(label, edit) => s.edit(label, edit)}
             onSay={(t, r) => s.say(t, r)}
             riderView={s.riderView}
+            smartView={s.smartView}
           />
         ) : s.room === "desk" ? (
           <Desk
@@ -776,6 +777,11 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             presets={s.presets}
             riderView={s.riderView}
             riderLanes={s.riderLanes}
+            smartView={s.smartView}
+            onSmartAgain={s.onSmartAgain}
+            onSmartWriteIn={s.onSmartWriteIn}
+            onLoopSpan={s.onLoopSpan}
+            loopSpan={s.loopSpan}
             compView={s.compView}
             {...(s.compAudition ? { compAudition: s.compAudition } : {})}
             onCompAudition={s.onCompAudition}

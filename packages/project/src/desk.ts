@@ -6,6 +6,7 @@ import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CHANNEL_RENDERED, CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type ShaperModule, type ShaperPoint, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_DROP_MS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
+import { SMART_NEW } from "./smart.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
 import { QUAD_REVERB_DEFAULTS } from "./reverb.ts";
@@ -69,7 +70,9 @@ const AUX_ORDER: readonly Module["kind"][] = ["reverb", "chorus", "delay", "bloo
 
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
-  return m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve";
+  // The owner's Smart-Rider (format 43) applies its gains in the chain; its analysis is made ahead.
+  if (m.kind === "rider") return !m.smart;
+  return m.kind === "reverb" || m.kind === "noise" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve";
 }
 
 export function dbToGain(db: number): number {
@@ -370,7 +373,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
   // Owner's list, 2026-12-20: leveling and ducking sibilance and breaths are its job, slower by
   // default, with Tail-lift; pops and clicks wait in Detail, off.
-  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, transients: { ...RIDER_DEFAULTS.transients, on: false }, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_NEW, balanceDb: RIDER_BALANCE_DB, tailLiftDb: RIDER_TAIL_LIFT_DB, dropMs: RIDER_DROP_MS } satisfies RiderModule;
+  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, transients: { ...RIDER_DEFAULTS.transients, on: false }, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_NEW, balanceDb: RIDER_BALANCE_DB, tailLiftDb: RIDER_TAIL_LIFT_DB, dropMs: RIDER_DROP_MS, smart: SMART_NEW } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, trims: [] } satisfies PitchModule;
   // A new Bloom is the owner's Loom B (format 29); the settings before it stay for older ones.
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS, loom: BLOOM_LOOM_DEFAULTS } satisfies BloomModule;
@@ -1235,6 +1238,14 @@ export function measureName(x: CompMeasure): string {
  *  the grammar's "Option copies"). */
 export type TileKey = "utility" | "pan" | { readonly module: string };
 
+/** What a copy of a module takes along. Smart-rider's written gains belong to its own channel's
+ *  audio, so a copy starts in Write and reads its new channel. */
+function copied(m: Module): Module {
+  if (m.kind !== "rider" || !m.smart) return m;
+  const { written: _gone, ...smart } = m.smart;
+  return { ...m, smart: { ...smart, mode: "write" } };
+}
+
 /**
  * Copy one tile's settings from a strip to another. Utility and Pan copy their values. A module
  * replaces the settings of the target's first module of the same kind, keeping that module's id
@@ -1252,16 +1263,16 @@ export function copyTile(p: Project, fromId: string, key: TileKey, toId: string)
   if (!modulesFor(to.aux, to.group).includes(m.kind)) return refuse(to.aux ? `An aux holds Reverb, EQ, Compressor and Saturation; ${MODULE_NAMES[m.kind]} goes on a channel.` : to.group ? `A group bus holds EQ, Compressor and Saturation; ${MODULE_NAMES[m.kind]} goes on its channels.` : "In this version Reverb goes on an aux, not on a channel.");
   const same = to.strip.modules.find((x) => x.kind === m.kind);
   if (same) {
-    const { id: _id, ...settings } = m;
-    const next = { ...same, ...settings, id: same.id } as Module;
+    const { id: _id, ...settings } = copied(m);
+    const next = { ...(m.kind === "rider" ? {} : same), ...settings, id: same.id } as Module;
     if (JSON.stringify(next) === JSON.stringify(same)) return refuse(`${to.strip.name}'s ${MODULE_NAMES[m.kind]} already has these settings.`);
     const r = withModule(p, toId, same.id, () => next);
     return r.ok ? done(r.project, same.id) : r;
   }
   const added = addModule(p, toId, m.kind);
   if (!added.ok) return added;
-  const { id: _id, ...settings } = m;
-  const r = withModule(added.project, toId, added.id!, (x) => ({ ...x, ...settings, id: x.id }) as Module);
+  const { id: _id, ...settings } = copied(m);
+  const r = withModule(added.project, toId, added.id!, (x) => ({ ...(m.kind === "rider" ? {} : x), ...settings, id: x.id }) as Module);
   return r.ok ? done(r.project, added.id!) : r;
 }
 

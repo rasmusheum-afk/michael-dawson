@@ -3,9 +3,9 @@
 // from one block to the next, so playback in chunks sounds the same as one long render. The
 // settings are pushed again only when the project changed; a module keeps its state wherever it
 // moves on its strip.
-import { SEND_COMP_BANDS, type ChainHandle, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
+import { SEND_COMP_BANDS, type ChainHandle, type SmartTable, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { NO_FORMAT_GAINS, NO_HEARD_GAINS, sameHeard, type FormatGains, type HeardGains } from "./formatgains.ts";
-import { isRendered, measureDetector, measureWindowMs, type Module, type OutFormat, type Project, type Track } from "@md/project";
+import { isRendered, measureDetector, measureWindowMs, smartOf, type Module, type OutFormat, type Project, type Track } from "@md/project";
 
 /** A module's measured auto-gain (owner's notes, 2026-12-10): the one gain, in dB, that holds its
  *  output as loud as its input over the whole song, and the setting it was measured for. */
@@ -56,8 +56,14 @@ export class LiveChains {
    *  `useAutoGains`. */
   static autoGains: ReadonlyMap<string, AutoGainValue> = new Map();
 
+  /** The gains Smart-rider plays, by module id (`SmartRides` in the worker, the session on the
+   *  page). A Smart-rider without them, not analysed yet, passes its input on. */
+  static readonly smart = new Map<string, SmartTable>();
+
   readonly #engine: Engine;
   readonly #rate: number;
+  /** The gains each strip's Smart-rider was last given. */
+  readonly #smart = new Map<string, SmartTable | null>();
   readonly #chains = new Map<string, ChainHandle>();
   /** What each chain was last set from, so unchanged strips are not pushed again. */
   readonly #from = new Map<string, Track>();
@@ -116,6 +122,7 @@ export class LiveChains {
         this.#layerAt.delete(id);
         this.#primed.delete(id);
         this.#latency.delete(id);
+        this.#smart.delete(id);
       }
     }
     for (const [key, v] of this.#standins) {
@@ -130,10 +137,13 @@ export class LiveChains {
     }
     for (const t of strips) {
       let c = this.#chains.get(t.id);
+      const smart = smartTableOf(t);
+      const sameSmart = smart === (this.#smart.get(t.id) ?? null);
+      this.#smart.set(t.id, smart);
       if (c === undefined) {
         c = e.chainNew(this.#rate);
         this.#chains.set(t.id, c);
-      } else if (this.#from.get(t.id)?.utility === t.utility && this.#from.get(t.id)?.modules === t.modules && (this.#comp.get(t.id) ?? "") === (comp?.has(t.id) ? `${comp.get(t.id)!.gains.join()}|${comp.get(t.id)!.offset}` : "")) {
+      } else if (sameSmart && this.#from.get(t.id)?.utility === t.utility && this.#from.get(t.id)?.modules === t.modules && (this.#comp.get(t.id) ?? "") === (comp?.has(t.id) ? `${comp.get(t.id)!.gains.join()}|${comp.get(t.id)!.offset}` : "")) {
         continue;
       }
       // Rendered modules (Reverb) run before playback; only live ones sit in the chain.
@@ -364,9 +374,12 @@ export class LiveChains {
     this.#primed.add(trackId);
   }
 
-  process(trackId: string, l: EngineBuffer, r: EngineBuffer | null): void {
+  /** `at`: the song sample the input starts at, which Smart-rider reads its gains by. */
+  process(trackId: string, l: EngineBuffer, r: EngineBuffer | null, at?: number): void {
     const c = this.#chains.get(trackId);
-    if (c !== undefined) this.#engine.chainProcess(c, l, r);
+    if (c === undefined) return;
+    if (at !== undefined) this.#engine.chainAt(c, at);
+    this.#engine.chainProcess(c, l, r);
   }
 
   /** How far point `band` of a strip's EQ has moved now, in dB (a dynamic point; 0 otherwise). */
@@ -402,13 +415,26 @@ export class LiveChains {
     this.#layerAt.clear();
     this.#primed.clear();
     this.#latency.clear();
+    this.#smart.clear();
   }
+}
+
+/** The gains the strip's Smart-rider plays now (null: none on it, bypassed or not analysed). */
+function smartTableOf(t: Track): SmartTable | null {
+  const m = smartOf(t);
+  return m && !m.bypass ? (LiveChains.smart.get(m.id) ?? null) : null;
 }
 
 /** Put a live module into a chain's slot. `early`: the strip is a group bus, whose lateness is
  *  not made up, so a module that would be late runs on time instead. */
 export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early = false): void {
-  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "rider" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve") return;
+  if (m.kind === "reverb" || m.kind === "noise" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve") return;
+  if (m.kind === "rider") {
+    // The owner's Smart-Rider: the gains made ahead, read at the song's place.
+    e.chainSmart(c, slot, m.bypass ? null : (LiveChains.smart.get(m.id) ?? null));
+    e.chainAutoGain(c, slot, false);
+    return;
+  }
   if (m.kind === "eq") {
     e.chainEq(c, slot, m.bypass);
     // An EQ with no points still holds one switched-off band so the slot stays an EQ.

@@ -39,6 +39,14 @@ export interface KnobProps {
   /** A dial of a few positions (the High-End Tamer artifact's Sensitivity): 110 px of drag cover
    *  its travel. */
   readonly notches?: boolean;
+  /** ⇧ is fine too (the owner's Smart-Rider description). */
+  readonly shiftFine?: boolean;
+  /** What it does, in a sentence: read out after its name and shown by H. */
+  readonly tip?: string;
+  /** Inert: there is nothing for it to act on. */
+  readonly disabled?: boolean;
+  /** Words under the value, such as "custom". */
+  readonly mark?: string;
 }
 
 const TAGS = { M: "mono", S: "stereo", B: "binaural" } as const;
@@ -68,6 +76,7 @@ export function PanKnob(p: KnobProps) {
   // The High-End Tamer artifact's minStep: the arrows and the wheel (⌥ finer too) move a stepped
   // dial by at least one step, so a fine move never rounds back to where it was.
   const minStep = p.step ? p.step / (p.max - p.min) : 0;
+  const fine = (e: { readonly altKey: boolean; readonly shiftKey: boolean }) => e.altKey || (p.shiftFine === true && e.shiftKey);
   const travel = p.notches ? 110 : 180;
   const v = live ?? p.value;
   const u = clamp(norm(v), 0, 1);
@@ -101,9 +110,9 @@ export function PanKnob(p: KnobProps) {
   // listener that is not passive, which React's onWheel is).
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = (e) => {
-    if (document.activeElement !== root.current) return;
+    if (p.disabled || document.activeElement !== root.current) return;
     e.preventDefault();
-    soon(den(clamp(u - Math.sign(e.deltaY) * Math.max(e.altKey ? 0.005 : 0.02, minStep), 0, 1)), e.metaKey || e.ctrlKey);
+    soon(den(clamp(u - Math.sign(e.deltaY) * Math.max(fine(e) ? 0.005 : 0.02, minStep), 0, 1)), e.metaKey || e.ctrlKey);
   };
   useEffect(() => {
     const el = root.current;
@@ -123,12 +132,14 @@ export function PanKnob(p: KnobProps) {
       aria-valuemin={p.min}
       aria-valuemax={p.max}
       aria-valuenow={Number(v.toFixed(3))}
-      aria-valuetext={`${p.fmt(v)} ${p.label}`}
+      aria-valuetext={`${p.fmt(v)} ${p.label}${p.mark ? `, ${p.mark}` : ""}`}
       title={p.mini ? `${p.label}: ${p.fmt(v)}` : undefined}
       data-testid={p.testId}
+      aria-disabled={p.disabled || undefined}
+      aria-description={p.tip}
       onPointerDownCapture={p.onPointerDownCapture}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || p.disabled) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         e.currentTarget.focus({ preventScroll: true });
         flush();
@@ -140,13 +151,13 @@ export function PanKnob(p: KnobProps) {
         if (!d) return;
         d.alone = e.metaKey || e.ctrlKey;
         d.moved = true;
-        show(den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : travel), 0, 1)), d.alone);
+        show(den(clamp(d.u + (d.y - e.clientY) / (fine(e) ? 600 : travel), 0, 1)), d.alone);
       }}
       onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
         // Where the pointer lets go, not the last move's value (which may not be drawn yet).
-        if (d) commit(d.moved ? den(clamp(d.u + (d.y - e.clientY) / (e.altKey ? 600 : travel), 0, 1)) : v, d.alone, d.from);
+        if (d) commit(d.moved ? den(clamp(d.u + (d.y - e.clientY) / (fine(e) ? 600 : travel), 0, 1)) : v, d.alone, d.from);
       }}
       onPointerCancel={() => {
         const d = drag.current;
@@ -154,6 +165,7 @@ export function PanKnob(p: KnobProps) {
         if (d) commit(v, d.alone, d.from);
       }}
       onDoubleClick={() => {
+        if (p.disabled) return;
         if (!p.onReset) {
           commit(p.def, false, p.value);
           return;
@@ -163,7 +175,8 @@ export function PanKnob(p: KnobProps) {
       }}
       onBlur={flush}
       onKeyDown={(e) => {
-        const s = Math.max(e.altKey ? 0.005 : 0.02, minStep);
+        if (p.disabled) return;
+        const s = Math.max(fine(e) ? 0.005 : 0.02, minStep);
         let x = u;
         if (e.key === "ArrowUp" || e.key === "ArrowRight") x += s;
         else if (e.key === "ArrowDown" || e.key === "ArrowLeft") x -= s;
@@ -182,7 +195,7 @@ export function PanKnob(p: KnobProps) {
         {Math.abs(a - c) >= 0.6 && <path className="md-pp-va" d={arcPath(Math.min(a, c), Math.max(a, c), 18)} />}
         <circle className="md-pp-dot" r={2.4} cx={(24 + 18 * Math.cos((a * Math.PI) / 180)).toFixed(2)} cy={(24 + 18 * Math.sin((a * Math.PI) / 180)).toFixed(2)} />
       </svg>
-      <div className="md-pp-kv" aria-hidden="true">{p.fmt(v)}</div>
+      <div className="md-pp-kv" aria-hidden="true">{p.fmt(v)}{p.mark ? <em>{p.mark}</em> : null}</div>
       {!p.mini && (
         <div className="md-pp-kl" aria-hidden="true">
           {p.label}
