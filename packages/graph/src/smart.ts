@@ -7,9 +7,9 @@ import type { Engine, EngineBuffer, SmartPrepared, SmartRun, SmartTable } from "
 
 export type { SmartRun, SmartTable } from "@md/engine-wasm";
 import { clipLayout, curveTicks, followClips, smartFocus, smartOf, smartParams, type Project, type RiderSmart, type SmartWritten, type Track } from "@md/project";
-import { LiveChains } from "./chains.ts";
+import { autoGained, LiveChains, type AutoGainValue } from "./chains.ts";
 import { fxEnd } from "./clipfx.ts";
-import { renderChannel, type SourceAudio } from "./mix.ts";
+import { freeTrack, renderChannel, type SourceAudio } from "./mix.ts";
 import { rideInputKey, rideKey } from "./ride.ts";
 
 /** A short mark of a text: 64 bits of FNV-1a in two halves, in whole numbers. */
@@ -178,16 +178,37 @@ export class SmartRides {
   }
 }
 
-/** The signal at Smart-rider's slot over the whole song, in the engine's memory: one buffer, or a
+/** How far past the channel's last sample it is read, so that its last dips let go. Later than
+ *  that the last gain holds. */
+export const SMART_TAIL_MS = 2_000;
+
+/** The signal at Smart-rider's slot over the whole channel, in the engine's memory: one buffer, or a
  *  left and a right. Null for a channel with no audio. */
 export function smartInput(engine: Engine, p: Project, t: Track, sources: ReadonlyMap<string, SourceAudio>): EngineBuffer[] | null {
   const m = smartOf(t);
-  const total = m ? fxEnd(p, sources) : 0;
-  if (!m || total === 0) return null;
+  // The channel's own end, so that another channel's length changes nothing here.
+  const end = m ? fxEnd({ ...p, tracks: [t] }, sources) : 0;
+  if (!m || end === 0) return null;
+  const total = end + Math.round((SMART_TAIL_MS / 1000) * p.rate);
   const upTo: Track = { ...t, modules: t.modules.slice(0, t.modules.findIndex((x) => x.id === m.id)) };
   const q: Project = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? upTo : x)) };
+  // Auto-gain before the slot is measured here first, whatever was measured before: the gains
+  // depend on the project alone.
+  let gains: ReadonlyMap<string, AutoGainValue> = new Map();
+  if (upTo.modules.some(autoGained)) {
+    const first = new LiveChains(engine, p.rate);
+    try {
+      first.useAutoGains(gains, q);
+      first.sync(q);
+      freeTrack(engine, renderChannel(engine, q, upTo, sources, first, 0, total));
+      gains = first.measuredAutoGains(q);
+    } finally {
+      first.dispose();
+    }
+  }
   const chains = new LiveChains(engine, p.rate);
   try {
+    chains.useAutoGains(gains, q);
     chains.sync(q);
     const tr = renderChannel(engine, q, upTo, sources, chains, 0, total);
     return tr.stereo ? [tr.l, tr.r] : [tr.l];

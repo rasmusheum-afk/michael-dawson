@@ -543,7 +543,16 @@ export interface SmartWritten {
   /** The level match, one number kept in the module. */
   readonly matchDb: number;
   /** Where the channel's clips lay: the lane belongs to them and goes where they go. */
-  readonly clips: readonly { readonly id: string; readonly start: number; readonly length: number; readonly from: number }[];
+  readonly clips: readonly SmartClip[];
+}
+
+/** Where one clip lay when the gains were written: the audio of `source` from `from` on. */
+export interface SmartClip {
+  readonly id: string;
+  readonly source: string;
+  readonly start: number;
+  readonly length: number;
+  readonly from: number;
 }
 
 export interface RiderSmart {

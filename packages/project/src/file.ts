@@ -1223,7 +1223,7 @@ function riderSmart(v: unknown): RiderSmart {
       matchDb: num(w.matchDb, "Smart-rider's level match"),
       clips: arr(w.clips, "The clips the gains were written for").map((q) => {
         const c = obj(q, "A clip the gains were written for");
-        return { id: str(c.id, "Its id"), start: int(c.start, "Its start"), length: int(c.length, "Its length"), from: int(c.from, "Its place in the file") };
+        return { id: str(c.id, "Its id"), source: str(c.source, "Its file"), start: int(c.start, "Its start"), length: int(c.length, "Its length"), from: int(c.from, "Its place in the file") };
       }),
     };
   };

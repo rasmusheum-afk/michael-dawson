@@ -3,7 +3,7 @@
 // plays. The engine (crates/modules/src/smart.rs) makes the gains; this file holds what a project
 // says about them. Every edit here is one named undo step where it is made.
 import { withModule } from "./desk.ts";
-import { type Clip, type Edit, type Project, type RiderModule, type RiderSmart, type SmartCurve, type SmartDials, type SmartSettings, type SmartStage, type SmartWritten } from "./model.ts";
+import { type Clip, type Edit, type Project, type RiderModule, type RiderSmart, type SmartClip, type SmartCurve, type SmartDials, type SmartSettings, type SmartStage, type SmartWritten } from "./model.ts";
 
 export const SMART_STAGES: readonly { readonly key: SmartStage; readonly name: string }[] = [
   { key: "ride", name: "Ride" }, { key: "ess", name: "Ess" }, { key: "breath", name: "Breath" }, { key: "click", name: "Click" }, { key: "pop", name: "Pop" },
@@ -270,7 +270,27 @@ function part(c: SmartCurve, from: number, to: number): number[] {
 }
 
 export function clipLayout(clips: readonly Clip[]): SmartWritten["clips"] {
-  return clips.map((c) => ({ id: c.id, start: c.start, length: c.length, from: c.sourceStart })).sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
+  return clips.map((c) => ({ id: c.id, source: c.source, start: c.start, length: c.length, from: c.sourceStart })).sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
+}
+
+/** The clip a clip's audio lay in when the gains were written. A clip cut in two leaves a half
+ *  under a new id, and a copy has one of its own: those are known by their audio. A half takes the
+ *  clip that no longer holds that audio itself; between equals, the one it lies nearest to. */
+function layIn(was: readonly SmartClip[], now: readonly SmartClip[], c: SmartClip): SmartClip | undefined {
+  const shared = (x: SmartClip, y: SmartClip) => (x.source === y.source ? Math.min(x.from + x.length, y.from + y.length) - Math.max(x.from, y.from) : 0);
+  const same = was.find((x) => x.id === c.id && shared(x, c) === c.length);
+  if (same) return same;
+  let best: { readonly clip: SmartClip; readonly rank: readonly number[] } | undefined;
+  for (const x of was) {
+    const own = x.id === c.id ? 1 : 0;
+    const n = shared(x, c);
+    if (!own && n <= 0) continue;
+    const left = now.some((y) => y.id === x.id && y.id !== c.id && shared(y, c) > 0) ? 0 : 1;
+    const rank = [own, n, left, -Math.abs(c.start - c.from - (x.start - x.from))];
+    const d = best ? rank.map((v, i) => v - best!.rank[i]!).find((v) => v !== 0) ?? 0 : 1;
+    if (d > 0) best = { clip: x, rank };
+  }
+  return best?.clip;
 }
 
 /** The written gains where the channel's clips lie now: the lane belongs to the clips, so a clip
@@ -280,7 +300,7 @@ export function followClips(w: SmartWritten, clips: readonly Clip[]): SmartWritt
   if (JSON.stringify(now) === JSON.stringify(w.clips)) return w;
   const spans: { from: number; to: number; by: number }[] = [];
   for (const c of now) {
-    const old = w.clips.find((x) => x.id === c.id);
+    const old = layIn(w.clips, now, c);
     if (!old) continue;
     // Where this audio lay when it was written: a trimmed edge moves the clip, not its sound.
     const by = c.start - c.from - (old.start - old.from);
@@ -303,14 +323,34 @@ export function followClips(w: SmartWritten, clips: readonly Clip[]): SmartWritt
 export function cutWritten(w: SmartWritten, from: number, to: number): SmartWritten {
   const d = to - from;
   const cut = (c: SmartCurve): SmartCurve => {
+    if (d <= 0 || c.length === 0 || from > c[c.length - 2]!) return c;
     const out: number[] = [];
-    for (let i = 0; i < c.length; i += 2) {
-      if (c[i]! < from) out.push(c[i]!, c[i + 1]!);
-      else if (c[i]! >= to) out.push(c[i]! - d, c[i + 1]!);
-    }
+    for (let i = 0; i < c.length && c[i]! < from - 1; i += 2) out.push(c[i]!, c[i + 1]!);
+    // The gains on either side of the join are the ones that were there before the cut.
+    if (from > 0) out.push(from - 1, Math.round(curveAt(c, from - 1)));
+    out.push(from, Math.round(curveAt(c, to)));
+    for (let i = 0; i < c.length; i += 2) if (c[i]! > to) out.push(c[i]! - d, c[i + 1]!);
     return out;
   };
-  return { ...mapCurves(w, cut), clips: w.clips.map((c) => (c.start >= to ? { ...c, start: c.start - d } : c)) };
+  // A clip the cut goes through is left in two parts, one on each side of the join.
+  const clips = w.clips.flatMap((c) => {
+    const end = c.start + c.length;
+    const at = Math.max(c.start, to);
+    return [
+      ...(c.start < from ? [{ ...c, length: Math.min(end, from) - c.start }] : []),
+      ...(end > to ? [{ ...c, start: at - d, length: end - at, from: c.from + at - c.start }] : []),
+    ];
+  });
+  return { ...mapCurves(w, cut), clips };
+}
+
+/** Why a stretch cannot be written with the settings now, or null. A Focus and "Dip below" split
+ *  the sound itself, so they hold for the whole song: changed for a stretch, they would change how
+ *  the gains outside it sound. */
+export function spliceRefusal(w: SmartWritten, params: readonly number[]): string | null {
+  const names = (["essFocus", "brFocus", "ckFocus", "ppBelow"] as const).filter((k) => w.params[SMART_KEYS.indexOf(k)] !== params[SMART_KEYS.indexOf(k)]).map((k) => `${SMART_SETTINGS[k].group}: ${SMART_SETTINGS[k].label}`);
+  if (names.length === 0) return null;
+  return `${names.join(" and ")} changed since the lane was written, and ${names.length > 1 ? "they hold" : "it holds"} for the whole song. Set ${names.length > 1 ? "them" : "it"} back, or press Re-analyse to write the whole lane.`;
 }
 
 /** Write in selection: `fresh` in [from, to], the old gains outside, crossing over `fade` samples

@@ -5,10 +5,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
 import { addModule, addSource, addTrack, createProject, curveTicks, moveClips, placeClip, setFaderDb, setModuleBypass, setSmartDial, setSmartStage, smartOf, smartParams, smartRead, type Edit, type Project } from "@md/project";
-import { LiveChains } from "./chains.ts";
+import { autoGainSig, LiveChains } from "./chains.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { rideKey, ridesOf } from "./ride.ts";
-import { SmartRides, smartStale, writtenOf } from "./smart.ts";
+import { smartInput, SmartRides, smartStale, writtenOf } from "./smart.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -141,6 +141,30 @@ describe("Smart-rider on the graph", () => {
     }
     expect(db(Math.sqrt(diff / all))).toBeLessThan(-26);
     rides.clear();
+  });
+
+  it("the signal it reads depends on the project alone: not on what auto-gain was measured before, nor on another channel's length", () => {
+    const { p, dry, strip, sources } = setup();
+    const withComp = ok(addModule(ok(addModule(dry, strip, "comp")), strip, "rider"));
+    const comp = withComp.tracks[0]!.modules[0]!;
+    expect(comp.kind === "comp" && comp.autoGain).toBe(true);
+    const read = (q: Project) => {
+      const bufs = smartInput(engine, q, q.tracks[0]!, sources)!;
+      const out = engine.read(bufs[0]!).slice();
+      for (const b of bufs) engine.free(b);
+      return out;
+    };
+    const first = read(withComp);
+    LiveChains.autoGains = new Map([[comp.id, { db: 9, sig: autoGainSig(comp) }]]);
+    try {
+      expect(read(withComp)).toEqual(first);
+    } finally {
+      LiveChains.autoGains = new Map();
+    }
+    const t = addTrack(p, "Longer");
+    const longer = ok(placeClip(ok(t), t.ok ? t.id! : "", p.pool[0]!.id, RATE * 20));
+    expect(read(longer)).toEqual(read(p));
+    expect(rideKey(longer, longer.tracks[0]!, engine.version)).toBe(rideKey(p, p.tracks[0]!, engine.version));
   });
 
   it("Off and every stage switched off leave the channel as it was", () => {

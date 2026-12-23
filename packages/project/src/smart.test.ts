@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addLanePoint, addModule, addSource, addTrack, changeSmart, clipLayout, copyTile, createProject, curveAt, curveTicks, cutWritten, deleteLanePoint, followClips, moveClips, moveLanePoint, parseProjectFile, placeClip,
-  projectFile, setSmartDial, setSmartSettings, setSmartStage, smartCustom, smartDialSettings, smartOf, smartParams, smartRead, smartWrite, spliceWritten, useNewSmart, SMART_DEFAULTS, SMART_KEYS, SMART_NEW, SMART_SETTINGS,
+  projectFile, setSmartDial, setSmartSettings, setSmartStage, smartCustom, smartDialSettings, smartOf, smartParams, smartRead, smartWrite, spliceRefusal, spliceWritten, splitClips, useNewSmart, SMART_DEFAULTS, SMART_KEYS, SMART_NEW, SMART_SETTINGS,
   type Edit, type Project, type SmartWritten,
 } from "./index.ts";
 
@@ -141,6 +141,32 @@ describe("the net gain lane", () => {
     expect(curveAt(cut.net, 182_000)).toBe(200);
   });
 
+  it("a ripple cut leaves the gain on either side of the join as it was", () => {
+    const { p } = setup();
+    // Points on the far sides of the cut only: the gain at the join lies between them.
+    const w = { ...written(p), net: [0, 0, 100_000, -1_000], lane: [0, 0, 100_000, -1_000] };
+    const cut = cutWritten(w, 20_000, 70_000);
+    for (const t of [0, 10_000, 19_999]) expect(curveAt(cut.net, t), `${t}`).toBeCloseTo(curveAt(w.net, t), -1);
+    for (const t of [20_000, 30_000, 50_000]) expect(curveAt(cut.net, t), `${t}`).toBeCloseTo(curveAt(w.net, t + 50_000), -1);
+    // The clip it went through lies in two parts, each still over its own audio.
+    const c = w.clips[0]!;
+    expect(cut.clips).toEqual([{ ...c, length: 20_000 }, { ...c, start: 20_000, from: c.from + 70_000, length: c.length - 70_000 }]);
+    // The real clips after such a cut find their gains where they are.
+    const now = cut.clips.map((x, i) => ({ ...p.tracks[0]!.clips[0]!, id: `n${i}`, start: x.start as never, length: x.length as never, sourceStart: x.from as never }));
+    expect(followClips(cut, now).net).toEqual(cut.net);
+  });
+
+  it("half of a clip cut in two takes its gains along when it moves", () => {
+    const { p, clip } = setup();
+    const w = written(p);
+    const cut = ok(splitClips(p, [clip], 96_000));
+    const right = cut.tracks[0]!.clips.find((c) => c.start > 0)!;
+    expect(right.id).not.toBe(clip);
+    const at = followClips(w, ok(moveClips(cut, [right.id], 48_000, 0)).tracks[0]!.clips);
+    for (const t of [100_000, 150_000, 192_000]) expect(curveAt(at.net, t + 48_000), `${t}`).toBeCloseTo(curveAt(w.net, t), -1);
+    for (const t of [0, 48_000, 95_000]) expect(curveAt(at.net, t), `${t}`).toBeCloseTo(curveAt(w.net, t), -1);
+  });
+
   it("Write in selection changes only the stretch, crossing over 100 ms inside each edge", () => {
     const { p } = setup();
     const old = written(p);
@@ -149,5 +175,14 @@ describe("the net gain lane", () => {
     for (const t of [0, 30_000, 59_999, 120_001, 180_000]) expect(curveAt(s.lane, t), `${t}`).toBeCloseTo(curveAt(old.lane, t), -1);
     for (const t of [64_800, 90_000, 115_200]) expect(curveAt(s.lane, t), `${t}`).toBe(-600);
     expect(curveAt(s.lane, 62_400)).toBeGreaterThan(-600);
+  });
+
+  it("Write in selection is refused when a setting that holds for the whole song changed", () => {
+    const { p } = setup();
+    const w = written(p);
+    const at = (set: Partial<typeof SMART_DEFAULTS>) => spliceRefusal(w, smartParams({ ...SMART_DEFAULTS, ...set }, SMART_NEW.on));
+    expect(at({ essDepth: 4, strength: 0.2 })).toBeNull();
+    expect(at({ essFocus: 0.5 })).toMatch(/^Ess dip: Focus changed.*whole song/);
+    expect(at({ essFocus: 0.5, ppBelow: 150 })).toMatch(/Ess dip: Focus and Pop dip: Dip below changed/);
   });
 });
