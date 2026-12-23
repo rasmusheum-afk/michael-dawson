@@ -156,14 +156,14 @@ test("zoom, the overview, the ruler, an edge resize and the audition choice", as
   const win = page.getByRole("dialog", { name: "Noise editor, clip Hum" });
   const view = win.getByTestId("noise-view");
   await expect(view).toContainText("0.00–3.00 s, 20 Hz–22.0 kHz");
-  // The overview shows only while zoomed.
-  await expect(win.getByTestId("noise-overview")).toHaveCount(0);
+  // The overview is always there, so zooming never moves the picture.
+  await expect(win.getByTestId("noise-overview")).toBeVisible();
   const spec = win.getByTestId("noise-spectrogram");
   await spec.scrollIntoViewIfNeeded();
   const b = (await spec.boundingBox())!;
   const pl = plotOf(b);
-  // The wheel alone (a mouse's, or a trackpad's vertical stroke) zooms time around the pointer
-  // (owner's notes, 2026-12-10); a sideways stroke scrolls it; ⌥ + wheel zooms pitch.
+  // The trackpad alone moves along time and with ⇧ along pitch (owner's notes, 2026-12-23): a
+  // stroke along the axis scrolls it, a stroke across it zooms around the pointer.
   await page.mouse.move(pl.x0 + pl.w / 2, pl.y0 + pl.h / 2);
   await page.mouse.wheel(0, -400);
   await expect(view).not.toContainText("0.00–3.00 s");
@@ -182,6 +182,23 @@ test("zoom, the overview, the ruler, an edge resize and the audition choice", as
   await page.mouse.wheel(120, 0);
   await expect(view).not.toHaveText(viewBefore!);
   expect(Math.abs((await span()) - spanBefore)).toBeLessThan(0.02);
+  // ⇧: sideways (and a mouse's wheel, which arrives so) zooms pitch, up and down scrolls it; time stays.
+  const times = async () => /^[^,]+/.exec((await view.textContent()) ?? "")![0];
+  const octaves = async () => { const m = /, (\d+) Hz–([\d.]+) kHz/.exec((await view.textContent()) ?? "")!; return Math.log2((Number(m[2]) * 1000) / Number(m[1])); };
+  const t0 = await times();
+  const o0 = await octaves();
+  await page.keyboard.down("Shift");
+  await page.waitForTimeout(200);
+  await page.mouse.wheel(-300, 0);
+  await expect.poll(octaves).toBeLessThan(o0 - 1);
+  const [o1, f1] = [await octaves(), await view.textContent()];
+  await page.waitForTimeout(200);
+  await page.mouse.wheel(0, 80);
+  await expect(view).not.toHaveText(f1!);
+  await page.keyboard.up("Shift");
+  expect(Math.abs((await octaves()) - o1)).toBeLessThan(0.1);
+  expect(await times()).toBe(t0);
+  await page.waitForTimeout(200);
   const zoomedText = await view.textContent();
   await page.keyboard.down("Alt");
   await page.mouse.wheel(0, -300);
@@ -318,7 +335,7 @@ test("the artifact's areas: draw both kinds, click selects, keys move and resize
   const { win, spec } = await openEditor(page);
   const pl = plotOf((await spec.boundingBox())!);
   // The artifact's three cards and words.
-  await expect(win.getByTestId("noise-look")).toContainText("Draw a noise sample over a stretch of the clip where only the noise is heard");
+  await expect(win.getByTestId("noise-look")).toContainText("Draw a noise sample where only the noise is heard.");
   await expect(win.getByTestId("noise-recording")).toHaveText("Hum · 0:03.0 · mono");
   await expect(win.getByTestId("noise-tile-model")).toContainText("There is no noise model yet.");
   await expect(win.getByTestId("noise-delete")).toBeDisabled();
@@ -495,7 +512,7 @@ const tealOnStrip = (page: Page) => page.evaluate(() => {
 /** The window's fit at one size: the plot and the readout under it are in view on the first
  *  screen, zoomed too, and the strip shows the spectrum where the opening playback left the
  *  playhead (the clip's end). */
-async function fitAt(page: Page, size: { width: number; height: number }) {
+async function fitAt(page: Page, size: { width: number; height: number }, minH: number) {
   const { win, spec } = await openEditor(page, size);
   await expect.poll(async () => (await session(page)).playing, { timeout: 10_000 }).toBe(false);
   const body = win.locator(".md-wbody");
@@ -504,10 +521,10 @@ async function fitAt(page: Page, size: { width: number; height: number }) {
     const b = (await body.boundingBox())!;
     const pl = (await spec.boundingBox())!;
     const ro = (await win.getByTestId("noise-readout").boundingBox())!;
-    return { plotTop: pl.y >= b.y, plotH: pl.height >= 270, readout: ro.y + ro.height <= b.y + b.height + 1 };
+    return { plotTop: pl.y >= b.y, plotH: pl.height >= minH, readout: ro.y + ro.height <= b.y + b.height + 1 };
   };
   await expect.poll(inView).toEqual({ plotTop: true, plotH: true, readout: true });
-  // Zoomed, the overview takes its room from the plot: the readout stays in view.
+  // Zoomed, nothing moves: the readout stays in view and the plot keeps its place and size.
   await win.getByTestId("noise-zoom-in").click();
   await expect(win.getByTestId("noise-overview")).toBeVisible();
   await expect.poll(inView).toEqual({ plotTop: true, plotH: true, readout: true });
@@ -519,11 +536,13 @@ async function fitAt(page: Page, size: { width: number; height: number }) {
 }
 
 test("at 800 × 900 the plot leaves the readout in view, zoomed too, and the strip shows the clip's end", async ({ page }) => {
-  await fitAt(page, { width: 800, height: 900 });
+  await fitAt(page, { width: 800, height: 900 }, 380);
 });
 
 test("the window's fit at 1440 × 900; the legend keeps its colours; Play plays the clip again after the opening playback; Enter adds an area", async ({ page }) => {
-  const { win, spec } = await fitAt(page, { width: 1440, height: 900 });
+  const { win, spec } = await fitAt(page, { width: 1440, height: 900 }, 480);
+  // The picture is the window: nearly as wide as the screen (owner's notes, 2026-12-23).
+  expect((await spec.boundingBox())!.width).toBeGreaterThan(1150);
 
   // The legend's and the table's swatches keep their colours, and the unit sits by the colour bar.
   const sw = await win.evaluate((el) => {

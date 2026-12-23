@@ -510,20 +510,35 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
       setRange(null);
     }
   };
-  // The wheel (owner's notes, 2026-12-10): alone, or a trackpad's vertical stroke, it zooms time
-  // around the pointer; a sideways stroke or ⇧ scrolls time; ⌥ zooms pitch, ⌥⇧ scrolls it.
+  // The wheel and the trackpad (owner's notes, 2026-12-23): alone they move along time, with ⇧
+  // along pitch. A stroke along the axis scrolls it and a stroke across it zooms around the
+  // pointer, so alone sideways scrolls and up or down zooms, and with ⇧ up or down scrolls and
+  // sideways zooms (a mouse's ⇧ + wheel arrives as a sideways stroke, so it zooms as well). A pinch
+  // (⌃ + wheel) zooms the same axis; ⌥ + wheel still zooms pitch. One stroke keeps its direction,
+  // so a slightly slanted one never mixes scrolling and zooming.
+  const stroke = useRef({ at: -1e9, side: false, shift: false });
+  const ovw = useRef<HTMLCanvasElement>(null);
   const wheel = useRef<(e: WheelEvent) => void>(() => undefined);
   wheel.current = (e) => {
     e.preventDefault();
-    const { x, y } = xy(e);
+    // Over the overview the zoom keeps the middle of the view; over the picture, the point.
+    const { x, y } = e.currentTarget === ovw.current ? { x: undefined, y: undefined } : xy(e);
     const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1;
-    const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-    const d = (sideways ? e.deltaX : e.deltaY) * lines;
-    const k = Math.exp(d * 0.002);
+    const last = stroke.current;
+    const [ax, ay] = [Math.abs(e.deltaX), Math.abs(e.deltaY)];
+    const same = e.timeStamp - last.at < 150 && last.shift === e.shiftKey;
+    const side = same ? (last.side ? ay <= 3 * ax : ax > 3 * ay) : ax > ay;
+    stroke.current = { at: e.timeStamp, side, shift: e.shiftKey };
+    const d = (side ? e.deltaX : e.deltaY) * lines;
+    if (d === 0) return;
     const pl = plot();
-    if (e.altKey && e.shiftKey) panPitch((-d * 0.5) / pl.h);
-    else if (e.altKey) zoomPitch(k, y);
-    else if (sideways || e.shiftKey) panTime((d * 0.5) / pl.w);
+    const pinch = e.ctrlKey || e.metaKey;
+    const k = Math.exp(clamp(d * (pinch ? 0.01 : 0.002), -1, 1));
+    if (e.altKey) zoomPitch(k, y);
+    else if (e.shiftKey) {
+      if (pinch || side) zoomPitch(k, y);
+      else panPitch(-d / pl.h);
+    } else if (side && !pinch) panTime(d / pl.w);
     else zoomTime(k, x);
   };
   useEffect(() => {
@@ -533,7 +548,10 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
     const onKey = (e: KeyboardEvent) => canvasKey.current(e);
     c.addEventListener("wheel", onWheel, { passive: false });
     c.addEventListener("keydown", onKey);
+    const o = ovw.current;
+    o?.addEventListener("wheel", onWheel, { passive: false });
     return () => {
+      o?.removeEventListener("wheel", onWheel);
       c.removeEventListener("wheel", onWheel);
       c.removeEventListener("keydown", onKey);
     };
@@ -624,7 +642,6 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
   const sbox = useRef<HTMLDivElement>(null);
   const ssize = useSize(sbox);
   const cbar = useRef<HTMLCanvasElement>(null);
-  const ovw = useRef<HTMLCanvasElement>(null);
   const empty = look.state === "err" ? look.status : (viewWhy ?? "Preparing the spectrogram…");
   usePaint(base, (ps) => paintBase(ps, { v, pics, shown, floor: disp.floor, ceil: disp.ceil, origin: clipFrom, rate, wholePitch, empty }), [size.w, size.h, v.t0, v.t1, v.f0, v.f1, picKey, shown, disp.floor, disp.ceil, clipFrom, rate, empty]);
   const pendKind = tool;
@@ -730,28 +747,24 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
   const nn = nz.length;
   const na = tr.length;
 
-  // ---- the plot's height: what the window has left under its top, so the rows under the plot
-  // and the readout stay in view (at least 270 px, at most 58% of the width, as the artifact's) ----
-  const roRef = useRef<HTMLParagraphElement>(null);
+  // ---- the plot's height: all the window has left once the bars above it and the line under it
+  // are in view, less a strip that shows there is more below (owner's notes, 2026-12-23: the
+  // spectrogram is the point of the window). At least 320 px; the settings scroll. ----
   const [fitH, setFitH] = useState<number | null>(null);
   const fitRef = useRef<() => void>(() => undefined);
   fitRef.current = () => {
     const sgc = box.current;
-    const ro = roRef.current;
     const host = root.current;
     const body = host?.closest<HTMLElement>(".md-wbody");
     const card = sgc?.closest<HTMLElement>(".md-nz-ed");
-    if (!sgc || !ro || !host || !body || !card) return;
-    const b = body.getBoundingClientRect();
+    if (!sgc || !host || !body || !card) return;
     const sb = sgc.getBoundingClientRect();
-    const top = sb.top - b.top + body.scrollTop;
-    // The rows under the plot to the card's foot, with two lines kept for the readout.
-    const under = card.getBoundingClientRect().bottom - sb.bottom + Math.max(0, 36 - ro.getBoundingClientRect().height);
-    const room = body.clientHeight - top - under - (parseFloat(getComputedStyle(body).paddingBottom) || 0);
-    const h = Math.round(clamp(room, 270, Math.max(270, 0.58 * host.clientWidth)));
+    const top = sb.top - body.getBoundingClientRect().top + body.scrollTop;
+    const under = card.getBoundingClientRect().bottom - sb.bottom;
+    const h = Math.round(Math.max(320, body.clientHeight - top - under - 34));
     setFitH((o) => (o === h ? o : h));
   };
-  useLayoutEffect(() => fitRef.current(), [zoomed, size.w, nn > 0, na > 0]);
+  useLayoutEffect(() => fitRef.current(), [size.w, nn, na]);
   useEffect(() => {
     const body = root.current?.closest<HTMLElement>(".md-wbody");
     if (!body) return;
@@ -781,9 +794,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
   const canvasLabel = `Spectrogram of ${t.name}, time across and pitch up, ${viewText}. ${m.areas.length ? m.areas.map((a, i) => `${KIND[a.kind]} ${tagsNow[i]}`).join(", ") : "No areas yet"}${sel !== null ? `; ${named(sel)} is selected` : ""}. Drag to draw an area, or press Enter to add one at the playhead; click an area to select it, drag its edges to resize it. With an area selected the arrow keys move it, ⇧ and the arrow keys resize it, Delete removes it. Plus and minus zoom time, 0 shows the whole ${whole}. The same areas are listed in the table below.`;
 
   return (
-    <div className="md-cq md-nz" ref={root}>
-      <p className="md-cq-tip" data-guide="noise-about">Mark where the noise is alone, and the editor subtracts that noise from the rest of the {whole}.</p>
-
+    <div className="md-cq md-nz" ref={root} data-guide="noise-keys">
       <section className="md-pp-card md-st-bar" aria-label="Transport and audition" data-guide="noise-transport">
         <button type="button" className="md-pp-btn md-pp-primary" data-testid="noise-play" onKeyDown={segKeys} onClick={() => p.onTogglePlay?.()}>{p.playing ? "Stop" : "Play"}</button>
         <div className="md-pp-seg" role="group" aria-label="What you hear and see" data-guide="noise-hear">
@@ -791,10 +802,11 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
           <button type="button" aria-pressed={hearing === "processed"} aria-keyshortcuts="2 X" aria-label={`Processed, ${freshWords}`} data-testid="noise-hear-processed" title={`The noise subtracted (2; X compares): ${freshWords}`} onKeyDown={segKeys} onClick={(e) => { choose("processed"); release0(e); }}>
             <span className="md-st-fdot" data-s={look.fresh} aria-hidden="true" />Processed
           </button>
-          <button type="button" aria-pressed={hearing === "removed"} aria-keyshortcuts="3 D" data-testid="noise-hear-removed" title="Listen to what is taken out (3; hold D)" onKeyDown={segKeys} onClick={(e) => { choose("removed"); release0(e); }}>Removed noise</button>
+          <button type="button" aria-pressed={hearing === "removed"} aria-keyshortcuts="3 D" data-testid="noise-hear-removed" title={`What is taken out, played ${Math.round(look.removedDb)} dB louder so that you can hear it (3; hold D). It should be noise and hum, with as little music as possible.`} onKeyDown={segKeys} onClick={(e) => { choose("removed"); release0(e); }}>Removed noise</button>
         </div>
-        <span className="md-nz-heard" data-testid="noise-heard" aria-live="polite">{heard}</span>
+        <span className="md-nz-sr" data-testid="noise-heard" aria-live="polite">{heard}</span>
         <span className="md-cq-time" data-testid="noise-time">{fmtT(pos)} / {fmtT(dur)}</span>
+        <span className="md-nz-rec" data-testid="noise-recording" data-guide="noise-recording"><b>{t.name}</b> · {fmtT(dur)} · {look.stereo ? "stereo" : "mono"}</span>
         <span className="md-cq-status md-st-status" role="status" data-s={look.state} data-testid="noise-status" data-guide="noise-status" title={look.state === "err" ? look.status : undefined}>{look.status}</span>
         <div
           className="md-st-prog"
@@ -818,11 +830,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
       </section>
 
       <section className="md-pp-card md-nz-ed" aria-label="Spectrogram">
-        <div className="md-st-tb" data-guide="noise-recording">
-          <span className="md-st-lab">Recording</span>
-          <span className="md-st-srcn" data-testid="noise-recording"><b>{t.name}</b> · {fmtT(dur)} · {look.stereo ? "stereo" : "mono"}</span>
-        </div>
-        <div className="md-st-tb">
+        <div className="md-nz-bar2">
           <span className="md-nz-tbg" data-guide="noise-draw">
             <span className="md-st-lab">Draw</span>
             <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Kind of area to draw">
@@ -831,8 +839,16 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
             </div>
             <button type="button" className="md-pp-btn md-pp-sm" data-testid="noise-delete" disabled={sel === null} onKeyDown={segKeys} onClick={() => sel !== null && remove(sel)}>Delete area</button>
           </span>
+          <span className="md-st-look" data-testid="noise-look" data-guide="noise-look">
+            {!nn ? (
+              <>Draw a <b>noise sample</b> where only the noise is heard.</>
+            ) : (
+              <>
+                <b>{nn} noise sample{nn > 1 ? "s" : ""}</b> · subtracting from <b>{na ? `${na} treat area${na > 1 ? "s" : ""}` : `the whole ${whole}`}</b>
+              </>
+            )}
+          </span>
           <span className="md-nz-tbg" role="group" aria-label="Zoom" data-guide="noise-zoom">
-            <span className="md-st-lab md-nz-sp">Zoom</span>
             <button type="button" className="md-pp-btn md-pp-sm" aria-label="Zoom in on time" data-testid="noise-zoom-in" onKeyDown={segKeys} onClick={() => zoomTime(0.5)}>+ time</button>
             <button type="button" className="md-pp-btn md-pp-sm" aria-label="Zoom out on time" onKeyDown={segKeys} onClick={() => zoomTime(2)}>− time</button>
             <button type="button" className="md-pp-btn md-pp-sm" aria-label="Zoom in on pitch" onKeyDown={segKeys} onClick={() => zoomPitch(0.6)}>+ pitch</button>
@@ -841,34 +857,22 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
             <span className="md-nz-view" data-testid="noise-view">{viewText}</span>
           </span>
         </div>
-        <p className="md-st-look" data-testid="noise-look" data-guide="noise-look">
-          {!nn ? (
-            <>Draw a <b>noise sample</b> over a stretch of the {whole} where only the noise is heard: a gap, a pause or the room tone before the music. Then choose where the subtraction applies.</>
-          ) : (
-            <>
-              <b>{nn} noise sample{nn > 1 ? "s" : ""}</b> · subtracting from <b>{na ? `${na} treat area${na > 1 ? "s" : ""}` : `the whole ${whole}`}</b>
-              {na ? "" : <>. Draw a <b>treat area</b> to limit it.</>}
-            </>
-          )}
-        </p>
-        {zoomed && (
-          <canvas
-            ref={ovw}
-            className="md-nz-ovw"
-            tabIndex={0}
-            role="slider"
-            aria-label={`The whole ${whole}, ${dur.toFixed(1)} seconds, and the part in view. Drag, or use the arrow keys, to move the view: left and right in time, up and down in pitch.`}
-            aria-valuemin={0}
-            aria-valuemax={Math.round(dur * 100) / 100}
-            aria-valuenow={Math.round(((v.t0 - clipFrom) / rate) * 100) / 100}
-            aria-valuetext={viewText}
-            data-testid="noise-overview"
-            data-guide="noise-overview"
-            onPointerDown={ovDrag}
-            onPointerMove={ovDrag}
-            onKeyDown={ovKey}
-          />
-        )}
+        <canvas
+          ref={ovw}
+          className="md-nz-ovw"
+          tabIndex={0}
+          role="slider"
+          aria-label={`The whole ${whole}, ${dur.toFixed(1)} seconds, and the part in view. Drag, or use the arrow keys, to move the view: left and right in time, up and down in pitch.`}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur * 100) / 100}
+          aria-valuenow={Math.round(((v.t0 - clipFrom) / rate) * 100) / 100}
+          aria-valuetext={viewText}
+          data-testid="noise-overview"
+          data-guide="noise-overview"
+          onPointerDown={ovDrag}
+          onPointerMove={ovDrag}
+          onKeyDown={ovKey}
+        />
         <div className="md-nz-edwrap">
           <div className="md-nz-sgc" ref={box} data-guide="noise-editor" style={fitH !== null ? { height: fitH } : undefined}>
             <canvas ref={base} aria-hidden="true" />
@@ -892,6 +896,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
           </div>
         </div>
         <div className="md-st-tb md-nz-disp" data-guide="noise-display">
+          <p className="md-st-ro" id={`md-nz-ro-${m.id}`} data-testid="noise-readout" data-guide="noise-readout">{readout ?? "Drag to draw, click to select"}</p>
           <span className="md-nz-amt">
             <label htmlFor={`md-nz-floor-${m.id}`} className="md-st-lab">Floor</label>
             <input id={`md-nz-floor-${m.id}`} type="range" min={-120} max={-60} step={1} value={disp.floor} data-testid="noise-floor" aria-valuetext={`${String(disp.floor).replace("-", MINUS)} dB`} onChange={(e) => {
@@ -909,7 +914,7 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
             <output>{String(disp.ceil).replace("-", MINUS)}</output>
           </span>
           <canvas className="md-nz-cbar" ref={cbar} aria-hidden="true" />
-          <span className="md-cq-time md-nz-unit">dB re a full-scale sine</span>
+          <span className="md-cq-time md-nz-unit" title="dB re a full-scale sine">dB</span>
           <span className="md-nz-leg" data-guide="noise-legend">
             <span><i className="md-nz-li-n" />noise sample</span>
             <span><i className="md-nz-li-a" />treat area</span>
@@ -919,7 +924,6 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
             <span><i className="md-nz-li-mx" />extended</span>
           </span>
         </div>
-        <p className="md-st-ro" ref={roRef} id={`md-nz-ro-${m.id}`} data-testid="noise-readout" data-guide="noise-readout">{readout ?? "Drag on the spectrogram to draw an area. Click an area to select it, drag its edges to resize it."}</p>
       </section>
 
       <section className="md-pp-card md-st-ctl" aria-label="Settings and results">
@@ -931,27 +935,24 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
               return (
                 <div className="md-nz-sl" key={s.k}>
                   <label htmlFor={`md-nz-${s.k}-${m.id}`}>{s.l}</label>
-                  <input id={`md-nz-${s.k}-${m.id}`} type="range" min={s.min} max={s.max} step={s.step} value={val} data-testid={`noise-s-${s.k}`} aria-valuetext={`${sv(s.k, val)}${s.u}`} onChange={(e) => slideTo(s.k, +e.currentTarget.value)} onBlur={flushSlide} onPointerUp={flushSlide} />
+                  <input id={`md-nz-${s.k}-${m.id}`} type="range" min={s.min} max={s.max} step={s.step} value={val} data-testid={`noise-s-${s.k}`} aria-valuetext={`${sv(s.k, val)}${s.u}`} aria-description={s.d} onChange={(e) => slideTo(s.k, +e.currentTarget.value)} onBlur={flushSlide} onPointerUp={flushSlide} />
                   <output htmlFor={`md-nz-${s.k}-${m.id}`}>{sv(s.k, val)}{s.u}</output>
-                  <div className="md-nz-d">{s.d}</div>
                 </div>
               );
             })}
             <div className="md-nz-sl md-nz-row2">
               <span className="md-nz-sll">Stereo</span>
               <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Stereo handling">
-                <button type="button" aria-pressed={m.linked} data-testid="noise-linked" onKeyDown={segKeys} onClick={(e) => { if (!m.linked) set("stereo linked", { linked: true }); release0(e); }}>Linked</button>
-                <button type="button" aria-pressed={!m.linked} data-testid="noise-independent" onKeyDown={segKeys} onClick={(e) => { if (m.linked) set("stereo independent", { linked: false }); release0(e); }}>Independent</button>
+                <button type="button" aria-pressed={m.linked} data-testid="noise-linked" title="Both channels get the same gain, which keeps the stereo image steady." onKeyDown={segKeys} onClick={(e) => { if (!m.linked) set("stereo linked", { linked: true }); release0(e); }}>Linked</button>
+                <button type="button" aria-pressed={!m.linked} data-testid="noise-independent" title="Each channel is cleaned by itself, for noise that differs between left and right." onKeyDown={segKeys} onClick={(e) => { if (m.linked) set("stereo independent", { linked: false }); release0(e); }}>Independent</button>
               </div>
-              <div className="md-nz-d">Linked gives both channels the same gain, which keeps the stereo image steady.</div>
             </div>
             <div className="md-nz-sl md-nz-row2">
               <span className="md-nz-sll">Beyond the sample</span>
               <div className="md-pp-seg md-pp-segmini" role="group" aria-label="Pitches the noise sample does not cover">
-                <button type="button" aria-pressed={m.extend === 1} data-testid="noise-extend" onKeyDown={segKeys} onClick={(e) => { if (m.extend !== 1) set("beyond the sample, extend 1 octave", { extend: 1 }); release0(e); }}>Extend 1 octave</button>
-                <button type="button" aria-pressed={m.extend === 0} data-testid="noise-leave" onKeyDown={segKeys} onClick={(e) => { if (m.extend !== 0) set("beyond the sample, leave alone", { extend: 0 }); release0(e); }}>Leave alone</button>
+                <button type="button" aria-pressed={m.extend === 1} data-testid="noise-extend" title="Pitches the sample does not reach get the nearest measured level, up to an octave away. Anything farther is not touched." onKeyDown={segKeys} onClick={(e) => { if (m.extend !== 1) set("beyond the sample, extend 1 octave", { extend: 1 }); release0(e); }}>Extend 1 octave</button>
+                <button type="button" aria-pressed={m.extend === 0} data-testid="noise-leave" title="Pitches the noise sample does not reach are not touched." onKeyDown={segKeys} onClick={(e) => { if (m.extend !== 0) set("beyond the sample, leave alone", { extend: 0 }); release0(e); }}>Leave alone</button>
               </div>
-              <div className="md-nz-d">Pitches the sample does not reach get the nearest measured level, up to an octave away. Anything farther is not touched.</div>
             </div>
             <div className="md-nz-sl md-nz-row2">
               <span />
@@ -1001,17 +1002,6 @@ function NoiseWindow(p: WinProps & { m: NoiseModule; look: NoiseLook }) {
           </div>
         </div>
       </section>
-
-      <div className="md-st-help" data-guide="noise-keys">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>1</kbd>–<kbd>3</kbd> what you hear</span>
-        <span><kbd>X</kbd> Original or Processed, hold <kbd>B</kbd> Original, hold <kbd>D</kbd> Removed noise</span>
-        <span><kbd>Delete</kbd> remove area</span>
-        <span>arrows move the selected area (<kbd>⇧</kbd> resizes it, <kbd>⌥</kbd> finer); with none selected <kbd>←</kbd> <kbd>→</kbd> move the playhead</span>
-        <span><kbd>+</kbd> <kbd>−</kbd> zoom time (<kbd>⌥</kbd> pitch), <kbd>0</kbd> the whole {whole}; the wheel zooms time</span>
-        <span><kbd>⌘</kbd> <kbd>Z</kbd> undo</span>
-        <span>The whole {whole} renders again after every change; the pictures show the last render until the new one is in.</span>
-      </div>
     </div>
   );
 }
