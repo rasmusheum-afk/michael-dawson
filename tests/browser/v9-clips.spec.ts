@@ -234,6 +234,13 @@ test("a click on a highlighted clip lets it go, so Space follows the timeline; a
   await page.waitForTimeout(600);
   await page.mouse.click(x, box.y + 108 + 14);
   await expect.poll(look).toMatchObject({ playing: true, loop: false, sel: 0 });
+  // Highlighted again while it plays, it loops at once.
+  await page.waitForTimeout(600);
+  await page.mouse.click(x, box.y + 108 + 14);
+  await expect.poll(look).toMatchObject({ playing: true, loop: true, sel: 1 });
+  await page.waitForTimeout(600);
+  await page.mouse.click(x, box.y + 108 + 14);
+  await expect.poll(look).toMatchObject({ playing: true, loop: false, sel: 0 });
   await page.keyboard.press("Space");
   // A highlighted stretch goes the same way.
   await page.mouse.move(x, box.y + 108 + 14);

@@ -5998,8 +5998,11 @@ export class Session {
     this.setView({ ...this.view, playhead: at });
     if (!ran) return;
     // A highlight let go on the Deck takes its loop with it (owner's notes, 2026-12-23).
-    const kept = this.room !== "deck" || this.#selectionSpan() !== null;
-    const loop = ran.loop && kept && at >= ran.loop.from && at < ran.loop.to ? ran.loop : undefined;
+    // A clip highlighted while it plays starts to loop at once, as it would from Space. A window's
+    // own playback (`mix`) keeps the loop it was started with.
+    const span = this.room === "deck" ? this.#selectionSpan() : null;
+    const wanted = this.room !== "deck" || (ran.mix && span) ? ran.loop : span && span.to - span.from >= Math.round(MIN_LOOP_S * this.project.rate) ? span : undefined;
+    const loop = wanted && at >= wanted.from && at < wanted.to ? wanted : undefined;
     const end = loop ? loop.to : ran.mix && at < ran.end ? ran.end : this.#songEnd();
     if (at < end) void this.#play(at, end, undefined, ran.mix, loop, ran.half);
   }
