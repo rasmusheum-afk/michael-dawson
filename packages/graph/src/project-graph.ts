@@ -3,7 +3,7 @@
 // and its aux's settings, because the send is measured against the aux (p. 69), so changing a
 // shared aux marks every channel that feeds it out of date. The graph is rebuilt from the project
 // on each change; a node whose key did not change keeps its state.
-import { effectsOf, isRendered, lanePoints, PAN, projectLength, type Project, type Track } from "@md/project";
+import { heardModules, effectsOf, isRendered, lanePoints, PAN, projectLength, type Project, type Track } from "@md/project";
 import { RenderGraph, type RenderState } from "./graph.ts";
 import { clipFxKey } from "./clipfx.ts";
 import { rideKey } from "./ride.ts";
@@ -29,7 +29,7 @@ function channelRecipe(p: Project, t: Track): unknown {
   // Each clip's and take's effects, a set's included, so a set edit marks what the channel feeds.
   const fx = t.clips.map((c) => effectsOf(p, c));
   // The pan and its lane reach the sends (tapped after the pan); the fader's lane does not.
-  return { rate: p.rate, clips: t.clips, fx, sources, utility: t.utility, modules: t.modules, pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), mute: t.mute };
+  return { rate: p.rate, clips: t.clips, fx, sources, utility: t.utility, modules: heardModules(t.modules), pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), mute: t.mute };
 }
 
 export class ProjectGraph {

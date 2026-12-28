@@ -7,6 +7,7 @@ import { withModule } from "./desk.ts";
 import { laneDbAt } from "./lanes.ts";
 import { refuse, type Edit, type LanePoint, type Project, type RideDetectorName, type RidePin, type RiderLeveler, type RiderModule } from "./model.ts";
 import { samples } from "./samples.ts";
+import { checkFit } from "./fitted.ts";
 import { checkSmart } from "./smart.ts";
 
 /** One ride Smart-rider found, as the engine reports it (samples of the project, dB at unit
@@ -136,6 +137,10 @@ export const RIDER_RANGE_DB: readonly [number, number] = [1, 24];
 export function checkRider(m: Omit<RiderModule, "id" | "kind" | "bypass">): string | null {
   if (m.smart) {
     const why = checkSmart(m.smart);
+    if (why) return why;
+  }
+  if (m.fit) {
+    const why = checkFit(m.fit);
     if (why) return why;
   }
   if (!(m.intensity >= 0 && m.intensity <= RIDER_INTENSITY_MAX)) return "Amount goes from 0 to 200 %.";
@@ -405,8 +410,9 @@ export function rideStats(points: readonly LanePoint[], length: number): { reado
 }
 
 /** The Smart-rider on a strip that writes its fader lane: the first one, if it is not bypassed.
- *  The owner's Smart-Rider (format 43) writes a lane of its own (`smartOf`). */
+ *  The owner's Smart-Rider (format 43) writes a lane of its own (`smartOf`), and the
+ *  fitted one (format 44) none (`fittedOf`). */
 export function riderOf(t: { readonly modules: readonly { readonly kind: string }[] }): RiderModule | null {
   const m = t.modules.find((x) => x.kind === "rider") as RiderModule | undefined;
-  return m && !m.bypass && !m.smart ? m : null;
+  return m && !m.bypass && !m.smart && !m.fit ? m : null;
 }

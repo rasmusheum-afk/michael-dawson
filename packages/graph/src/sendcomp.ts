@@ -6,7 +6,7 @@
 // summed into one return and solved jointly, so the caps apply to the total. Smart-rider's ride is
 // left out of the dry: it is short and relative, and the level solve reads slow loudness (p. 71).
 import type { Engine, EngineBuffer, SendSolve } from "@md/engine-wasm";
-import { activePoints, isRendered, lanePoints, PAN, resolveTrack, sendCompOf, type Project, type Track } from "@md/project";
+import { heardModules, activePoints, isRendered, lanePoints, PAN, resolveTrack, sendCompOf, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderAux } from "./aux.ts";
@@ -20,7 +20,7 @@ export function sendCompKey(p: Project, t: Track, engineVersion: number): string
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
   const pieces = resolveTrack(t, p.rate, p.pool).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
   const fx = t.clips.map((cl) => clipFxKey(p, t, cl, engineVersion));
-  const live = t.modules.filter((m) => !isRendered(m)).map(({ id: _id, ...rest }) => rest);
+  const live = heardModules(t.modules).filter((m) => !isRendered(m)).map(({ id: _id, ...rest }) => rest);
   const sends = t.sends.map((s) => ({ ...s, lane: lanePoints(t, { target: "send", aux: s.aux }) }));
   const auxes = p.auxes.filter((a) => t.sends.some((s) => s.aux === a.id)).map((a) => ({ id: a.id, modules: a.modules.map(({ id: _id, ...rest }) => rest), utility: a.utility, gain: a.gain, pan: a.pan, mute: a.mute, fader: activePoints(a), panLane: lanePoints(a, PAN) }));
   return JSON.stringify({ v: engineVersion, rate: p.rate, pieces, fx, utility: t.utility, live, gain: t.gain, fader: activePoints(t), pan: t.pan, panLane: panLaneKey(p, t), panner: stereoPanKey(p, t), sends, auxes, mode: c.mode, strength: c.strength });

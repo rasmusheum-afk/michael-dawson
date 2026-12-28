@@ -25,7 +25,7 @@ function voice(): Buffer {
 const older = (page: Page) =>
   page.evaluate(() => {
     const s = (window as unknown as { mdSession: { edit(label: string, f: (q: { tracks: { modules: { kind: string }[] }[] }) => unknown): unknown } }).mdSession;
-    s.edit("Older Smart-rider", (q) => ({ ok: true, project: { ...q, tracks: q.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ smart: _s, ...rest }: { smart?: unknown; kind: string }) => rest)(m) : m)) })) } }));
+    s.edit("Older Smart-rider", (q) => ({ ok: true, project: { ...q, tracks: q.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ fit: _s, ...rest }: { fit?: unknown; kind: string }) => rest)(m) : m)) })) } }));
   });
 
 const pins = (page: Page) => page.evaluate(() => ((window as unknown as W).mdSession.project.tracks[0]!.modules.find((m) => m.kind === "rider")!.pins ?? []).length);

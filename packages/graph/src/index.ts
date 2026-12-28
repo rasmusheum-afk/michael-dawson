@@ -13,6 +13,7 @@ export * from "./project-graph.ts";
 export * from "./export.ts";
 export * from "./ride.ts";
 export * from "./smart.ts";
+export * from "./fitted.ts";
 export * from "./binaural.ts";
 export * from "./formats.ts";
 export * from "./panstats.ts";

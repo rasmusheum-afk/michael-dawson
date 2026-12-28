@@ -252,9 +252,9 @@ export const TERMS: readonly Term[] = [
     id: "leveler",
     term: "Leveler",
     match: /\b(Leveler|Smart-rider)\b/,
-    lead: "The Leveler is Smart-rider's loudness leveling: it rides a voice's level on slow curves so loud and quiet passages sit closer together. It is not a second compressor.",
+    lead: "The Leveler is the loudness leveling of an older Smart-rider: it rides a voice's level on slow curves so loud and quiet passages sit closer together. It is not a second compressor.",
     body: [
-      "Where a compressor reacts to peaks in milliseconds and changes the tone, the Leveler looks ahead and moves the level gently, as a person on a fader would. In Smart-rider's window it is the stage called Ride. Its other jobs are the dips: esses, breaths, clicks and pops.",
+      "Where a compressor reacts to peaks in milliseconds and changes the tone, the Leveler looks ahead and moves the level gently, as a person on a fader would. In that Smart-rider's window it is the stage called Ride. The Smart-rider you add today does not level: it only pulls down the moments that stick out.",
       "Its ride is drawn as a lane you can see and edit, so nothing it does is hidden.",
     ],
     keys: ["X Original or Smart-rider", "hold B for the original"],

@@ -3,7 +3,7 @@
 // Maximizer looks ahead and its ceiling is checked on every sample; playback reads the render in
 // place of the sum. The fader comes after the chain.
 import { BINAURAL_DEFAULTS, type Engine, type EngineBuffer, type MasterEqReport, type MaximizerReport, type MaxReport, type MeqAnalysis, type MeqNodeArgs, type MeqReport } from "@md/engine-wasm";
-import { activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type OutFormat, type Project, type SendSolution, type Track } from "@md/project";
+import { heardModules, activeMaster, formatOf, masterModulesFor, MASTER_ID, type MasterEqBand, type OutFormat, type Project, type SendSolution, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 
 /** The block the Master Compressor runs in over the whole song (any size gives the same samples). */
@@ -48,7 +48,7 @@ export function masterKey(p: Project, engineVersion: number, compensation?: Read
   void _n;
   void _h;
   // The modules as this format reads them, so an edit to another format's copy keeps this key.
-  const body = { ...rest, master: { gain: 1, modules: masterModulesFor(p).filter((m) => m.kind !== "metrics") } };
+  const body = { ...rest, tracks: p.tracks.map((t) => { const modules = heardModules(t.modules); return modules === t.modules ? t : { ...t, modules }; }), master: { gain: 1, modules: masterModulesFor(p).filter((m) => m.kind !== "metrics") } };
   return JSON.stringify([engineVersion, body, compensation ? [...compensation].sort((a, b) => (a[0] < b[0] ? -1 : 1)) : []]);
 }
 

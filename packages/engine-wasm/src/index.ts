@@ -156,6 +156,17 @@ interface Exports {
   md_smart_thin(v: number, n: number, tol: number, gap: number, out: number, cap: number): number;
   md_chain_set_smart(c: number, i: number, table: number): void;
   md_chain_at(c: number, at: number): void;
+  md_fit_new(l: number, r: number, n: number, rate: number, strip: number): number;
+  md_fit_free(f: number): void;
+  md_fit_step(f: number): number;
+  md_fit_info(f: number, out: number): void;
+  md_fit_read(f: number, depth: number, feats: number, gain: number, shape: number, bin: number): void;
+  md_fit_grid_len(n: number): number;
+  md_fit_grid(shape: number, frames: number, n: number, out: number): void;
+  md_fit_pcm(f: number, rider: number, values: number, out: number): void;
+  md_fit_table(rate: number, origin: number, strip: number, gain: number, values: number, rider: number, points: number): number;
+  md_fit_table_free(t: number): void;
+  md_chain_set_fit(c: number, i: number, table: number): void;
   md_rider_analyse(inL: number, inR: number, n: number, rate: number, params: number, out: number, cap: number): number;
   md_mxf_render(aL: number, aR: number, aN: number, aAt: number, bL: number, bR: number, bN: number, bAt: number, detune: number, cap: number, steps: number, join: number, reference: number, rate: number, gainA: number, gainB: number, outL: number, outR: number, n: number, res: number): number;
   md_follow(l: number, r: number, n: number, rate: number, bpm0: number, hint: number, hintN: number, out: number, cap: number): number;
@@ -2266,6 +2277,124 @@ export class Engine {
     this.#x.md_chain_set_smart(c, slot, t ? t.ptr : 0);
   }
 
+  /** The fitted Smart-rider: level a channel and run strip `strip` over it, ready to be read window
+   *  by window. Null for an empty one. Free it with `fitFree`. */
+  fitNew(input: readonly EngineBuffer[], rate: number, strip: number): FitHandle | null {
+    const ptr = this.#x.md_fit_new(input[0]!.ptr, input[1]?.ptr ?? 0, input[0]!.length, rate, strip);
+    return ptr === 0 ? null : { ptr, strip };
+  }
+
+  fitFree(f: FitHandle): void {
+    this.#x.md_fit_free(f.ptr);
+  }
+
+  /** Look through the next window; false once there is none left. */
+  fitStep(f: FitHandle): boolean {
+    return this.#x.md_fit_step(f.ptr) !== 0;
+  }
+
+  #fitInfo(f: FitHandle): Float64Array {
+    const x = this.#x;
+    const out = x.md_alloc_f64(11);
+    try {
+      x.md_fit_info(f.ptr, out);
+      return new Float64Array(x.memory.buffer, out, 11).slice();
+    } finally {
+      x.md_free_f64(out, 11);
+    }
+  }
+
+  fitWindows(f: FitHandle): number {
+    return this.#fitInfo(f)[3]!;
+  }
+
+  /** What the windows gave, copied out. */
+  fitRead(f: FitHandle): FitRun {
+    const x = this.#x;
+    const i = this.#fitInfo(f);
+    const [samples, frames, values] = [i[0]!, i[1]!, i[2]!];
+    const feats = frames * 67;
+    const bins = Math.ceil(samples / FIT_BIN);
+    // Whole 32-bit words hold two 16-bit values each.
+    const a = x.md_alloc(frames);
+    const b = x.md_alloc((feats + 1) >> 1);
+    const c = x.md_alloc(values);
+    const d = x.md_alloc(bins);
+    try {
+      x.md_fit_read(f.ptr, a, b, c, d, FIT_BIN);
+      const m = x.memory.buffer;
+      return {
+        samples, frames, depth: new Float32Array(m, a, frames).slice(), features: new Int16Array(m, b, feats).slice(), gain: new Float32Array(m, c, values).slice(), shape: new Int16Array(m, d, 2 * bins).slice(),
+        windows: i[3]!, skipped: i[4]!, inLufs: i[5]!, inGainDb: i[6]!, limited: i[7] !== 0, makeupDb: i[8]!, outLufs: i[9]!, offsetDb: i[10]!, strip: f.strip,
+      };
+    } finally {
+      x.md_free(a, frames);
+      x.md_free(b, (feats + 1) >> 1);
+      x.md_free(c, values);
+      x.md_free(d, bins);
+    }
+  }
+
+  /** The rider's gain in dB from the dips after the dials and the flags: a value every 8 samples at
+   *  48 kHz, the first `FIT_GRID_LEAD` before the channel's first sample. */
+  fitGrid(shape: Float32Array, samples: number): Float32Array {
+    const x = this.#x;
+    const n = x.md_fit_grid_len(samples);
+    const a = x.md_alloc(shape.length);
+    const b = x.md_alloc(n);
+    try {
+      new Float32Array(x.memory.buffer, a, shape.length).set(shape);
+      x.md_fit_grid(a, shape.length, samples, b);
+      return new Float32Array(x.memory.buffer, b, n).slice();
+    } finally {
+      x.md_free(a, shape.length);
+      x.md_free(b, n);
+    }
+  }
+
+  /** The levelled channel, ridden by `grid` when it is given: 16-bit samples, low byte first. */
+  fitPcm(f: FitHandle, grid: Float32Array | null): Uint8Array<ArrayBuffer> {
+    const x = this.#x;
+    const n = this.#fitInfo(f)[0]!;
+    const a = grid ? x.md_alloc(grid.length) : 0;
+    const b = x.md_alloc((n + 1) >> 1);
+    try {
+      if (grid) new Float32Array(x.memory.buffer, a, grid.length).set(grid);
+      x.md_fit_pcm(f.ptr, a, grid?.length ?? 0, b);
+      return new Uint8Array(x.memory.buffer, b, 2 * n).slice();
+    } finally {
+      if (grid) x.md_free(a, grid.length);
+      x.md_free(b, (n + 1) >> 1);
+    }
+  }
+
+  /** What a chain plays on a channel that starts at the song's sample `origin`: strip `strip` with
+   *  its gain, and the rider's (null: the strip alone). */
+  fitTable(run: Pick<FitRun, "gain" | "strip">, rate: number, origin: number, grid: Float32Array | null): FitTable {
+    const x = this.#x;
+    const a = x.md_alloc(run.gain.length);
+    const b = grid ? x.md_alloc(grid.length) : 0;
+    try {
+      new Float32Array(x.memory.buffer, a, run.gain.length).set(run.gain);
+      if (grid) new Float32Array(x.memory.buffer, b, grid.length).set(grid);
+      const ptr = x.md_fit_table(rate, origin, run.strip, a, run.gain.length, b, grid?.length ?? 0);
+      if (ptr === 0) throw new RangeError("Smart-rider's chain is none, bold, medium or subtle.");
+      return { fit: ptr };
+    } finally {
+      x.md_free(a, run.gain.length);
+      if (grid) x.md_free(b, grid.length);
+    }
+  }
+
+  fitTableFree(t: FitTable): void {
+    this.#x.md_fit_table_free(t.fit);
+  }
+
+  /** The fitted Smart-rider in a chain's slot, playing `t` (null: it passes its input on). */
+  chainFit(c: ChainHandle, slot: number, t: FitTable | null): void {
+    this.#x.md_chain_set_fit(c, slot, t ? t.fit : 0);
+  }
+
   /** The song sample the chain's next input starts at. */
   chainAt(c: ChainHandle, at: number): void {
     this.#x.md_chain_at(c, at);
@@ -2791,6 +2920,44 @@ export function reverbQuadValues(p: ReverbQuadParams): number[] {
   ];
   if (v.length !== REVERB_Q_PARAMS) throw new RangeError("Reverb's settings did not pack.");
   return v;
+}
+
+/** A channel the fitted Smart-rider is reading, in the engine's memory. */
+export interface FitHandle {
+  readonly ptr: number;
+  readonly strip: number;
+}
+
+/** What a chain plays for the fitted Smart-rider, in the engine's memory. */
+export interface FitTable {
+  readonly fit: number;
+}
+
+/** Samples a waveform bin of the fitted Smart-rider's window holds, and how many values of the
+ *  rider's gain (one every 8 samples at 48 kHz) lie before the channel's first sample. */
+export const FIT_BIN = 16;
+export const FIT_GRID_LEAD = 30;
+
+/** What the fitted Smart-rider found on a channel: how far each 5 ms goes down before the dials,
+ *  the 67 features behind it in whole hundredths, the strip's gain, and the figures. */
+export interface FitRun {
+  readonly strip: number;
+  /** Samples at 48 kHz, and frames. */
+  readonly samples: number;
+  readonly frames: number;
+  readonly depth: Float32Array;
+  readonly features: Int16Array;
+  readonly gain: Float32Array;
+  /** The lowest and highest sample of each bin of what the rider hears, as 16-bit fractions. */
+  readonly shape: Int16Array;
+  readonly windows: number;
+  readonly skipped: number;
+  readonly inLufs: number;
+  readonly inGainDb: number;
+  readonly limited: boolean;
+  readonly makeupDb: number;
+  readonly outLufs: number;
+  readonly offsetDb: number;
 }
 
 /** A channel Smart-rider has read (owner's description, 2026-12-23), in the engine's memory. */

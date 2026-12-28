@@ -286,6 +286,28 @@ export const CONTROL_CARDS: Readonly<Record<string, Texts>> = {
     "Events": "Step through with N and P while you listen. Return keeps a decision for good, Delete undoes it.",
     "": "One thing Smart-rider did: when, what, and by how much. Return keeps it, Delete undoes it.",
   },
+  "fit-chain": {
+    "No chain": "The voice is only levelled to −23 LUFS, then the rider reads it. Start here.",
+    "Bold chain": "Heavy compression and a strong presence lift before the rider, the toughest of the three.",
+    "Medium chain": "Compression, a little top end and a gentle expander before the rider.",
+    "Subtle chain": "A touch of brightness and a light expander before the rider.",
+  },
+  "fit-ab": {
+    "Before": "The channel through its chain, without the rider. The mix is not changed.",
+    "With rider": "The channel as the mix plays it, dips, dials and flags included.",
+  },
+  "fit-flags": {
+    "Remove this dip": "Nothing is pulled down here any more. For a dip that cuts into a word.",
+    "Shallower": "Takes 3 dB off this dip. A dip of less than 4 dB goes altogether.",
+    "Deeper": "Makes this dip 3 dB deeper, down to 30 dB.",
+    "Dip missing here": "Adds a soft dip of 6 dB at the playhead, for a click or breath the rider missed.",
+    "hear my flags": "Off plays the rider as it was, without your corrections. The flags stay in the list.",
+  },
+  "fit-save": {
+    "Save with rider": "This channel with its dips, as a mono WAV.",
+    "Save before the rider": "The same file without the dips, to compare the two.",
+    "Save flags and notes": "Your corrections in one file, to give to Claude for the next fit.",
+  },
   "smart-ab": {
     "Original": "The channel without its Smart-rider, for as long as you listen. Nothing in the song changes.",
     "Smart-rider": "The channel as the mix plays it, with Smart-rider at work.",

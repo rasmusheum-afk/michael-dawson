@@ -164,7 +164,7 @@ export function checkSmart(m: RiderSmart): string | null {
 /** The Smart-rider with the owner's Smart-Rider on a strip (bypassed or not), or null. */
 export function smartOf(t: { readonly modules: readonly { readonly kind: string }[] }): (RiderModule & { readonly smart: RiderSmart }) | null {
   const m = t.modules.find((x) => x.kind === "rider") as RiderModule | undefined;
-  return m?.smart ? (m as RiderModule & { readonly smart: RiderSmart }) : null;
+  return m?.smart && !m.fit ? (m as RiderModule & { readonly smart: RiderSmart }) : null;
 }
 
 /** Change the owner's Smart-Rider: `next` makes its new state, or says why not. */
@@ -211,7 +211,7 @@ export function smartRead(p: Project, stripId: string, moduleId: string, written
 export function useNewSmart(p: Project, stripId: string, moduleId: string): Edit {
   return withModule(p, stripId, moduleId, (m) => {
     if (m.kind !== "rider") return "That module is not Smart-rider.";
-    if (m.smart) return "This is already the new Smart-rider.";
+    if (m.smart || m.fit) return "This is already the new Smart-rider.";
     return { ...m, smart: SMART_NEW };
   });
 }

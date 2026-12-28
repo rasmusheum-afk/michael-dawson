@@ -10,7 +10,7 @@ import { checkLoudness, checkMasterEq, checkMaximizer, checkMeqLinear } from "./
 import { checkRider } from "./rider.ts";
 import { SMART_KEYS, SMART_SETTINGS } from "./smart.ts";
 import { checkPanPlus, checkPanPlusMix, checkPlace } from "./panplus.ts";
-import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type RiderSmart, type SmartSettings, type SmartWritten, type Send, type SendComp, type ShaperModule, type Source, type Track } from "./model.ts";
+import { COMP_DETECTORS, COMP_MEASURES, PROJECT_FORMAT, type BloomLoom, type BloomPoint, type ChorusQuad, type CompLoomModule, type BandKind, type ChordBlock, type Clip, type ClipSet, type CurveNode, type EqBand, type Lane, type LanePoint, type MagicRecipe, type MagicSide, type Master, type MasterEqBand, type MasterModule, type MaximizerModule, type MaxLoudness, type MelodyGlide, type MelodyLane, type Module, type NoiseArea, type PanPlus, type PanPlusMix, type Place, type Position, type Project, type QuadReverb, type ReverbImpulse, type ReverbModule, type ReverbQuad, type FitStrip, type RiderFit, type RiderSmart, type SmartSettings, type SmartWritten, type Send, type SendComp, type ShaperModule, type Source, type Track } from "./model.ts";
 import { bakeTakes } from "./bake.ts";
 import { samples } from "./samples.ts";
 import { checkChorusQuad } from "./chorus.ts";
@@ -330,7 +330,7 @@ function module(v: unknown): Module {
       return { deviation: num(x.deviation, "Leveling amount"), spacingMs: num(x.spacingMs, "Curve point spacing"), tension: num(x.tension, "Curve smoothness"), lookaheadMs: num(x.lookaheadMs, "Look-ahead"), windowMs: num(x.windowMs, "Loudness window") };
     };
     // A Smart-rider from before format 28 has no Leveler settings: it keeps the phrase Leveler.
-    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin), ...(o.leveler !== undefined ? { leveler: lev(o.leveler) } : {}), ...(o.balanceDb !== undefined ? { balanceDb: num(o.balanceDb, "Balance tonal and non-tonal") } : {}), ...(o.tailLiftDb !== undefined ? { tailLiftDb: num(o.tailLiftDb, "Tail-lift") } : {}), ...(o.dropMs !== undefined ? { dropMs: num(o.dropMs, "Sibilance and breaths' drop") } : {}), ...(o.smart !== undefined ? { smart: riderSmart(o.smart) } : {}) } as const;
+    const m = { id, kind, bypass, intensity: num(o.intensity, "Intensity"), rangeDb: num(o.rangeDb, "Range"), transients: det(o.transients, "Transients"), nontonal: det(o.nontonal, "Non-tonal"), tonal: det(o.tonal, "Tonal leveling"), pins: arr(o.pins, "Pinned regions").map(pin), ...(o.leveler !== undefined ? { leveler: lev(o.leveler) } : {}), ...(o.balanceDb !== undefined ? { balanceDb: num(o.balanceDb, "Balance tonal and non-tonal") } : {}), ...(o.tailLiftDb !== undefined ? { tailLiftDb: num(o.tailLiftDb, "Tail-lift") } : {}), ...(o.dropMs !== undefined ? { dropMs: num(o.dropMs, "Sibilance and breaths' drop") } : {}), ...(o.smart !== undefined ? { smart: riderSmart(o.smart) } : {}), ...(o.fit !== undefined ? { fit: riderFit(o.fit) } : {}) } as const;
     const why = checkRider(m);
     if (why) throw new Bad(why);
     return m;
@@ -1204,7 +1204,7 @@ function from41(o: Obj): Obj {
   return { ...o, format: 42, pool, tracks, sets, auxes: arr(o.auxes, "Auxes").map(bare), ...(o.groups === undefined ? {} : { groups: arr(o.groups, "Group buses").map(bare) }) };
 }
 
-const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40, 41: from41, 42: from42 };
+const MIGRATIONS: Readonly<Record<number, (o: Obj) => Obj>> = { 1: from1, 2: from2, 3: from3, 4: from4, 5: from5, 6: from6, 7: from7, 8: from8, 9: from9, 10: from10, 11: from11, 12: from12, 13: from13, 14: from14, 15: from15, 16: from16, 17: from17, 18: from18, 19: from19, 20: from20, 21: from21, 22: from22, 23: from23, 24: from24, 25: from25, 26: from26, 27: from27, 28: from28, 29: from29, 30: from30, 31: from31, 32: from32, 33: from33, 34: from34, 35: from35, 36: from36, 37: from37, 38: from38, 39: from39, 40: from40, 41: from41, 42: from42, 43: from43 };
 
 /** The owner's Smart-Rider on a Smart-rider (format 43). `checkRider` holds its ranges. */
 function riderSmart(v: unknown): RiderSmart {
@@ -1240,6 +1240,38 @@ function riderSmart(v: unknown): RiderSmart {
  *  2026-12-23). One from before has none and keeps writing the fader's ride, so nothing changes. */
 function from42(o: Obj): Obj {
   return { ...o, format: 43 };
+}
+
+/** The fitted rider on a Smart-rider (format 44). `checkRider` holds its ranges. */
+function riderFit(v: unknown): RiderFit {
+  const o = obj(v, "Smart-rider");
+  const strip = (x: unknown): FitStrip => {
+    const n = int(x, "Smart-rider's chain");
+    if (n < 0 || n > 3) throw new Bad("Smart-rider's chain is none, bold, medium or subtle.");
+    return n as FitStrip;
+  };
+  const dips = (x: unknown) => arr(x, "A flag's dips").map((q) => num(q, "A flag's dip"));
+  return {
+    strip: strip(o.strip), depth: num(o.depth, "Depth"), threshold: num(o.threshold, "Threshold"), useFlags: bool(o.useFlags, "Smart-rider's flags switch"),
+    flags: arr(o.flags, "Smart-rider's flags").map((q) => {
+      const f = obj(q, "A flag");
+      return {
+        id: str(f.id, "A flag's id"), source: str(f.source, "A flag's file"), strip: strip(f.strip), kind: oneOf(f.kind, ["remove", "shallower", "deeper", "add"] as const, "A flag's kind"),
+        at: pos(f.at, "A flag's place"), from: int(f.from, "A flag's start"), depth: num(f.depth, "A flag's Depth"), threshold: num(f.threshold, "A flag's Threshold"),
+        was: dips(f.was), dips: dips(f.dips), features: f.features === null ? null : str(f.features, "A flag's features"), when: num(f.when, "When a flag was set"),
+      };
+    }),
+    notes: arr(o.notes, "Smart-rider's notes").map((q) => {
+      const n = obj(q, "A note");
+      return { source: str(n.source, "A note's file"), text: str(n.text, "A note"), when: num(n.when, "When a note was written") };
+    }),
+  };
+}
+
+/** Format 44 (revision 11): a Smart-rider may be the fitted rider (the owner's Vocal-Rider page,
+ *  2026-12-28). One from before has none and sounds as it did, so nothing changes. */
+function from43(o: Obj): Obj {
+  return { ...o, format: 44 };
 }
 
 function chordBlock(v: unknown): ChordBlock {

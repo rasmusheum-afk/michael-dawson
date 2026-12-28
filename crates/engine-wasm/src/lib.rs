@@ -4295,3 +4295,141 @@ pub unsafe extern "C" fn md_smart_thin(v: *const f32, n: usize, tol: f64, gap: u
     }
     k.len()
 }
+
+// ---- The fitted Smart-rider (modules::fitted). ----
+
+use modules::fitted::{self, Fit};
+
+/// Level a channel and run its strip, ready to be read window by window: null for an empty one.
+///
+/// # Safety
+/// `l` (and `r` if not null) must point to `n` f32 samples. Free the result with `md_fit_free`.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_new(l: *const f32, r: *const f32, n: usize, rate: f64, strip: usize) -> *mut Fit {
+    if l.is_null() || n == 0 {
+        return std::ptr::null_mut();
+    }
+    let (l, r) = pair(l, r, n);
+    Fit::new(l, r, rate, strip).map_or(std::ptr::null_mut(), |f| Box::into_raw(Box::new(f)))
+}
+
+/// # Safety
+/// `f` must come from `md_fit_new` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_free(f: *mut Fit) {
+    if !f.is_null() {
+        drop(Box::from_raw(f));
+    }
+}
+
+/// Look through the next window; 0 once there is none left.
+///
+/// # Safety
+/// `f` must be live.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_step(f: *mut Fit) -> u32 {
+    f.as_mut().is_some_and(|f| f.step()) as u32
+}
+
+/// `out` gets 11 values: the samples at 48 kHz, the frames, the values of the strip's gain, the
+/// windows, those passed over, the loudness found, the gain given, whether the peak held it back,
+/// the strip's make-up, the loudness after it and what the analysis added to that.
+///
+/// # Safety
+/// `f` must be live; `out` must point to 11 f64.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_info(f: *const Fit, out: *mut f64) {
+    if let Some(f) = f.as_ref() {
+        std::slice::from_raw_parts_mut(out, 11).copy_from_slice(&[f.y.len() as f64, f.frames as f64, f.gain.len() as f64, f.windows() as f64, f.skipped as f64, f.in_lufs, f.in_gain, f.limited as u32 as f64, f.makeup, f.file_lufs, f.offset]);
+    }
+}
+
+/// Copy out the dips (a value a frame), the features (67 a frame, whole hundredths), the strip's
+/// gain, and the lowest and highest sample of every `bin` samples of what the rider rides, as
+/// 16-bit fractions.
+///
+/// # Safety
+/// Every pointer must have room for what `md_fit_info` counts, and `shape` for two values a bin.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_read(f: *const Fit, depth: *mut f32, feats: *mut i16, gain: *mut f32, shape: *mut i16, bin: usize) {
+    let Some(f) = f.as_ref() else { return };
+    std::slice::from_raw_parts_mut(depth, f.frames).copy_from_slice(&f.depth());
+    std::slice::from_raw_parts_mut(feats, f.feats.len()).copy_from_slice(&f.feats);
+    std::slice::from_raw_parts_mut(gain, f.gain.len()).copy_from_slice(&f.gain);
+    let bins = f.y.len().div_ceil(bin);
+    let s = std::slice::from_raw_parts_mut(shape, 2 * bins);
+    for (o, c) in s.chunks_mut(2).zip(f.y.chunks(bin)) {
+        let (mut lo, mut hi) = (1f32, -1f32);
+        for &v in c {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        o[0] = (lo * 32767.0) as i16;
+        o[1] = (hi * 32767.0) as i16;
+    }
+}
+
+/// How many values the rider's gain has for `n` samples at 48 kHz.
+#[no_mangle]
+pub extern "C" fn md_fit_grid_len(n: usize) -> usize {
+    n.div_ceil(fitted::D) + 1 + 2 * fitted::REACH
+}
+
+/// The rider's gain in dB, a value every 8 samples, from the dips after the dials and flags.
+///
+/// # Safety
+/// `shape` must point to `frames` f32 (one at least) and `out` to `md_fit_grid_len(n)` f32.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_grid(shape: *const f32, frames: usize, n: usize, out: *mut f32) {
+    std::slice::from_raw_parts_mut(out, md_fit_grid_len(n)).copy_from_slice(&fitted::gain_grid(std::slice::from_raw_parts(shape, frames), n));
+}
+
+/// The channel as the rider hears it (levelled, through its strip), ridden by `rider` if it is not
+/// null, as 16-bit samples: what the window saves.
+///
+/// # Safety
+/// `f` must be live, `rider` null or `values` f32, and `out` have room for its samples.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_pcm(f: *const Fit, rider: *const f32, values: usize, out: *mut i16) {
+    let Some(f) = f.as_ref() else { return };
+    let mut y = f.y.clone();
+    if !rider.is_null() {
+        fitted::ride(&mut y, std::slice::from_raw_parts(rider, values));
+    }
+    for (o, v) in std::slice::from_raw_parts_mut(out, y.len()).iter_mut().zip(&y) {
+        *o = modules::jsmath::round(*v as f64 * 32767.0).clamp(-32768.0, 32767.0) as i16;
+    }
+}
+
+/// What a chain plays: strip `strip` with its gain, and the rider's gain, on a channel that starts
+/// at the song's sample `origin`.
+///
+/// # Safety
+/// Pointers must hold what the counts say. Free with `md_fit_table_free`.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_table(rate: f64, origin: f64, strip: usize, gain: *const f32, values: usize, rider: *const f32, points: usize) -> *mut Rc<fitted::Table> {
+    let of = |p: *const f32, n: usize| if n == 0 { &[][..] } else { std::slice::from_raw_parts(p, n) };
+    fitted::Table::new(rate, origin, strip, of(gain, values), of(rider, points)).map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(Rc::new(t))))
+}
+
+/// Let a table go; a chain that plays it keeps it until it is given another.
+///
+/// # Safety
+/// `t` must come from `md_fit_table` and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_table_free(t: *mut Rc<fitted::Table>) {
+    if !t.is_null() {
+        drop(Box::from_raw(t));
+    }
+}
+
+/// The fitted Smart-rider in slot `i`, playing `t` (null: it passes its input on).
+///
+/// # Safety
+/// `c` must be a live chain and `t` null or a live table.
+#[no_mangle]
+pub unsafe extern "C" fn md_chain_set_fit(c: *mut Chain, i: usize, t: *const Rc<fitted::Table>) {
+    if let Some(c) = c.as_mut() {
+        c.set_fitted(i, t.as_ref().cloned());
+    }
+}

@@ -12,6 +12,7 @@ pub mod loom_comp;
 pub mod loudmatch;
 pub mod master_eq;
 pub mod master_eq_linear;
+pub mod fitted;
 pub mod jsmath;
 pub mod maximizer;
 pub mod maximizer_lufs;

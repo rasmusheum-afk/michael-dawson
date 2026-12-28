@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 43;
+export const PROJECT_FORMAT = 44;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -455,9 +455,51 @@ export interface RiderModule {
    *  Absent: the engine's 20 ms, as before. */
   readonly dropMs?: number;
   /** The owner's Smart-Rider (its plug-in description, 2026-12-23; format 43): every new
-   *  Smart-rider has it, and then nothing above is read. Absent (a project from before): the
-   *  Smart-rider that writes the fader's ride, as it sounded. */
+   *  Smart-rider of revision 10 has it, and then nothing above is read. Absent (a project from
+   *  before): the Smart-rider that writes the fader's ride, as it sounded. */
   readonly smart?: RiderSmart;
+  /** The fitted rider (the owner's Vocal-Rider page, 2026-12-28; format 44): every new
+   *  Smart-rider has it, and then nothing above is read. */
+  readonly fit?: RiderFit;
+}
+
+/** The channel strip in front of the fitted rider: none, bold, medium or subtle. */
+export type FitStrip = 0 | 1 | 2 | 3;
+export type FitFlagKind = "remove" | "shallower" | "deeper" | "add";
+
+/** The fitted rider's settings: its strip, its two dials, and what the ear corrected. */
+export interface RiderFit {
+  readonly strip: FitStrip;
+  /** Depth, 0.4 to 1.6: how deep the dips go against what the rider learned. */
+  readonly depth: number;
+  /** Threshold, dB: dips shallower than this are left out. */
+  readonly threshold: number;
+  /** "hear my flags". */
+  readonly useFlags: boolean;
+  readonly flags: readonly FitFlag[];
+  /** A note about a file, for the next fit. */
+  readonly notes: readonly { readonly source: string; readonly text: string; readonly when: number }[];
+}
+
+/** One correction, held against the file it was heard in: places are that file's samples. */
+export interface FitFlag {
+  readonly id: string;
+  readonly source: string;
+  readonly strip: FitStrip;
+  readonly kind: FitFlagKind;
+  readonly at: Samples;
+  /** The first frame's place in the file; below 0 when it lies before the file's first sample. */
+  readonly from: number;
+  /** The dials when it was set. */
+  readonly depth: number;
+  readonly threshold: number;
+  /** The dip of every 5 ms frame before and after, dB. */
+  readonly was: readonly number[];
+  readonly dips: readonly number[];
+  /** The 67 features of those frames in whole hundredths, 16 bits each, as base64; null for a flag
+   *  that came without them. */
+  readonly features: string | null;
+  readonly when: number;
 }
 
 /** Smart-Rider's five stages, in the order its window lists them. */

@@ -30,6 +30,7 @@ import { ChorusQuadBody } from "./ChorusQuadBody.tsx";
 import { SpectralBody } from "./SpectralBody.tsx";
 import { DelayBody } from "./DelayBody.tsx";
 import { DitherBody, TapeBody } from "./ToolBodies.tsx";
+import { FittedBody } from "./FittedBody.tsx";
 import { PanPlusBody } from "./PanBody.tsx";
 import { EqBody } from "./EqBody.tsx";
 import { ReverbBody } from "./ReverbBody.tsx";
@@ -69,7 +70,7 @@ function aboutKey(key: string, m: Module | null, panPlus: boolean): string {
   if (m.kind === "noise" || m.kind === "spectral") return `${m.kind}-about`;
   if (m.kind === "comp" && m.design === "loom") return "comp-about";
   if (m.kind === "bloom" && m.loom) return "bloom-about";
-  if (m.kind === "rider") return m.smart ? "smart-window" : "rider-about";
+  if (m.kind === "rider") return m.fit ? "fit-window" : m.smart ? "smart-window" : "rider-about";
   if (m.kind === "chorus" && m.quad) return "cq";
   if (m.kind === "reverb" && m.quadReverb) return "rq";
   return m.kind === "bloom" || m.kind === "pitch" ? m.kind : `tile:${m.kind}`;
@@ -286,7 +287,7 @@ export function ModuleWindow(p: WinProps) {
         {m?.kind === "comp" && m.design === "loom" && <LoomCompBody {...p} m={m} index={t.modules.filter((x) => !isRendered(x)).indexOf(m)} />}
         {m?.kind === "reverb" && (m.quadReverb ? <ReverbQuadBody {...p} m={{ ...m, quadReverb: m.quadReverb }} /> : <ReverbBody {...p} m={m} />)}
         {m?.kind === "noise" && <NoiseBody {...p} m={m} />}
-        {m?.kind === "rider" && (m.smart ? <SmartBody {...p} m={{ ...m, smart: m.smart }} /> : <RiderBody {...p} m={m} />)}
+        {m?.kind === "rider" && (m.fit ? <FittedBody {...p} m={{ ...m, fit: m.fit }} /> : m.smart ? <SmartBody {...p} m={{ ...m, smart: m.smart }} /> : <RiderBody {...p} m={m} />)}
         {m?.kind === "pitch" && <PitchBody {...p} m={m} />}
         {m?.kind === "bloom" && (m.loom ? <BloomLoomBody {...p} m={{ ...m, loom: m.loom }} /> : <BloomBody {...p} m={m} />)}
         {m?.kind === "sat" && <SatBody {...p} m={m} />}

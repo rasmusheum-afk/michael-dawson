@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vocal-Rider: fitted rider</title>
+<meta name="claude:search" content="The vocal rider fitted to your own gain decisions: open any audio file, hear it with and without the rider's short dips on breaths, esses, clicks and bursts, move a depth dial and a threshold dial, flag dips that are wrong or missing while you listen, and save the result as audio. Flags are saved for Claude to learn from.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="rider.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand"><b>Vocal-Rider: fitted rider</b><span class="sub">learned from your own dips</span></div>
+    <div class="save" id="save" role="status" aria-live="polite"></div>
+  </header>
+  <main class="page">
+
+    <section class="card" id="open">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Open audio files">
+        <div><b id="drop-t">Drop an audio file here</b>, or <button class="btn primary" id="pick" type="button">Choose a file</button></div>
+        <div class="hint small">Up to 10 minutes (a 4-minute song takes about 20 seconds). WAV, MP3, FLAC, M4A or OGG. It is mixed down to mono and stays in this browser.</div>
+        <input type="file" id="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.aac" multiple hidden>
+      </div>
+      <div class="files" id="files"></div>
+      <div class="hint" id="model-note">Loading the fitted rider…</div>
+    </section>
+
+    <section class="card" id="stage" hidden>
+      <div class="row spread">
+        <div class="seg" id="presets" role="radiogroup" aria-label="Channel strip before the rider"></div>
+        <span class="chip" id="state" role="status">…</span>
+      </div>
+      <div class="hint small" id="preset-note"></div>
+
+      <div class="wave" id="wave">
+        <canvas id="cv" height="300" aria-label="Waveform with the rider's dips"></canvas>
+        <div class="tip" id="tip" hidden></div>
+        <div class="busy" id="busy" hidden><div class="bar"><i id="bar"></i></div><span id="busy-text">Working…</span></div>
+      </div>
+      <div class="legend small">
+        <span><i class="sw dry"></i>as heard before the rider</span><span><i class="sw rid"></i>with the rider</span><span><i class="sw dip"></i>dip depth (dB, up to 20)</span><span><i class="sw flag"></i>your flags</span>
+      </div>
+
+      <div class="transport">
+        <button class="btn primary big" id="play" type="button" disabled>Play</button>
+        <div class="ab" role="radiogroup" aria-label="Which version to hear">
+          <button class="btn" id="ver-a" type="button" role="radio" aria-checked="false" title="Before the rider (1)">1 Before</button>
+          <button class="btn" id="ver-b" type="button" role="radio" aria-checked="true" title="With the rider (2)">2 With rider</button>
+        </div>
+        <label class="check"><input type="checkbox" id="loop"> Loop what is on screen</label>
+        <span class="time mono" id="time">0:00.0 / 0:00.0</span>
+        <button class="btn" id="fit" type="button" title="Show the whole file">Whole file</button>
+      </div>
+
+      <div class="dials">
+        <label class="dial"><span class="dl">Depth <b id="k-val">100%</b></span><input type="range" id="k" min="40" max="160" step="5" value="100" aria-label="Depth"><span class="hint small">how deep the dips go compared with what the rider learned</span></label>
+        <label class="dial"><span class="dl">Threshold <b id="thr-val">1.0 dB</b></span><input type="range" id="thr" min="0.5" max="8" step="0.5" value="1" aria-label="Threshold"><span class="hint small">ignore dips shallower than this</span></label>
+        <div class="stats mono" id="stats"></div>
+      </div>
+
+      <div class="flagbar">
+        <span class="fl-title">While you listen, mark what is wrong at the playhead:</span>
+        <button class="btn" data-flag="remove" type="button" title="X">Remove this dip <kbd>X</kbd></button>
+        <button class="btn" data-flag="shallower" type="button" title="S">Shallower <kbd>S</kbd></button>
+        <button class="btn" data-flag="deeper" type="button" title="D">Deeper <kbd>D</kbd></button>
+        <button class="btn" data-flag="add" type="button" title="M">Dip missing here <kbd>M</kbd></button>
+        <label class="check"><input type="checkbox" id="use-flags" checked> hear my flags</label>
+      </div>
+      <div class="flags" id="flags"></div>
+
+      <details class="note"><summary>Notes for Claude about this file (optional)</summary><textarea id="note" rows="3" maxlength="1200" placeholder="Anything that is not just a dip: where it sounds good, where it sounds wrong, what you expected."></textarea></details>
+
+      <div class="row">
+        <button class="btn" id="dl-rider" type="button" disabled>Save with rider</button>
+        <button class="btn" id="dl-dry" type="button" disabled>Save before the rider</button>
+        <span class="hint small" id="dl-note"></span>
+      </div>
+    </section>
+
+    <section class="card" id="about">
+      <h2>What this is</h2>
+      <p class="hint">The rider was fitted to the gain decisions you made on 75 short clips. For every 5 ms of audio it estimates how many dB you would have pulled down, and the dips follow from that. Nothing else is applied to the sound. The channel-strip buttons run the same chains your clips went through, so you can hear the rider on top of the same kinds of tone.</p>
+      <p class="hint">Limits: the clips came from one singer, so new voices are the real test. The rider looks about 0.4 seconds ahead, so in a plug-in it needs that much latency or an offline render. The file is mixed to mono here.</p>
+    </section>
+
+  </main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="vr-core.js"></script>
+<script src="vr3-engine.js"></script>
+<script src="vr-render.js"></script>
+<script src="rider-core.js"></script>
+<script src="rider-pipe.js"></script>
+<script src="rider-ui.js"></script>
+</body>
+</html>

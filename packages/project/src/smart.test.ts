@@ -14,6 +14,9 @@ const ok = (e: Edit): Project => {
   return e.project;
 };
 
+/** The plug-in description's Smart-rider, as a project from before the fitted one holds it. */
+const older = (p: Project): Project => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ fit: _f, ...rest }) => ({ ...rest, smart: SMART_NEW }))(m) : m)) })) });
+
 function setup(): { p: Project; strip: string; id: string; clip: string } {
   let p = createProject(RATE);
   const s = addSource(p, { name: "Vox", fingerprint: "v", length: (RATE * 8) as never, channels: 1 });
@@ -22,7 +25,7 @@ function setup(): { p: Project; strip: string; id: string; clip: string } {
   p = ok(t);
   const strip = t.ok ? t.id! : "";
   p = ok(placeClip(p, strip, s.ok ? s.id! : "", 0));
-  p = ok(addModule(p, strip, "rider"));
+  p = older(ok(addModule(p, strip, "rider")));
   return { p, strip, id: smartOf(p.tracks[0]!)!.id, clip: p.tracks[0]!.clips[0]!.id };
 }
 
@@ -96,7 +99,7 @@ describe("Smart-rider's Write and Read", () => {
     delete file.project.tracks[0]!.modules[0]!.smart;
     const old = parseProjectFile(JSON.stringify(file));
     if (!old.ok) throw new Error(old.reason);
-    expect(old.migrated).toEqual([42]);
+    expect(old.migrated).toEqual([42, 43]);
     expect(smartOf(old.value.project.tracks[0]!)).toBeNull();
     const now = ok(useNewSmart(old.value.project, strip, id));
     expect(smartOf(now.tracks[0]!)!.smart).toEqual(SMART_NEW);
