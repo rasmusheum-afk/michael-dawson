@@ -25,9 +25,6 @@ export type MixRequest =
   | { readonly type: "clipfx"; readonly id: number; readonly clip: string; readonly key: string; readonly project: Project }
   /** Run a strip's Smart-rider analysis on the signal at its slot (pp. 67–69). */
   | { readonly type: "ride"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
-  /** The channel as the fitted Smart-rider hears it, levelled and through its chain, with the rider
-   *  or before it: a mono 16-bit WAV at 48 kHz (the owner's Vocal-Rider page saves the same). */
-  | { readonly type: "fitsave"; readonly id: number; readonly strip: string; readonly ridden: boolean; readonly project: Project }
   /** Smart-rider's gains at its dials' settings now, for "Write in selection" while it reads. */
   | { readonly type: "smartfresh"; readonly id: number; readonly strip: string; readonly key: string; readonly project: Project }
   /** The Compressor window's lanes and figures: the artifact's render of what the compressor
@@ -107,7 +104,6 @@ export type MixReply =
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
   | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly smart?: SmartRun | null; readonly fit?: FitRun | null; readonly message?: string }
-  | { readonly type: "fitsave"; readonly id: number; readonly file: Uint8Array<ArrayBuffer> | null; readonly message?: string }
   /** How many parts of Smart-rider's analysis are done: three, or the fitted one's windows. */
   | { readonly type: "ridepart"; readonly strip: string; readonly key: string; readonly done: number; readonly total?: number }
   | { readonly type: "smartfresh"; readonly strip: string; readonly key: string; readonly run: SmartRun | null; readonly message?: string }
@@ -215,8 +211,8 @@ let fitRun: { readonly m: RideRequest; readonly job: FitJob } | null = null;
 
 function sendFit(m: RideRequest, run: FitRun | null): void {
   // A copy each: the worker keeps its own for the renders that play it.
-  const c = run && { ...run, depth: run.depth.slice(), features: run.features.slice(), gain: run.gain.slice(), shape: run.shape.slice() };
-  self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: [], fit: c } satisfies MixReply, c ? [c.depth.buffer, c.features.buffer, c.gain.buffer, c.shape.buffer] : []);
+  const c = run && { ...run, depth: run.depth.slice(), loud: run.loud.slice(), shape: run.shape.slice() };
+  self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: [], fit: c } satisfies MixReply, c ? [c.depth.buffer, c.loud.buffer, c.shape.buffer] : []);
 }
 
 function stepFit(e: Engine): void {
@@ -237,7 +233,7 @@ function stepFit(e: Engine): void {
       return;
     }
     const { job } = fitRun;
-    // Asked again since, for other audio or another chain: this reading is let go.
+    // Asked again since, for other audio or another level: this reading is let go.
     if (fitWaiting.has(m.strip) && fitWaiting.get(m.strip)!.key !== m.key) {
       f.drop();
       fitRun = null;
@@ -255,19 +251,6 @@ function stepFit(e: Engine): void {
   } catch (err) {
     fitRun = null;
     self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
-  }
-}
-
-function runFitSave(e: Engine, m: Extract<MixRequest, { type: "fitsave" }>): void {
-  try {
-    ensureClips(e, m.project, false);
-    const t = m.project.tracks.find((x) => x.id === m.strip);
-    const pcm = t ? fitOf(e).pcm(m.project, t, sources, m.ridden) : null;
-    if (!pcm) throw new Error("the channel has no audio to save");
-    const file = wavFile(48_000, 1, 16, pcm);
-    self.postMessage({ type: "fitsave", id: m.id, file } satisfies MixReply, [file.buffer]);
-  } catch (err) {
-    self.postMessage({ type: "fitsave", id: m.id, file: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
   }
 }
 
@@ -792,7 +775,7 @@ self.onmessage = (e: MessageEvent<MixRequest>) => {
     return;
   }
   // A render waits in the queue; a newer one for the same clip or aux takes its place.
-  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "keyed" ? "keyed" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "fitsave" ? `fs:${j.id}` : j.type === "smartfresh" ? `sf:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
+  const tagOf = (j: Job) => (j.type === "meqref" ? `meqref:${j.ref}` : j.type === "metrics" ? `metrics:${j.format}` : j.type === "metricsref" ? `metricsref:${j.ref}:${j.mono}` : j.type === "mixloud" ? "mixloud" : j.type === "xmatch" ? "xmatch" : j.type === "keyed" ? "keyed" : j.type === "clipfx" ? `clip:${j.clip}` : j.type === "ride" ? `ride:${j.strip}` : j.type === "smartfresh" ? `sf:${j.strip}` : j.type === "compview" ? `cv:${j.module}` : j.type === "rideview" ? `rv:${j.strip}` : j.type === "eqview" ? `ev:${j.module}` : j.type === "eqreadout" ? `er:${j.module}` : j.type === "binaural" ? `bin:${j.strip}` : j.type === "sendcomp" ? `sc:${j.strip}` : j.type === "master" ? `master:${j.format}` : j.type === "autogain" ? "autogain" : j.type === "formats" ? "formats" : j.type === "panplus" ? "panplus" : `aux:${j.aux}`);
   const tag = tagOf(m);
   const at = queue.findIndex((j) => tagOf(j) === tag);
   if (at >= 0) queue.splice(at, 1);
@@ -835,7 +818,7 @@ function clearCaches(e: Engine): void {
   // every reply.
 }
 
-type Job = Extract<MixRequest, { type: "fitsave" | "smartfresh" | "keyed" | "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
+type Job = Extract<MixRequest, { type: "smartfresh" | "keyed" | "xmatch" | "mixloud" | "render" | "clipfx" | "ride" | "compview" | "rideview" | "eqview" | "eqreadout" | "binaural" | "sendcomp" | "master" | "autogain" | "formats" | "panplus" | "meqref" | "metrics" | "metricsref" }>;
 const queue: Job[] = [];
 let busy = false;
 
@@ -862,7 +845,6 @@ function drain(): void {
   }
   if (m.type === "clipfx") runClip(engine, m);
   else if (m.type === "ride") runRide(engine, m);
-  else if (m.type === "fitsave") runFitSave(engine, m);
   else if (m.type === "smartfresh") runSmartFresh(engine, m);
   else if (m.type === "compview" && m.strip === MASTER_ID) {
     // The master's Compressor reads the whole mix: the queue goes on when it is done (a bug scan

@@ -4300,17 +4300,18 @@ pub unsafe extern "C" fn md_smart_thin(v: *const f32, n: usize, tol: f64, gap: u
 
 use modules::fitted::{self, Fit};
 
-/// Level a channel and run its strip, ready to be read window by window: null for an empty one.
+/// Run the Leveler at `level` (0 to 1) over a channel, ready to be read window by window: null for
+/// an empty one.
 ///
 /// # Safety
 /// `l` (and `r` if not null) must point to `n` f32 samples. Free the result with `md_fit_free`.
 #[no_mangle]
-pub unsafe extern "C" fn md_fit_new(l: *const f32, r: *const f32, n: usize, rate: f64, strip: usize) -> *mut Fit {
+pub unsafe extern "C" fn md_fit_new(l: *const f32, r: *const f32, n: usize, rate: f64, level: f64) -> *mut Fit {
     if l.is_null() || n == 0 {
         return std::ptr::null_mut();
     }
     let (l, r) = pair(l, r, n);
-    Fit::new(l, r, rate, strip).map_or(std::ptr::null_mut(), |f| Box::into_raw(Box::new(f)))
+    Fit::new(l, r, rate, level).map_or(std::ptr::null_mut(), |f| Box::into_raw(Box::new(f)))
 }
 
 /// # Safety
@@ -4331,42 +4332,41 @@ pub unsafe extern "C" fn md_fit_step(f: *mut Fit) -> u32 {
     f.as_mut().is_some_and(|f| f.step()) as u32
 }
 
-/// `out` gets 11 values: the samples at 48 kHz, the frames, the values of the strip's gain, the
-/// windows, those passed over, the loudness found, the gain given, whether the peak held it back,
-/// the strip's make-up, the loudness after it and what the analysis added to that.
+/// `out` gets 11 values: the samples at 48 kHz, the frames, the ticks of the loudness the Leveler
+/// reads, the windows, those passed over, the channel's average loudness, the loudness after the
+/// Leveler, the gain that brought it to -23 LUFS, whether the peak held that back, the loudness it
+/// came to and what the analysis added.
 ///
 /// # Safety
 /// `f` must be live; `out` must point to 11 f64.
 #[no_mangle]
 pub unsafe extern "C" fn md_fit_info(f: *const Fit, out: *mut f64) {
     if let Some(f) = f.as_ref() {
-        std::slice::from_raw_parts_mut(out, 11).copy_from_slice(&[f.y.len() as f64, f.frames as f64, f.gain.len() as f64, f.windows() as f64, f.skipped as f64, f.in_lufs, f.in_gain, f.limited as u32 as f64, f.makeup, f.file_lufs, f.offset]);
+        std::slice::from_raw_parts_mut(out, 11).copy_from_slice(&[f.samples as f64, f.frames as f64, f.loud.len() as f64, f.windows() as f64, f.skipped as f64, f.average, f.in_lufs, f.in_gain, f.limited as u32 as f64, f.file_lufs, f.offset]);
     }
 }
 
-/// Copy out the dips (a value a frame), the features (67 a frame, whole hundredths), the strip's
-/// gain, and the lowest and highest sample of every `bin` samples of what the rider rides, as
-/// 16-bit fractions.
+/// Copy out the dips (a value a frame), the loudness the Leveler reads (a value a tick), and the
+/// lowest and highest sample of every 16 of the channel as it came in, as 16-bit fractions.
 ///
 /// # Safety
 /// Every pointer must have room for what `md_fit_info` counts, and `shape` for two values a bin.
 #[no_mangle]
-pub unsafe extern "C" fn md_fit_read(f: *const Fit, depth: *mut f32, feats: *mut i16, gain: *mut f32, shape: *mut i16, bin: usize) {
+pub unsafe extern "C" fn md_fit_read(f: *const Fit, depth: *mut f32, loud: *mut f32, shape: *mut i16) {
     let Some(f) = f.as_ref() else { return };
     std::slice::from_raw_parts_mut(depth, f.frames).copy_from_slice(&f.depth());
-    std::slice::from_raw_parts_mut(feats, f.feats.len()).copy_from_slice(&f.feats);
-    std::slice::from_raw_parts_mut(gain, f.gain.len()).copy_from_slice(&f.gain);
-    let bins = f.y.len().div_ceil(bin);
-    let s = std::slice::from_raw_parts_mut(shape, 2 * bins);
-    for (o, c) in s.chunks_mut(2).zip(f.y.chunks(bin)) {
-        let (mut lo, mut hi) = (1f32, -1f32);
-        for &v in c {
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        o[0] = (lo * 32767.0) as i16;
-        o[1] = (hi * 32767.0) as i16;
-    }
+    std::slice::from_raw_parts_mut(loud, f.loud.len()).copy_from_slice(&f.loud);
+    std::slice::from_raw_parts_mut(shape, f.shape.len()).copy_from_slice(&f.shape);
+}
+
+/// The Leveler's gain in dB, a value a tick, at strength `level` over 0, from what it read.
+///
+/// # Safety
+/// `loud` and `out` must point to `ticks` f32, one at least.
+#[no_mangle]
+pub unsafe extern "C" fn md_fit_level(loud: *const f32, ticks: usize, average: f64, rate: f64, level: f64, out: *mut f32) {
+    let g = fitted::leveler(std::slice::from_raw_parts(loud, ticks), average, rate, level);
+    std::slice::from_raw_parts_mut(out, g.len()).copy_from_slice(&g);
 }
 
 /// How many values the rider's gain has for `n` samples at 48 kHz.
@@ -4375,7 +4375,7 @@ pub extern "C" fn md_fit_grid_len(n: usize) -> usize {
     n.div_ceil(fitted::D) + 1 + 2 * fitted::REACH
 }
 
-/// The rider's gain in dB, a value every 8 samples, from the dips after the dials and flags.
+/// The rider's gain in dB, a value every 8 samples, from the dips after the dials.
 ///
 /// # Safety
 /// `shape` must point to `frames` f32 (one at least) and `out` to `md_fit_grid_len(n)` f32.
@@ -4384,32 +4384,25 @@ pub unsafe extern "C" fn md_fit_grid(shape: *const f32, frames: usize, n: usize,
     std::slice::from_raw_parts_mut(out, md_fit_grid_len(n)).copy_from_slice(&fitted::gain_grid(std::slice::from_raw_parts(shape, frames), n));
 }
 
-/// The channel as the rider hears it (levelled, through its strip), ridden by `rider` if it is not
-/// null, as 16-bit samples: what the window saves.
+/// The whole gain of a channel, dB, on `md_fit_grid`'s places: its dips (`rider`), the Leveler's
+/// gain (`md_fit_level`; no ticks: it is at 0) and the stretches set by hand (`fitted::net_gain`).
 ///
 /// # Safety
-/// `f` must be live, `rider` null or `values` f32, and `out` have room for its samples.
+/// Pointers must hold what the counts say, `out` as many as `rider`.
 #[no_mangle]
-pub unsafe extern "C" fn md_fit_pcm(f: *const Fit, rider: *const f32, values: usize, out: *mut i16) {
-    let Some(f) = f.as_ref() else { return };
-    let mut y = f.y.clone();
-    if !rider.is_null() {
-        fitted::ride(&mut y, std::slice::from_raw_parts(rider, values));
-    }
-    for (o, v) in std::slice::from_raw_parts_mut(out, y.len()).iter_mut().zip(&y) {
-        *o = modules::jsmath::round(*v as f64 * 32767.0).clamp(-32768.0, 32767.0) as i16;
-    }
+pub unsafe extern "C" fn md_fit_net(rider: *const f32, points: usize, level: *const f32, ticks: usize, rate: f64, hand: *const f64, values: usize, out: *mut f32) {
+    let level = if ticks == 0 { &[][..] } else { std::slice::from_raw_parts(level, ticks) };
+    let hand = if values == 0 { &[][..] } else { std::slice::from_raw_parts(hand, values) };
+    std::slice::from_raw_parts_mut(out, points).copy_from_slice(&fitted::net_gain(std::slice::from_raw_parts(rider, points), level, rate, hand));
 }
 
-/// What a chain plays: strip `strip` with its gain, and the rider's gain, on a channel that starts
-/// at the song's sample `origin`.
+/// What a chain plays on a channel that starts at the song's sample `origin`: `md_fit_net`'s gain.
 ///
 /// # Safety
-/// Pointers must hold what the counts say. Free with `md_fit_table_free`.
+/// `gain` must point to `values` f32, one at least. Free with `md_fit_table_free`.
 #[no_mangle]
-pub unsafe extern "C" fn md_fit_table(rate: f64, origin: f64, strip: usize, gain: *const f32, values: usize, rider: *const f32, points: usize) -> *mut Rc<fitted::Table> {
-    let of = |p: *const f32, n: usize| if n == 0 { &[][..] } else { std::slice::from_raw_parts(p, n) };
-    fitted::Table::new(rate, origin, strip, of(gain, values), of(rider, points)).map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(Rc::new(t))))
+pub unsafe extern "C" fn md_fit_table(rate: f64, origin: f64, gain: *const f32, values: usize) -> *mut Rc<fitted::Table> {
+    Box::into_raw(Box::new(Rc::new(fitted::Table::new(rate, origin, std::slice::from_raw_parts(gain, values)))))
 }
 
 /// Let a table go; a chain that plays it keeps it until it is given another.

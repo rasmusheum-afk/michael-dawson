@@ -99,7 +99,7 @@ describe("Smart-rider's Write and Read", () => {
     delete file.project.tracks[0]!.modules[0]!.smart;
     const old = parseProjectFile(JSON.stringify(file));
     if (!old.ok) throw new Error(old.reason);
-    expect(old.migrated).toEqual([42, 43]);
+    expect(old.migrated).toEqual([42, 43, 44]);
     expect(smartOf(old.value.project.tracks[0]!)).toBeNull();
     const now = ok(useNewSmart(old.value.project, strip, id));
     expect(smartOf(now.tracks[0]!)!.smart).toEqual(SMART_NEW);

@@ -1762,6 +1762,21 @@ How the owner's words and the Smart-Rider description were read, and what is sti
 - **The Send window.** One size. An aux's settings show before its send is raised, at rest, and say
   why. The strip keeps one line for the names of its auxes.
 
+## Revision 12 (owner's notes, 2026-12-29: Leveler, three dials and the gain curve by hand)
+
+How the notes were read, and what is still open. It closes revision 11's points on keys, saving, flags and notes: those are gone.
+- **Which leveler.** Revision 10's Ride, at its default settings, with its Strength as the dial. Its Speed and details are not in the window: three dials were asked for.
+- **Leveler reads again.** The dips are fitted to the levelled signal, so each new setting takes a reading (about 20 s for four minutes), with playback going on meanwhile. The last four settings are kept.
+- **Riders from revision 11** come in with the Leveler at 0, so they sound as they did. One that had a chain or flags loses those, and sounds different.
+- **An edit belongs to its file,** not to one clip: a copy of the clip on the same channel plays it too, and changing it in one changes both. Clip gain in other DAWs is each clip's own.
+- **A copy on another channel** has that channel's rider, without the edits.
+- **One edit over the same audio twice** (a loop of one clip inside one stretch) can only be set once: the place with the most points is kept.
+- **A clip trimmed into a stretch** beyond its outermost point joins the rider's curve at the new edge. Cutting a clip in two changes nothing until a half is moved.
+- **Points by hand win.** They are the whole gain, not an offset to the rider's, so the Leveler no longer moves a stretch set by hand.
+- **Selecting** is by time. A selected group moves up and down only; one point also moves in time.
+- **Not in Automation.** The curve is edited in this window alone; the net gain lane in Automation is revision 10's and stays with those riders.
+- **Original under a master.** The master and the binaural bounce exist only with the rider, so once X or B is used in this window both sides play without the master's modules until it closes. The other modules' windows do not do this.
+
 ## Revision 11 (owner's file, 2026-12-28: the fitted Smart-rider)
 
 How "exactly like this md" was read in a DAW, and what is still open.

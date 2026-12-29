@@ -2,22 +2,22 @@
 //! port of the owner's Vocal-Rider engine (reference/fitted-rider: vr-core.js, vr3-engine.js,
 //! vr-render.js, rider-core.js, rider-pipe.js).
 //!
-//! The channel is levelled to -23 LUFS, run through one of the four channel strips, split bin by
-//! bin into a tonal and a noise part every 5 ms, and 67 features of each frame go through 400
-//! trees fitted to the owner's own gain decisions. What comes out is how many dB to take down in
-//! that frame; the dials and the flags turn that into the gain curve.
+//! The Leveler comes first: smart.rs's loudness ride, at the strength of its dial. What it gives is
+//! brought to -23 LUFS, split bin by bin into a tonal and a noise part every 5 ms, and 67 features
+//! of each frame go through 400 trees fitted to the owner's own gain decisions. What comes out is
+//! how many dB to take down in that frame; Depth and Threshold turn that into the gain curve.
 //!
 //! Values are held in 32 bits exactly where the original holds them in a Float32Array, sums run in
 //! its order and powers and logarithms are V8's (`jsmath`), so the same input gives the same dips.
 #![allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 extern crate alloc;
 use crate::jsmath::{exp, log, log10, pow, round};
+use crate::smart;
 use alloc::vec;
 use alloc::vec::Vec;
 
 const TAU: f64 = 2.0 * core::f64::consts::PI;
 const PI: f64 = core::f64::consts::PI;
-const Q: f64 = core::f64::consts::FRAC_1_SQRT_2;
 /// Everything is analysed at this rate.
 pub const SR: usize = 48_000;
 const FS: f64 = SR as f64;
@@ -122,36 +122,6 @@ pub struct Bq {
     a1: f64,
     a2: f64,
 }
-fn bq(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Bq {
-    Bq { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
-}
-fn bq_peak(sr: f64, f0: f64, g: f64, q: f64) -> Bq {
-    let a = pow(10.0, g / 40.0);
-    let w = TAU * f0 / sr;
-    let (c, al) = (libm::cos(w), libm::sin(w) / (2.0 * q));
-    bq(1.0 + al * a, -2.0 * c, 1.0 - al * a, 1.0 + al / a, -2.0 * c, 1.0 - al / a)
-}
-/// Slope 1 throughout: the chains use no other.
-fn shelf(sr: f64, f0: f64, g: f64) -> (f64, f64, f64) {
-    let a = pow(10.0, g / 40.0);
-    let w = TAU * f0 / sr;
-    let al = libm::sin(w) / 2.0 * libm::sqrt((a + 1.0 / a) * 0.0 + 2.0);
-    (a, libm::cos(w), 2.0 * libm::sqrt(a) * al)
-}
-fn bq_low_shelf(sr: f64, f0: f64, g: f64) -> Bq {
-    let (a, c, q) = shelf(sr, f0, g);
-    bq(a * ((a + 1.0) - (a - 1.0) * c + q), 2.0 * a * ((a - 1.0) - (a + 1.0) * c), a * ((a + 1.0) - (a - 1.0) * c - q), (a + 1.0) + (a - 1.0) * c + q, -2.0 * ((a - 1.0) + (a + 1.0) * c), (a + 1.0) + (a - 1.0) * c - q)
-}
-fn bq_high_shelf(sr: f64, f0: f64, g: f64) -> Bq {
-    let (a, c, q) = shelf(sr, f0, g);
-    bq(a * ((a + 1.0) + (a - 1.0) * c + q), -2.0 * a * ((a - 1.0) + (a + 1.0) * c), a * ((a + 1.0) + (a - 1.0) * c - q), (a + 1.0) - (a - 1.0) * c + q, 2.0 * ((a - 1.0) - (a + 1.0) * c), (a + 1.0) - (a - 1.0) * c - q)
-}
-fn bq_high(sr: f64, f0: f64, q: f64) -> Bq {
-    let w = TAU * f0 / sr;
-    let (c, al) = (libm::cos(w), libm::sin(w) / (2.0 * q));
-    bq((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al)
-}
-
 #[derive(Clone, Copy, Default)]
 struct Mem {
     z1: f64,
@@ -166,13 +136,6 @@ impl Mem {
         o
     }
 }
-fn bq_run(x: &mut [f32], c: &Bq) {
-    let mut m = Mem::default();
-    for v in x.iter_mut() {
-        *v = m.step(c, *v as f64) as f32;
-    }
-}
-
 fn k_coefs(sr: f64) -> [Bq; 2] {
     let (f0, g, q) = (1681.974450955533, 3.999843853973347, 0.7071752369554196);
     let k = libm::tan(PI * f0 / sr);
@@ -251,69 +214,7 @@ impl Meter {
     }
 }
 
-// ---- vr-render.js: levelling and the four channel strips (chains.json). ----
-
-struct Comp { thr: f64, ratio: f64, knee: f64, att: f64, rel: f64 }
-struct Exp { thr: f64, ratio: f64, att: f64, rel: f64, range: f64 }
-struct Lev { depth: f64, up: f64, down: f64, att: f64, rel: f64, gate: f64 }
-struct Chain {
-    gain: f64,
-    trim: f64,
-    hpf: f64,
-    tilt: f64,
-    lo: f64,
-    air: f64,
-    bells: &'static [(f64, f64, f64)],
-    comp: Option<Comp>,
-    exp: Option<Exp>,
-    lev: Option<Lev>,
-}
-pub const CHAINS: usize = 4;
-static STRIPS: [Chain; CHAINS] = [
-    Chain { gain: 0.0, trim: 0.0, hpf: 0.0, tilt: 0.0, lo: 0.0, air: 0.0, bells: &[], comp: None, exp: None, lev: None },
-    Chain {
-        gain: -3.4, trim: 1.2, hpf: 90.0, tilt: 1.5, lo: 1.0, air: -1.2, bells: &[(678.0, 7.0, 1.89), (3028.0, 4.5, 2.14)],
-        comp: Some(Comp { thr: -24.7, ratio: 7.53, knee: 5.0, att: 9.0, rel: 142.0 }),
-        exp: Some(Exp { thr: -41.3, ratio: 2.1, att: 3.8, rel: 100.0, range: -22.8 }),
-        lev: Some(Lev { depth: 0.6, up: 5.9, down: 7.1, att: 82.0, rel: 160.0, gate: 18.0 }),
-    },
-    Chain {
-        gain: 3.3, trim: -0.9, hpf: 0.0, tilt: 0.5, lo: 0.3, air: 1.0, bells: &[(8561.0, 2.0, 0.78)],
-        comp: Some(Comp { thr: -29.6, ratio: 2.56, knee: 5.2, att: 13.4, rel: 108.0 }),
-        exp: Some(Exp { thr: -42.1, ratio: 1.83, att: 4.0, rel: 140.0, range: -12.1 }),
-        lev: None,
-    },
-    Chain {
-        gain: -0.7, trim: -0.2, hpf: 0.0, tilt: 1.3, lo: 0.8, air: 1.5, bells: &[(5926.0, 1.3, 1.37)],
-        comp: None,
-        exp: Some(Exp { thr: -47.5, ratio: 1.34, att: 7.3, rel: 144.0, range: -7.9 }),
-        lev: None,
-    },
-];
-
-/// A strip's equaliser at any rate, in its order.
-fn eq_list(s: &Chain, sr: f64) -> Vec<Bq> {
-    let mut l = Vec::new();
-    if s.hpf != 0.0 {
-        l.push(bq_high(sr, s.hpf, Q));
-    }
-    if s.tilt != 0.0 {
-        l.push(bq_low_shelf(sr, 300.0, -s.tilt / 2.0));
-        l.push(bq_high_shelf(sr, 3000.0, s.tilt / 2.0));
-    }
-    if s.lo != 0.0 {
-        l.push(bq_low_shelf(sr, 120.0, s.lo));
-    }
-    // Below a rate of 20 kHz the air band is past what the file holds, and its shelf would not be
-    // stable there.
-    if s.air != 0.0 && 9000.0 < sr * 0.45 {
-        l.push(bq_high_shelf(sr, 9000.0, s.air));
-    }
-    for &(f, g, q) in s.bells {
-        l.push(bq_peak(sr, min(f, sr * 0.45), g, q));
-    }
-    l
-}
+// ---- vr-render.js: levelling to -23 LUFS. ----
 
 fn peak_of(x: &[f32]) -> f64 {
     let mut p = 0f32;
@@ -330,106 +231,6 @@ fn scale(x: &mut [f32], k: f64) {
         *v = (*v as f64 * k) as f32;
     }
 }
-fn pole(ms: f64) -> f64 {
-    exp(-1.0 / (ms * 1e-3 * FS))
-}
-
-/// The detector the compressor and the expander share: an instant rise, a slow fall.
-struct Peak {
-    e: f64,
-    pr: f64,
-}
-impl Peak {
-    #[inline]
-    fn db(&mut self, x: f32) -> f64 {
-        let a = (if x < 0.0 { -x } else { x }) as f64;
-        self.e = if a > self.e { a } else { self.e * self.pr + a * (1.0 - self.pr) };
-        if self.e > 1e-7 { 20.0 * log10(self.e) } else { -140.0 }
-    }
-}
-
-/// `add` gets the gain in dB at every `D`th sample, so that playback can put it on any channel.
-fn compress(x: &mut [f32], p: &Comp, add: &mut [f64]) {
-    let (aa, ar) = (pole(max(0.05, p.att)), pole(max(1.0, p.rel)));
-    let mut det = Peak { e: 0.0, pr: exp(-1.0 / (0.001 * FS)) };
-    let (w, sl) = (p.knee, 1.0 / p.ratio - 1.0);
-    let mut gs = 0.0;
-    for (i, v) in x.iter_mut().enumerate() {
-        let over = det.db(*v) - p.thr;
-        let gr = if 2.0 * over < -w {
-            0.0
-        } else if w > 0.0 && 2.0 * libm::fabs(over) <= w {
-            sl * (over + w / 2.0) * (over + w / 2.0) / (2.0 * w)
-        } else {
-            sl * over
-        };
-        gs = if gr < gs { aa * gs + (1.0 - aa) * gr } else { ar * gs + (1.0 - ar) * gr };
-        if gs != 0.0 {
-            *v = (*v as f64 * pow(10.0, gs / 20.0)) as f32;
-        }
-        if i % D == 0 {
-            add[i / D] += gs;
-        }
-    }
-}
-fn expand(x: &mut [f32], p: &Exp, add: &mut [f64]) {
-    let (ao, ac) = (pole(max(0.05, p.att)), pole(max(1.0, p.rel)));
-    let mut det = Peak { e: 0.0, pr: exp(-1.0 / (0.002 * FS)) };
-    let mut gs = 0.0;
-    for (i, v) in x.iter_mut().enumerate() {
-        let under = p.thr - det.db(*v);
-        let mut g = 0.0;
-        if under > 0.0 {
-            g = -(p.ratio - 1.0) * under;
-            if g < p.range {
-                g = p.range;
-            }
-        }
-        // Opening is quick, closing follows the release time.
-        gs = if g > gs { ao * gs + (1.0 - ao) * g } else { ac * gs + (1.0 - ac) * g };
-        let on = gs <= -1e-4;
-        if on {
-            *v = (*v as f64 * pow(10.0, gs / 20.0)) as f32;
-        }
-        if i % D == 0 && on {
-            add[i / D] += gs;
-        }
-    }
-}
-/// The momentary leveler: every 10 ms over a centred 400 ms window.
-fn level(x: &mut [f32], p: &Lev, add: &mut [f64]) {
-    let m = Meter::new(x);
-    let target = m.integrated();
-    let (hop, win) = (SR / 100, SR * 2 / 5);
-    let n = m.n.div_ceil(hop);
-    let (aa, ar) = (exp(-10.0 / max(5.0, p.att)), exp(-10.0 / max(5.0, p.rel)));
-    let mut g = vec![0f32; n];
-    let mut gs = 0.0;
-    for j in 0..n {
-        let c = (j * hop) as f64;
-        let mj = lufs_of(m.mean(max(0.0, c - win as f64 / 2.0), min(m.n as f64, c + win as f64 / 2.0))) as f32 as f64;
-        let mut want = 0.0;
-        if mj > target - p.gate {
-            want = min(p.depth * (target - mj), p.up);
-            if want < -p.down {
-                want = -p.down;
-            }
-        }
-        gs = if want < gs { aa * gs + (1.0 - aa) * want } else { ar * gs + (1.0 - ar) * want };
-        g[j] = gs as f32;
-    }
-    for (i, v) in x.iter_mut().enumerate() {
-        let u = i as f64 / hop as f64;
-        let j = (i / hop).min(n - 1);
-        let (a, b) = (g[j] as f64, g[(j + 1).min(n - 1)] as f64);
-        let gd = a + (b - a) * (u - j as f64);
-        *v = (*v as f64 * if gd == 0.0 { 1.0 } else { pow(10.0, gd / 20.0) }) as f32;
-        if i % D == 0 {
-            add[i / D] += gd;
-        }
-    }
-}
-
 /// The channel at 48 kHz mono: the mean of its sides, resampled if the project runs at another
 /// rate (a 64-tap windowed sinc, read at the exact place).
 pub fn to_mono(l: &[f32], r: Option<&[f32]>, rate: f64) -> Vec<f32> {
@@ -1103,41 +904,89 @@ fn median5(a: &[f32]) -> Vec<f32> {
 /// The middle 3 s of each window is kept, with 1.5 s on either side.
 const CORE: usize = 3 * SR;
 const MARGIN: usize = 3 * SR / 2;
+/// The average given for a channel the Leveler finds nothing in.
+const SILENT: f64 = -120.0;
 /// A window this far under the whole is a pause: nothing to ride.
 const MIN_REL: f64 = -30.0;
 
+/// Samples in a bin of the waveform the window draws.
+pub const BIN: usize = 16;
+
+/// The Leveler's settings at a strength: revision 10's ride at its own defaults (`SMART_DEFAULTS`).
+fn ride_at(strength: f64) -> smart::Leveling {
+    smart::Leveling { target: -1.4, strength, dead: 1.9, boost: 9.0, cut: 10.5, floor: 24.0, fall: 120.0, rise: 700.0, look: 150.0 }
+}
+/// What the Leveler does to a channel read by `smart::loudness`: dB, a value a tick; none at 0.
+pub fn leveler(loud: &[f32], average: f64, rate: f64, strength: f64) -> Vec<f32> {
+    if strength > 0.0 { smart::leveling(loud, average, rate, &ride_at(strength)) } else { Vec::new() }
+}
+/// The Leveler's gain `i` samples into the channel, dB: each value stands in the middle of its tick.
+#[inline]
+fn leveler_at(g: &[f32], i: f64, tick: f64) -> f64 {
+    if g.is_empty() { 0.0 } else { between(g, i / tick - 0.5) }
+}
+
 /// An analysis under way.
 pub struct Fit {
-    /// The channel levelled and through its strip, at 48 kHz: what the rider hears and rides.
-    pub y: Vec<f32>,
-    /// What the strip's dynamics and make-up do, dB, a value every `D` samples; it plays on the
-    /// channel as the mix has it, so the levelling is not in it.
-    pub gain: Vec<f32>,
+    /// The channel levelled, in mono at 48 kHz and at -23 LUFS: what the rider hears.
+    y: Vec<f32>,
+    pub samples: usize,
     pub frames: usize,
-    /// The features as whole hundredths, a row of 67 for each frame.
-    pub feats: Vec<i16>,
+    /// The channel as it came in: the lowest and highest sample of every `BIN`, as 16-bit fractions.
+    pub shape: Vec<i16>,
+    /// What the Leveler reads: momentary loudness a tick, and the channel's average (LUFS).
+    pub loud: Vec<f32>,
+    pub average: f64,
     raw: Vec<f32>,
     wins: Vec<[usize; 4]>,
     next: usize,
     pub skipped: usize,
+    /// What the rider was given, before it was brought to -23 LUFS, and how it was.
     pub in_lufs: f64,
     pub in_gain: f64,
     pub limited: bool,
-    pub makeup: f64,
     pub file_lufs: f64,
     pub offset: f64,
     tables: Tables,
     trees: Trees,
 }
 
+/// The waveform the window draws, as tall as it can be.
+fn shape_of(x: &[f32]) -> Vec<i16> {
+    let pk = peak_of(x);
+    let k = if pk > 0.0 { 32767.0 / pk } else { 0.0 };
+    let mut out = Vec::with_capacity(2 * x.len().div_ceil(BIN));
+    for c in x.chunks(BIN) {
+        let (mut lo, mut hi) = (c[0], c[0]);
+        for &v in c {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        out.push((lo as f64 * k) as i16);
+        out.push((hi as f64 * k) as i16);
+    }
+    out
+}
+
 impl Fit {
-    /// Level the channel and run its strip; `step` then goes through the windows.
-    pub fn new(l: &[f32], r: Option<&[f32]>, rate: f64, chain: usize) -> Option<Fit> {
-        let s = STRIPS.get(chain)?;
-        let mut y = to_mono(l, r, rate);
-        let n = y.len();
+    /// Run the Leveler at `level` (0 to 1) and bring the channel to -23 LUFS; `step` then goes
+    /// through the windows.
+    pub fn new(l: &[f32], r: Option<&[f32]>, rate: f64, level: f64) -> Option<Fit> {
+        let dry = to_mono(l, r, rate);
+        let n = dry.len();
         if n == 0 {
             return None;
+        }
+        let (loud, average) = smart::loudness(l, r, rate, ride_at(1.0).look).map_or((Vec::new(), SILENT), |x| (x.at, x.average));
+        let shape = shape_of(&dry);
+        let gain = leveler(&loud, average, rate, level);
+        let mut y = dry;
+        if !gain.is_empty() {
+            // One gain for both sides, so it goes on their sum: no copy of the channel is needed.
+            let (tick, per) = (smart::tick_of(rate) as f64, rate / FS);
+            for (i, v) in y.iter_mut().enumerate() {
+                *v = (*v as f64 * from_db(leveler_at(&gain, i as f64 * per, tick))) as f32;
+            }
         }
         let in_lufs = Meter::new(&y).integrated();
         let pk = amp_db(peak_of(&y));
@@ -1147,33 +996,6 @@ impl Fit {
             g = -1.0 - pk;
         }
         scale(&mut y, from_db(g));
-        let mut curve = vec![0f64; n.div_ceil(D)];
-        let mut makeup = 0.0;
-        if chain > 0 {
-            if s.gain != 0.0 {
-                scale(&mut y, from_db(s.gain));
-            }
-            for c in eq_list(s, FS) {
-                bq_run(&mut y, &c);
-            }
-            if let Some(p) = &s.comp {
-                compress(&mut y, p, &mut curve);
-            }
-            if let Some(p) = &s.exp {
-                expand(&mut y, p, &mut curve);
-            }
-            if let Some(p) = &s.lev {
-                level(&mut y, p, &mut curve);
-            }
-            let l = Meter::new(&y).integrated();
-            makeup = if l > -69.0 { TARGET + s.trim - l } else { 0.0 };
-            let pk = amp_db(peak_of(&y)) + makeup;
-            if pk > -1.0 {
-                makeup -= pk + 1.0;
-            }
-            scale(&mut y, from_db(makeup));
-        }
-        let gain = curve.iter().map(|v| (v + s.gain + makeup) as f32).collect();
         let file_lufs = Meter::new(&y).integrated();
         let mut wins = Vec::new();
         if n as f64 <= CORE as f64 * 2.5 {
@@ -1188,8 +1010,8 @@ impl Fit {
         }
         let frames = n / HOP + 1;
         Some(Fit {
-            y, gain, frames, feats: vec![0; frames * FEATURES], raw: vec![0.0; frames], wins, next: 0, skipped: 0, in_lufs, in_gain: g, limited, makeup, file_lufs,
-            offset: if file_lufs > -69.0 { TARGET + s.trim - file_lufs } else { 0.0 },
+            y, samples: n, frames, shape, loud, average, raw: vec![0.0; frames], wins, next: 0, skipped: 0, in_lufs, in_gain: g, limited, file_lufs,
+            offset: if file_lufs > -69.0 { TARGET - file_lufs } else { 0.0 },
             tables: Tables::new(), trees: Trees::load(),
         })
     }
@@ -1216,9 +1038,6 @@ impl Fit {
                 continue;
             }
             self.raw[f] = self.trees.predict(&cols, t) as f32;
-            for (o, c) in self.feats[f * FEATURES..(f + 1) * FEATURES].iter_mut().zip(&cols) {
-                *o = round(c[t] as f64 * 100.0) as i16;
-            }
         }
         self.next < self.wins.len()
     }
@@ -1290,91 +1109,85 @@ fn between(g: &[f32], u: f64) -> f64 {
     }
     g[a] as f64 + (g[a + 1] as f64 - g[a] as f64) * (u - a as f64)
 }
-/// The rider's gain at a place on its grid: nothing outside the channel.
-#[inline]
-fn rider_at(g: &[f32], u: f64) -> f64 {
-    let u = u + REACH as f64;
-    if g.is_empty() || u <= 0.0 || u >= (g.len() - 1) as f64 {
-        return 0.0;
+/// The whole gain of a channel, dB, on `gain_grid`'s places: the dips (`rider`) and the Leveler's
+/// curve, and in the stretches corrected by hand the points set there instead.
+///
+/// `hand` lists the stretches in order, none over another: its first and last sample on the channel,
+/// how many points it has, and each point's sample and dB. At both ends the line joins what the
+/// rider does there, so a dial turned later still meets it without a step.
+pub fn net_gain(rider: &[f32], level: &[f32], rate: f64, hand: &[f64]) -> Vec<f32> {
+    let per = D as f64 * rate / FS;
+    let tick = smart::tick_of(rate) as f64;
+    let mut out: Vec<f32> = rider.iter().enumerate().map(|(j, &v)| (v as f64 + leveler_at(level, (j as f64 - REACH as f64) * per, tick)) as f32).collect();
+    if out.is_empty() {
+        return out;
     }
-    let db = between(g, u);
-    if db > -1e-3 { 0.0 } else { db }
-}
-
-/// The rider's gain on 48 kHz samples: what "Save with rider" writes.
-pub fn ride(y: &mut [f32], rider: &[f32]) {
-    for (i, v) in y.iter_mut().enumerate() {
-        let db = rider_at(rider, i as f64 / D as f64);
-        if db != 0.0 {
-            *v = (*v as f64 * (pow(10.0, db / 20.0) as f32) as f64) as f32;
+    let mut ends: Vec<(f64, f64)> = Vec::new();
+    let mut k = 0;
+    // Both ends are read before any stretch is written: one may start where another stops.
+    while k + 3 <= hand.len() {
+        ends.push((between(&out, hand[k] / per + REACH as f64), between(&out, hand[k + 1] / per + REACH as f64)));
+        k += 3 + 2 * hand[k + 2] as usize;
+    }
+    k = 0;
+    for (va, vb) in ends {
+        let (from, to, n) = (hand[k], hand[k + 1], hand[k + 2] as usize);
+        let Some(points) = hand.get(k + 3..k + 3 + 2 * n) else { break };
+        k += 3 + 2 * n;
+        let (mut t0, mut v0) = (from, va);
+        for q in 0..=n {
+            let (t1, v1) = if q < n { (points[2 * q], points[2 * q + 1]) } else { (to, vb) };
+            let first = max(0.0, libm::ceil(t0 / per) + REACH as f64) as usize;
+            for j in first..out.len() {
+                let i = (j as f64 - REACH as f64) * per;
+                if i > t1 {
+                    break;
+                }
+                out[j] = if t1 > t0 { (v0 + (v1 - v0) * (i - t0) / (t1 - t0)) as f32 } else { v1 as f32 };
+            }
+            t0 = t1;
+            v0 = v1;
         }
     }
+    out
 }
 
-/// What a chain plays for one channel: the strip's equaliser and its gain, and the rider's gain.
+/// What a chain plays for one channel: its gain, `net_gain`'s.
 pub struct Table {
-    rate: f64,
-    /// The song's sample the channel starts at.
+    /// The song's sample the channel starts at, and the grid's values a song sample.
     origin: f64,
-    strip: usize,
-    eq: Vec<Bq>,
+    per: f64,
     gain: Vec<f32>,
-    rider: Vec<f32>,
 }
-/// The most sections a strip has.
-const SECTIONS: usize = 8;
 
 impl Table {
-    pub fn new(rate: f64, origin: f64, chain: usize, gain: &[f32], rider: &[f32]) -> Option<Table> {
-        let s = STRIPS.get(chain)?;
-        let on = chain > 0 && !gain.is_empty();
-        Some(Table { rate, origin, strip: chain, eq: if on { eq_list(s, rate) } else { Vec::new() }, gain: if on { gain.to_vec() } else { Vec::new() }, rider: rider.to_vec() })
-    }
-    #[inline]
-    fn db(&self, at: i64) -> f64 {
-        let u = (at as f64 - self.origin) * (FS / self.rate) / D as f64;
-        let strip = if self.gain.is_empty() { 0.0 } else { between(&self.gain, u) };
-        strip + rider_at(&self.rider, u)
-    }
-}
-
-type Eq = [[Mem; SECTIONS]; 2];
-struct Voice {
-    table: Option<alloc::rc::Rc<Table>>,
-    eq: Eq,
-}
-impl Voice {
-    #[inline]
-    fn sample(&mut self, x: f32, c: usize, g: f64) -> f32 {
-        let Some(t) = &self.table else { return x };
-        let mut v = x;
-        for (m, b) in self.eq[c].iter_mut().zip(&t.eq) {
-            v = m.step(b, v as f64) as f32;
-        }
-        if g == 1.0 { v } else { (v as f64 * g) as f32 }
+    pub fn new(rate: f64, origin: f64, gain: &[f32]) -> Table {
+        Table { origin, per: FS / rate / D as f64, gain: gain.to_vec() }
     }
     #[inline]
     fn gain(&self, at: i64) -> f64 {
-        let db = self.table.as_ref().map_or(0.0, |t| t.db(at));
-        if db == 0.0 { 1.0 } else { pow(10.0, db / 20.0) }
+        if self.gain.is_empty() {
+            return 1.0;
+        }
+        let db = between(&self.gain, (at as f64 - self.origin) * self.per + REACH as f64);
+        if libm::fabs(db) < 1e-3 { 1.0 } else { pow(10.0, db / 20.0) }
     }
 }
 
 /// The fitted rider in a chain. A new table glides in over `ramp` samples.
 pub struct Slot {
-    now: Voice,
-    was: Voice,
+    now: Option<alloc::rc::Rc<Table>>,
+    was: Option<alloc::rc::Rc<Table>>,
     left: usize,
     ramp: usize,
     ran: bool,
 }
 impl Slot {
     pub fn new(ramp: usize) -> Slot {
-        let none = || Voice { table: None, eq: [[Mem::default(); SECTIONS]; 2] };
-        Slot { now: none(), was: none(), left: 0, ramp: ramp.max(1), ran: false }
+        Slot { now: None, was: None, left: 0, ramp: ramp.max(1), ran: false }
     }
     pub fn set(&mut self, t: Option<alloc::rc::Rc<Table>>) {
-        let same = match (&self.now.table, &t) {
+        let same = match (&self.now, &t) {
             (None, None) => true,
             (Some(a), Some(b)) => alloc::rc::Rc::ptr_eq(a, b),
             _ => false,
@@ -1382,49 +1195,39 @@ impl Slot {
         if same {
             return;
         }
-        // The same strip runs on; another one starts from rest under the old one.
-        let strip = |t: &Option<alloc::rc::Rc<Table>>| t.as_ref().map_or(0, |t| if t.eq.is_empty() { 0 } else { t.strip });
-        let eq = if strip(&t) == strip(&self.now.table) { self.now.eq } else { [[Mem::default(); SECTIONS]; 2] };
-        let old = core::mem::replace(&mut self.now, Voice { table: t, eq });
+        let old = core::mem::replace(&mut self.now, t);
         if self.ran {
             self.was = old;
             self.left = self.ramp;
         }
     }
     pub fn reset(&mut self) {
-        self.now.eq = [[Mem::default(); SECTIONS]; 2];
-        self.was.table = None;
+        self.was = None;
         self.left = 0;
         self.ran = false;
     }
     /// Run over a block whose first sample is the song's sample `at`.
     pub fn process(&mut self, at: i64, l: &mut [f32], mut r: Option<&mut [f32]>) {
         self.ran = true;
+        let of = |t: &Option<alloc::rc::Rc<Table>>, p: i64| t.as_ref().map_or(1.0, |t| t.gain(p));
         for i in 0..l.len() {
             let p = at + i as i64;
-            let g = self.now.gain(p);
-            let old = if self.left > 0 { Some((self.was.gain(p), self.left as f64 / self.ramp as f64)) } else { None };
-            for c in 0..2 {
-                let v = match (c, r.as_deref_mut()) {
-                    (0, _) => &mut l[i],
-                    (_, Some(r)) => &mut r[i],
-                    _ => break,
-                };
-                let x = *v;
-                let y = self.now.sample(x, c, g);
-                *v = match old {
-                    Some((h, w)) => {
-                        let o = self.was.sample(x, c, h) as f64;
-                        (y as f64 + (o - y as f64) * w) as f32
-                    }
-                    None => y,
-                };
+            let mut g = of(&self.now, p);
+            if self.left > 0 {
+                g += (of(&self.was, p) - g) * (self.left as f64 / self.ramp as f64);
+                self.left -= 1;
             }
-            self.left = self.left.saturating_sub(1);
+            if g == 1.0 {
+                continue;
+            }
+            l[i] = (l[i] as f64 * g) as f32;
+            if let Some(r) = r.as_deref_mut() {
+                r[i] = (r[i] as f64 * g) as f32;
+            }
         }
         if self.left == 0 {
             // Freeing here is fine: this runs on the page and in the mix worker, never in the worklet.
-            self.was.table = None;
+            self.was = None;
         }
     }
 }
@@ -1454,8 +1257,8 @@ mod tests {
             })
             .collect()
     }
-    fn run(x: &[f32], chain: usize) -> (Fit, Vec<f32>) {
-        let mut f = Fit::new(x, None, FS, chain).unwrap();
+    fn run(x: &[f32], level: f64) -> (Fit, Vec<f32>) {
+        let mut f = Fit::new(x, None, FS, level).unwrap();
         while f.step() {}
         let d = f.depth();
         (f, d)
@@ -1470,45 +1273,98 @@ mod tests {
 
     #[test]
     fn it_dips_the_hiss_and_leaves_the_voice() {
-        let (_, d) = run(&song(4.0, FS), 0);
+        let (_, d) = run(&song(4.0, FS), 0.0);
         let at = |t: f64| d[(t / 0.005) as usize];
         assert!(at(1.77) > at(1.4) + 6.0, "hiss {} voice {}", at(1.77), at(1.4));
     }
 
+    /// A voice whose second half is 12 dB softer.
+    fn uneven(rate: f64) -> Vec<f32> {
+        let mut x = song(8.0, rate);
+        let half = x.len() / 2;
+        x[half..].iter_mut().for_each(|v| *v *= 0.25);
+        x
+    }
+
     #[test]
-    fn every_strip_plays_on_the_channel_what_the_analysis_heard() {
-        let x = song(5.0, FS);
-        for chain in 0..CHAINS {
-            let (f, d) = run(&x, chain);
-            let grid = gain_grid(&d, x.len());
-            let mut want = f.y.clone();
-            ride(&mut want, &grid);
-            let t = alloc::rc::Rc::new(Table::new(FS, 0.0, chain, &f.gain, &grid).unwrap());
+    fn the_leveler_plays_what_the_rider_heard() {
+        for rate in [FS, 96_000.0] {
+            let x = uneven(rate);
+            let half = x.len() / 2;
+            let r: Vec<f32> = x.iter().map(|v| v * 0.5).collect();
+            let f = Fit::new(&x, Some(&r), rate, 0.68).unwrap();
+            let level = leveler(&f.loud, f.average, rate, 0.68);
+            assert!(level[level.len() / 4] < level[level.len() * 3 / 4] - 4.0);
             let mut slot = Slot::new(1);
-            slot.set(Some(t));
-            let mut got = x.clone();
+            slot.set(Some(alloc::rc::Rc::new(Table::new(rate, 0.0, &net_gain(&gain_grid(&vec![0.0; f.frames], f.samples), &level, rate, &[])))));
+            let (mut a, mut b) = (x.clone(), r.clone());
             let mut at = 0;
-            for b in got.chunks_mut(128) {
-                slot.process(at, b, None);
-                at += b.len() as i64;
+            for (p, q) in a.chunks_mut(128).zip(b.chunks_mut(128)) {
+                slot.process(at, p, Some(q));
+                at += p.len() as i64;
             }
-            // Played on the channel at its own level: the levelling is not in it.
             let k = from_db(f.in_gain);
-            let (mut e, mut s) = (0.0, 0.0);
-            for (a, b) in got.iter().zip(&want) {
-                e += (*a as f64 * k - *b as f64) * (*a as f64 * k - *b as f64);
-                s += *b as f64 * *b as f64;
+            let heard = to_mono(&a, Some(&b), rate);
+            // The gain is kept eight samples apart: what is lost is far under the sound.
+            let (mut e, mut p) = (0.0, 0.0);
+            for (a, b) in heard.iter().zip(&f.y) {
+                let d = *a as f64 * k - *b as f64;
+                e += d * d;
+                p += *b as f64 * *b as f64;
             }
-            // The gain is kept eight samples apart: what is lost is 70 dB under the sound.
-            assert!(e / s < 1e-7, "strip {chain}: {} dB", 10.0 * log10(e / s));
+            assert!(e / p < 1e-8, "{} dB", 10.0 * log10(e / p));
+            // It evens the halves out, and does not flatten them.
+            let power = |x: &[f32]| 10.0 * log10(x.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / x.len() as f64);
+            let (was, is) = (power(&x[..half]) - power(&x[half..]), power(&a[..half]) - power(&a[half..]));
+            assert!(is < was - 4.0 && is > 0.0, "{was} {is}");
+        }
+    }
+
+    #[test]
+    fn at_nought_the_leveler_is_not_there() {
+        let x = uneven(FS);
+        let f = Fit::new(&x, None, FS, 0.0).unwrap();
+        assert!(leveler(&f.loud, f.average, FS, 0.0).is_empty());
+        let k = from_db(f.in_gain);
+        assert!(f.y.iter().zip(&x).all(|(a, b)| *a == (*b as f64 * k) as f32));
+    }
+
+    #[test]
+    fn the_dips_are_read_after_the_leveler() {
+        let x = uneven(FS);
+        let ((_, a), (_, b)) = (run(&x, 0.0), run(&x, 1.0));
+        assert!(a.iter().zip(&b).any(|(a, b)| libm::fabsf(a - b) > 0.5));
+        // A hiss still goes down and a vowel does not.
+        let at = |t: f64| b[(t / 0.005) as usize];
+        assert!(at(1.77) > at(1.4) + 6.0);
+    }
+
+    #[test]
+    fn points_set_by_hand_replace_the_gain_between_their_ends() {
+        let rate = 44_100.0;
+        let n = 48_000;
+        let rider = gain_grid(&vec![6.0; n / HOP + 1], n);
+        let auto = net_gain(&rider, &[], rate, &[]);
+        assert_eq!(auto, rider);
+        // From 0.2 s to 0.6 s of the channel: up to +3 dB at 0.3 s, held to 0.4 s, and back. The
+        // next stretch starts where this one ends, and has no points: a straight line.
+        let hand = [8_820.0, 26_460.0, 2.0, 13_230.0, 3.0, 17_640.0, 3.0, 26_460.0, 30_870.0, 0.0];
+        let g = net_gain(&rider, &[], rate, &hand);
+        let at = |t: f64| between(&g, t * FS / D as f64 + REACH as f64);
+        for (t, want) in [(0.1, -6.0), (0.2, -6.0), (0.25, -1.5), (0.3, 3.0), (0.35, 3.0), (0.5, -1.5), (0.6, -6.0), (0.65, -6.0), (0.8, -6.0)] {
+            assert!(libm::fabs(at(t) - want) < 0.02, "{t}: {} for {want}", at(t));
+        }
+        for (i, (a, b)) in g.iter().zip(&auto).enumerate() {
+            let t = (i as f64 - REACH as f64) * D as f64 / FS;
+            assert!(a == b || (0.2..=0.7).contains(&t));
         }
     }
 
     #[test]
     fn it_plays_the_same_from_any_block() {
         let x = song(2.0, FS);
-        let (f, d) = run(&x, 0);
-        let t = alloc::rc::Rc::new(Table::new(FS, 100.0, 0, &f.gain, &gain_grid(&d, x.len())).unwrap());
+        let (f, d) = run(&x, 0.68);
+        let t = alloc::rc::Rc::new(Table::new(FS, 100.0, &net_gain(&gain_grid(&d, x.len()), &leveler(&f.loud, f.average, FS, 0.68), FS, &[])));
         let play = |from: usize, step: usize| {
             let mut slot = Slot::new(480);
             slot.set(Some(t.clone()));
@@ -1525,10 +1381,10 @@ mod tests {
 
     #[test]
     fn a_channel_at_another_rate_gets_nearly_the_same_dips() {
-        let (_, a) = run(&song(3.0, FS), 0);
+        let (_, a) = run(&song(3.0, FS), 0.0);
         let x = song(3.0, 44_100.0);
         assert_eq!(to_mono(&x, None, 44_100.0).len(), 144_000);
-        let mut f = Fit::new(&x, None, 44_100.0, 0).unwrap();
+        let mut f = Fit::new(&x, None, 44_100.0, 0.0).unwrap();
         while f.step() {}
         let b = f.depth();
         let mean = |d: &[f32]| d.iter().map(|v| *v as f64).sum::<f64>() / d.len() as f64;
@@ -1538,7 +1394,7 @@ mod tests {
     #[test]
     fn silence_and_a_blip_are_taken() {
         for n in [1, 200, 48_000] {
-            let mut f = Fit::new(&vec![0.0; n], None, FS, 1).unwrap();
+            let mut f = Fit::new(&vec![0.0; n], None, FS, 0.68).unwrap();
             while f.step() {}
             assert!(f.depth().iter().all(|v| v.is_finite()));
             assert!(gain_grid(&f.depth(), n).iter().all(|v| v.is_finite()));

@@ -1,9 +1,9 @@
 // The fitted Smart-rider on the render graph (docs/spec/modules/smart-rider.md, "The fitted
 // rider"): it plays at its place in the chain, the same samples whatever the block and the start,
-// and its key follows the audio and the chain, not the dials.
+// levels before it dips, plays what the hand set, and its key follows the audio and the Leveler.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addModule, addSource, addTrack, createProject, fittedOf, heardModules, placeClip, samples, setFitDials, setFitNote, setFitStrip, setModuleBypass, type Edit, type Project } from "@md/project";
+import { addModule, addSource, addTrack, createProject, fittedOf, placeClip, samples, setFitDials, setFitPoints, setModuleBypass, type Edit, type Project } from "@md/project";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { rideKey } from "./ride.ts";
 import { FitRides } from "./fitted.ts";
@@ -49,6 +49,8 @@ function setup() {
   const sources = new Map<string, SourceAudio>([[src, { channels: [engine.load(x)], length: N } as unknown as SourceAudio]]);
   return { p, dry, strip, id: fittedOf(p.tracks[0]!)!.id, sources };
 }
+/** The same project with the Leveler at 0: the dips alone. */
+const flat = (x: ReturnType<typeof setup>) => ({ ...x, p: ok(setFitDials(x.p, x.strip, x.id, { level: 0 })) });
 const rides = () => new FitRides(engine);
 const worst = (a: Float32Array, b: Float32Array, at = 0) => {
   let m = 0;
@@ -58,7 +60,7 @@ const worst = (a: Float32Array, b: Float32Array, at = 0) => {
 
 describe("the fitted Smart-rider on the graph", () => {
   it("takes its dips out of the mix, and leaves the channel alone where there are none or when it is off", () => {
-    const { p, dry, strip, id, sources } = setup();
+    const { p, dry, strip, id, sources } = flat(setup());
     const f = rides();
     f.ensure(p, sources);
     const on = renderMix(engine, p, sources, 0, N).l;
@@ -76,37 +78,51 @@ describe("the fitted Smart-rider on the graph", () => {
     expect(worst(renderMix(engine, by, sources, 0, N).l, off)).toBe(0);
   });
 
-  it("makes the same samples from any start, on every chain", () => {
-    const { p, strip, id, sources } = setup();
-    for (const c of [0, 1] as const) {
-      const f = rides();
-      const q = c ? ok(setFitStrip(p, strip, id, c)) : p;
+  it("evens the loudness out before the dips", () => {
+    const { p, dry, sources } = setup();
+    const f = rides();
+    f.ensure(p, sources);
+    const on = renderMix(engine, p, sources, 0, N).l;
+    const off = renderMix(engine, dry, sources, 0, N).l;
+    // A steady note in the middle of the first word: louder than the average, so it comes down.
+    const power = (x: Float32Array, a: number, n: number) => 10 * Math.log10(x.subarray(a, a + n).reduce((q, v) => q + v * v, 0) / n);
+    expect(power(on, 14_400, 9_600)).toBeLessThan(power(off, 14_400, 9_600) - 0.5);
+  });
+
+  it("makes the same samples from any start", () => {
+    const { p, sources } = setup();
+    const f = rides();
+    f.ensure(p, sources);
+    const whole = renderMix(engine, p, sources, 0, N).l;
+    expect(worst(whole, renderMix(engine, p, sources, 0, N).l)).toBe(0);
+    expect(worst(whole, renderMix(engine, p, sources, 60_000, 30_000).l, 60_000)).toBe(0);
+  });
+
+  it("plays exactly the gain set by hand, whatever the dials do, and its own outside it", () => {
+    const { p, dry, strip, id, sources } = setup();
+    const off = renderMix(engine, dry, sources, 0, N).l;
+    const f = rides();
+    const render = (q: Project) => {
       f.ensure(q, sources);
-      const whole = renderMix(engine, q, sources, 0, N).l;
-      const again = renderMix(engine, q, sources, 0, N).l;
-      expect(worst(whole, again)).toBe(0);
-      const part = renderMix(engine, q, sources, 60_000, 30_000).l;
-      // A chain's equaliser starts from rest, as every live one does, and settles within 0.1 s; the
-      // gains are the song's own from the first sample.
-      expect(worst(whole, part.subarray(5_000), 65_000)).toBe(0);
-      if (c === 0) expect(worst(whole, part, 60_000)).toBe(0);
-      f.clear();
-    }
+      return renderMix(engine, q, sources, 0, N).l;
+    };
+    const own = render(p);
+    const hand = ok(setFitPoints(p, strip, id, [30_000, 0, 36_000, 600, 60_000, 600, 66_000, 0], 30_000, 66_000));
+    const on = render(hand);
+    const deep = render(ok(setFitDials(hand, strip, id, { depth: 1.6 })));
+    const g = 10 ** (6 / 20);
+    let far = 0;
+    for (let i = 36_200; i < 59_800; i++) far = Math.max(far, Math.abs(on[i]! - off[i]! * g), Math.abs(deep[i]! - on[i]!));
+    expect(far).toBeLessThan(1e-5);
+    expect(worst(on.subarray(0, 29_900), own.subarray(0, 29_900))).toBe(0);
+    expect(worst(on.subarray(66_100), own.subarray(66_100))).toBe(0);
   });
 
-  it("a note, and flags that are not heard, put no render out of date", () => {
-    const { p, strip, id } = setup();
-    const q: Project = { ...p, master: { ...p.master!, gain: 1 } };
-    const noted = ok(setFitNote(q, strip, id, p.pool[0]!.id, "a word", 3));
-    expect(noted).not.toEqual(q);
-    expect(heardModules(noted.tracks[0]!.modules)).toEqual(heardModules(q.tracks[0]!.modules));
-    expect(heardModules(ok(setFitDials(q, strip, id, { depth: 0.5 })).tracks[0]!.modules)).not.toEqual(heardModules(q.tracks[0]!.modules));
-  });
-
-  it("is read again for other audio or another chain, not for a dial", () => {
+  it("is read again for other audio or another Leveler, not for the other dials or the hand", () => {
     const { p, strip, id } = setup();
     const key = (q: Project) => rideKey(q, q.tracks[0]!, engine.version);
     expect(key(ok(setFitDials(p, strip, id, { depth: 0.5, threshold: 4 })))).toBe(key(p));
-    expect(key(ok(setFitStrip(p, strip, id, 2)))).not.toBe(key(p));
+    expect(key(ok(setFitPoints(p, strip, id, [36_000, 600], 30_000, 40_000)))).toBe(key(p));
+    expect(key(ok(setFitDials(p, strip, id, { level: 0.2 })))).not.toBe(key(p));
   });
 });

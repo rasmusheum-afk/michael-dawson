@@ -224,6 +224,75 @@ fn one_pole(x: &[f64], tau: f64) -> Vec<f64> {
         .collect()
 }
 
+/// The leveler's settings, as `Params` holds them.
+pub struct Leveling { pub target: f64, pub strength: f64, pub dead: f64, pub boost: f64, pub cut: f64, pub floor: f64, pub fall: f64, pub rise: f64, pub look: f64 }
+
+/// The leveler's gain in dB per tick: `lt` is the momentary loudness it reads at each.
+fn level_curve(nt: usize, cr: f64, average: f64, lt: impl Fn(usize) -> f64, p: &Leveling) -> Vec<f32> {
+    let tgt = average + p.target;
+    let ask: Vec<f64> = (0..nt)
+        .map(|t| {
+            let lt = lt(t);
+            let x = p.strength * soft_dead(-(lt - tgt), p.dead);
+            if x > 0.0 {
+                let b = if p.boost > 0.0 { p.boost * libm::tanh(x / p.boost) } else { 0.0 };
+                b * smooth((lt - (average - p.floor - 6.0)) / 6.0)
+            } else {
+                -p.cut * libm::tanh(-x / p.cut)
+            }
+        })
+        .collect();
+    let cd = 1.0 - libm::exp(-1.0 / t90(p.fall, cr, 3.89));
+    let cu = 1.0 - libm::exp(-1.0 / t90(p.rise, cr, 3.89));
+    let (mut s1, mut s2) = (ask[0], ask[0]);
+    ask.iter()
+        .map(|&g| {
+            s1 += (g - s1) * if g < s1 { cd } else { cu };
+            s2 += (s1 - s2) * if s1 < s2 { cd } else { cu };
+            s2 as f32
+        })
+        .collect()
+}
+
+/// What the leveler ahead of the fitted rider reads (fitted.rs): the channel's gated loudness and
+/// its momentary loudness at every tick, already `look` ahead of the audio.
+pub struct Loudness {
+    /// LUFS.
+    pub average: f64,
+    pub at: Vec<f32>,
+}
+/// Null for a channel with nothing to level.
+pub fn loudness(l: &[f32], r: Option<&[f32]>, rate: f64, look: f64) -> Option<Loudness> {
+    if l.is_empty() || !(rate >= 8_000.0) {
+        return None;
+    }
+    let tick = tick_of(rate);
+    let cr = rate / tick as f64;
+    let nt = l.len().div_ceil(tick);
+    let mut ek = vec![0f64; nt];
+    for x in core::iter::once(l).chain(r) {
+        let mut e = Energy::new(k_stages(rate));
+        for &v in x {
+            e.push(v as f64, tick, &mut ek);
+        }
+        e.end(tick, &mut ek);
+    }
+    let average = integrated(&ek, cr);
+    if !average.is_finite() || average < SILENT_LUFS {
+        return None;
+    }
+    let m = momentary(&ek, (round(0.4 * cr) as usize).max(1));
+    let la = round(look * cr / 1000.0) as usize;
+    Some(Loudness { average, at: (0..nt).map(|t| m[(t + la).min(nt - 1)] as f32).collect() })
+}
+/// The leveler's gain in dB, a value a tick, from what `loudness` read.
+pub fn leveling(at: &[f32], average: f64, rate: f64, p: &Leveling) -> Vec<f32> {
+    if at.is_empty() {
+        return Vec::new();
+    }
+    level_curve(at.len(), rate / tick_of(rate) as f64, average, |t| at[t] as f64, p)
+}
+
 // ---- Cues (the preview's detect.js). ----
 
 /// Voicing per tick, 0 to 1: normalised autocorrelation of 70 to 400 Hz, 32 ms windows every 5 ms.
@@ -769,29 +838,8 @@ impl Prepared {
         let (nt, cr) = (self.nt, self.cr());
         let m = momentary(ed, (round(0.4 * cr) as usize).max(1));
         let la = round(p.look * cr / 1000.0) as usize;
-        let tgt = self.average + p.target;
-        let ask: Vec<f64> = (0..nt)
-            .map(|t| {
-                let lt = m[(t + la).min(nt - 1)];
-                let x = p.strength * soft_dead(-(lt - tgt), p.dead);
-                if x > 0.0 {
-                    let b = if p.boost > 0.0 { p.boost * libm::tanh(x / p.boost) } else { 0.0 };
-                    b * smooth((lt - (self.average - p.floor - 6.0)) / 6.0)
-                } else {
-                    -p.cut * libm::tanh(-x / p.cut)
-                }
-            })
-            .collect();
-        let cd = 1.0 - libm::exp(-1.0 / t90(p.fall, cr, 3.89));
-        let cu = 1.0 - libm::exp(-1.0 / t90(p.rise, cr, 3.89));
-        let (mut s1, mut s2) = (ask[0], ask[0]);
-        ask.iter()
-            .map(|&g| {
-                s1 += (g - s1) * if g < s1 { cd } else { cu };
-                s2 += (s1 - s2) * if s1 < s2 { cd } else { cu };
-                s2 as f32
-            })
-            .collect()
+        let set = Leveling { target: p.target, strength: p.strength, dead: p.dead, boost: p.boost, cut: p.cut, floor: p.floor, fall: p.fall, rise: p.rise, look: p.look };
+        level_curve(nt, cr, self.average, |t| m[(t + la).min(nt - 1)], &set)
     }
 
     /// Apply the curves to the channel as the chain will and measure it: the level match with its

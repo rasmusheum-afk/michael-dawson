@@ -1,43 +1,43 @@
-// The owner's Vocal-Rider as Smart-rider's window (docs/spec/modules/smart-rider.md, "The fitted
-// rider"): the page in reference/fitted-rider, control for control. The channel is levelled, runs
-// through one of four chains, and the fitted rider says how far each 5 ms goes down; Depth and
-// Threshold shape that, and flags at the playhead correct it by ear. Times are the channel's own,
-// from its first clip on, as the page's are the file's.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+// The Smart-rider's window (docs/spec/modules/smart-rider.md, "The fitted rider"): the channel's gain
+// curve over its waveform, as clip gain is drawn in other DAWs. The Leveler and the dips draw it,
+// three dials shape it, and every point of it can be moved, added and removed by hand. What is set by
+// hand stays when a dial is turned. Times are the channel's own, from its first clip on.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  activeFlags, clipAt, placesOf, removeFitFlag, setFitDials, setFitNote, setFitStrip,
-  FIT_DEPTH, FIT_DEPTH_STEP, FIT_FRAMES, FIT_KINDS, FIT_MODEL, FIT_NOTE_MAX, FIT_STRIPS, FIT_THRESHOLD, FIT_THRESHOLD_STEP, FIT_TREES,
-  type FitFlagKind, type FitStrip, type RiderFit, type RiderModule,
+  addLanePoint, curveAt, deleteLanePoint, freeFitPoints, moveLanePoint, setFitDials, setFitPoints,
+  FIT_DEPTH, FIT_DEPTH_STEP, FIT_FRAMES, FIT_LEVEL_STEP, FIT_NEW, FIT_THRESHOLD, FIT_THRESHOLD_STEP, SMART_LANE_BOTTOM, SMART_LANE_TOP,
+  type FitDials, type RiderFit, type RiderModule,
 } from "@md/project";
 import { FIT_BIN, FIT_GRID_LEAD, type FitRun } from "@md/graph";
+import type { CompAudition } from "./Desk.tsx";
 import { TYPING } from "./LoomCompBody.tsx";
-import { Slider } from "./Slider.tsx";
+import { PanKnob } from "./PanKnob.tsx";
 import { paintSetup, type WinProps } from "./windows.tsx";
 
 const RATE = 48_000;
-/** The page's stage, in pixels: the waveform, the dip lane (20 dB) and the time axis. */
-const WAVE_H = 140;
-const LANE_TOP = 148;
-const LANE_H = 100;
-const AXIS_TOP = 262;
-/** The shortest stretch in view, seconds. */
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+/** The stage, in pixels, as tall as leaves the dials in view: from its foot up the time axis, the dip
+ *  lane (20 dB) and, over the rest, the waveform with the gain curve on it. */
+const stageH = () => Math.round(clamp(window.innerHeight - 390, 290, 408));
+const AXIS_H = 20;
+const LANE_H = 72;
+const LANE_ROOM = 8;
+/** The shortest stretch in view, seconds, and the one a long channel opens with: near enough for
+ *  its points to be told apart. */
 const MIN_SPAN = 0.25;
+const OPEN_SPAN = 6;
 /** Bins in one of the overview's. */
 const COARSE = 8;
-/** The dips follow a dial this long after it moved, and a loop its view, ms (the page's). */
+/** The gain follows a dial this long after it moved, and a loop its view, ms. */
 const DIAL_WAIT = 140;
 const LOOP_WAIT = 160;
-const NOTE_WAIT = 900;
+/** How near the pointer takes a point, and the line, in pixels; and the room a point needs. */
+const POINT_REACH = 9;
+const LINE_REACH = 7;
+const POINT_ROOM = 5;
 
-const FLAGS: readonly { readonly kind: FitFlagKind; readonly words: string }[] = [
-  { kind: "remove", words: "Remove this dip" },
-  { kind: "shallower", words: "Shallower" },
-  { kind: "deeper", words: "Deeper" },
-  { kind: "add", words: "Dip missing here" },
-];
-
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-/** A time as the page writes it: 1:07.3. */
+const dbText = (v: number) => `${v > 4 ? "+" : v < -4 ? "−" : ""}${(Math.abs(v) / 100).toFixed(1)} dB`;
+/** A time as 1:07.3. */
 export const fitClock = (s: number, d = 1) => {
   const t = Math.max(0, s);
   const m = Math.floor(t / 60);
@@ -59,6 +59,18 @@ export function fitStats(shape: ArrayLike<number>): { readonly dips: number; rea
     was = d;
   }
   return { dips, share: shape.length ? on / shape.length : 0, deepest };
+}
+
+/** The dip a frame lies in, or one within three frames of it: its first and last frame. */
+function dipAt(shape: ArrayLike<number>, f: number): readonly [number, number] | null {
+  for (const d of [0, -1, 1, -2, 2, -3, 3]) {
+    if (!(shape[f + d]! > 0)) continue;
+    let [a, b] = [f + d, f + d];
+    while (a > 0 && shape[a - 1]! > 0) a--;
+    while (b < shape.length - 1 && shape[b + 1]! > 0) b++;
+    return [a, b];
+  }
+  return null;
 }
 
 /** The lowest and highest sample of each bin before the rider and with it, and the same `COARSE`
@@ -101,8 +113,27 @@ function ridden(run: FitRun, grid: Float32Array): Int16Array {
   return after;
 }
 
-/** The page's chain note: what is done to the channel before the rider reads it. */
-const chainNote = (strip: FitStrip) => (strip === 0 ? "No chain: the channel is only levelled to −23 LUFS, then the rider runs on it." : `Chain: ${FIT_STRIPS[strip]!.does}.`);
+/** The points of a curve in [a, b], as the numbers of the first and of the one after the last. */
+function inView(c: readonly number[], a: number, b: number): readonly [number, number] {
+  const first = (t: number) => {
+    let lo = 0;
+    let hi = c.length / 2;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (c[2 * mid]! < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return [first(a), first(b + 1)];
+}
+
+/** A curve while the hand is on it: what it becomes, and the points on either side of the change. */
+interface Draft {
+  readonly points: readonly number[];
+  readonly from: number;
+  readonly to: number;
+}
 
 export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: RiderFit } }) {
   const t = p.track;
@@ -111,41 +142,79 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
   const v = p.fitView?.(t.id) ?? null;
   const run = v?.run ?? null;
   const shape = v?.shape ?? null;
+  const net = v?.net ?? null;
   const rate = v?.rate ?? p.project.rate;
   const from = v?.from ?? 0;
   const dur = run ? run.samples / RATE : 0;
   const state = v?.state ?? "empty";
   const ready = state === "ready" && shape !== null;
-  const before = v?.before ?? false;
 
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const ph = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [H, setH] = useState(stageH);
+  useEffect(() => {
+    const on = () => setH(stageH());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const AXIS_TOP = H - AXIS_H;
+  const LANE_TOP = AXIS_TOP - LANE_ROOM - LANE_H;
+  const WAVE_H = LANE_TOP - LANE_ROOM;
+  /** A gain's place on the stage, in hundredths of a dB, and back. */
+  const yOf = (x: number) => ((SMART_LANE_TOP - clamp(x, SMART_LANE_BOTTOM, SMART_LANE_TOP)) / (SMART_LANE_TOP - SMART_LANE_BOTTOM)) * WAVE_H;
+  const vOf = (y: number) => SMART_LANE_TOP - (y / WAVE_H) * (SMART_LANE_TOP - SMART_LANE_BOTTOM);
   /** What is in view, seconds; null: the whole channel. */
   const [span, setSpan] = useState<{ a: number; b: number } | null>(null);
   const V = span && span.b <= dur + 1e-6 ? span : { a: 0, b: Math.max(MIN_SPAN, dur) };
   const len = V.b - V.a;
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [looping, setLooping] = useState(() => !!p.loopSpan?.(t.id));
-  /** Dials under the hand; heard a moment after they moved. */
-  const [turn, setTurn] = useState<{ depth?: number; threshold?: number } | null>(null);
   const now = (p.playhead - from) / rate;
-  const depth = turn?.depth ?? fit.depth;
-  const threshold = turn?.threshold ?? fit.threshold;
 
-  const flags = useMemo(
-    () => activeFlags(fit, t.clips).map((f) => ({ f, at: placesOf(t.clips, f.source, f.at).map((x) => (x - from) / rate) })).sort((x, y) => (x.at[0] ?? Infinity) - (y.at[0] ?? Infinity)),
-    [fit, t.clips, from, rate],
-  );
+  // A long channel opens near the playhead, where its points can be taken.
+  const opened = useRef(looping);
+  useEffect(() => {
+    if (opened.current || !run) return;
+    opened.current = true;
+    if (dur <= 1.5 * OPEN_SPAN) return;
+    const a = clamp(now - OPEN_SPAN / 4, 0, dur - OPEN_SPAN);
+    setSpan({ a, b: a + OPEN_SPAN });
+  });
+
+  // ---- The curve's points, in the song's samples ----
+  const gap = Math.max(1, Math.round(rate / 1_000));
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const pts = draft?.points ?? v?.points ?? [];
+  const stretches = v?.stretches ?? [];
+  /** The points taken: from the first to the last of them, by their places. */
+  const [sel, setSel] = useState<{ readonly a: number; readonly b: number } | null>(null);
+  const secOf = (at: number) => (at - from) / rate;
+  const atOf = (s: number) => from + s * rate;
+  const [i0, i1] = inView(pts, atOf(V.a), atOf(V.b));
+  const crowded = width > 0 && (i1 - i0) * POINT_ROOM > width;
+  const [s0, s1] = sel ? inView(pts, sel.a, sel.b) : [0, 0];
+  const taken = s1 - s0;
+
   const stats = useMemo(() => (shape ? fitStats(shape) : null), [shape]);
+  const levels = useMemo(() => {
+    let lo = 0;
+    let hi = 0;
+    for (const x of v?.level ?? []) {
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+    return { lo, hi };
+  }, [v?.level]);
   const waves = useMemo<Waves | null>(() => {
-    if (!run || !v?.grid) return null;
-    const after = ridden(run, v.grid);
+    if (!run || !net) return null;
+    const after = ridden(run, net);
     let peak = 0;
     for (const x of run.shape) peak = Math.max(peak, Math.abs(x));
+    for (const x of after) peak = Math.max(peak, Math.abs(x));
     return { before: run.shape, after, wideBefore: wide(run.shape), wideAfter: wide(after), peak: Math.max(peak, 4) };
-  }, [run, v?.grid]);
+  }, [run, net]);
 
   useLayoutEffect(() => {
     const el = canvas.current;
@@ -154,6 +223,16 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  /** The gain at a second of the channel, hundredths of a dB: what the stage draws there. */
+  const gainAt = (s: number): number => {
+    const at = atOf(s);
+    if (draft && at >= draft.from && at <= draft.to) return curveAt(pts, at);
+    if (!net) return 0;
+    const u = clamp(s * (RATE / 8) + FIT_GRID_LEAD, 0, net.length - 1);
+    const a = Math.floor(u);
+    return 100 * (net[a]! + ((net[a + 1] ?? net[a]!) - net[a]!) * (u - a));
+  };
 
   // ---- The stage ----
   useEffect(() => {
@@ -174,15 +253,27 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
       g.fillStyle = col("--md-text-3");
       if (x + 34 < W) g.fillText(fitClock(k * step, step < 1 ? 2 : 0), x + 3, AXIS_TOP + 4);
     }
-    if (!waves || !shape) return;
-    // The waveforms, one column a pixel: before the rider in grey, with it over that.
+    if (!waves || !shape || !net) return;
+    // What the hand set, and what it has taken: bands behind the sound.
+    const band = (a: number, b: number, colour: string, alpha: number) => {
+      const [x, y] = [Math.max(0, X(secOf(a))), Math.min(W, X(secOf(b)))];
+      if (y <= x) return;
+      g.globalAlpha = alpha;
+      g.fillStyle = colour;
+      g.fillRect(x, 0, Math.max(1, y - x), WAVE_H);
+      g.globalAlpha = 1;
+    };
+    for (const h of stretches) band(h.from, h.to, col("--md-blue"), 0.16);
+    if (sel && taken) band(sel.a, sel.b, col("--md-text"), 0.12);
+    // The waveforms, one column a pixel: as it came in, in grey, and as it plays over that.
     const mid = WAVE_H / 2;
     const amp = (mid * 0.92) / waves.peak;
     const coarse = (len * RATE) / W > 32 * FIT_BIN;
     const bin = coarse ? FIT_BIN * COARSE : FIT_BIN;
     const per = (len * RATE) / bin / W;
-    const wave = (q: Int16Array, colour: string) => {
+    const wave = (q: Int16Array, colour: string, alpha: number) => {
       g.fillStyle = colour;
+      g.globalAlpha = alpha;
       const n = q.length / 2;
       for (let x = 0; x < W; x++) {
         const i0 = Math.max(0, Math.floor((V.a * RATE) / bin + x * per));
@@ -196,9 +287,76 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
         if (lo > hi) continue;
         g.fillRect(x, mid - hi * amp, 1, Math.max(1, (hi - lo) * amp));
       }
+      g.globalAlpha = 1;
     };
-    wave(coarse ? waves.wideBefore : waves.before, col("--md-outline"));
-    if (!m.bypass) wave(coarse ? waves.wideAfter : waves.after, col("--md-green"));
+    wave(coarse ? waves.wideBefore : waves.before, col("--md-outline"), 0.6);
+    if (!m.bypass) wave(coarse ? waves.wideAfter : waves.after, col("--md-green"), 0.55);
+
+    const words = (text: string, y: number) => {
+      // On a patch of the lane's own colour, so the figures read over the sound.
+      g.fillStyle = col("--md-lane");
+      g.fillRect(1, y - 1, g.measureText(text).width + 7, 13);
+      g.fillStyle = col("--md-text-2");
+      g.fillText(text, 4, y);
+    };
+    // The gain: a line at 0 dB, and the curve.
+    g.fillStyle = col("--md-text-3");
+    for (let x = 0; x < W; x += 8) g.fillRect(x, Math.round(yOf(0)), 4, 1);
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, W, WAVE_H);
+    g.clip();
+    g.globalAlpha = m.bypass ? 0.4 : 1;
+    g.lineJoin = "round";
+    const trace = (a: number, b: number, colour: string, thick: number) => {
+      const [x0, x1] = [Math.max(0, X(a)), Math.min(W, X(b))];
+      if (x1 < x0) return;
+      g.beginPath();
+      const perPx = ((len / W) * RATE) / 8;
+      for (let x = x0; ; x = Math.min(x1, x + 1)) {
+        const s = V.a + (x / W) * len;
+        if (perPx > 1.5 && !draft) {
+          // The deepest and the highest value of the pixel, so that no dip is missed from afar.
+          const u = Math.round(s * (RATE / 8)) + FIT_GRID_LEAD;
+          let lo = Infinity;
+          let hi = -Infinity;
+          for (let i = Math.max(0, u); i <= Math.min(net.length - 1, u + Math.ceil(perPx)); i++) {
+            if (net[i]! < lo) lo = net[i]!;
+            if (net[i]! > hi) hi = net[i]!;
+          }
+          if (lo <= hi) {
+            g.lineTo(x, yOf(100 * hi));
+            g.lineTo(x, yOf(100 * lo));
+          }
+        } else g.lineTo(x, yOf(gainAt(s)));
+        if (x >= x1) break;
+      }
+      g.strokeStyle = colour;
+      g.lineWidth = thick;
+      g.stroke();
+    };
+    trace(V.a, V.b, col("--md-lane"), 4.5);
+    trace(V.a, V.b, col("--md-text"), 2);
+    for (const h of draft ? [...stretches, draft] : stretches) trace(Math.max(V.a, secOf(h.from)), Math.min(V.b, secOf(h.to)), col("--md-blue"), 3);
+    // Its points: rings where the rider put them, full ones where the hand did.
+    const set = [...stretches, ...(draft ? [draft] : [])];
+    for (let i = i0; i < i1; i++) {
+      const at = pts[2 * i]!;
+      const hand = set.some((h) => at > h.from && at < h.to);
+      const on = sel !== null && i >= s0 && i < s1;
+      if (crowded && !hand && !on) continue;
+      g.beginPath();
+      g.arc(X(secOf(at)), yOf(pts[2 * i + 1]!), on ? 6 : hand ? 5 : 4, 0, Math.PI * 2);
+      g.fillStyle = on ? col("--md-text") : hand ? col("--md-blue") : col("--md-lane");
+      g.fill();
+      g.lineWidth = 1.75;
+      g.strokeStyle = on ? col("--md-blue") : col("--md-text");
+      g.stroke();
+    }
+    g.restore();
+    for (const db of [6, -6, -12, -24]) words(`${db > 0 ? "+" : "−"}${Math.abs(db)} dB`, Math.round(yOf(100 * db)) - 6);
+    words("0 dB", Math.round(yOf(0)) - 6);
+
     g.fillStyle = col("--md-line");
     g.fillRect(0, WAVE_H, W, 1);
     // The dips hang from the lane's top, 20 dB to its foot.
@@ -209,33 +367,20 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
       const i1 = Math.min(shape.length, Math.max(i0 + 1, Math.ceil(V.a * FIT_FRAMES + (x + 1) * fpp)));
       let d = 0;
       for (let i = i0; i < i1; i++) if (shape[i]! > d) d = shape[i]!;
-      if (d > 0) g.fillRect(x, LANE_TOP, 1, Math.max(1, Math.min(1, d / 20) * LANE_H));
+      if (d <= 0) continue;
+      // Faint where the hand's points are played instead of it.
+      const at = atOf(V.a + (x / W) * len);
+      g.globalAlpha = stretches.some((h) => at > h.from && at < h.to) ? 0.35 : 1;
+      g.fillRect(x, LANE_TOP, 1, Math.max(1, Math.min(1, d / 20) * LANE_H));
     }
-    for (const db of [5, 10, 15, 20]) {
+    g.globalAlpha = 1;
+    for (const db of [10, 20]) {
       const y = Math.round(LANE_TOP + (db / 20) * LANE_H);
       g.fillStyle = col("--md-line");
       g.fillRect(0, y, W, 1);
-      // On a patch of the lane's own colour, so the figures read over a dip.
-      const words = `−${db} dB`;
-      g.fillStyle = col("--md-lane");
-      g.fillRect(1, y - 14, g.measureText(words).width + 7, 13);
-      g.fillStyle = col("--md-text-2");
-      g.fillText(words, 4, y - 13);
+      words(`dip ${db} dB`, y - 13);
     }
-    g.fillStyle = col("--md-red");
-    // Flags at one place write their letters one under the other.
-    const letters: number[] = [];
-    for (const { f, at } of flags) {
-      for (const s of at) {
-        const x = Math.round(X(s));
-        if (x < -2 || x > W + 2) continue;
-        g.fillRect(x, 0, 2, AXIS_TOP);
-        const row = letters.filter((q) => Math.abs(q - x) < 9).length;
-        letters.push(x);
-        g.fillText(FIT_KINDS[f.kind].letter, x + 4, 2 + row * 12);
-      }
-    }
-  }, [waves, shape, flags, V.a, V.b, width, m.bypass]);
+  }, [waves, shape, net, pts, stretches, sel, V.a, V.b, width, H, m.bypass, crowded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The playhead moves without painting the stage again.
   useEffect(() => {
@@ -262,10 +407,53 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
     if (on) loopOver(V.a, V.b);
     else p.onLoopSpan?.(t.id, null);
   };
+
+  // ---- The hand on the curve ----
+  const editable = () => {
+    if (v?.placed && v.points.length) return true;
+    p.onRefuse?.("Smart-rider is still reading the channel. Its points can be moved as soon as it is ready.");
+    return false;
+  };
+  const near = () => {
+    p.onRefuse?.("The points lie too close together here. Scroll up over the curve to zoom in.");
+    return false;
+  };
+  /** The channel's first sample and the one after its last. */
+  const ends = [from, from + Math.round(dur * rate)] as const;
+  /** The places on either side of points `a` to `b` of the curve: the change reaches that far. */
+  const around = (c: readonly number[], a: number, b: number) => ({ from: a > 0 ? c[2 * a - 2]! : ends[0] - 1, to: 2 * b + 2 < c.length ? c[2 * b + 2]! : ends[1] + 1 });
+  const commit = (label: string, d: Draft) => p.onEdit(`${label} · Gain curve · ${t.name}`, (q) => setFitPoints(q, t.id, m.id, d.points, d.from, d.to));
+  const added = (c: readonly number[], at: number, val: number): { readonly draft: Draft; readonly i: number } | string => {
+    const next = addLanePoint(c, at, gap, val);
+    if (typeof next === "string") return next;
+    const i = inView(next, Math.round(at), Math.round(at))[0];
+    return { draft: { points: next, ...around(next, i, i) }, i };
+  };
+  /** Points `a` to `b` moved: one goes anywhere between its neighbours, several go up and down. */
+  const moved = (c: readonly number[], a: number, b: number, dt: number, dv: number): Draft => {
+    if (a === b) return { points: moveLanePoint(c, a, clamp(c[2 * a]! + dt, ends[0], ends[1]), c[2 * a + 1]! + dv, gap), ...around(c, a, b) };
+    const points = c.slice();
+    for (let i = a; i <= b; i++) points[2 * i + 1] = Math.round(clamp(c[2 * i + 1]! + dv, SMART_LANE_BOTTOM, SMART_LANE_TOP));
+    return { points, ...around(c, a, b) };
+  };
+  const remove = (c: readonly number[], a: number, b: number) => {
+    let points = c;
+    for (let i = b; i >= a; i--) points = deleteLanePoint(points, i);
+    setSel(null);
+    commit(a === b ? "Remove a point" : `Remove ${b - a + 1} points`, { points, ...around(c, a, b) });
+  };
+  const byHand = sel && taken ? stretches.some((h) => h.from < sel.b + 1 && h.to > sel.a - 1) : stretches.length > 0;
+  const reset = () => {
+    const [a, b] = sel && taken ? [sel.a - 1, sel.b + 1] : [-Infinity, Infinity];
+    setSel(null);
+    p.onEdit(`${sel && taken ? "Reset selected points" : "Reset all points"} · Gain curve · ${t.name}`, (q) => freeFitPoints(q, t.id, m.id, a, b));
+  };
+
   // The view follows the playhead, a page at a time, unless what is on screen loops.
-  const drag = useRef<{ x: number; a: number; b: number; moved: boolean } | null>(null);
+  type Drag = { readonly kind: "points" | "add" | "select" | "view"; readonly x: number; readonly y: number; readonly a: number; readonly b: number; readonly base: readonly number[]; readonly first: number; readonly last: number; moved: boolean; draft: Draft | null };
+  const drag = useRef<Drag | null>(null);
   useEffect(() => {
-    if (!p.playing || looping || drag.current || !span || now < 0 || now > dur) return;
+    if (!p.playing || looping || drag.current || sel || !span || now < 0 || now > dur) return;
     if (now <= V.b - 0.04 * len && now >= V.a) return;
     const a = clamp(now - 0.08 * len, 0, dur - len);
     if (a !== V.a) setSpan({ a, b: a + len });
@@ -276,39 +464,144 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
     const r = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width };
   };
+  const sOf = (x: number, w: number) => V.a + (x / w) * len;
+  /** Whether a point is drawn: seen from afar only what the hand set or took is. */
+  const shows = (i: number) => !crowded || (i >= s0 && i < s1) || stretches.some((h) => pts[2 * i]! > h.from && pts[2 * i]! < h.to);
+  const pointAt = (x: number, y: number, w: number): number | null => {
+    if (y > WAVE_H) return null;
+    let best: number | null = null;
+    let d = POINT_REACH;
+    for (let i = i0; i < i1; i++) {
+      if (!shows(i)) continue;
+      const e = Math.hypot(((secOf(pts[2 * i]!) - V.a) / len) * w - x, yOf(pts[2 * i + 1]!) - y);
+      if (e < d) {
+        d = e;
+        best = i;
+      }
+    }
+    return best;
+  };
+  /** Whether the pointer is on the line: a steep one is taken from its side too. */
+  const onLine = (x: number, y: number, w: number) => {
+    if (y > WAVE_H) return false;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let d = -3; d <= 3; d++) {
+      const q = yOf(gainAt(clamp(sOf(x + d, w), 0, dur)));
+      lo = Math.min(lo, q);
+      hi = Math.max(hi, q);
+    }
+    return y >= lo - LINE_REACH && y <= hi + LINE_REACH;
+  };
   const down = (e: RPointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.focus({ preventScroll: true });
-    if (!run || e.button !== 0) return;
+    const q = place(e);
+    if (!run) return;
+    const i = pointAt(q.x, q.y, q.w);
+    if (e.button === 2) {
+      if (i === null) return void (crowded && onLine(q.x, q.y, q.w) && near());
+      if (editable()) remove(pts, ...(i >= s0 && i < s1 ? ([s0, s1 - 1] as const) : ([i, i] as const)));
+      return;
+    }
+    if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, a: V.a, b: V.b, moved: false };
+    const line = i === null && onLine(q.x, q.y, q.w);
+    const inside = line && taken > 1 && sel !== null && atOf(sOf(q.x, q.w)) >= sel.a && atOf(sOf(q.x, q.w)) <= sel.b;
+    const kind = q.y > WAVE_H ? "view" : i !== null || inside ? "points" : line ? "add" : "select";
+    const group = inside || (i !== null && i >= s0 && i < s1);
+    const [first, last] = group ? [s0, s1 - 1] : [i ?? -1, i ?? -1];
+    if ((kind === "points" || kind === "add") && !editable()) return;
+    if (kind === "add" && crowded) return void near();
+    if (kind === "points" && !group && i !== null) setSel({ a: pts[2 * i]!, b: pts[2 * i]! });
+    drag.current = { kind, x: q.x, y: q.y, a: V.a, b: V.b, base: pts, first, last, moved: false, draft: null };
   };
   const move = (e: RPointerEvent<HTMLCanvasElement>) => {
     if (!run) return;
     const q = place(e);
-    const d = drag.current;
-    if (d) {
-      if (Math.abs(e.clientX - d.x) > 4) d.moved = true;
-      if (d.moved) {
-        const by = (-(e.clientX - d.x) / q.w) * (d.b - d.a);
-        setView(d.a + by, d.b + by);
-      }
-    }
     setHover({ x: q.x, y: q.y });
+    const d = drag.current;
+    if (!d) {
+      e.currentTarget.style.cursor = q.y > WAVE_H ? "grab" : pointAt(q.x, q.y, q.w) !== null ? "move" : onLine(q.x, q.y, q.w) ? "copy" : "crosshair";
+      return;
+    }
+    if (!d.moved && Math.hypot(q.x - d.x, q.y - d.y) < 4) return;
+    d.moved = true;
+    if (d.kind === "view") {
+      const by = (-(q.x - d.x) / q.w) * (d.b - d.a);
+      setView(d.a + by, d.b + by);
+      return;
+    }
+    if (d.kind === "select") {
+      const [a, b] = [sOf(Math.min(d.x, q.x), q.w), sOf(Math.max(d.x, q.x), q.w)];
+      setSel({ a: atOf(clamp(a, 0, dur)), b: atOf(clamp(b, 0, dur)) });
+      return;
+    }
+    const fine = e.altKey || e.shiftKey ? 0.2 : 1;
+    const dt = ((q.x - d.x) / q.w) * len * rate * fine;
+    const dv = (vOf(q.y) - vOf(d.y)) * fine;
+    if (d.kind === "points") d.draft = moved(d.base, d.first, d.last, dt, dv);
+    else {
+      const s = sOf(d.x, q.w);
+      const got = added(d.base, atOf(s), gainAt0.current(s));
+      if (typeof got === "string") return;
+      d.draft = { ...moved(got.draft.points, got.i, got.i, dt, dv), from: got.draft.from, to: got.draft.to };
+    }
+    setDraft(d.draft);
   };
+  /** The curve as it was before the hand took it. */
+  const gainAt0 = useRef<(s: number) => number>(() => 0);
+  if (!draft) gainAt0.current = gainAt;
   const up = (e: RPointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
     drag.current = null;
-    if (!d || d.moved) return;
+    if (!d) return;
     const q = place(e);
-    seek(V.a + (q.x / q.w) * len);
+    const s = clamp(sOf(d.x, q.w), 0, dur);
+    setDraft(null);
+    if (d.kind === "points") {
+      if (!d.moved || !d.draft) return;
+      const c = d.draft.points;
+      setSel({ a: c[2 * d.first]!, b: c[2 * d.last]! });
+      commit(d.first === d.last ? "Move a point" : `Move ${d.last - d.first + 1} points`, d.draft);
+      return;
+    }
+    if (d.kind === "add") {
+      const got = d.draft ?? added(d.base, atOf(s), gainAt0.current(s));
+      if (typeof got === "string") return p.onRefuse?.(got);
+      const next = "draft" in got ? got.draft : got;
+      // The one point the change holds is the new one.
+      const [i] = inView(next.points, next.from + 1, next.to);
+      setSel({ a: next.points[2 * i]!, b: next.points[2 * i]! });
+      commit("Add a point", next);
+      return;
+    }
+    if (d.moved) {
+      // A stretch without a point in it takes nothing.
+      if (d.kind === "select" && taken === 0) setSel(null);
+      return;
+    }
+    if (d.kind === "view" && q.y <= AXIS_TOP && shape) {
+      const dip = dipAt(shape, Math.round(s * FIT_FRAMES));
+      if (dip) return setSel({ a: atOf(dip[0] / FIT_FRAMES), b: atOf(dip[1] / FIT_FRAMES) });
+    }
+    setSel(null);
+    seek(s);
+  };
+  const letGo = () => {
+    if (drag.current?.kind === "select") setSel(null);
+    drag.current = null;
+    setDraft(null);
   };
   const wheel = useRef<(e: WheelEvent) => void>(() => undefined);
   wheel.current = (e) => {
     if (!run) return;
     e.preventDefault();
     e.stopPropagation();
+    if (drag.current) return;
     const q = place(e);
-    zoom(V.a + (q.x / q.w) * len, Math.exp(e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.0015));
+    const k = e.deltaMode === 1 ? 16 : 1;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return setView(V.a + (e.deltaX * k * len) / q.w, V.b + (e.deltaX * k * len) / q.w);
+    zoom(sOf(q.x, q.w), Math.exp(e.deltaY * k * 0.0015));
   };
   const zoom = (at: number, by: number) => {
     const l = clamp(len * by, Math.min(MIN_SPAN, dur), dur);
@@ -322,64 +615,166 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
     el.addEventListener("wheel", on, { passive: false });
     return () => el.removeEventListener("wheel", on);
   }, []);
+  const curveKeys = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    if (e.metaKey || e.ctrlKey || !run || drag.current) return;
+    const n = pts.length / 2;
+    const fine = e.altKey || e.shiftKey;
+    const arrow = e.key.startsWith("Arrow");
+    if (e.key === "PageDown" || e.key === "PageUp") {
+      if (!n) return;
+      const next = e.key === "PageDown";
+      if (e.shiftKey && taken && sel) {
+        // ⇧ takes one more on that side.
+        setSel(next ? { a: sel.a, b: pts[2 * Math.min(n - 1, s1)]! } : { a: pts[2 * Math.max(0, s0 - 1)]!, b: sel.b });
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const i = clamp(taken ? (next ? s1 : s0 - 1) : inView(pts, p.playhead, p.playhead)[0] - (next ? 0 : 1), 0, n - 1);
+      const at = pts[2 * i]!;
+      setSel({ a: at, b: at });
+      const s = secOf(at);
+      if (s < V.a || s > V.b) setView(s - len / 2, s + len / 2);
+    } else if (taken && arrow) {
+      const dv = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+      const dt = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (editable() && (dv || taken === 1)) {
+        const d = moved(pts, s0, s1 - 1, dt * (fine ? 1 : 10) * gap, dv * (fine ? 10 : 100));
+        if (JSON.stringify(d.points) !== JSON.stringify(pts)) {
+          setSel({ a: d.points[2 * s0]!, b: d.points[2 * s1 - 2]! });
+          commit(taken === 1 ? "Move a point" : `Move ${taken} points`, d);
+        }
+      }
+    } else if (taken && (e.key === "Delete" || e.key === "Backspace")) {
+      if (editable()) remove(pts, s0, s1 - 1);
+    } else if (e.key === "Enter") {
+      if (editable()) {
+        const got = added(pts, p.playhead, gainAt(clamp(now, 0, dur)));
+        if (typeof got === "string") p.onRefuse?.(got);
+        else {
+          const at = got.draft.points[2 * got.i]!;
+          setSel({ a: at, b: at });
+          commit("Add a point", got.draft);
+        }
+      }
+    } else if (e.key === "Escape" && sel) setSel(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   // ---- The dials ----
   const dialWait = useRef(0);
   const turned = useRef(false);
-  const preview = (patch: { depth?: number; threshold?: number } | null) => {
+  const letDials = useRef(() => undefined as void);
+  letDials.current = () => {
     window.clearTimeout(dialWait.current);
-    setTurn(patch);
-    if (!patch) {
-      if (turned.current) p.onFitDials?.(t.id, null);
-      turned.current = false;
-      return;
-    }
-    turned.current = true;
-    dialWait.current = window.setTimeout(() => p.onFitDials?.(t.id, patch), DIAL_WAIT);
+    if (turned.current) p.onFitDials?.(t.id, null);
+    turned.current = false;
   };
-  const letDials = useRef(preview);
-  letDials.current = preview;
-  useEffect(() => () => letDials.current(null), []);
-  const dial = (patch: { depth?: number; threshold?: number }, label: string) => {
+  const preview = (patch: Partial<FitDials> | null) => {
+    window.clearTimeout(dialWait.current);
+    if (patch) turned.current = true;
+    // Let go, the step it makes comes first, so what is heard does not jump back in between.
+    dialWait.current = window.setTimeout(() => (patch ? p.onFitDials?.(t.id, patch) : letDials.current()), patch ? DIAL_WAIT : 0);
+  };
+  useEffect(() => () => letDials.current(), []);
+  const dial = (patch: Partial<FitDials>, label: string) => {
     p.onEdit(`${label} · Smart-rider · ${t.name}`, (q) => setFitDials(q, t.id, m.id, patch));
-    preview(null);
+    letDials.current();
   };
+  const knob = (key: keyof FitDials, label: string, tip: string, scale: number, lo: number, hi: number, step: number, fmt: (x: number) => string) => {
+    const put = (x: number): Partial<FitDials> => ({ [key]: Math.round((x / scale) * 1_000) / 1_000 });
+    return (
+      <div data-guide={`fit-${key}`}>
+        <PanKnob
+          label={label}
+          value={fit[key] * scale}
+          min={lo * scale}
+          max={hi * scale}
+          step={step * scale}
+          def={FIT_NEW[key] * scale}
+          fmt={fmt}
+          tip={tip}
+          shiftFine
+          testId={`fit-${key}`}
+          onPreview={(x) => preview(x === null ? null : put(x))}
+          onCommit={(x) => dial(put(x), label)}
+          onReset={() => fit[key] !== FIT_NEW[key] && dial({ [key]: FIT_NEW[key] }, `Reset ${label}`)}
+        />
+      </div>
+    );
+  };
+  const percent = (x: number) => `${Math.round(x)} %`;
 
-  // ---- Flags, versions and keys ----
-  const busy = state === "working";
-  const flag = (kind: FitFlagKind) => p.onFitFlag?.(t.id, kind);
-  const pick = (first: boolean) => p.onFitBefore?.(t.id, first);
-  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  // ---- Original (X, B) and the difference (D), and the window's other keys ----
+  const ca = p.compAudition;
+  const heard: CompAudition["mode"] | null = ca?.strip === t.id && ca.module === m.id ? ca.mode : null;
+  const latched = useRef(heard === "original");
+  const held = useRef<"KeyB" | "KeyD" | null>(null);
+  const hear = (x: CompAudition["mode"] | null) => p.onCompAudition?.(t.id, m.id, x);
+  const keys = useRef<(e: globalThis.KeyboardEvent) => void>(() => undefined);
   keys.current = (e) => {
     const el = e.target as HTMLElement;
+    if (drag.current) {
+      // Nothing else happens while the hand is on the curve; Escape lets it go as it was.
+      if (e.key === "Escape") letGo();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || el.closest(TYPING)) return;
-    const slider = el.closest('[role="slider"], input[type="range"]') !== null;
+    if (e.code === "KeyB" || e.code === "KeyD" || (e.code === "KeyX" && !e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (e.code === "KeyX") {
+        latched.current = !latched.current;
+        if (!held.current) hear(latched.current ? "original" : null);
+      } else {
+        held.current = e.code;
+        hear(e.code === "KeyB" ? "original" : "removed");
+      }
+      return;
+    }
+    const slider = el.closest('[role="slider"]') !== null;
     const k = e.key.toLowerCase();
     const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
     const zooms = el === canvas.current && (k === "+" || k === "=" || k === "-");
-    if (!(["1", "2", "x", "s", "d", "m", "l", "f"].includes(k) || (arrow && !slider) || zooms)) return;
-    // ⇧ and a letter or a digit keeps its meaning in the app; ⇧ and an arrow is five seconds.
+    if (!(k === "l" || k === "f" || (arrow && !slider) || zooms)) return;
+    // ⇧ and a letter keeps its meaning in the app; ⇧ and an arrow is five seconds.
     if (e.shiftKey && !arrow && !zooms) return;
-    // These keys are the window's, also while it is busy and they do nothing.
     e.preventDefault();
     e.stopPropagation();
-    if (!run || busy) return;
+    if (!run) return;
     if (zooms) return zoom(clamp(now, V.a, V.b), k === "-" ? 1.4 : 0.7);
     if (arrow) return void seek(now + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5 : 1));
     if (e.repeat) return;
-    if (k === "1" || k === "2") pick(k === "1");
-    else if (k === "l") loopView(!looping);
-    else if (k === "f") setView(0, dur);
-    else flag(FLAGS.find((x) => FIT_KINDS[x.kind].letter.toLowerCase() === k)!.kind);
+    if (k === "l") loopView(!looping);
+    else setView(0, dur);
+  };
+  const release = useRef(() => undefined as void);
+  release.current = () => {
+    if (!held.current) return;
+    held.current = null;
+    hear(latched.current ? "original" : null);
   };
   useEffect(() => {
     const el = root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current;
-    const kd = (e: KeyboardEvent) => keys.current(e);
+    const kd = (e: globalThis.KeyboardEvent) => keys.current(e);
+    const ku = (e: globalThis.KeyboardEvent) => (e.code === held.current ? release.current() : undefined);
+    const blur = () => release.current();
     el?.addEventListener("keydown", kd);
-    return () => el?.removeEventListener("keydown", kd);
+    window.addEventListener("keyup", ku);
+    window.addEventListener("blur", blur);
+    return () => {
+      el?.removeEventListener("keydown", kd);
+      window.removeEventListener("keyup", ku);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
-  // A flag's row that goes, or a button that rests, takes the focus with it: it goes back to the
-  // window, so the next key is still the window's and never the Desk's behind it.
+  // A button that rests takes the focus with it: it goes back to the window, so the next key is still
+  // the window's and never the Desk's behind it.
   const inside = useRef(false);
   useEffect(() => {
     const el = root.current?.closest<HTMLElement>('[role="dialog"]');
@@ -390,187 +785,79 @@ export function FittedBody(p: WinProps & { m: RiderModule & { readonly fit: Ride
     return () => document.removeEventListener("focusin", on);
   }, []);
   useLayoutEffect(() => {
-    const back = () => {
+    const id = requestAnimationFrame(() => {
       if (inside.current && document.activeElement === document.body) root.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
-    };
-    back(); // a row that went
-    const id = requestAnimationFrame(back); // a button now at rest
+    });
     return () => cancelAnimationFrame(id);
-  }, [flags.length, state, v?.saving, run !== null]);
-  /** ↑ ↓ go through a row of choices; ← → stay the playhead's, as on the page. */
-  const choose = (e: React.KeyboardEvent<HTMLElement>, n: number, at: number, go: (i: number) => void) => {
-    const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const i = (at + d + n) % n;
-    go(i);
-    e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[i]?.focus();
-  };
-  const chain = (i: number) => i !== fit.strip && p.onEdit(`${FIT_STRIPS[i]!.name} · Smart-rider · ${t.name}`, (q) => setFitStrip(q, t.id, m.id, i as FitStrip));
+  }, [state, run !== null]);
 
-  // ---- Notes: one for each file, the one under the playhead ----
-  const under = clipAt(t.clips, p.playhead) ?? [...t.clips].sort((a, b) => a.start - b.start)[0] ?? null;
-  const source = under?.source ?? null;
-  const files = new Set(t.clips.map((c) => c.source)).size;
-  const fileName = source ? (p.project.pool.find((x) => x.id === source)?.name ?? null) : null;
-
-  const words = v?.parts?.total ? "Looking for noise" : fit.strip === 0 ? "Levelling" : `Levelling, then running the ${FIT_STRIPS[fit.strip]!.name.split(" ")[0]!.toLowerCase()} chain`;
+  const words = v?.parts?.total ? "Looking for noise" : "Levelling";
   const part = v?.parts?.total ? 0.1 + (0.88 * v.parts.done) / v.parts.total : 0.04;
-  const at = hover && width ? V.a + (hover.x / width) * len : null;
-  const under5 = at !== null && shape ? (shape[clamp(Math.round(at * FIT_FRAMES), 0, shape.length - 1)] ?? 0) : 0;
-  const chip = state === "ready" ? `ready: ${stats?.dips ?? 0} dips` : state === "working" ? "working…" : state === "failed" ? "failed" : "nothing to read";
+  const at = hover && width ? clamp(V.a + (hover.x / width) * len, 0, dur) : null;
+  const chip = heard === "original" ? "Original" : heard === "removed" ? "the difference" : state === "ready" ? `ready: ${stats?.dips ?? 0} dips` : state === "working" ? "reading…" : state === "failed" ? "failed" : "nothing to read";
+  const picked = taken === 1 ? `Point ${s0 + 1} of ${pts.length / 2}: ${dbText(pts[2 * s0 + 1]!)} at ${fitClock(secOf(pts[2 * s0]!), 2)}.` : taken > 1 ? `${taken} points selected.` : "";
+  const bar = <div className="md-fit-bar" role="progressbar" aria-label="Smart-rider reads the channel" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}><i style={{ width: `${Math.round(part * 100)}%` }} /></div>;
 
   return (
     <div className="md-fitted" ref={root} data-testid="fitted" data-guide="fit-window" data-state={state}>
-      <div className="md-fit-row">
-        <div className="md-loom-ab" role="radiogroup" aria-label="Chain" data-guide="fit-chain" onKeyDown={(e) => choose(e, FIT_STRIPS.length, fit.strip, chain)}>
-          {FIT_STRIPS.map((s, i) => <button key={s.name} role="radio" aria-checked={fit.strip === i} title={s.does} data-testid={`fit-chain-${i}`} onClick={() => chain(i)}>{s.name}</button>)}
-        </div>
-        <span className={`md-fit-chip md-fit-${state}`} role="status" data-guide="fit-state" data-testid="fit-state">{chip}</span>
-        <span className="md-fit-hint" data-testid="fit-chain-note">{chainNote(fit.strip)}</span>
-      </div>
-      <div className="md-fit-stage" data-guide="fit-stage">
+      <div className="md-fit-stage" style={{ height: H }} data-guide="fit-stage">
         <canvas
           ref={canvas}
           tabIndex={0}
           role="application"
           data-testid="fit-stage"
-          aria-label={`The channel before and with the rider, its dips and your flags. ${ready && stats ? `${stats.dips} dips, the deepest ${stats.deepest.toFixed(1)} dB, ${flags.length} flag${flags.length === 1 ? "" : "s"}.` : chip}`}
-          aria-description="Click seeks, a drag moves along, the wheel zooms, a double-click shows the whole channel. Left and Right move the playhead a second, plus and minus zoom."
+          aria-label={`The channel's gain curve over its waveform, and the dips under it. ${ready && stats ? `${pts.length / 2} points, ${stretches.length} stretch${stretches.length === 1 ? "" : "es"} set by hand, ${stats.dips} dips. ${picked}` : chip}`}
+          aria-description="Click the curve to add a point, drag a point to move it, right-click to remove it. Page Up and Page Down go from point to point, the arrows move it, Enter adds one at the playhead, Delete removes it. Plus and minus zoom."
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
-          onPointerCancel={() => { drag.current = null; }}
+          onPointerCancel={letGo}
           onPointerLeave={() => setHover(null)}
-          onDoubleClick={() => run && setView(0, dur)}
+          onContextMenu={(e) => e.preventDefault()}
+          onKeyDown={curveKeys}
+          onDoubleClick={(e) => run && place(e).y > WAVE_H && setView(0, dur)}
         />
         {hover && run && <div className="md-fit-hover" style={{ left: hover.x, height: AXIS_TOP }} />}
         <div className="md-loom-ph" ref={ph} style={{ height: AXIS_TOP, bottom: "auto" }} />
-        {hover && run && at !== null && <div className="md-fit-tip" style={{ left: clamp(hover.x + 12, 0, Math.max(0, width - 170)), top: hover.y - 28 < 0 ? hover.y + 14 : hover.y - 28 }}>{fitClock(at, 2)}{under5 > 0 ? `  dip −${under5.toFixed(1)} dB` : "  no dip"}</div>}
-        {busy && (
-          <div className="md-fit-busy">
-            <div className="md-fit-bar" role="progressbar" aria-label="Smart-rider reads the channel" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}><i style={{ width: `${Math.round(part * 100)}%` }} /></div>
-            <span data-testid="fit-busy">{words}</span>
-          </div>
-        )}
+        {hover && run && at !== null && <div className="md-fit-tip" style={{ left: clamp(hover.x + 14, 0, Math.max(0, width - 150)), top: hover.y - 32 < 0 ? hover.y + 18 : hover.y - 32 }}>{`${fitClock(at, 2)}  ${dbText(gainAt(at))}`}</div>}
+        {state === "working" && run && <div className="md-fit-again">{bar}<span data-testid="fit-busy">{words}</span></div>}
+        {state === "working" && !run && <div className="md-fit-busy">{bar}<span data-testid="fit-busy">{words}</span></div>}
         {(state === "empty" || state === "failed") && <div className="md-fit-busy"><span role="alert">{v?.message ?? "The channel has no audio yet. Put a clip on it on the Deck."}</span></div>}
       </div>
-      <div className="md-fit-row md-fit-legend" aria-hidden="true">
-        <span><i className="md-fit-dry" />as heard before the rider</span>
-        <span><i className="md-fit-rid" />with the rider</span>
-        <span><i className="md-fit-dip" />dip depth (dB, up to 20)</span>
-        <span><i className="md-fit-flag" />your flags</span>
+      <div className="md-fit-row md-fit-legend" data-guide="fit-curve">
+        <span aria-hidden="true"><i className="md-fit-auto" />gain, by Smart-rider</span>
+        <span aria-hidden="true"><i className="md-fit-hand" />gain, by hand</span>
+        <span aria-hidden="true"><i className="md-fit-dry" />before</span>
+        <span aria-hidden="true"><i className="md-fit-rid" />after</span>
+        <span aria-hidden="true"><i className="md-fit-dip" />dips</span>
+        <span className="md-fit-how">Click the line to add a point, drag to move, right-click to remove.</span>
       </div>
       <div className="md-fit-row">
         <button className="md-wb md-primary" data-guide="fit-play" data-testid="fit-play" disabled={!run} onClick={() => p.onTogglePlay?.()}>{p.playing ? "Pause" : "Play"}</button>
-        <div className="md-loom-ab" role="radiogroup" aria-label="Which version you hear" data-guide="fit-ab" onKeyDown={(e) => choose(e, 2, before ? 0 : 1, (i) => pick(i === 0))}>
-          <button role="radio" aria-checked={before} data-testid="fit-before" onClick={() => pick(true)}><kbd>1</kbd> Before</button>
-          <button role="radio" aria-checked={!before} data-testid="fit-with" onClick={() => pick(false)}><kbd>2</kbd> With rider</button>
-        </div>
         <label className="md-fit-check" data-guide="fit-loop"><input type="checkbox" data-testid="fit-loop" checked={looping} disabled={!run} onChange={(e) => loopView(e.currentTarget.checked)} /> Loop what is on screen</label>
-        <button className="md-wb" data-guide="fit-whole" data-testid="fit-whole" disabled={!run} onClick={() => setView(0, dur)}>Whole file</button>
+        <button className="md-wb" data-guide="fit-whole" data-testid="fit-whole" disabled={!run} onClick={() => setView(0, dur)}>Whole channel</button>
+        <button className="md-wb" data-guide="fit-reset" data-testid="fit-reset" aria-disabled={!byHand} onClick={reset}>{sel && taken ? "Reset selected points" : "Reset all points"}</button>
         <span className="md-fit-time" data-testid="fit-time">{fitClock(clamp(now, 0, dur))} / {fitClock(dur)}</span>
       </div>
-      <div className="md-fit-dials">
-        <Dial label="Depth" guide="fit-depth" testId="fit-depth" hint="how deep the dips go compared with what the rider learned" value={depth * 100} min={FIT_DEPTH[0] * 100} max={FIT_DEPTH[1] * 100} step={FIT_DEPTH_STEP * 100} neutral={100} text={(x) => `${Math.round(x)}%`}
-          onPreview={(x) => preview(x === null ? null : { depth: Math.round(x) / 100 })} onCommit={(x) => dial({ depth: Math.round(x) / 100 }, "Depth")} />
-        <Dial label="Threshold" guide="fit-threshold" testId="fit-threshold" hint="ignore dips shallower than this" value={threshold} min={FIT_THRESHOLD[0]} max={FIT_THRESHOLD[1]} step={FIT_THRESHOLD_STEP} neutral={1} text={(x) => `${x.toFixed(1)} dB`}
-          onPreview={(x) => preview(x === null ? null : { threshold: x })} onCommit={(x) => dial({ threshold: x }, "Threshold")} />
-        <div className="md-fit-stats" data-guide="fit-stats" data-testid="fit-stats">
-          {stats && run ? (
-            <>
-              <div>{stats.dips} dips, {(100 * stats.share).toFixed(1)}% of the time</div>
-              <div>deepest {stats.deepest.toFixed(1)} dB</div>
-              <div>file {fitClock(dur)}, {run.windows} window{run.windows === 1 ? "" : "s"}</div>
-            </>
-          ) : null}
+      <div className="md-fit-foot">
+        <div className="md-smart-dials">
+          {knob("level", "Leveler", "how much the loudness is evened out, before the dips are read", 100, 0, 1, FIT_LEVEL_STEP, percent)}
+          {knob("depth", "Depth", "how deep the dips go compared with what Smart-rider learned", 100, FIT_DEPTH[0], FIT_DEPTH[1], FIT_DEPTH_STEP, percent)}
+          {knob("threshold", "Threshold", "leaves out dips shallower than this", 1, FIT_THRESHOLD[0], FIT_THRESHOLD[1], FIT_THRESHOLD_STEP, (x) => `${x.toFixed(1)} dB`)}
+        </div>
+        <div className="md-fit-side">
+          <span className={`md-fit-chip md-fit-${state}`} role="status" data-guide="fit-state" data-testid="fit-state">{chip}</span>
+          <div className="md-fit-stats" data-guide="fit-stats" data-testid="fit-stats">
+            {stats && run ? (
+              <>
+                <div>Leveler {dbText(100 * levels.lo)} to {dbText(100 * levels.hi)}</div>
+                <div>{stats.dips} dips, {(100 * stats.share).toFixed(1)}% of the time</div>
+                <div>deepest dip {stats.deepest.toFixed(1)} dB</div>
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
-      <div className="md-fit-row" role="group" aria-label="Flags" data-guide="fit-flags">
-        <span className="md-fit-hint">While you listen, mark what is wrong at the playhead:</span>
-        {FLAGS.map((x) => <button key={x.kind} className="md-wb" data-testid={`fit-flag-${x.kind}`} aria-keyshortcuts={FIT_KINDS[x.kind].letter} disabled={!ready} onClick={() => flag(x.kind)}>{x.words} <kbd aria-hidden="true">{FIT_KINDS[x.kind].letter}</kbd></button>)}
-        <label className="md-fit-check"><input type="checkbox" data-testid="fit-use-flags" checked={fit.useFlags} onChange={(e) => {
-          const on = e.currentTarget.checked;
-          p.onEdit(`${on ? "Hear" : "Do not hear"} my flags · Smart-rider · ${t.name}`, (q) => setFitDials(q, t.id, m.id, { useFlags: on }));
-        }} /> hear my flags</label>
-      </div>
-      <div className="md-fit-flags" role="list" aria-label="Your flags" data-guide="fit-list" data-testid="fit-list">
-        {flags.length === 0 && <p className="md-fit-hint">No flags yet. Press X, S, D or M while the file plays, or use the buttons above.</p>}
-        {flags.map(({ f, at: places }) => {
-          const s = places[0];
-          const when = s === undefined ? "cut away" : fitClock(s, 2);
-          return (
-            <div className="md-fit-one" role="listitem" key={f.id}>
-              <button className="md-fit-when" disabled={s === undefined} aria-label={`Go to the flag at ${when}`} onClick={() => {
-                if (s === undefined) return;
-                seek(s);
-                if (s < V.a || s > V.b) setView(s - len / 2, s + len / 2);
-              }}>{when}</button>
-              <b>{FIT_KINDS[f.kind].name}</b>
-              <span>{Math.max(0, ...f.was).toFixed(1)} dB → {Math.max(0, ...f.dips).toFixed(1)} dB</span>
-              <button className="md-fit-x" title="Take this flag back" aria-label={`Take back the flag at ${when}, ${FIT_KINDS[f.kind].name}`} onClick={() => p.onEdit(`Take back a flag · Smart-rider · ${t.name}`, (q) => removeFitFlag(q, t.id, m.id, f.id))}>×</button>
-            </div>
-          );
-        })}
-      </div>
-      <details className="md-fit-note" data-guide="fit-note">
-        <summary data-testid="fit-note-open">Notes for Claude about this file (optional)</summary>
-        {source && files > 1 && <p className="md-fit-hint">About {fileName ?? "the file"} under the playhead.</p>}
-        {source && <Note key={source} saved={fit.notes.find((n) => n.source === source)?.text ?? ""} onSave={(text) => p.onEdit(`Note · Smart-rider · ${t.name}`, (q) => setFitNote(q, t.id, m.id, source, text, Date.now()))} />}
-      </details>
-      <div className="md-fit-row" data-guide="fit-save">
-        <button className="md-wb" data-testid="fit-save-rider" disabled={!ready} aria-disabled={v?.saving} onClick={() => p.onFitSave?.(t.id, "rider")}>Save with rider</button>
-        <button className="md-wb" data-testid="fit-save-before" disabled={!ready} aria-disabled={v?.saving} onClick={() => p.onFitSave?.(t.id, "before")}>Save before the rider</button>
-        <button className="md-wb" data-testid="fit-save-flags" disabled={fit.flags.length === 0 && fit.notes.length === 0} aria-disabled={v?.saving} onClick={() => p.onFitSave?.(t.id, "flags")}>Save flags and notes</button>
-        {run && <span className="md-fit-hint" data-testid="fit-save-note">Levelled to −23 LUFS first ({run.inGainDb >= 0 ? "+" : ""}{run.inGainDb.toFixed(1).replace("-", "−")} dB){run.limited ? ", limited by the −1 dBFS peak" : ""}. A save is a mono, 16-bit, 48 kHz WAV.</span>}
-      </div>
-      <p className="md-fit-hint">Fitted rider {FIT_MODEL}: {FIT_TREES} trees, fitted to your decisions on 75 clips.</p>
     </div>
-  );
-}
-
-function Dial(p: { label: string; guide: string; testId: string; hint: string; value: number; min: number; max: number; step: number; neutral: number; text(v: number): string; onPreview(v: number | null): void; onCommit(v: number): void }) {
-  return (
-    <div className="md-fit-dial" data-guide={p.guide}>
-      <div className="md-fit-dl" aria-hidden="true"><span>{p.label}</span><output>{p.text(p.value)}</output></div>
-      <Slider className="md-hbar md-loom-sl" label={p.label} tip={p.hint} testId={p.testId} value={p.value} min={p.min} max={p.max} step={p.step} fine={p.step} neutral={p.neutral} text={p.text} onPreview={p.onPreview} onCommit={p.onCommit}><i /></Slider>
-      <span className="md-fit-hint">{p.hint}</span>
-    </div>
-  );
-}
-
-/** A note is saved a moment after the typing stops, or when the field is left. */
-function Note(p: { saved: string; onSave(text: string): void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const wait = useRef(0);
-  const last = useRef<string | null>(null);
-  const save = useRef(() => undefined as void);
-  save.current = () => {
-    window.clearTimeout(wait.current);
-    const text = last.current;
-    last.current = null;
-    if (text !== null && text !== p.saved) p.onSave(text);
-  };
-  useEffect(() => () => save.current(), []);
-  return (
-    <textarea
-      rows={3}
-      maxLength={FIT_NOTE_MAX}
-      data-testid="fit-note"
-      aria-label="Notes for Claude about this file"
-      placeholder="Anything that is not just a dip: where it sounds good, where it sounds wrong, what you expected."
-      value={draft ?? p.saved}
-      onChange={(e) => {
-        setDraft(e.currentTarget.value);
-        last.current = e.currentTarget.value;
-        window.clearTimeout(wait.current);
-        wait.current = window.setTimeout(() => save.current(), NOTE_WAIT);
-      }}
-      onBlur={() => {
-        save.current();
-        setDraft(null);
-      }}
-    />
   );
 }

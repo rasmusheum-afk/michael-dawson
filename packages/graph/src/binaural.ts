@@ -7,7 +7,7 @@
 // applied to the render at playback and never re-render it. Until a channel's render is ready it
 // plays a stand-in (time and level differences with head shadow), and the status line says so.
 import { BINAURAL_DEFAULTS, type BinauralParams, type Engine } from "@md/engine-wasm";
-import { heardModules, formatOf, heardPans, lanePoints, linkMode, PAN, panPlusMixOf, pathOf, placeAt, placeOf, positionOf, projectLength, resolveTrack, samples, type PlacePoint, type Project, type Track } from "@md/project";
+import { formatOf, heardPans, lanePoints, linkMode, PAN, panPlusMixOf, pathOf, placeAt, placeOf, positionOf, projectLength, resolveTrack, samples, type PlacePoint, type Project, type Track } from "@md/project";
 import { LiveChains } from "./chains.ts";
 import { clipFxKey, fxEnd } from "./clipfx.ts";
 import { renderChannel, freeTrack, type SourceAudio } from "./mix.ts";
@@ -30,7 +30,7 @@ export function binauralKey(p: Project, given: Track, engineVersion: number): st
   const fp = (id: string) => p.pool.find((x) => x.id === id)?.fingerprint ?? id;
   const pieces = resolveTrack(t, p.rate, p.pool).map((x) => ({ s: fp(x.source), ss: x.sourceStart, at: x.start, n: x.length, g: x.gain, fi: x.fadeIn, fo: x.fadeOut, sh: x.fadeInShape }));
   const fx = t.clips.map((c) => clipFxKey(p, t, c, engineVersion));
-  const live = heardModules(t.modules).filter((m) => m.kind !== "rider" || m.smart || m.fit).map(({ id: _id, ...rest }) => rest);
+  const live = t.modules.filter((m) => m.kind !== "rider" || m.smart || m.fit).map(({ id: _id, ...rest }) => rest);
   return JSON.stringify({ v: engineVersion, rate: p.rate, length: projectLength(p), pieces, fx, utility: t.utility, live, path: pathOf(t, p), ears: binauralParams(p, t) });
 }
 

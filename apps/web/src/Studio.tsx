@@ -780,9 +780,6 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             smartView={s.smartView}
             fitView={s.fitView}
             onFitDials={s.onFitDials}
-            onFitBefore={s.onFitBefore}
-            onFitFlag={s.onFitFlag}
-            onFitSave={(id, what) => void s.onFitSave(id, what)}
             onSmartAgain={s.onSmartAgain}
             onSmartWriteIn={s.onSmartWriteIn}
             onLoopSpan={s.onLoopSpan}

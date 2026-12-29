@@ -8,7 +8,7 @@ import { samples, type Samples } from "./samples.ts";
 /** Format 3 (Phase 4) adds fade offsets on clips. Format 2 (Phase 3) added the Desk: Utility,
  *  modules, sends and lanes on each strip, and auxes.
  *  Every change adds a migration in file.ts and a test that loads the previous format. */
-export const PROJECT_FORMAT = 44;
+export const PROJECT_FORMAT = 45;
 
 /** An audio file in the Library, referred to by its content fingerprint. Sources are never changed. */
 export interface Source {
@@ -463,43 +463,28 @@ export interface RiderModule {
   readonly fit?: RiderFit;
 }
 
-/** The channel strip in front of the fitted rider: none, bold, medium or subtle. */
-export type FitStrip = 0 | 1 | 2 | 3;
-export type FitFlagKind = "remove" | "shallower" | "deeper" | "add";
-
-/** The fitted rider's settings: its strip, its two dials, and what the ear corrected. */
+/** The fitted rider's settings: its three dials, and what was set by hand. */
 export interface RiderFit {
-  readonly strip: FitStrip;
+  /** Leveler, 0 to 1: how much of the way to an even loudness (LUFS) the channel is taken, before
+   *  the dips are read. */
+  readonly level: number;
   /** Depth, 0.4 to 1.6: how deep the dips go against what the rider learned. */
   readonly depth: number;
   /** Threshold, dB: dips shallower than this are left out. */
   readonly threshold: number;
-  /** "hear my flags". */
-  readonly useFlags: boolean;
-  readonly flags: readonly FitFlag[];
-  /** A note about a file, for the next fit. */
-  readonly notes: readonly { readonly source: string; readonly text: string; readonly when: number }[];
+  /** The stretches of the gain curve set by hand, by file and in order, none over another. */
+  readonly hand: readonly FitHand[];
 }
 
-/** One correction, held against the file it was heard in: places are that file's samples. */
-export interface FitFlag {
-  readonly id: string;
+/** A stretch of the gain curve set by hand, held against the file it is heard in: places are that
+ *  file's samples. Between `from` and `to` the points are the gain, whatever the dials say; the line
+ *  joins the rider's own at both ends. */
+export interface FitHand {
   readonly source: string;
-  readonly strip: FitStrip;
-  readonly kind: FitFlagKind;
-  readonly at: Samples;
-  /** The first frame's place in the file; below 0 when it lies before the file's first sample. */
   readonly from: number;
-  /** The dials when it was set. */
-  readonly depth: number;
-  readonly threshold: number;
-  /** The dip of every 5 ms frame before and after, dB. */
-  readonly was: readonly number[];
-  readonly dips: readonly number[];
-  /** The 67 features of those frames in whole hundredths, 16 bits each, as base64; null for a flag
-   *  that came without them. */
-  readonly features: string | null;
-  readonly when: number;
+  readonly to: number;
+  /** A sample and a gain in hundredths of a dB for each point. */
+  readonly points: readonly number[];
 }
 
 /** Smart-Rider's five stages, in the order its window lists them. */

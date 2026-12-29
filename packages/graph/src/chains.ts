@@ -58,7 +58,7 @@ export class LiveChains {
 
   /** What the fitted Smart-rider plays, by module id (`FitRides` in the worker, the session on the
    *  page). One without it, not analysed yet, passes its input on. */
-  static readonly fitted = new Map<string, FitTables>();
+  static readonly fitted = new Map<string, FitTable>();
   /** The gains Smart-rider plays, by module id (`SmartRides` in the worker, the session on the
    *  page). A Smart-rider without them, not analysed yet, passes its input on. */
   static readonly smart = new Map<string, SmartTable>();
@@ -430,18 +430,8 @@ function smartTableOf(t: Track): SmartTable | FitTable | null {
   return m && !m.bypass ? (LiveChains.smart.get(m.id) ?? null) : null;
 }
 
-/** What the fitted Smart-rider plays now. A Depth of 0 is the strip without the rider: what the
- *  window plays as "1 Before", and nothing a project can hold. */
-function fitTableOf(m: RiderModule): FitTable | null {
-  const t = m.bypass ? undefined : LiveChains.fitted.get(m.id);
-  return t ? (m.fit!.depth === 0 ? t.before : t.on) : null;
-}
-
-/** The two sides of the fitted Smart-rider's window, in the engine's memory. */
-export interface FitTables {
-  readonly on: FitTable;
-  readonly before: FitTable;
-}
+/** What the fitted Smart-rider plays now (null: bypassed, or its channel is not read yet). */
+const fitTableOf = (m: RiderModule): FitTable | null => (m.bypass ? null : (LiveChains.fitted.get(m.id) ?? null));
 
 /** Put a live module into a chain's slot. `early`: the strip is a group bus, whose lateness is
  *  not made up, so a module that would be late runs on time instead. */
