@@ -4,7 +4,7 @@
 // every band by what the lane moved; Off is the channel as it was.
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileEngine, Engine } from "@md/engine-wasm";
-import { addModule, addSource, addTrack, createProject, curveTicks, moveClips, placeClip, setFaderDb, setModuleBypass, setSmartDial, setSmartStage, smartOf, smartParams, smartRead, type Edit, type Project } from "@md/project";
+import { addModule, addSource, addTrack, createProject, curveTicks, moveClips, placeClip, setFaderDb, setModuleBypass, setSmartDial, setSmartStage, SMART_NEW, smartOf, smartParams, smartRead, type Edit, type Project } from "@md/project";
 import { autoGainSig, LiveChains } from "./chains.ts";
 import { renderMix, type SourceAudio } from "./mix.ts";
 import { rideKey, ridesOf } from "./ride.ts";
@@ -39,6 +39,9 @@ function voice(): Float32Array {
   return x;
 }
 
+/** The plug-in description's Smart-rider, as a project from before the fitted one holds it. */
+const older = (p: Project): Project => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ fit: _f, ...rest }) => ({ ...rest, smart: SMART_NEW }))(m) : m)) })) });
+
 function setup() {
   let p = createProject(RATE);
   const s = addSource(p, { name: "Vox", fingerprint: "v", length: N as never, channels: 1 });
@@ -48,7 +51,7 @@ function setup() {
   const strip = t.ok ? t.id! : "";
   p = ok(placeClip(p, strip, s.ok ? s.id! : "", 0));
   const dry = p;
-  p = ok(addModule(p, strip, "rider"));
+  p = older(ok(addModule(p, strip, "rider")));
   const x = voice();
   const sources = new Map<string, SourceAudio>([[s.ok ? s.id! : "", { channels: [engine.load(x)] }]]);
   return { p, dry, strip, id: smartOf(p.tracks[0]!)!.id, sources, clip: p.tracks[0]!.clips[0]!.id };
@@ -145,7 +148,7 @@ describe("Smart-rider on the graph", () => {
 
   it("the signal it reads depends on the project alone: not on what auto-gain was measured before, nor on another channel's length", () => {
     const { p, dry, strip, sources } = setup();
-    const withComp = ok(addModule(ok(addModule(dry, strip, "comp")), strip, "rider"));
+    const withComp = older(ok(addModule(ok(addModule(dry, strip, "comp")), strip, "rider")));
     const comp = withComp.tracks[0]!.modules[0]!;
     expect(comp.kind === "comp" && comp.autoGain).toBe(true);
     const read = (q: Project) => {

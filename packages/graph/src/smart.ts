@@ -186,10 +186,17 @@ export const SMART_TAIL_MS = 2_000;
  *  left and a right. Null for a channel with no audio. */
 export function smartInput(engine: Engine, p: Project, t: Track, sources: ReadonlyMap<string, SourceAudio>): EngineBuffer[] | null {
   const m = smartOf(t);
+  return m && slotInput(engine, p, t, sources, m.id, 0, Math.round((SMART_TAIL_MS / 1000) * p.rate));
+}
+
+/** The signal at a module's slot from the song's sample `from` to `tail` samples past the
+ *  channel's end. */
+export function slotInput(engine: Engine, p: Project, t: Track, sources: ReadonlyMap<string, SourceAudio>, moduleId: string, from: number, tail: number): EngineBuffer[] | null {
+  const m = { id: moduleId };
   // The channel's own end, so that another channel's length changes nothing here.
-  const end = m ? fxEnd({ ...p, tracks: [t] }, sources) : 0;
-  if (!m || end === 0) return null;
-  const total = end + Math.round((SMART_TAIL_MS / 1000) * p.rate);
+  const end = fxEnd({ ...p, tracks: [t] }, sources);
+  if (end <= from) return null;
+  const total = end + tail - from;
   const upTo: Track = { ...t, modules: t.modules.slice(0, t.modules.findIndex((x) => x.id === m.id)) };
   const q: Project = { ...p, tracks: p.tracks.map((x) => (x.id === t.id ? upTo : x)) };
   // Auto-gain before the slot is measured here first, whatever was measured before: the gains
@@ -200,7 +207,7 @@ export function smartInput(engine: Engine, p: Project, t: Track, sources: Readon
     try {
       first.useAutoGains(gains, q);
       first.sync(q);
-      freeTrack(engine, renderChannel(engine, q, upTo, sources, first, 0, total));
+      freeTrack(engine, renderChannel(engine, q, upTo, sources, first, from, total));
       gains = first.measuredAutoGains(q);
     } finally {
       first.dispose();
@@ -210,7 +217,7 @@ export function smartInput(engine: Engine, p: Project, t: Track, sources: Readon
   try {
     chains.useAutoGains(gains, q);
     chains.sync(q);
-    const tr = renderChannel(engine, q, upTo, sources, chains, 0, total);
+    const tr = renderChannel(engine, q, upTo, sources, chains, from, total);
     return tr.stereo ? [tr.l, tr.r] : [tr.l];
   } finally {
     chains.dispose();

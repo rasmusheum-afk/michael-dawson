@@ -5,7 +5,7 @@
 // Read. X switches Original and Smart-rider, B holds the original, D holds what it takes out.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import {
-  addLanePoint, changeSmart, curveAt, deleteLanePoint, moveLanePoint, setModuleBypass, setSmartDial, setSmartSettings, setSmartStage, smartCustom, smartDialSettings, smartRead, smartWrite,
+  addLanePoint, changeSmart, curveAt, deleteLanePoint, moveLanePoint, setModuleBypass, setSmartDial, setSmartSettings, setSmartStage, smartCustom, smartDialSettings, smartRead, smartWrite, useFittedRider,
   SMART_DEFAULTS, SMART_DIALS, SMART_KEYS, SMART_LANE_BOTTOM, SMART_LANE_TOP, SMART_SENS, SMART_SETTINGS, SMART_SPEED, SMART_STAGES,
   type RiderModule, type RiderSmart, type SmartCurve, type SmartDial, type SmartSetting, type SmartSettings, type SmartStage,
 } from "@md/project";
@@ -565,6 +565,7 @@ export function SmartBody(p: WinProps & { m: RiderModule & { readonly smart: Rid
         </div>
         <button className="md-wb md-pill" data-testid="smart-again" data-guide="smart-again" disabled={inert} onClick={() => p.onSmartAgain?.(t.id)}>Re-analyse</button>
         <button className="md-wb md-pill" data-testid="smart-write-in" data-guide="smart-write-in" aria-disabled={!canSelect} onClick={() => (canSelect && loop ? p.onSmartWriteIn?.(t.id, { from: Math.round(loop.a), to: Math.round(loop.b) }) : p.onRefuse?.(s.mode !== "read" ? "Write in selection is for Read: in Write the whole lane is kept up to date already." : "Drag across the display first, to select the stretch to write."))}>Write in selection</button>
+        <button className="md-wb md-pill" data-testid="rider-new" data-guide="rider-new" onClick={() => p.onEdit(`Use the new Smart-rider · ${t.name}`, (q) => useFittedRider(q, t.id, m.id))}>Use the new Smart-rider</button>
         {v?.stale && <span className="md-smart-stale" data-testid="smart-stale">Stale: the input changed since the last write</span>}
       </div>
       <div className="md-smart-view">

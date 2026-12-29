@@ -6,7 +6,7 @@ import { balGains, isStereoChannel, movePosition } from "./panlink.ts";
 import { CHANNEL_RENDERED, CLIP_EFFECTS, CLIP_TOOLS, effectSlot, hostOf, withHostModules, withHostOriginal } from "./effects.ts";
 import { bump, done, refuse, replaceTrack, takeId, type BandKind, type CompCurve, type CompGate, type CompLoomModule, type ShaperModule, type ShaperPoint, type CompModule, type CompMeasure, type CurveNode, type Edit, type Send, type BandDynamic, type EqBand, type EqModule, type MasterModule, type Module, type NoiseArea, type NoiseModule, type PitchModule, type BloomModule, type Project, type ReverbModule, type ReverbQuad, type ReverbSpace, type RiderModule, type SatModule, type ChorusModule, type SpectralModule, type DelayModule, type TapeModule, type DitherModule, type Track } from "./model.ts";
 import { LEVELER_DEFAULTS, LEVELER_NEW, LEVELER_RANGE_DB, RIDER_BALANCE_DB, RIDER_DEFAULTS, RIDER_DROP_MS, RIDER_TAIL_LIFT_DB } from "./rider.ts";
-import { SMART_NEW } from "./smart.ts";
+import { FIT_NEW } from "./fitted.ts";
 import { BLOOM_LOOM_DEFAULTS, checkBloomLoom } from "./bloom.ts";
 import { chorusQuadFor } from "./chorus.ts";
 import { QUAD_REVERB_DEFAULTS } from "./reverb.ts";
@@ -71,7 +71,7 @@ const AUX_ORDER: readonly Module["kind"][] = ["reverb", "chorus", "delay", "bloo
 /** Modules that run on the rendered path (docs/decisions.md): the rest are live. */
 export function isRendered(m: Module): boolean {
   // The owner's Smart-Rider (format 43) applies its gains in the chain; its analysis is made ahead.
-  if (m.kind === "rider") return !m.smart;
+  if (m.kind === "rider") return !m.smart && !m.fit;
   return m.kind === "reverb" || m.kind === "noise" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve";
 }
 
@@ -373,7 +373,7 @@ export function freshModule(id: string, kind: Module["kind"], seed: number): Mod
   // Range at the Leveler's own limit, so by default the ride holds the artifact's whole curve.
   // Owner's list, 2026-12-20: leveling and ducking sibilance and breaths are its job, slower by
   // default, with Tail-lift; pops and clicks wait in Detail, off.
-  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, transients: { ...RIDER_DEFAULTS.transients, on: false }, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_NEW, balanceDb: RIDER_BALANCE_DB, tailLiftDb: RIDER_TAIL_LIFT_DB, dropMs: RIDER_DROP_MS, smart: SMART_NEW } satisfies RiderModule;
+  if (kind === "rider") return { id, kind, bypass: false, ...RIDER_DEFAULTS, transients: { ...RIDER_DEFAULTS.transients, on: false }, rangeDb: LEVELER_RANGE_DB, pins: [], leveler: LEVELER_NEW, balanceDb: RIDER_BALANCE_DB, tailLiftDb: RIDER_TAIL_LIFT_DB, dropMs: RIDER_DROP_MS, fit: FIT_NEW } satisfies RiderModule;
   if (kind === "pitch") return { id, kind, bypass: false, ...PITCH_DEFAULTS, trims: [] } satisfies PitchModule;
   // A new Bloom is the owner's Loom B (format 29); the settings before it stay for older ones.
   if (kind === "bloom") return { id, kind, bypass: false, ...BLOOM_DEFAULTS, loom: BLOOM_LOOM_DEFAULTS } satisfies BloomModule;

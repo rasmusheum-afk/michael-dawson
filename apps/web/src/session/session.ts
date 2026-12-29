@@ -8,9 +8,9 @@ import { Player, wavFile, type MonitorSetup, halfSpeed } from "@md/audio";
 const MONITOR_WORDS: Record<MonitorSetup, string> = { flat: "Flat", cubes: "Mix Cubes", ns10: "NS10s", bedroom: "the Bedroom", kitchen: "the Kitchen", stairwell: "the Stairwell" };
 import { computePeaks } from "@md/audio";
 import { BINAURAL_DEFAULTS, Engine, compileEngine, REVERB_Q_FILE, type MasterEqReport, type MeqAnalysis, type MeqReport, type MaximizerReport, type MaxReport, type MetricsSong, type EngineBuffer, type NoiseStats, type PitchStats, type BloomStats, type ChorusStats, type SpectralStats, type SendSolve, type BinauralMeta } from "@md/engine-wasm";
-import { smartStale, smartTable, writtenOf, SMART_PARTS, type SmartRun, type SmartTable, chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
-import { followClips, smartOf, smartParams, smartRead, spliceRefusal, spliceWritten, type RiderSmart, type SmartWritten, importChannels, handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, barBeatAt, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, replaceTrack, createProject, takeName, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, layOver, swapEntries, swapIn, coverWith, snapToNeighbour, tidyStamps, type SwapStrip, type SwapEntry, type Source } from "@md/project";
-import { type SmartView, BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
+import { fitGain, FIT_GRID_LEAD, type FitGain, type FitRun, type FitTable, smartStale, smartTable, writtenOf, SMART_PARTS, type SmartRun, type SmartTable, chainBypassed, stemTargets, bloomLaneOrigin, bloomLoomParams, clipPieces, fxPieces, type ClipStats, compInputKey, compSettingsKey, inputKeyAt, keyedKey, withKeyed, shaperTriggers, masterCompInputKey, renderFxSelection, interleave, satScope, setAudio, setPieces, delaySamples, masterKey, type MasterAudio, MEQ_REF_MAX_S, meqRefMin, measureUnit, scNode, auxNode, binauralKey, binNode, type BinauralAudio, clipNode, freeTrack, LiveChains, ProjectGraph, renderMix, renderTrack, rideKey, rideNode, ridesOf, RideGlide, riderSlot, type AuxAudio, type RenderState, type SourceAudio, autoGainKey, autoGainSig, type AutoGainValue, formatsKey, formatGains, NO_FORMAT_GAINS, type FormatGains, panOverviewKey, panOverviewOf, type PanOverview, addPanned, binauralParams, type RideAnalysis, type RideLanes, eqDetectorKey, eqInputKey, eqReadoutStart, eqSlot, gainsBefore, compSlot, satInputKey, satLoudSettings, satSlot, type SatLoudData, chorusQuadParams, chorusSpan, fxGain, fxMatchGain, type ReverbLook } from "@md/graph";
+import { fitOrigin, fitPoints, fitRefusal, fittedOf, type FitDials, type FitStretch, type RiderFit, followClips, smartOf, smartParams, smartRead, spliceRefusal, spliceWritten, type RiderSmart, type SmartWritten, importChannels, handoffMidi, barOneWords, putMasterModule, type MasterModule, paramForControl, paramRef, paramValue, ridable, laneKey, type RideMode, activePoints, addAux, addChannel, addGroup, FADER_MAX_DB, FADER_MIN_DB, gainToDb, groupsOf, laneDbAt, setFaderDb, setMasterGainDb, withHostAutoGain, renderFxInto, setTape, TAPE_RENDER_MAX_MS, tapeEdge, allStrips, barAndBeat, barOneTime, barStart, tempoAround, withSweep, commitSweep, type EqSweep, applyPreset, checkPresetName, parsePreset, presetFile, presetFolder, PRESET_KINDS, chordsIn, chordsOf, chordsFromNotes, keyAt, readMidi, setChords, MASTER_ID, masterOf, masterModulesFor, metricsVocalOf, type MetricsModule, activeMaster, rippleCut, normalizeUnits, normalizeChange, applyNormalize, NORMALIZE_PEAK_DB, NORMALIZE_LUFS, NORMALIZE_ALREADY_DB, joinFamily, clipsExtent, copyArea, pasteAt, pastePoint, type Clipboard, anyClip, barBeat, barBeatAt, beatTime, eighthLine, clipEnd, done, moveClips, setAnchor, type LineChoice, MAX_TIER, breakSet, makeSet, renameSet, selectionSet, setFromArea, copyTile, type TileKey, checkProjectName, historyFile, parseHistory, parseProjectFile, projectFile, versionFileName, addFaderLane, addSource, addTrack, freeTrackName, findClip, replaceTrack, createProject, takeName, dbToGain, faderLane, findStrip, History, keepRide, addLane, laneName, laneOf, parseLaneKey, placeClip, projectLength, projectStart, STRAIGHT_GRID, magicSourceId, fxSourceId, addEffect, addTape, chooseOriginal, fxHostFromArea, splitClips, mergeClips, removeModule, togglePolarity, hostOf, samples, keepMotion, mergeMotion, MOTION_GLIDE_MS, pathOf, placeOf, formatOf, sendCompOf, type SendSolution, type Place, type PlacePoint, withHostModules, type MagicRecipe, MODULE_NAMES, libraryUses, countText, rideCurve, rideStats, type RideEvent, type LanePoint as RideLanePoint, type Module, type SatModule, type CompLoomModule, type RiderModule, setModuleBypass, checkSat, type Timed, type Clip, type ClipSet, type Detail, type Edit, type LanePoint, type OutFormat, type Project, type Track, isRendered, setCrossfade, trimEnd, trimStart, DEFAULT_FADE_MS, setEqBands, autoThreshold, sweepPoint, type EqBand, fxAutoGain, tempoAt, type ChorusQuad, beatAt, effectsOf, impulseSourceId, QUAD_SPACES, setQuadReverb, type QuadReverb, addMelodyLane, barOfBeat, countedPos, melodiesOf, melodyFromMidi, melodyLine, pickMelodyTrack, type MidiTrack, MELODY_NAME_MAX, meterOfBar, nearestPos, nextMelodyName, posBeat, posName, setMelodyNotes, setTempoNode, type CountedNote, type MelodyNote, alignSource, refuse, leaveFamily, moveToFamily, placeName, removeSource, setSourceHit, sourceZero, layOver, swapEntries, swapIn, coverWith, snapToNeighbour, tidyStamps, type SwapStrip, type SwapEntry, type Source } from "@md/project";
+import { type FitView, type SmartView, BEATS_PER_BAR, beatSamples, EMPTY_VIEW, fillWith, fitPps, followPlayhead, viewLength, type Flash, type Seam, type DeckView, type DeskWindow, type NoiseAudition, type NoiseRequest, type NoiseView, type NoiseLook, type NoisePicture, type PanView, type PitchView, type BloomView, type SatView, type SatLoud, type ChorusView, type SpectralView, type DelayView, type BloomLoomView, type SendCompView, type RiderAudition, type RiderView, type RiderLanesView, type EqSpectrum, type EqListen, type EqSolo, type EqReadout, type EqLevels, type CompView, type CompAudition, type ChorusQuadView, type ReverbQuadView, type ReverbAudition, type NoiseStats as NoiseLookStats, meqBinColour, type MeqGenre, type MeqHear, type MeqRefAction, type MeqRefView, type MeqView, type MaxHear, metRefGainDb, type MetricsHear, type MetricsRefAction, type MetricsView, type TempoK, type ShaperView } from "@md/ui";
 
 /** The Noise editor's spectrogram: its size in cells and its pitch range (pp. 40–41). */
 /** A press of A shorter than this, with nothing clicked, is a tap: it goes to the Automation room. */
@@ -252,6 +252,17 @@ function cubicEase(x: number, x1: number, y1: number, x2: number, y2: number): n
 }
 
 const MAGIC_NUDGE = "A magic crossfade keeps its place: it is made from the takes around it. Nudge the takes, then make it again.";
+
+/** How a channel's clips lie from its first one on: the same after they all moved together. */
+const fitLayout = (clips: Track["clips"]) => JSON.stringify(clips.map((c) => [c.source, c.sourceStart, c.length, c.start - fitOrigin(clips)]));
+/** How many analyses of one channel are kept: its four chains. */
+const FIT_KEPT = 4;
+/** How far the lines between the points of the rider's own curve may leave it, dB, and how near two
+ *  points may lie: 10 ms. Fewer than would trace it, so that each is worth taking by hand. */
+const FIT_POINT_DB = 1.5;
+const FIT_POINT_GAP = 60;
+/** A time as the owner's Vocal-Rider page writes it: 1:07.25. */
+const fileClock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 
 export class Session {
   /** The project a refusal was said against: a later step takes it down, its own step does not. */
@@ -3095,7 +3106,7 @@ export class Session {
   /** What the engine last made of each strip's Smart-Rider, by strip: the last one plays on and
    *  stays in the window while the next is made. Null: the channel has nothing to read. */
   #smartRuns = new Map<string, { readonly key: string; readonly run: SmartRun | null }>();
-  #smartParts = new Map<string, { readonly key: string; readonly done: number }>();
+  #smartParts = new Map<string, { readonly key: string; readonly done: number; readonly total: number }>();
   #smartTables = new Map<string, { readonly run: SmartRun; readonly smart: RiderSmart; readonly clips: Track["clips"]; readonly module: string; readonly table: SmartTable }>();
   #smartWritten = new Map<string, { readonly run: SmartRun; readonly key: string; readonly written: SmartWritten }>();
   #smartAsked = new Map<string, { readonly module: string; readonly written: SmartWritten; readonly from: number; readonly to: number; readonly project: Project }>();
@@ -3233,12 +3244,126 @@ export class Session {
     this.say(whole ? "The lane is written again. Undo brings the earlier one back." : "The selected stretch is written again. Undo brings the earlier one back.");
   }
 
+  // ---- The fitted Smart-rider (docs/spec/modules/smart-rider.md, "The fitted rider") ----
+
+  /** What was found on each strip, by strip, the newest first: a setting of the Leveler tried before
+   *  is there at once when it is chosen again. Null: nothing to read. */
+  #fitRuns = new Map<string, readonly { readonly key: string; readonly run: FitRun | null }[]>();
+  /** What the chains play for each strip, and what it was made from. `points`: every point of the
+   *  curve, in the song's samples, with the hand's stretches. */
+  #fitMade = new Map<string, { readonly gain: FitGain; readonly from: RiderFit; readonly dials: Partial<FitDials> | null; readonly clips: Track["clips"]; readonly module: string; readonly table: FitTable; readonly points: readonly number[]; readonly stretches: readonly FitStretch[] }>();
+  /** Dials being turned: heard as they move, a step when they are let go. */
+  #fitDials: { readonly strip: string; readonly dials: Partial<FitDials> } | null = null;
+  /** The strip whose Original was heard since its window opened: both sides are then heard on the
+   *  mix itself, without the master's render or the channel's binaural one, which only exist with
+   *  the rider. */
+  #fitCompared: string | null = null;
+
+  /** A strip's analysis: the one for its audio and Leveler now, or while that is made the last. */
+  #fitRunOf(strip: string): { readonly run: FitRun | null; readonly now: boolean } | null {
+    const all = this.#fitRuns.get(strip);
+    const key = this.graph.has(rideNode(strip)) ? this.graph.key(rideNode(strip)) : null;
+    const hit = all?.find((x) => x.key === key);
+    if (hit) return { run: hit.run, now: true };
+    // What plays now was made for the clips as they lay last: a reading of another order never comes in.
+    const run = this.#fitMade.get(strip)?.gain.run ?? all?.[0]?.run;
+    return run ? { run, now: false } : null;
+  }
+
+  #syncFit(): void {
+    const seen = new Set<string>();
+    for (const t of this.project.tracks) {
+      const m = fittedOf(t);
+      const got = m && this.#fitRunOf(t.id);
+      if (!m || !got?.run || t.clips.length === 0) continue;
+      const run = got.run;
+      seen.add(t.id);
+      const had = this.#fitMade.get(t.id);
+      const dials = this.#fitDials?.strip === t.id ? this.#fitDials.dials : null;
+      // While other audio is read, what was made for the old plays on where it lay.
+      const clips = got.now || !had || fitLayout(had.clips) === fitLayout(t.clips) ? t.clips : had.clips;
+      if (had && had.gain.run === run && had.module === m.id && had.dials === dials && had.clips === clips && had.from === m.fit) continue;
+      const rate = this.project.rate;
+      const gain = fitGain(this.engine, run, { ...m.fit, ...dials }, clips, m.fit.hand, rate, had?.gain);
+      if (had && had.gain.net === gain.net && had.clips === clips && had.module === m.id) {
+        this.#fitMade.set(t.id, { ...had, gain, from: m.fit, dials });
+        continue;
+      }
+      const origin = fitOrigin(clips);
+      const table = this.engine.fitTable(rate, origin, gain.net);
+      LiveChains.fitted.set(m.id, table);
+      if (had) this.#fitFree(had, had.module !== m.id);
+      const stretches = gain.stretches.map((s) => ({ from: s.from + origin, to: s.to + origin, points: s.points.map((v, i) => (i % 2 ? v : v + origin)) }));
+      this.#fitMade.set(t.id, { gain, from: m.fit, dials, clips, module: m.id, table, stretches, points: this.#fitPointsOf(gain, origin, stretches) });
+    }
+    for (const [id, had] of [...this.#fitMade]) {
+      if (seen.has(id)) continue;
+      this.#fitFree(had, true);
+      this.#fitMade.delete(id);
+    }
+    for (const id of [...this.#fitRuns.keys()]) if (!this.project.tracks.some((t) => t.id === id && fittedOf(t))) this.#fitRuns.delete(id);
+  }
+
+  #fitFree(had: { readonly module: string; readonly table: FitTable }, gone: boolean): void {
+    if (gone && LiveChains.fitted.get(had.module) === had.table) LiveChains.fitted.delete(had.module);
+    this.engine.fitTableFree(had.table);
+  }
+
+  /** The points of a channel's curve in the song's samples: where the rider's own bends, and in the
+   *  hand's stretches the ones set there. */
+  #fitThin: { readonly auto: Float32Array; readonly at: Float64Array } | null = null;
+  #fitPointsOf(gain: FitGain, origin: number, stretches: readonly FitStretch[]): number[] {
+    const { auto } = gain;
+    // A value every 8 samples at 48 kHz, the first FIT_GRID_LEAD before the channel.
+    const per = (8 * this.project.rate) / 48_000;
+    const on = auto.subarray(FIT_GRID_LEAD, FIT_GRID_LEAD + Math.floor(gain.run.samples / 8) + 1);
+    if (this.#fitThin?.auto !== auto) this.#fitThin = { auto, at: this.engine.fitThin(on, FIT_POINT_DB, FIT_POINT_GAP) };
+    const own: number[] = [];
+    for (const i of this.#fitThin.at) own.push(origin + Math.round(i * per), Math.round(on[i]! * 100));
+    return fitPoints(own, stretches, (at) => {
+      const u = Math.max(0, Math.min(on.length - 1, (at - origin) / per));
+      const a = Math.floor(u);
+      return 100 * (on[a]! + ((on[a + 1] ?? on[a]!) - on[a]!) * (u - a));
+    });
+  }
+
+  fitView = (stripId: string): FitView | null => {
+    const p = this.project;
+    const t = p.tracks.find((x) => x.id === stripId);
+    const m = t ? fittedOf(t) : null;
+    if (!t || !m) return null;
+    const got = this.#fitRunOf(stripId);
+    const made = this.#fitMade.get(stripId);
+    const g = made?.gain;
+    const base = { parts: null, run: g?.run ?? got?.run ?? null, shape: g?.shape ?? null, net: g?.net ?? null, level: g?.level ?? null, points: made?.points ?? [], stretches: made?.stretches ?? [], placed: made?.clips === t.clips, from: t.clips.length ? fitOrigin(made?.clips.length ? made.clips : t.clips) : 0, rate: p.rate };
+    const none = fitRefusal(t.clips, p.rate);
+    if (none || (got?.now && !got.run)) return { ...base, state: "empty", message: none ?? "The channel has no audio to read.", run: null, shape: null, net: null, level: null, points: [], stretches: [], placed: false };
+    const key = this.graph.has(rideNode(stripId)) ? this.graph.key(rideNode(stripId)) : null;
+    if (key !== null && this.#rideFailed.get(stripId) === key) return { ...base, state: "failed", message: "Smart-rider could not read this channel." };
+    if (got?.now) return { ...base, state: "ready", message: null };
+    const part = this.#smartParts.get(stripId);
+    return { ...base, state: "working", message: null, parts: part?.key === key ? { done: part.done, total: part.total } : { done: 0, total: 0 } };
+  };
+
+  onFitDials = (stripId: string, dials: Partial<FitDials> | null): void => {
+    this.#fitDials = dials ? { strip: stripId, dials } : null;
+    this.#syncFit();
+    this.#changed();
+  };
+
   #onRide(m: Extract<MixReply, { type: "ride" }>): void {
     if (!this.graph.has(rideNode(m.strip)) || this.graph.key(rideNode(m.strip)) !== m.key) return; // changed since
     if (!m.events) {
       this.#rideFailed.set(m.strip, m.key);
       this.graph.rideState(m.strip, m.key, "hatched");
       this.say(`Smart-rider could not read this channel: ${m.message ?? "the analysis failed"}.`, true);
+      this.#changed();
+      return;
+    }
+    if (m.fit !== undefined) {
+      this.#fitRuns.set(m.strip, [{ key: m.key, run: m.fit }, ...(this.#fitRuns.get(m.strip) ?? []).filter((x) => x.key !== m.key)].slice(0, FIT_KEPT));
+      this.#smartParts.delete(m.strip);
+      this.graph.rideState(m.strip, m.key, "solid");
       this.#changed();
       return;
     }
@@ -3521,6 +3646,11 @@ export class Session {
     const next = mode ? { strip, module, mode } : undefined;
     if (next?.strip === this.compAudition?.strip && next?.module === this.compAudition?.module && next?.mode === this.compAudition?.mode) return;
     this.compAudition = next;
+    const t = next?.mode === "original" ? this.project.tracks.find((x) => x.id === strip) : undefined;
+    if (t && fittedOf(t)?.id === module && this.#fitCompared !== strip) {
+      this.#fitCompared = strip;
+      if (activeMaster(this.project).length) this.say("Original and Smart-rider are compared without the master's modules. They come back when this window closes.");
+    }
     if (next?.mode === "original") this.#askXMatch(strip, [module]);
     else this.xMatch = null;
     this.#changed();
@@ -4706,6 +4836,11 @@ export class Session {
         const t = this.project.tracks.find((x) => x.id === strip);
         if (!t || t.clips.some((c) => !this.audio.has(c.source))) continue;
         const key = this.graph.key(rideNode(strip));
+        // A chain or an arrangement read before is there already.
+        if (this.#fitRuns.get(strip)?.some((x) => x.key === key)) {
+          this.graph.rideState(strip, key, "solid");
+          continue;
+        }
         if (this.#rideFailed.get(strip) === key) continue;
         this.graph.rideState(strip, key, "progress");
         this.#worker.postMessage({ type: "ride", id: ++this.#job, strip, key, project: this.project } satisfies MixRequest);
@@ -4762,7 +4897,7 @@ export class Session {
     if (m.type === "clipfx") return this.#onClipFx(m);
     if (m.type === "ride") return this.#onRide(m);
     if (m.type === "ridepart") {
-      this.#smartParts.set(m.strip, { key: m.key, done: m.done });
+      this.#smartParts.set(m.strip, { key: m.key, done: m.done, total: m.total ?? SMART_PARTS });
       this.#changed();
       return;
     }
@@ -5013,7 +5148,12 @@ export class Session {
       this.#metHear = "mix";
       this.#metVer++;
     }
-    if (this.#loopSpan && !next.some((w) => w.strip === this.#loopSpan!.strip)) this.#loopSpan = null;
+    if (this.#loopSpan && !next.some((w) => w.strip === this.#loopSpan!.strip)) this.onLoopSpan(this.#loopSpan.strip, null);
+    // Closing the fitted Smart-rider's window brings the master back and lets its dials go.
+    if (this.#fitCompared && !next.some((w) => w.strip === this.#fitCompared && this.project.tracks.find((t) => t.id === w.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) {
+      this.#fitCompared = null;
+      this.#fitDials = null;
+    }
     // So does closing Smart-rider's window its B or D.
     const ra = this.riderAudition;
     if (ra && !next.some((w) => w.strip === ra.strip && this.project.tracks.find((t) => t.id === ra.strip)?.modules.some((m) => m.id === w.key && m.kind === "rider"))) this.riderAudition = undefined;
@@ -5046,6 +5186,7 @@ export class Session {
     this.#ensureMagic();
     const marked = this.graph.sync(this.project);
     this.#syncSmart();
+    this.#syncFit();
     this.#ensureFx();
     if (marked.length) this.#scheduleRenders();
     this.#checkMaster();
@@ -6221,10 +6362,10 @@ export class Session {
     // never the bare sum.
     const fadeLen = this.engine.switchLength(this.project.rate);
     let masterSwitch: { readonly f: OutFormat; readonly audio: MasterAudio | null; readonly since: number } | null = null;
-    const masterNow = (heard: Project, at: number): MasterAudio | undefined => {
+    const masterNow = (heard: Project, at: number, bare: boolean): MasterAudio | undefined => {
       const f = formatOf(heard);
       const cur = this.#heardMaster(heard);
-      const next = activeMaster(heard).length ? (this.masterFor(heard) ?? cur) : undefined;
+      const next = !bare && activeMaster(heard).length ? (this.masterFor(heard) ?? cur) : undefined;
       if ((next ?? null) !== (cur ?? null)) {
         masterSwitch = { f, audio: cur ?? null, since: at };
         this.#masterHeard.set(f, next ?? null);
@@ -6340,13 +6481,18 @@ export class Session {
         }
         return out;
       }
-      const binaural = this.binsFor(heard);
-      const master = masterNow(heard, from + at);
+      const compared = mix ? null : this.#fitCompared;
+      let binaural = this.binsFor(heard);
+      if (compared && binaural.has(compared)) {
+        binaural = new Map(binaural);
+        binaural.delete(compared);
+      }
+      const master = masterNow(heard, from + at, compared !== null);
       const ms0 = masterSwitch;
       const masterWas = ms0 && ms0.f === formatOf(heard) && from + at < ms0.since + fadeLen ? { audio: ms0.audio, since: ms0.since } : undefined;
       // Once its fade is over, the render it came from is let go.
       if (ms0 && !masterWas) masterSwitch = null;
-      if (!master && activeMaster(heard).length && !this.#masterSaid && !this.chainHold) {
+      if (!master && !compared && activeMaster(heard).length && !this.#masterSaid && !this.chainHold) {
         this.#masterSaid = true;
         queueMicrotask(() => this.say("The master is rendering: until it is ready the mix plays without the master's modules."));
       }

@@ -778,6 +778,8 @@ export function Studio({ session: s, build, isolated }: { session: Session; buil
             riderView={s.riderView}
             riderLanes={s.riderLanes}
             smartView={s.smartView}
+            fitView={s.fitView}
+            onFitDials={s.onFitDials}
             onSmartAgain={s.onSmartAgain}
             onSmartWriteIn={s.onSmartWriteIn}
             onLoopSpan={s.onLoopSpan}

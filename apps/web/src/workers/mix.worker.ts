@@ -5,7 +5,7 @@
 // layer), whose renders can take seconds; renders run one at a time from a queue in which a newer
 // request for the same clip or aux replaces an older one still waiting.
 import { Engine } from "@md/engine-wasm";
-import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, SmartRides, type SmartRun, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, sameSides, stemFileNames, stemProject, stemTargets, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
+import { satInputKey, renderSatInput, satLoudStart, satLoudStep, satLoudFinish, satLoudFree, type SatLoudData, type SatLoudIn, type SatLoudRun, type SatSettings, compInputKey, compSlot, compView, renderXPair, xMatchDb, type XPair, keyedGains, keyedKey, withKeyed, masterBeforeComp, masterCompInputKey, masterCompOf, renderCompInput, type CompInput, eqDetectorKey, eqInputKey, eqLevelsOf, eqReadoutOf, eqSpectrumOf, renderEqInput, type EqLevelsData, type EqReadoutData, type EqSpectrumData, autoGainKey, LiveChains, measureAutoGains, type AutoGainValue, applyMasterChain, masterKey, meqRefAnalyse, metricsFeed, metricsOnly, type MasterAudio, type AuxAudio, sendCompKey, solveSendComp, analyseRide, renderRideInput, rideInputKey, rideLanes, riderSlot, SmartRides, type SmartRun, FitRides, type FitJob, type FitRun, type RideInput, type RideLanes, binauralKey, renderBinaural, type BinauralAudio, formatsKey, measureFormats, measurePanPlus, panOverviewValues, type PanOverviewValues, NO_FORMAT_GAINS, type FormatGains, formatValues, type FormatValues, type ClipStats, type ReverbLook, clipFxKey, exportEnd, interleave, sameSides, stemFileNames, stemProject, stemTargets, renderAllAuxes, renderAux, renderClipFx, renderRange, rideKey, ridesOf, type SourceAudio, type RideAnalysis } from "@md/graph";
 import type { LoomEnergy, LoomView, MasterEqReport, MeqAnalysis, MeqReport, MaximizerReport, MaxReport, MetricsSong, NoiseStats, SendSolve } from "@md/engine-wasm";
 import { formatOf, fxSourceId, MASTER_ID, projectStart, rideCurve } from "@md/project";
 import { wavFile } from "@md/audio";
@@ -103,9 +103,9 @@ export type MixReply =
   | { readonly type: "rendered"; readonly id: number; readonly aux: string; readonly key: string; readonly l: Float32Array<ArrayBuffer>; readonly r: Float32Array<ArrayBuffer>; readonly looks: readonly (readonly [string, ReverbLook])[] }
   | { readonly type: "failed"; readonly id: number; readonly aux: string; readonly key: string; readonly message: string }
   | { readonly type: "clipfx"; readonly clip: string; readonly key: string; readonly channels: Float32Array<ArrayBuffer>[] | null; readonly stats: [string, ClipStats][]; readonly energy?: { readonly dry: number; readonly wet: number }; readonly message?: string }
-  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly smart?: SmartRun | null; readonly message?: string }
-  /** How many of the three parts of Smart-rider's analysis are done. */
-  | { readonly type: "ridepart"; readonly strip: string; readonly key: string; readonly done: number }
+  | { readonly type: "ride"; readonly strip: string; readonly key: string; readonly events: readonly RideEvent[] | null; readonly level?: RideAnalysis["level"]; readonly smart?: SmartRun | null; readonly fit?: FitRun | null; readonly message?: string }
+  /** How many parts of Smart-rider's analysis are done: three, or the fitted one's windows. */
+  | { readonly type: "ridepart"; readonly strip: string; readonly key: string; readonly done: number; readonly total?: number }
   | { readonly type: "smartfresh"; readonly strip: string; readonly key: string; readonly run: SmartRun | null; readonly message?: string }
   | { readonly type: "compview"; readonly strip: string; readonly module: string; readonly key: string; readonly from: number; readonly view: LoomView | null; readonly message?: string }
   | { readonly type: "rideview"; readonly strip: string; readonly key: string; readonly view: RideLanes | null; readonly message?: string }
@@ -186,7 +186,10 @@ function ensureClips(e: Engine, p: Project, chains = true): void {
     fxKeys.delete(sid);
   }
   // The owner's Smart-Rider plays in the chains, so every render that runs them needs its gains.
-  if (chains) smartOf(e).ensure(p, sources);
+  if (chains) {
+    smartOf(e).ensure(p, sources);
+    fitOf(e).ensure(p, sources);
+  }
 }
 
 let smartRides: SmartRides | null = null;
@@ -198,13 +201,66 @@ function runCopy(r: SmartRun): { readonly run: SmartRun; readonly move: ArrayBuf
   return { run: c, move: [c.ride, c.ess, c.breath, c.click, c.pop, c.net, c.inLo, c.inHi, c.outLo, c.outHi, c.subAt, c.sub].map((x) => x.buffer) };
 }
 
+let fitRides: FitRides | null = null;
+const fitOf = (e: Engine): FitRides => (fitRides ??= new FitRides(e));
+type RideRequest = Extract<MixRequest, { type: "ride" }>;
+/** Channels the fitted Smart-rider has been asked to read and has not, the last asked for each. */
+const fitWaiting = new Map<string, RideRequest>();
+/** The one it is reading, a window of 3 s at a time, so that a render never waits behind it. */
+let fitRun: { readonly m: RideRequest; readonly job: FitJob } | null = null;
+
+function sendFit(m: RideRequest, run: FitRun | null): void {
+  // A copy each: the worker keeps its own for the renders that play it.
+  const c = run && { ...run, depth: run.depth.slice(), loud: run.loud.slice(), shape: run.shape.slice() };
+  self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: [], fit: c } satisfies MixReply, c ? [c.depth.buffer, c.loud.buffer, c.shape.buffer] : []);
+}
+
+function stepFit(e: Engine): void {
+  const m = fitRun?.m ?? fitWaiting.values().next().value!;
+  try {
+    const f = fitOf(e);
+    if (!fitRun) {
+      fitWaiting.delete(m.strip);
+      ensureClips(e, m.project, false);
+      const t = m.project.tracks.find((x) => x.id === m.strip);
+      const key = t ? rideKey(m.project, t, e.version) : null;
+      if (!t || key === null) throw new Error("That channel has no Smart-rider any more.");
+      const had = f.found(m.strip, key);
+      const job = had === undefined ? f.begin(m.project, t, sources) : null;
+      if (!job) return sendFit(m, had ?? null);
+      fitRun = { m, job };
+      self.postMessage({ type: "ridepart", strip: m.strip, key: m.key, done: 0, total: job.windows } satisfies MixReply);
+      return;
+    }
+    const { job } = fitRun;
+    // Asked again since, for other audio or another level: this reading is let go.
+    if (fitWaiting.has(m.strip) && fitWaiting.get(m.strip)!.key !== m.key) {
+      f.drop();
+      fitRun = null;
+      return;
+    }
+    if (!f.step(job)) {
+      self.postMessage({ type: "ridepart", strip: m.strip, key: m.key, done: job.done, total: job.windows } satisfies MixReply);
+      return;
+    }
+    fitRun = null;
+    const got = f.found(m.strip, job.key);
+    if (got !== undefined) return sendFit(m, got);
+    // A render read another channel meanwhile and took its place: from the start.
+    if (!fitWaiting.has(m.strip)) fitWaiting.set(m.strip, m);
+  } catch (err) {
+    fitRun = null;
+    self.postMessage({ type: "ride", strip: m.strip, key: m.key, events: null, message: err instanceof Error ? err.message : String(err) } satisfies MixReply);
+  }
+}
+
 /** Each strip's Smart-rider analysis (events and the Leveler's curve) and the key it was made with. */
 const rideEvents = new Map<string, { readonly key: string; readonly found: RideAnalysis }>();
 
 /** Every Smart-rider of the project has events found from its current input. */
 function ensureRides(e: Engine, p: Project): void {
   for (const t of p.tracks) {
-    const key = riderSlot(t)?.m.smart ? null : rideKey(p, t, e.version);
+    const key = riderSlot(t)?.m.smart || riderSlot(t)?.m.fit ? null : rideKey(p, t, e.version);
     if (key === null) {
       rideEvents.delete(t.id);
       continue;
@@ -585,7 +641,7 @@ async function exportMix(m: Extract<MixRequest, { type: "export" }>): Promise<vo
     exporting--;
     if (exporting === 0) {
       for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
-      if ((queue.length || satRun || satWaiting.length) && !busy) {
+      if ((queue.length || satRun || satWaiting.length || fitRun || fitWaiting.size) && !busy) {
         busy = true;
         setTimeout(drain, 0);
       }
@@ -643,7 +699,7 @@ async function exportStems(m: Extract<MixRequest, { type: "stems" }>): Promise<v
     exporting--;
     if (exporting === 0) {
       for (const d of deferred.splice(0)) self.onmessage!(new MessageEvent("message", { data: d }));
-      if ((queue.length || satRun || satWaiting.length) && !busy) {
+      if ((queue.length || satRun || satWaiting.length || fitRun || fitWaiting.size) && !busy) {
         busy = true;
         setTimeout(drain, 0);
       }
@@ -748,6 +804,9 @@ function clearCaches(e: Engine): void {
   bins.clear();
   rideEvents.clear();
   smartRides?.clear();
+  fitRides?.clear();
+  fitRun = null;
+  fitWaiting.clear();
   solves.clear();
   compInput = null;
   rideInput = null;
@@ -770,6 +829,11 @@ function drain(): void {
     return;
   }
   const m = queue.shift();
+  if (!m && engine && (fitRun || fitWaiting.size)) {
+    stepFit(engine);
+    setTimeout(drain, 0);
+    return;
+  }
   if (!m && engine && (satRun || satWaiting.length)) {
     stepSatLoud(engine);
     setTimeout(drain, 0);
@@ -930,6 +994,12 @@ function runSmartFresh(e: Engine, m: Extract<MixRequest, { type: "smartfresh" }>
 }
 
 function runRide(e: Engine, m: Extract<MixRequest, { type: "ride" }>): void {
+  const strip = m.project.tracks.find((x) => x.id === m.strip);
+  if (strip && riderSlot(strip)?.m.fit) {
+    // Read a window at a time once nothing else waits.
+    fitWaiting.set(m.strip, m);
+    return;
+  }
   try {
     ensureClips(e, m.project, false);
     const t = m.project.tracks.find((x) => x.id === m.strip);

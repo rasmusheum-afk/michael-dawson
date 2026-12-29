@@ -447,6 +447,8 @@ pub enum Slot {
     Loom { comp: alloc::boxed::Box<Loom>, bypass: bool },
     /// Smart-rider (owner's description, 2026-12-23): gains per band read at the song's position.
     Smart { rider: alloc::boxed::Box<crate::smart::Slot> },
+    /// The fitted Smart-rider: its strip and its gain read at the song's position.
+    Fitted { rider: alloc::boxed::Box<crate::fitted::Slot> },
 }
 
 pub struct Chain {
@@ -1985,6 +1987,18 @@ impl Chain {
         self.place(i, Slot::Smart { rider });
     }
 
+    /// The fitted Smart-rider in slot `i`, playing `table` (none: bypassed, or not analysed yet).
+    pub fn set_fitted(&mut self, i: usize, table: Option<alloc::rc::Rc<crate::fitted::Table>>) {
+        if let Some(Slot::Fitted { rider }) = self.slots.get_mut(i) {
+            rider.set(table);
+            return;
+        }
+        let ramp = libm::round(crate::binaural::SWITCH_MS / 1000.0 * self.rate) as usize;
+        let mut rider = alloc::boxed::Box::new(crate::fitted::Slot::new(ramp));
+        rider.set(table);
+        self.place(i, Slot::Fitted { rider });
+    }
+
     /// How many samples late the chain's output is (Saturation's oversampling, bypassed or not).
     pub fn latency(&self) -> usize {
         self.slots.iter().map(slot_latency).sum()
@@ -2052,6 +2066,7 @@ impl Chain {
                 }
                 Slot::Loom { comp, .. } => comp.reset(),
                 Slot::Smart { rider } => rider.reset(),
+                Slot::Fitted { rider } => rider.reset(),
             }
         }
     }
@@ -2064,6 +2079,10 @@ impl Chain {
         let mut at = self.at;
         for (i, s) in self.slots.iter_mut().enumerate() {
             if let Slot::Smart { rider } = s {
+                rider.process(at, l, r.as_deref_mut());
+                continue;
+            }
+            if let Slot::Fitted { rider } = s {
                 rider.process(at, l, r.as_deref_mut());
                 continue;
             }
@@ -2161,7 +2180,7 @@ fn run_slot(s: &mut Slot, rate: f64, l: &mut [f32], mut r: Option<&mut [f32]>) {
         // It reads its input bypassed too, and glides in and out by itself.
         Slot::Loom { comp, .. } => comp.process(l, r.as_deref_mut()),
         // Run by the chain itself, which knows the time.
-        Slot::Smart { .. } => {}
+        Slot::Smart { .. } | Slot::Fitted { .. } => {}
     }
 }
 

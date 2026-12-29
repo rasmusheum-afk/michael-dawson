@@ -83,6 +83,8 @@ export function importChannels(p: Project, from: Project, channelIds: readonly s
       const { key: _key, ...c } = m;
       return c;
     }
+    // A curve set by hand on a file that stays behind could name a different file here.
+    if (m.kind === "rider" && m.fit) return { ...m, fit: { ...m.fit, hand: m.fit.hand.filter((h) => ids.has(h.source)) } };
     if (m.kind === "shaper") return { ...m, sources: m.sources.filter((x) => brought.has(x)) };
     return m;
   });

@@ -3,9 +3,9 @@
 // from one block to the next, so playback in chunks sounds the same as one long render. The
 // settings are pushed again only when the project changed; a module keeps its state wherever it
 // moves on its strip.
-import { SEND_COMP_BANDS, type ChainHandle, type SmartTable, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
+import { SEND_COMP_BANDS, type ChainHandle, type FitTable, type SmartTable, type StandinHandle, type Engine, type EngineBuffer } from "@md/engine-wasm";
 import { NO_FORMAT_GAINS, NO_HEARD_GAINS, sameHeard, type FormatGains, type HeardGains } from "./formatgains.ts";
-import { isRendered, measureDetector, measureWindowMs, smartOf, type Module, type OutFormat, type Project, type Track } from "@md/project";
+import { fittedOf, isRendered, measureDetector, measureWindowMs, smartOf, type Module, type OutFormat, type Project, type RiderModule, type Track } from "@md/project";
 
 /** A module's measured auto-gain (owner's notes, 2026-12-10): the one gain, in dB, that holds its
  *  output as loud as its input over the whole song, and the setting it was measured for. */
@@ -56,6 +56,9 @@ export class LiveChains {
    *  `useAutoGains`. */
   static autoGains: ReadonlyMap<string, AutoGainValue> = new Map();
 
+  /** What the fitted Smart-rider plays, by module id (`FitRides` in the worker, the session on the
+   *  page). One without it, not analysed yet, passes its input on. */
+  static readonly fitted = new Map<string, FitTable>();
   /** The gains Smart-rider plays, by module id (`SmartRides` in the worker, the session on the
    *  page). A Smart-rider without them, not analysed yet, passes its input on. */
   static readonly smart = new Map<string, SmartTable>();
@@ -63,7 +66,7 @@ export class LiveChains {
   readonly #engine: Engine;
   readonly #rate: number;
   /** The gains each strip's Smart-rider was last given. */
-  readonly #smart = new Map<string, SmartTable | null>();
+  readonly #smart = new Map<string, SmartTable | FitTable | null>();
   readonly #chains = new Map<string, ChainHandle>();
   /** What each chain was last set from, so unchanged strips are not pushed again. */
   readonly #from = new Map<string, Track>();
@@ -420,15 +423,25 @@ export class LiveChains {
 }
 
 /** The gains the strip's Smart-rider plays now (null: none on it, bypassed or not analysed). */
-function smartTableOf(t: Track): SmartTable | null {
+function smartTableOf(t: Track): SmartTable | FitTable | null {
+  const f = fittedOf(t);
+  if (f) return fitTableOf(f);
   const m = smartOf(t);
   return m && !m.bypass ? (LiveChains.smart.get(m.id) ?? null) : null;
 }
+
+/** What the fitted Smart-rider plays now (null: bypassed, or its channel is not read yet). */
+const fitTableOf = (m: RiderModule): FitTable | null => (m.bypass ? null : (LiveChains.fitted.get(m.id) ?? null));
 
 /** Put a live module into a chain's slot. `early`: the strip is a group bus, whose lateness is
  *  not made up, so a module that would be late runs on time instead. */
 export function push(e: Engine, c: ChainHandle, slot: number, m: Module, early = false): void {
   if (m.kind === "reverb" || m.kind === "noise" || m.kind === "pitch" || m.kind === "bloom" || m.kind === "chorus" || m.kind === "spectral" || m.kind === "delay" || m.kind === "tape" || m.kind === "polarity" || m.kind === "reverse" || m.kind === "dither" || m.kind === "gaincurve") return;
+  if (m.kind === "rider" && m.fit) {
+    e.chainFit(c, slot, fitTableOf(m));
+    e.chainAutoGain(c, slot, false);
+    return;
+  }
   if (m.kind === "rider") {
     // The owner's Smart-Rider: the gains made ahead, read at the song's place.
     e.chainSmart(c, slot, m.bypass ? null : (LiveChains.smart.get(m.id) ?? null));

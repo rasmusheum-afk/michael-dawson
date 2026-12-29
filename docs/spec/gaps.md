@@ -1761,3 +1761,33 @@ How the owner's words and the Smart-Rider description were read, and what is sti
   surface its keys, and on each control what that control does.
 - **The Send window.** One size. An aux's settings show before its send is raised, at rest, and say
   why. The strip keeps one line for the names of its auxes.
+
+## Revision 12 (owner's notes, 2026-12-29: Leveler, three dials and the gain curve by hand)
+
+How the notes were read, and what is still open. It closes revision 11's points on keys, saving, flags and notes: those are gone.
+- **Which leveler.** Revision 10's Ride, at its default settings, with its Strength as the dial. Its Speed and details are not in the window: three dials were asked for.
+- **Leveler reads again.** The dips are fitted to the levelled signal, so each new setting takes a reading (about 20 s for four minutes), with playback going on meanwhile. The last four settings are kept.
+- **Riders from revision 11** come in with the Leveler at 0, so they sound as they did. One that had a chain or flags loses those, and sounds different.
+- **An edit belongs to its file,** not to one clip: a copy of the clip on the same channel plays it too, and changing it in one changes both. Clip gain in other DAWs is each clip's own.
+- **A copy on another channel** has that channel's rider, without the edits.
+- **One edit over the same audio twice** (a loop of one clip inside one stretch) can only be set once: the place with the most points is kept.
+- **A clip trimmed into a stretch** beyond its outermost point joins the rider's curve at the new edge. Cutting a clip in two changes nothing until a half is moved.
+- **Points by hand win.** They are the whole gain, not an offset to the rider's, so the Leveler no longer moves a stretch set by hand.
+- **Selecting** is by time. A selected group moves up and down only; one point also moves in time.
+- **Not in Automation.** The curve is edited in this window alone; the net gain lane in Automation is revision 10's and stays with those riders.
+- **Original under a master.** The master and the binaural bounce exist only with the rider, so once X or B is used in this window both sides play without the master's modules until it closes. The other modules' windows do not do this.
+
+## Revision 11 (owner's file, 2026-12-28: the fitted Smart-rider)
+
+How "exactly like this md" was read in a DAW, and what is still open.
+- **Keys.** The page's keys win in this window: X removes a dip and D deepens one, where elsewhere X compares and D plays the difference. B does nothing of its own here.
+- **Levelling.** The page plays the levelled file. In a mix that would undo the fader, so its gain is taken back out after the rider; the dips are the same. Saved WAVs are levelled as on the page.
+- **The file is the channel.** The page opens one file; here it is the channel at the rider's slot, from its first clip to its last, with what comes before the rider in the chain. Clips fade 10 ms at their ends, so the first dips can differ from the page's for a file that starts on a sound.
+- **Files at another rate.** The import converts them through the browser with less treble accuracy than the page's decoder ("Import conversion" above). A 44.1 kHz file in a 48 kHz project gave 19 dips where the page gave 29 (0.4 dB apart on average, 3.7 dB at most). A better import resampler closes this, and changes how every such file sounds in old projects: the owner's to decide.
+- **Saving.** The page wraps its WAV in a zip because its viewer cannot save WAV. Here it is the plain WAV.
+- **Flags and notes** go into the project instead of the page's shared database, and "Save flags and notes" writes them in the database's form for the next fit.
+- **Before / With rider under a master.** The master and the binaural bounce exist only with the rider, so once "Before" is used both sides play without the master's modules until the window closes.
+- **A dip longer than 1.2 s** is flagged from its start for 1.2 s, as on the page, so a flag late in it changes only its beginning.
+- **No lane** in Automation and no Write or Read: the page has none. No golden hash is set for it yet; the parity test holds its sound.
+- **Reading** a four-minute channel took about 20 s here, with playback going on on the last reading.
+- **Not of this change:** `max-window-parity.test.ts` fails on a line of the Maximizer's own words, in files this revision does not touch.

@@ -9,12 +9,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { useChainMore } from "./chainMore.ts";
 import type { ShaperView } from "./ShaperBody.tsx";
-import { auxNode, sendNode, type SmartRun, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
+import { auxNode, sendNode, type FitRun, type SmartRun, type BinauralMeta, type BloomLoomClipStats, type ChorusQuadClipStats, type LevelerView, type LoomView, type PanOverview, type RenderState, type ReverbLook, type RideLanes } from "@md/graph";
 import {
   setCompKey, setShaper, masterOf, masterModulesFor, MASTER_ID, activePoints, laneDbAt, laneKey, lanePoints, PAN,
   addAux, addChannel, addGroup, groupsOf, setOutput, addModule, copyTile, modulesFor, gainToDb, moveModule, removeChannel, removeModule, renameChannel, moveStrip, setHue, HUE_NAMES, setFaderDb, setModuleBypass, setUtility,
   FADER_MAX_DB, FADER_MIN_DB, MODULE_NAMES, type MelodyNote, type Edit, type LanePoint, type OutFormat, type SendSolution, type Place, type PlacePoint, type RideEvent, type SatModule, type TileKey, type Module, type Project, type Track, type EqSweep, type EqBand, type CompLoomModule, type ChorusQuad, type QuadReverb,
-  type SmartWritten,
+  type SmartWritten, type FitDials, type FitStretch,
 } from "@md/project";
 import { Meter } from "./Meter.tsx";
 import { DESK_FADER, Slider } from "./Slider.tsx";
@@ -379,6 +379,30 @@ export interface RiderView {
   readonly reads: string;
 }
 
+/** The fitted Smart-rider's window: what was read, and the gain its dials and the hand make of it. */
+export interface FitView {
+  readonly state: "empty" | "working" | "ready" | "failed";
+  readonly message: string | null;
+  /** Windows of 3 s looked through; a total of 0 while the channel is levelled. */
+  readonly parts: { readonly done: number; readonly total: number } | null;
+  /** The last reading: it stays while the next is made. */
+  readonly run: FitRun | null;
+  /** The dip of each 5 ms, dB; the whole gain, a value every 8 samples at 48 kHz (`FIT_GRID_LEAD`
+   *  before the first); and the Leveler's part of it, a value a tick. */
+  readonly shape: Float32Array | null;
+  readonly net: Float32Array | null;
+  readonly level: Float32Array | null;
+  /** Every point of the gain curve and the stretches set by hand, in the song's samples and
+   *  hundredths of a dB. */
+  readonly points: readonly number[];
+  readonly stretches: readonly FitStretch[];
+  /** The points lie where the channel's clips lie now, so they can be edited. */
+  readonly placed: boolean;
+  /** The channel's first sample in the song, and the project's rate. */
+  readonly from: number;
+  readonly rate: number;
+}
+
 /** What Smart-rider's window draws (the loudness leveler artifact's lanes and figures for the
  *  whole ride as the mix plays it). */
 /** The owner's Smart-Rider's window (its description, 2026-12-23): what the engine made of the
@@ -593,6 +617,9 @@ export interface DeskProps {
   riderView?(stripId: string): RiderView | null;
   riderLanes?(stripId: string): RiderLanesView;
   smartView?(stripId: string): SmartView | null;
+  fitView?(stripId: string): FitView | null;
+  /** The fitted Smart-rider's dials while they are turned; null once they are let go. */
+  onFitDials?(stripId: string, dials: Partial<FitDials> | null): void;
   /** Read the channel again. */
   onSmartAgain?(stripId: string): void;
   /** Write only this stretch of the lane again. */

@@ -2,6 +2,7 @@
 // 2026-12-23): it analyses by itself, its dials and stages, Write and Read, the net gain lane by
 // hand and by keys, a stretch that loops, and the same lane in Automation.
 import { expect, test, type Page } from "@playwright/test";
+import { SMART_NEW } from "../../packages/project/src/smart.ts";
 import { monoWav } from "./support/wav.ts";
 
 type Smart = { mode: string; set: Record<string, number>; on: Record<string, boolean>; written?: { lane: number[]; net: number[] } };
@@ -29,6 +30,13 @@ function voice(): Buffer {
 const rider = (page: Page) => page.evaluate(() => (window as unknown as W).mdSession.project.tracks[0]!.modules.find((m) => m.kind === "rider")!);
 const label = (page: Page) => page.evaluate(() => (window as unknown as W).mdSession.history.undoLabel);
 
+/** The plug-in description's Smart-rider, as a project from before the fitted one holds it. */
+const older = (page: Page) =>
+  page.evaluate((smart) => {
+    const s = (window as unknown as { mdSession: { edit(label: string, f: (q: { tracks: { modules: { kind: string }[] }[] }) => unknown): unknown } }).mdSession;
+    s.edit("Older Smart-rider", (q) => ({ ok: true, project: { ...q, tracks: q.tracks.map((t) => ({ ...t, modules: t.modules.map((m) => (m.kind === "rider" ? (({ fit: _f, ...rest }: { fit?: unknown; kind: string }) => ({ ...rest, smart }))(m) : m)) })) } }));
+  }, SMART_NEW as unknown);
+
 async function openWindow(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -38,6 +46,7 @@ async function openWindow(page: Page) {
   await page.getByRole("tab", { name: "Desk" }).click();
   await page.getByRole("button", { name: /^Add module to / }).first().click();
   await page.getByRole("menuitem", { name: "Smart-rider" }).click();
+  await older(page);
   await page.getByRole("button", { name: /^Smart-rider, / }).first().click();
   const win = page.getByRole("dialog", { name: /^Smart-rider, channel/ });
   await expect(win.getByTestId("smart")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
