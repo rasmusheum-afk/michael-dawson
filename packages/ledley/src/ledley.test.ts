@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { byBeats, onBeat, setMeter, setTempo, tempoOf, typeChords } from "./timeline.ts";
+import { beatAt, byBeats, fromPlayed, onBeat, played, quantize, sampleAt, snap, swingOf, setMeter, setTempo, tempoOf, typeChords } from "./timeline.ts";
 import { type Edit, addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setFade, setGains, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
 import { instrumentOf, slips, wordsOf } from "./names.ts";
-import { compOf, grooveOf, masterOf, panAt, pansOf, rhythmOf, stemsOf, takesFor } from "./plan.ts";
+import { grooveOf, playedPart, playedSong, rhythmOf, writtenNotes } from "./groove.ts";
+import { compOf, masterOf, panAt, pansOf, stemsOf, takesFor } from "./plan.ts";
 import { flagsOf, PER_NOTE, sortFiles, tierOf, type Analysis } from "./sort.ts";
 
 const RATE = 48_000;
@@ -129,10 +130,16 @@ describe("plans", () => {
   const c = sortFiles(s, a).categories[0]!;
 
   it("take the rhythm from percussion unless told otherwise", () => {
-    expect(rhythmOf(s, "s1", [c])?.id).toBe(c.id);
-    expect(rhythmOf({ ...s, rhythm: { s1: "midi" } }, "s1", [c])).toBeNull();
+    expect(rhythmOf(s, "s1", [c]).map((x) => x.id)).toEqual([c.id]);
+    expect(rhythmOf({ ...s, rhythm: { s1: [] } }, "s1", [c])).toEqual([]);
+    // A category sorted under another name is still its part's lead; a part that is gone leaves the choice open.
+    expect(rhythmOf({ ...s, rhythm: { s1: ["p1|gone|x"] } }, "s1", [c]).map((x) => x.id)).toEqual([c.id]);
+    expect(rhythmOf({ ...s, rhythm: { s1: ["p7|all|any"] } }, "s1", [c]).map((x) => x.id)).toEqual([c.id]);
+    // Sessions from before had one lead or the word "midi".
+    const old = (v: string) => readSession(JSON.stringify({ ...s, rhythm: { s1: v } }));
+    expect([old("midi"), old("x")].map((r) => (r as Session).rhythm.s1)).toEqual([[], ["x"]]);
     expect(masterOf(s, c)).toEqual({ file: "f0" });
-    const g = grooveOf(p, [{ from: 0, to: 5 * RATE, file: "f0" }, { from: 5 * RATE, to: 1e9, file: "f3" }], a);
+    const g = grooveOf(s.songs[0]!, [{ part: p, pieces: [{ from: 0, to: 5 * RATE, file: "f0" }, { from: 5 * RATE, to: 1e9, file: "f3" }] }], a);
     expect([g[1], g[g.length - 1]]).toEqual([0, 60]);
   });
 
@@ -275,5 +282,96 @@ describe("MIDI and edits", () => {
     expect(s.songs[0]!.chords!.map((x) => [x.symbol, x.start])).toEqual([["Am", 0], ["Dm", 96_000]]);
     expect(readSession(JSON.stringify({ ...s, out: { join: "box" } }))).toMatchObject({ out: { byCategory: true, byTier: true } });
     expect(readSession(JSON.stringify({ ...s, out: { join: "category" } }))).toMatchObject({ out: { byCategory: false, byTier: false } });
+  });
+});
+
+describe("quantize", () => {
+  // 120 beats a minute, a sixteenth is 6,000 samples.
+  const song = { id: "s1", name: "One", beats: [0, 24_000], perBar: 4 };
+  const eighths = (off = 0, kind: Part["kind"] = "mono") => part("p1", kind, Array.from({ length: 16 }, (_, i) => note(i, i / 4 + (i % 2 ? off : 0), 0.25 - (i % 2 ? off : -off), 60 + i)));
+  const of = (p: Part, x = {}): Session => ({ ...session([p], []), songs: [{ ...song, ...x }] });
+  const go = (s: Session, div: number, strength = 1, picked?: Set<number>) => {
+    const e = quantize(s, "s1", s.parts, div, strength, picked);
+    if (!e.ok) throw new Error(e.reason);
+    return { ...e, notes: e.session.parts[0]!.notes };
+  };
+
+  it("moves straight notes to a swung grid, and swung ones to a straight one", () => {
+    const swung = go(of(eighths(), { swing: 2 / 3 }), 2);
+    expect(swung.notes.slice(0, 4).map((n) => n.start)).toEqual([0, 16_000, 24_000, 40_000]);
+    expect(swung).toMatchObject({ moved: 8, furthest: 4_000, kept: 0, name: "Quantize · p1" });
+    // A joined line stays joined.
+    expect(swung.notes.slice(0, 15).every((n, i) => n.start + n.length === swung.notes[i + 1]!.start)).toBe(true);
+    // Notes written with their swing are at home there, and go back to straight.
+    expect(quantize(swung.session, "s1", swung.session.parts, 2)).toMatchObject({ ok: false });
+    expect(swingOf(swung.session.songs[0]!, swung.notes, 2)).toBeCloseTo(2 / 3, 1);
+    expect(go(of({ ...eighths(), notes: swung.notes }), 2).notes.map((n) => n.start)).toEqual(eighths().notes.map((n) => n.start));
+  });
+
+  it("goes halfway, takes only the picked notes, and never puts two on one line", () => {
+    expect(go(of(eighths(), { swing: 2 / 3 }), 2, 0.5).notes[1]!.start).toBe(14_000);
+    const one = go(of(eighths(), { swing: 2 / 3 }), 2, 1, new Set([3]));
+    expect(one.notes.filter((n, i) => n.start !== eighths().notes[i]!.start).map((n) => n.id)).toEqual([3]);
+    // Two notes near one line: the nearer has it, the other stays.
+    const two = go(of(part("p1", "mono", [note(1, 0.51, 0.02, 60), note(2, 0.56, 0.1, 62)])), 1);
+    expect([two.notes.map((n) => n.start), two.kept]).toEqual([[24_000, 26_880], 1]);
+    // A picked note never passes one that is not picked.
+    const near = part("p1", "mono", [note(1, 0.525, 0.125, 60), note(2, 0.65, 0.2, 62)]);
+    expect(quantize(of(near), "s1", [near], 1, 1, new Set([2]))).toMatchObject({ ok: false });
+    // In a chord every key goes to the line.
+    expect(go(of(part("p1", "poly", [note(1, 0.51, 0.4, 60), note(2, 0.52, 0.4, 64)])), 1).notes.map((n) => n.start)).toEqual([24_000, 24_000]);
+    expect(quantize(of(eighths()), "s1", [eighths()], 0)).toMatchObject({ ok: false });
+  });
+});
+
+describe("the groove", () => {
+  const song = { id: "s1", name: "One", beats: [0, 24_000], perBar: 4 };
+  const drums = part("d", "percussion", Array.from({ length: 32 }, (_, i) => note(i, i / 4, 0.1, 42)));
+  const bass = part("b", "mono", Array.from({ length: 32 }, (_, i) => note(i, i / 2, 0.4, 40)));
+  const all = (file: string) => [{ from: 0, to: 1e9, file }];
+  const say = (id: string, p: Part, late: (n: Note, i: number) => number) => {
+    const a = analysis(id, p, () => true);
+    return { ...a, reads: a.reads.map((v, i) => (i % PER_NOTE === 2 ? late(p.notes[Math.floor(i / PER_NOTE)]!, Math.floor(i / PER_NOTE)) : v)) };
+  };
+
+  it("keeps swing that comes and goes, and drops one wild hit", () => {
+    const g = grooveOf(song, [{ part: drums, pieces: all("d") }], map([say("d", drums, (_, i) => (i === 10 ? 3_500 : i % 2 ? 3_000 : 0))]));
+    const late = [...g].filter((_, i) => i % 2);
+    expect(late).toEqual(late.map((_, i) => (i % 2 ? 3_000 : 0)));
+    // The MIDI and the grid lie there too: the off-beat eighths swing as the drums do.
+    expect(playedPart(drums, g).notes.slice(4, 8).map((n) => n.start)).toEqual([48_000, 63_000, 72_000, 87_000]);
+    const t = playedSong(song, g);
+    expect([sampleAt(t, 2.5), beatAt(t, 63_000), snap(t, 61_000, 2)]).toEqual([63_000, 2.5, 63_000]);
+  });
+
+  it("lets the second lead fill in where the first is silent, in the first one's feel", () => {
+    // The drums stop at 8 s and play 480 late; the bass goes on, 960 behind them, and drags at the end.
+    const a = map([say("d", drums, () => 480), say("b", bass, (n) => (n.start < 12 * RATE ? 1_440 : 2_400))]);
+    const g = grooveOf(song, [{ part: drums, pieces: all("d") }, { part: bass, pieces: all("b") }], a);
+    const at = (sec: number) => played(g, sec * RATE) - sec * RATE;
+    expect([at(1), at(7.5), at(10), at(14)]).toEqual([480, 480, 480, 1_440]);
+    // With the bass first it sets the feel, and the drums fill nothing.
+    const other = grooveOf(song, [{ part: bass, pieces: all("b") }, { part: drums, pieces: all("d") }], a);
+    expect([played(other, RATE) - RATE, other.length / 2]).toEqual([1_440, 32]);
+    expect(grooveOf(song, [], a)).toHaveLength(0);
+  });
+
+  it("finds a written place again, and leaves notes nobody moved as they were written", () => {
+    const g = grooveOf(song, [{ part: drums, pieces: all("d") }], map([say("d", drums, (_, i) => (i % 2 ? 2_000 : -500))]));
+    for (const x of [0, 5_000, 13_333, 100_001, 380_000, 900_000]) expect(fromPlayed(g, played(g, x))).toBeCloseTo(x, 3);
+    const seen = playedPart(bass, g).notes;
+    expect(writtenNotes(bass, g, seen)).toEqual(bass.notes);
+    const moved = writtenNotes(bass, g, seen.map((n) => (n.id === 3 ? { ...n, start: Math.round(played(g, 60_000)) } : n)));
+    expect(Math.abs(moved[3]!.start - 60_000)).toBeLessThanOrEqual(1);
+    expect(moved[3]!.length).toBe(bass.notes[3]!.length);
+    // Stretched at its end, a note starts where it did, also the one the groove would put before the song.
+    const long = writtenNotes(bass, g, seen.map((n) => (n.id === 0 ? { ...n, length: n.length + 2_000 } : n)));
+    expect([long[0]!.start, long[0]!.length > bass.notes[0]!.length]).toEqual([0, true]);
+  });
+
+  it("gives a hit beside a mark to the take that plays it", () => {
+    const a = map([say("x", drums, () => 3_000), say("y", drums, () => 2_900)]);
+    const g = grooveOf(song, [{ part: drums, pieces: [{ from: 0, to: 98_000, file: "x" }, { from: 98_000, to: 1e9, file: "y" }] }], a);
+    expect(g[g.indexOf(96_000) + 1]).toBe(2_900);
   });
 });

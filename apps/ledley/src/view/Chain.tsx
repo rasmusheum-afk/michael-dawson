@@ -1,16 +1,17 @@
 // Chain: a strip for each category, as on Michael Dawson's Desk, with every step of the processing
 // in order. A step's switch turns it off; its name opens its settings. The first strip sets all.
 import { useState } from "react";
-import { chainOf, followAll, lowCutHz, masterOf, setCategory, setChain, STEP_NAMES, STEPS, stepsFor, rhythmOf, type Category, type Chain as Steps, type PitchMode, type Session, type Step } from "@md/ledley";
+import { chainOf, followAll, lowCutHz, masterOf, setCategory, setChain, STEP_NAMES, STEPS, stepsFor, type Category, type Chain as Steps, type PitchMode, type Session, type Step } from "@md/ledley";
 import { count } from "../work/store.ts";
 import { hue, Num, Slider, Switch, useStore, Window } from "./kit.tsx";
+import { GrooveLeads } from "./Timeline.tsx";
 
 const MODES: Record<PitchMode, string> = { wow: "Auto-wow", pivot: "Pivot", dip: "Auto-dip" };
 const ABOUT: Record<Step, string> = {
   cut: "Removes what lies below the part's lowest note, or below 20 Hz for percussion.",
   noise: "Learns the noise from the pauses in the part and takes it out of the whole recording.",
   pitch: "Follows the MIDI's pitch, with its tuning and glides. Auto-wow turns the pitch smoothly, pivot around each note's centre, and auto-dip lowers notes that are off. Chords only dip.",
-  time: "Moves each phrase as one to where the rhythm reference plays it. Hits move one by one.",
+  time: "Moves each phrase as one to where the groove has its notes. Hits move one by one.",
   ride: "The Smart-rider: rides a single line to an even loudness.",
   shape: "Medium and wide bells that only cut, gliding every 10 ms, bring each recording's spectrum toward the master lead's.",
   phase: "Nudges each phrase a little so that its waves line up with the master lead's instead of cancelling.",
@@ -43,17 +44,7 @@ export function Chain() {
             <section key={song.id} aria-label={song.name}>
               <header>
                 <h2>{song.name}</h2>
-                <label>Rhythm follows <select value={s.rhythm[song.id] ?? ""} onChange={(e) => {
-                  const { [song.id]: _, ...rest } = s.rhythm;
-                  st.edit({ ok: true, name: "Set rhythm reference", session: { ...s, rhythm: e.target.value ? { ...rest, [song.id]: e.target.value } : rest } });
-                }}>
-                  <option value="">{(() => {
-                    const r = rhythmOf({ ...s, rhythm: {} }, song.id, cats);
-                    return r ? `${r.name}: its master lead` : "the MIDI (no percussion yet)";
-                  })()}</option>
-                  {here.map((c) => <option key={c.id} value={c.id}>{c.name}: its master lead</option>)}
-                  <option value="midi">the MIDI</option>
-                </select></label>
+                <GrooveLeads song={song} />
               </header>
               <div>{here.map((c) => <Strip key={c.id} c={c} onOpen={(step) => setOpen({ cat: c.id, step })} />)}</div>
             </section>

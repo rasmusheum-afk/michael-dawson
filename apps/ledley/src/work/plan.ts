@@ -1,6 +1,6 @@
 // Which renders a set of stems needs, in which order, and under which names. A name is made from
 // everything that decides the sound, so a render is never used after what it was made from changed.
-import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, partValues, rhythmOf, songLength, startOf, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
+import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, PER_NOTE, partStart, partValues, rhythmOf, songLength, startOf, playedPart, type Analysis, type Category, type Groove, type Part, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
 import type { Piece, Render } from "./jobs.ts";
 
 /** The engine itself: another build of it may sound different, so its renders are its own. */
@@ -38,32 +38,93 @@ const readKey = (r: Analysis["reads"]) => {
   if (!k) readKeys.set(r, (k = keyOf(r)));
   return k;
 };
-const memo = new WeakMap<Session, { analyses: number; plans: Map<string, CategoryPlan> }>();
+/** A part's notes in short, counted from `from`. */
+export const notesKey = (p: Part, from: number) => keyOf(p.kind, p.notes.map((n) => [n.start - from, n.length, n.key, n.fine, n.glide ?? 0]));
+const partKeys = new WeakMap<Part, string>();
+/** Colour and label decide nothing that is read from a recording, nor does where the part lies. */
+export function partKey(p: Part): string {
+  let k = partKeys.get(p);
+  if (!k) partKeys.set(p, (k = notesKey(p, partStart(p))));
+  return k;
+}
+
+/** What was worked out for a session as it is, thrown away when a recording is read anew. */
+const memo = new WeakMap<Session, { analyses: number; plans: Map<string, CategoryPlan>; grooves: Map<string, { readonly groove: Groove; readonly old: boolean }> }>();
+const kept = (s: Session, version: number) => {
+  let m = memo.get(s);
+  if (!m || m.analyses !== version) memo.set(s, (m = { analyses: version, plans: new Map(), grooves: new Map() }));
+  return m;
+};
+
+type Seen = { readonly parts: ReadonlyMap<string, Part>; readonly own: readonly string[] | undefined; readonly groove: Groove };
+const seen = new Map<string, Seen>();
+/** Few enough notes were moved that a groove read before still holds: a note edited by hand stays where
+ *  it was dropped, while a part quantized anew has to be read again. */
+const alike = (was: Part, now: Part | undefined): boolean => {
+  if (!now) return false;
+  const at = new Map(now.notes.map((n) => [n.id, n.start]));
+  return was.notes.filter((n) => at.get(n.id) !== n.start).length <= was.notes.length / 4;
+};
+/** The groove of a song, from its lead tracks' master leads. `old`: some of them were read on other
+ *  notes than there are now; the groove is then the last one seen, or what the others tell, and
+ *  nothing is rendered to it. */
+export function grooveFor(s: Session, sorted: Sorted, analyses: ReadonlyMap<string, Analysis>, version: number, song: string): { readonly groove: Groove; readonly old: boolean } {
+  const { grooves } = kept(s, version);
+  const had = grooves.get(song);
+  if (had) return had;
+  const x = s.songs.find((q) => q.id === song)!;
+  const own = s.rhythm[song];
+  const now = new Map(s.parts.map((p) => [p.id, p]));
+  const fresh = (a: Analysis | undefined) => {
+    const p = a && now.get(a.part ?? "");
+    return !!p && a!.of === partKey(p) && a!.reads.length === p.notes.length * PER_NOTE;
+  };
+  const cats = rhythmOf(s, song, sorted.categories);
+  // A category none of whose recordings are read on the notes as they are is not among the sorted.
+  const parts = new Set([...cats.map((c) => c.part.id), ...(own ? own.map((id) => id.slice(0, id.indexOf("|"))) : s.parts.filter((p) => p.song === song && p.kind === "percussion").map((p) => p.id))]);
+  const old = (!own || own.length > 0) && s.files.some((f) => {
+    const a = analyses.get(f.id);
+    return !!a && !s.rulings[f.id]?.out && now.has(a.part ?? "") && parts.has(a.part!) && !fresh(a);
+  });
+  const key = `${s.id} ${song}`;
+  const last = seen.get(key);
+  let groove: Groove;
+  if (old && last && last.own === own && [...last.parts].every(([id, p]) => alike(p, now.get(id)))) groove = last.groove;
+  else {
+    groove = grooveOf(x, cats.map((c) => ({ part: c.part, pieces: piecesOf(s, c) })), { get: (id: string) => (fresh(analyses.get(id)) ? analyses.get(id) : undefined) });
+    if (!old) seen.set(key, { parts: new Map(cats.map((c) => [c.part.id, c.part])), own, groove });
+  }
+  const out = { groove, old };
+  grooves.set(song, out);
+  return out;
+}
 
 export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<string, Analysis>, version: number, c: Category): CategoryPlan {
-  let m = memo.get(s);
-  if (!m || m.analyses !== version) memo.set(s, (m = { analyses: version, plans: new Map() }));
+  const m = kept(s, version);
   const had = m.plans.get(c.id);
   if (had) return had;
   const length = songLength(s, c.song);
   const chain = chainOf(s, c.id, c.part.kind);
   const pieces = piecesOf(s, c);
   const own = new Set(pieces.map((p) => p.file));
-  const rhythm = rhythmOf(s, c.song, sorted.categories);
-  const groove = rhythm ? grooveOf(rhythm.part, piecesOf(s, rhythm), analyses) : new Float64Array(0);
+  const rhythm = rhythmOf(s, c.song, sorted.categories)[0];
+  const { groove } = grooveFor(s, sorted, analyses, version, c.song);
+  // The steps that come after a file was moved find its notes where they are played by then.
+  const moved = chain.time.on ? playedPart(c.part, groove) : c.part;
   const grooveKey = keyOf([...groove]);
   const partKey = keyOf([...partValues(c.part, drumClass)], c.part.kind);
   const files = new Map(s.files.map((f) => [f.id, f]));
   const early = keyOf(chain.cut, chain.noise, chain.pitch, chain.time, chain.ride);
-  const late = keyOf(chain.shape, chain.phase);
+  const late = keyOf(chain.shape, chain.phase, chain.time.on ? grooveKey : "");
   const plan = (id: string, tier: number) => {
     const a = analyses.get(id)!;
     const f = files.get(id)!;
     const offset = startOf(a, c.part);
-    // The reference keeps its own time; everything else follows it.
-    const free = rhythm?.id === c.id && own.has(id);
+    // One recording that sets the groove keeps its own time; everything else follows it, and so does
+    // each take of a comp, which sets it only in its own stretches.
+    const free = rhythm?.id === c.id && own.size === 1 && own.has(id);
     const first = `a${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, readKey(a.reads), partKey, early, chain.pitch.modes[tier - 1], free ? "own" : grooveKey, length)}`;
-    const base = { do: "render", part: c.part, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [] }, tier, chain, groove: free ? null : groove, length } as const;
+    const base = { do: "render", part: c.part, moved, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [] }, tier, chain, groove: free ? null : groove, length } as const;
     return { id, first, base };
   };
   const all = c.files.map((f) => plan(f.id, f.tier));

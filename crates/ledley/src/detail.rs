@@ -185,10 +185,56 @@ fn levels(x: &[f32], rate: f64, part: &Part, f: &Found) -> Vec<Read> {
     out
 }
 
+/// Where a joined line passes from one note into the next: no rise in level tells that start, the
+/// pitch does. Only fills in what `levels` could not read.
+fn passes(tr: &[(f64, f64)], rate: f64, part: &Part, f: &Found, out: &mut [Read], top: f64) {
+    let hop = modules::pitch_guide::hop(rate) as f64;
+    let reach = 0.11 * rate;
+    for i in 1..part.notes.len() {
+        let (a, b) = (part.notes[i - 1], part.notes[i]);
+        if !out[i].inside || out[i].late.is_finite() || out[i].level < top - 25.0 || b.start - a.start - a.len > 0.1 * rate {
+            continue;
+        }
+        let gap = |c: f64, n: f64| {
+            let g = c - n - 1200.0 * f.octave as f64;
+            libm::fabs(g - 1200.0 * libm::round(g / 1200.0))
+        };
+        if gap(b.cents + 1200.0 * f.octave as f64, a.cents) < 80.0 {
+            continue;
+        }
+        let at = b.start - f.offset;
+        let (lo, hi) = (libm::ceil(((at - reach) / hop).max(0.0)) as usize, (((at + reach) / hop).max(0.0) as usize).min(tr.len()));
+        // Nearer the new note from here on, and the old one before: the split with the fewest
+        // readings on the wrong side.
+        let side: Vec<f64> = (lo..hi).map(|k| if tr[k].0.is_nan() || gap(tr[k].0, a.cents).min(gap(tr[k].0, b.cents)) > 120.0 { 0.0 } else if gap(tr[k].0, b.cents) < gap(tr[k].0, a.cents) { 1.0 } else { -1.0 }).collect();
+        let (new, old) = (side.iter().filter(|s| **s > 0.0).count(), side.iter().filter(|s| **s < 0.0).count());
+        if new < 3 || old < 3 {
+            continue;
+        }
+        let (mut best, mut most, mut sum) = (0usize, 0.0f64, 0.0f64);
+        for (k, s) in side.iter().enumerate() {
+            sum -= s;
+            if sum > most {
+                most = sum;
+                best = k + 1;
+            }
+        }
+        // The old note's readings before it, the new one's after: nearly all of them.
+        let wrong = side[..best].iter().filter(|s| **s > 0.0).count() + side[best..].iter().filter(|s| **s < 0.0).count();
+        if best > 0 && best < side.len() && wrong * 8 <= new + old {
+            out[i].late = (lo + best) as f64 * hop - 0.5 * hop - at;
+        }
+    }
+}
+
 fn pitch(x: &[f32], rate: f64, part: &Part, f: &Found, out: &mut [Read], top: f64) {
+    let tr = if part.kind == Kind::Mono { track(x, rate) } else { Vec::new() };
+    passes(&tr, rate, part, f, out, top);
+    // Each note is listened to where it is played.
+    let late: Vec<f64> = out.iter().map(|r| if r.level > top - 25.0 { r.late } else { f64::NAN }).collect();
+    let part = &part.played(&late, &[], rate);
     if part.kind == Kind::Mono {
         let notes = part.melody(-f.offset, f.octave);
-        let tr = track(x, rate);
         let fr = measure(&tr, &notes, rate, true);
         let mut acc = vec![(0.0, 0.0, 0.0); notes.len()];
         for g in &fr {

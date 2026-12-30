@@ -1,6 +1,6 @@
 // Small shared pieces: the canvas that redraws itself, the time axis, sliders, windows.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { beatAt, lineAt, meterOf, onBeat, pulse, sampleAt, type Song } from "@md/ledley";
+import { beatAt, lineAt, meterOf, onBeat, pulse, sampleAt, type Timed } from "@md/ledley";
 import { Sound } from "../work/sound.ts";
 import { Store } from "../work/store.ts";
 
@@ -166,7 +166,7 @@ export function Playhead({ t, left = 0 }: { t: Time; left?: number }) {
 /** A red flag: something here needs the user's own look. */
 export const FlagIcon = () => <svg className="flagicon" viewBox="0 0 12 14" width="10" height="12" aria-hidden="true"><path d="M1.5 0.5v13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><path d="M2 1h9l-2.4 3.2L11 7.5H2z" fill="currentColor" /></svg>;
 
-export function placeName(song: Song, at: number, rate: number, only: "both" | "bars" = "both"): string {
+export function placeName(song: Timed, at: number, rate: number, only: "both" | "bars" = "both"): string {
   const b = beatAt(song, at) + 1e-6;
   const sec = at / rate;
   // Counted as the signature counts: eighths in 7/8.
@@ -175,7 +175,7 @@ export function placeName(song: Song, at: number, rate: number, only: "both" | "
 }
 
 /** Bar and beat lines, fewer as they crowd, `div` finer ones to a quarter; `numbers` for a ruler. */
-export function drawGrid(g: CanvasRenderingContext2D, song: Song, t: Time, w: number, h: number, c: (n: string) => string, numbers = false, div = 0): void {
+export function drawGrid(g: CanvasRenderingContext2D, song: Timed, t: Time, w: number, h: number, c: (n: string) => string, numbers = false, div = 0): void {
   if (song.beats.length < 2) return;
   const [a, b] = [Math.max(0, beatAt(song, t.from)), beatAt(song, t.from + w * t.per)];
   const quarter = w / Math.max(1e-6, b - a);
@@ -235,7 +235,7 @@ function drawClock(g: CanvasRenderingContext2D, t: Time, w: number, h: number, r
   }
 }
 
-export function Ruler({ song, t }: { song: Song; t: Time }) {
+export function Ruler({ song, t }: { song: Timed; t: Time }) {
   const st = useStore();
   const time = st.view.clock === "time";
   const ref = useCanvas((g, w, h, c) => (time ? drawClock(g, t, w, h, st.s.rate, c) : drawGrid(g, song, t, w, h, c, true)), [song, t, time, st.s.rate]);
@@ -326,7 +326,8 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
       <span>{label}</span>
       <input aria-label={label} inputMode="decimal" value={text} data-clean={text === shown || undefined} disabled={disabled} placeholder="mixed" onChange={(e) => setText(e.target.value)} onBlur={(e) => take(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") take(e.currentTarget.value);
+          // The keyboard is the room's again: Q after a typed swing quantizes.
+          if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape" && text !== shown) {
             setText(shown);
             e.stopPropagation();

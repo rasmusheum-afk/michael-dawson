@@ -4,7 +4,7 @@
 // down from there with two fingers. The grammar, the cursors and the pill are Michael Dawson's
 // Smart tool's: the zone under the pointer decides the drag.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addMark, compOf, FADE, FLAT, GAIN, moveMark, onBeat, removeMark, setFade, setGains, setSong, setTake, songLength, takesFor, type Category, type Fader, type Stretch } from "@md/ledley";
+import { addMark, compOf, FADE, FLAT, GAIN, moveMark, onBeat, playedPart, playedSong, removeMark, setFade, setGains, setSong, setTake, songLength, takesFor, type Category, type Fader, type Stretch } from "@md/ledley";
 import { CURSORS } from "../../../../packages/ui/src/deck/zones.ts";
 import { wheelKind } from "../../../../packages/ui/src/deck/wheel.ts";
 import { PEAK } from "../work/jobs.ts";
@@ -32,7 +32,11 @@ const db = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFi
 export function Lead({ c }: { c: Category }) {
   const st = useStore();
   const s = st.s;
-  const song = s.songs.find((x) => x.id === c.song)!;
+  const written = s.songs.find((x) => x.id === c.song)!;
+  // The takes are rendered into the groove, so the grid and the notes behind them lie there too.
+  const groove = st.groove(c.song);
+  const song = useMemo(() => playedSong(written, groove), [written, groove]);
+  const part = useMemo(() => playedPart(c.part, groove), [c.part, groove]);
   const end = songLength(s, c.song);
   const { t, bind, listen, fit } = useTime(end, c.id);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, Loaded>>(new Map());
@@ -268,13 +272,13 @@ export function Lead({ c }: { c: Category }) {
       }
     });
     // The part's notes behind the sound, to see where phrases begin.
-    const keys = c.part.notes.map((n) => n.key);
+    const keys = part.notes.map((n) => n.key);
     const [lo, hi] = [Math.min(...keys), Math.max(...keys)];
     const k = Math.min(26, (h - 70) / Math.max(1, hi - lo + 1));
     const top = 34 + (h - 66 - (hi - lo + 1) * k) / 2;
     g.fillStyle = col("text-3");
     g.globalAlpha = 0.6;
-    for (const n of c.part.notes) {
+    for (const n of part.notes) {
       const x = xOf(n.start);
       if (x < w && x + n.length / t.per > 0) g.fillRect(x, top + (hi - n.key) * k, Math.max(2, n.length / t.per - 1), Math.max(2, k - 1));
     }
@@ -363,7 +367,7 @@ export function Lead({ c }: { c: Category }) {
       g.font = "600 11.5px Manrope, sans-serif";
       g.fillText(`${backing.name}${bed ? "" : track ? "" : " (reading)"}`, Math.max(8, xOf(under) + 8), h + 12);
     }
-  }, [song, c, t, pieces, loaded, matched, here.from, lit, draft, names, bed, under, low, track]);
+  }, [song, part, c, t, pieces, loaded, matched, here.from, lit, draft, names, bed, under, low, track]);
   useEffect(() => listen(ref.current!), [listen]);
 
   const zoneAt = (x: number, y: number): Zone => {
@@ -383,7 +387,7 @@ export function Lead({ c }: { c: Category }) {
   /** Lines and tracks are drawn to beats and to the notes' starts when near. */
   const magnet = (x: number, off: boolean, notes: boolean) => {
     if (off) return Math.round(x);
-    const near = [onBeat(song, x), ...(notes ? c.part.notes.map((n) => n.start) : [])].sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0]!;
+    const near = [onBeat(song, x), ...(notes ? part.notes.map((n) => n.start) : [])].sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0]!;
     return Math.round(Math.abs(near - x) / t.per <= 7 ? near : x);
   };
   const drag = useRef<{ readonly zone: Zone; readonly x: number; readonly y: number; readonly list: readonly Stretch[]; readonly at: number; moved: boolean } | null>(null);
@@ -499,7 +503,7 @@ export function Lead({ c }: { c: Category }) {
       <div className="lead-main">
         <div className="lead-body">
           <div ref={bind}><Ruler song={song} t={t} /></div>
-          {!!song.chords?.length && <ChordLane song={song} t={t} still />}
+          {!!song.chords?.length && <ChordLane song={written} groove={groove} t={t} still />}
           <div className="lead-canvas">
             <canvas ref={ref} data-testid="lead" role="img" aria-label={`${pieces.length} stretches, ${high.length || "none"} highlighted; ${names.get(first.file)}, gain ${db(first.gain)} dB`}
               onPointerDown={down} onPointerMove={move} onPointerUp={up}

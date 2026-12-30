@@ -3,11 +3,46 @@
 // a bar is `perBar` of them, a fraction in metres such as 7/8.
 import { chordsOnGrid, parseChord } from "@md/project";
 import { PER_NOTE, type Analysis } from "./sort.ts";
-import { partStart, type CategorySet, type Chord, type Meter, type Part, type Session, type Song } from "./model.ts";
-import { done, onPlaces, refuse, type Edit } from "./edit.ts";
+import { partStart, type CategorySet, type Chord, type Meter, type Note, type Part, type Session, type Song } from "./model.ts";
+import { changePart, done, onPlaces, refuse, type Edit } from "./edit.ts";
+
+/** Pairs of written sample and how much later (or earlier) it is played, in time order. */
+export type Groove = Float64Array<ArrayBuffer>;
+/** A song, or one whose grid lies where its groove has it. */
+export type Timed = Song & { readonly groove?: Groove };
+
+/** The pair before a time, by how pairs are placed. */
+function pairAt(g: Groove, t: number, place: (i: number) => number): number {
+  let [lo, hi] = [0, g.length / 2];
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (place(m) <= t) lo = m + 1;
+    else hi = m;
+  }
+  return lo - 1;
+}
+/** Where a written sample is played: straight lines between the leads' own hits, as the engine has it
+ *  (crates/ledley, `groove_at`); and the other way. */
+export function played(g: Groove, t: number): number {
+  if (!g.length) return t;
+  const i = pairAt(g, t, (k) => g[2 * k]!);
+  if (i < 0) return t + g[1]!;
+  if (2 * i + 2 >= g.length) return t + g[2 * i + 1]!;
+  const [a, x, b, y] = [g[2 * i]!, g[2 * i + 1]!, g[2 * i + 2]!, g[2 * i + 3]!];
+  return t + x + ((y - x) * (t - a)) / Math.max(1, b - a);
+}
+export function fromPlayed(g: Groove, t: number): number {
+  if (!g.length) return t;
+  const i = pairAt(g, t, (k) => g[2 * k]! + g[2 * k + 1]!);
+  if (i < 0) return t - g[1]!;
+  if (2 * i + 2 >= g.length) return t - g[2 * i + 1]!;
+  const [a, x, b, y] = [g[2 * i]!, g[2 * i + 1]!, g[2 * i + 2]!, g[2 * i + 3]!];
+  return a + ((t - a - x) * (b - a)) / Math.max(1, b + y - a - x);
+}
 
 /** The beat, with its fraction, at a sample; beats past the last go on at its pace. */
-export function beatAt(song: Song, at: number): number {
+export function beatAt(song: Timed, sample: number): number {
+  const at = song.groove ? fromPlayed(song.groove, sample) : sample;
   const b = song.beats;
   if (b.length < 2) return 0;
   let [lo, hi] = [0, b.length - 1];
@@ -18,11 +53,12 @@ export function beatAt(song: Song, at: number): number {
   }
   return lo + (at - b[lo]!) / Math.max(1, b[hi]! - b[lo]!);
 }
-export function sampleAt(song: Song, beat: number): number {
+export function sampleAt(song: Timed, beat: number): number {
   const b = song.beats;
   if (b.length < 2) return 0;
   const i = Math.min(b.length - 2, Math.max(0, Math.floor(beat)));
-  return b[i]! + (beat - i) * (b[i + 1]! - b[i]!);
+  const at = b[i]! + (beat - i) * (b[i + 1]! - b[i]!);
+  return song.groove ? played(song.groove, at) : at;
 }
 
 export const SWING_MOST = 0.75;
@@ -37,7 +73,7 @@ export function lineAt(song: Song, k: number, div: number): number {
   return i + (f < 0.5 ? 2 * f * w : w + (2 * f - 1) * (1 - w));
 }
 /** The nearest line of the grid, `div` to the beat (0: none). */
-export function snap(song: Song, at: number, div: number): number {
+export function snap(song: Timed, at: number, div: number): number {
   if (!div) return Math.max(0, Math.round(at));
   const k = Math.round(beatAt(song, at) * div);
   const near = [k - 1, k, k + 1].map((i) => sampleAt(song, lineAt(song, i, div))).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0]!;
@@ -48,7 +84,7 @@ export const meterOf = (song: Song): Meter => song.meter ?? { beats: song.perBar
 /** How many of the signature's beats there are to a quarter: 2 in 7/8, so that bar lines are on it. */
 export const pulse = (song: Song): number => meterOf(song).unit / 4;
 /** The nearest beat of the signature, which every bar line is; and the one `by` beats from there. */
-export const onBeat = (song: Song, at: number, by = 0): number => Math.max(0, Math.round(sampleAt(song, Math.max(0, Math.round(beatAt(song, at) * pulse(song)) + by) / pulse(song))));
+export const onBeat = (song: Timed, at: number, by = 0): number => Math.max(0, Math.round(sampleAt(song, Math.max(0, Math.round(beatAt(song, at) * pulse(song)) + by) / pulse(song))));
 /** Beats a minute: the mean, and whether they change. */
 export function tempoOf(song: Song, rate: number): { readonly bpm: number; readonly steady: boolean } {
   const b = song.beats;
@@ -99,6 +135,95 @@ export function setSwing(s: Session, id: string, swing: number): Edit {
   return onSong(s, id, { swing: Math.min(SWING_MOST, Math.max(0.5, swing)) }, "Set swing");
 }
 export const setKey = (s: Session, id: string, key: string | null): Edit => onSong(s, id, { key }, "Set key");
+
+// ---- Quantize ----
+
+/** The swing a part's notes were written with: the one whose grid they lie nearest, straight when that
+ *  is as near. So a straight eighth and one swung already are both known for what they are. */
+export function swingOf(song: Song, notes: readonly Note[], div: number): number {
+  if (div % 2 !== 0 || div === 6) return 0.5;
+  const beats = notes.map((n) => beatAt(song, n.start));
+  let [best, least] = [0.5, Infinity];
+  for (let k = 50; k <= SWING_MOST * 100; k++) {
+    const w = { ...song, swing: k / 100 };
+    const far = beats.reduce((m, b) => m + Math.abs(lineAt(w, near(w, b, div), div) - b), 0);
+    // A hair nearer is no reason to leave straight time.
+    if (far < least - 0.002 * beats.length) [best, least] = [k / 100, far];
+  }
+  return best;
+}
+/** The number of the line nearest to a beat. */
+function near(song: Song, beat: number, div: number): number {
+  const k = Math.round(beat * div);
+  return [k, k - 1, k + 1].sort((a, b) => Math.abs(lineAt(song, a, div) - beat) - Math.abs(lineAt(song, b, div) - beat))[0]!;
+}
+
+/** Q: notes to the grid, `div` lines to a quarter, as the song swings; `strength` 0.5 goes halfway.
+ *  Which line a note belongs to is told by the swing it was written with, so straight notes swing when
+ *  the grid does. What led into the next note still does. `picked`: only these notes; none: all. */
+export function quantize(s: Session, id: string, parts: readonly Part[], div: number, strength = 1, picked: ReadonlySet<number> = new Set()): Edit & { readonly moved?: number; readonly furthest?: number; readonly kept?: number } {
+  const song = s.songs.find((x) => x.id === id);
+  if (!song || !parts.some((p) => p.notes.length)) return refuse("There are no notes to quantize.");
+  if (!div) return refuse("The grid is off. Choose one beside Quantize first.");
+  let out = s;
+  let [moved, furthest, kept] = [0, 0, 0];
+  for (const p of parts) {
+    const from = { ...song, swing: swingOf(song, p.notes, div) };
+    const mine = (n: Note) => !picked.size || picked.has(n.id);
+    const line = (n: Note) => Math.max(0, Math.round(sampleAt(song, lineAt(song, near(from, beatAt(song, n.start), div), div))));
+    // Two notes of one line, or one key, cannot start together: the nearer one has the line.
+    const voice = (n: Note) => (p.kind === "mono" ? "" : `${n.key} `);
+    const taken = new Map<string, Note>(p.notes.filter((n) => !mine(n)).map((n) => [voice(n) + n.start, n]));
+    const start = new Map(p.notes.map((n) => [n.id, n.start]));
+    for (const n of p.notes.filter(mine).map((n) => ({ n, to: line(n) })).sort((a, b) => Math.abs(a.to - a.n.start) - Math.abs(b.to - b.n.start) || a.n.start - b.n.start)) {
+      const k = voice(n.n) + n.to;
+      if (taken.has(k)) {
+        kept++;
+        continue;
+      }
+      taken.set(k, n.n);
+      // A sample or two is rounding, not playing.
+      if (Math.abs(n.to - n.n.start) > 2) start.set(n.n.id, Math.round(n.n.start + strength * (n.to - n.n.start)));
+    }
+    // Nor does a note pass one that stays: it stays too.
+    const voices = new Map<string, Note[]>();
+    for (const n of [...p.notes].sort((a, b) => a.start - b.start)) (voices.get(voice(n)) ?? voices.set(voice(n), []).get(voice(n))!).push(n);
+    for (const line of voices.values()) for (let again = true; again; ) {
+      again = false;
+      for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1]!, line[i]!];
+        if (a.start === b.start || start.get(a.id)! < start.get(b.id)!) continue;
+        for (const n of [a, b]) if (start.get(n.id) !== n.start) {
+          start.set(n.id, n.start);
+          kept++;
+          again = true;
+        }
+      }
+    }
+    const near20 = 0.02 * s.rate;
+    const notes = p.notes.map((n, i) => {
+      const at = start.get(n.id)!;
+      const end = n.start + n.length;
+      const later = p.notes.slice(i + 1, i + 40);
+      const next = later.find((q) => Math.abs(q.start - end) <= near20 && q.start > n.start);
+      let to = next ? start.get(next.id)! + end - next.start : at + n.length;
+      // A single line never comes to lie over itself.
+      const after = p.kind === "mono" ? later.find((q) => q.start >= end) : undefined;
+      if (after) to = Math.min(to, start.get(after.id)!);
+      const least = Math.min(n.length, Math.round(0.01 * s.rate));
+      const by = Math.abs(at - n.start);
+      if (by) [moved, furthest] = [moved + 1, Math.max(furthest, by)];
+      return by || to !== end ? { ...n, start: at, length: Math.max(least, to - at) } : n;
+    });
+    if (notes.every((n, i) => n === p.notes[i])) continue;
+    const e = changePart(out, p.id, { notes }, "Quantize");
+    if (!e.ok) return e;
+    out = e.session;
+  }
+  if (!moved) return refuse(kept ? "The other notes lie on the grid, and two cannot start on one line. Choose a finer grid." : "The notes lie on the grid already.");
+  const name = `${strength === 1 ? "Quantize" : "Quantize halfway"} · ${picked.size ? `${picked.size} ${picked.size === 1 ? "note" : "notes"}` : parts.length === 1 ? parts[0]!.label : `${parts.length} parts`}`;
+  return { ...done(out, name), moved, furthest, kept };
+}
 
 // ---- Moving a MIDI file ----
 

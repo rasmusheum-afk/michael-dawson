@@ -1,8 +1,9 @@
 // A song's time, on the lines of Michael Dawson's lanes: what the ruler counts, tempo, time
 // signature, swing and key, and the lane of chords under the ruler.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { chordNotes, chordsFrom, editChord, KEY_NAMES, meterOf, parseChord, onBeat, parseKey, removeChord, setKey, setMeter, setSwing, setTempo, tempoOf, typeChords, type Chord, type Part, type Song } from "@md/ledley";
-import { cmd, Num, useCancel, useStore, type Time } from "./kit.tsx";
+import { chordNotes, chordsFrom, editChord, KEY_NAMES, meterOf, parseChord, onBeat, parseKey, removeChord, setKey, setMeter, setSwing, setTempo, tempoOf, typeChords, fromPlayed, played, rhythmOf, type Chord, type Groove, type Part, type Song } from "@md/ledley";
+import { GRIDS } from "./Roll.tsx";
+import { cmd, FlagIcon, Num, useCancel, useStore, type Time } from "./kit.tsx";
 
 export function Clock() {
   const st = useStore();
@@ -33,7 +34,7 @@ function Text({ label, value, list, width, onChange }: { label: string; value: s
   );
 }
 
-export function TimeSettings({ song, parts }: { song: Song; parts: readonly Part[] }) {
+export function TimeSettings({ song, parts, onQuantize, what }: { song: Song; parts: readonly Part[]; onQuantize: (strength: number) => void; what: string }) {
   const st = useStore();
   const s = st.s;
   const { bpm, steady } = tempoOf(song, s.rate);
@@ -50,6 +51,10 @@ export function TimeSettings({ song, parts }: { song: Song; parts: readonly Part
         return st.edit(setMeter(st.s, song.id, { beats: a ?? 0, unit: b ?? 0 }));
       }} />
       <Num label="Swing" unit="%" value={Math.round((song.swing ?? 0.5) * 100)} min={50} max={75} onChange={(v) => st.edit(setSwing(st.s, song.id, v / 100))} />
+      <label className="num"><span>Grid</span>
+        <select aria-label="Grid" value={st.view.grid} onChange={(e) => st.show({ grid: Number(e.target.value) })}>{GRIDS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+      </label>
+      <button type="button" className="btn small" title={`Moves the chosen notes, or all of ${what}, to the grid as it swings. ⇧Q goes halfway.`} onClick={(e) => onQuantize(e.shiftKey ? 0.5 : 1)}>Quantize <kbd>Q</kbd></button>
       <Text label="Key" width={92} list="kl-keys" value={song.key ?? ""} onChange={(v) => {
         const key = v.trim() ? (KEY_NAMES.find((k) => k.toLowerCase() === v.trim().toLowerCase()) ?? parseKey(v)) : null;
         if (v.trim() && !key) {
@@ -70,9 +75,68 @@ export function TimeSettings({ song, parts }: { song: Song; parts: readonly Part
   );
 }
 
+/** The lead tracks whose playing the grid, the MIDI and every recording go with, in order. */
+export function GrooveLeads({ song }: { song: Song }) {
+  const st = useStore();
+  const s = st.s;
+  const cats = st.sorted.categories.filter((c) => c.song === song.id);
+  if (!cats.length) return null;
+  const own = s.rhythm[song.id];
+  const leads = rhythmOf(s, song.id, cats);
+  const groove = st.groove(song.id);
+  const put = (list: readonly string[] | null, name: string) => {
+    const { [song.id]: _, ...rest } = s.rhythm;
+    st.edit({ ok: true, name, session: { ...s, rhythm: list ? { ...rest, [song.id]: list } : rest } });
+  };
+  const ids = leads.map((c) => c.id);
+  // Focus stays with the lead that was moved, or goes to what is left after one is removed.
+  const row = useRef<HTMLDivElement>(null);
+  const focus = useRef<string | null>(null);
+  useEffect(() => {
+    if (focus.current === null) return;
+    const all = [...row.current!.querySelectorAll<HTMLElement>("[data-lead]")];
+    (all.find((e) => e.dataset.lead === focus.current) ?? all[0] ?? row.current!.querySelector("select"))?.focus();
+    focus.current = null;
+  });
+  const furthest = groove.reduce((m, v, i) => (i % 2 ? Math.max(m, Math.abs(v)) : m), 0);
+  return (
+    <div ref={row} className="bar timebar groove" role="group" aria-label="Groove">
+      <span title="The grid, the MIDI and every recording follow how these are played. Where the first is silent for more than a beat, the next one tells the time.">Groove follows</span>
+      {leads.map((c, i) => (
+        <span key={c.id} className="leadchip">
+          <button type="button" className="lead" data-lead={c.id} aria-disabled={i === 0 || undefined} aria-label={`${c.name}, lead ${i + 1}${i ? ": move it one earlier" : ""}`} title={`${c.name}. ${i ? "Click moves it one earlier" : own ? "The first lead" : "Chosen by itself: the largest percussion category"}`} onClick={() => {
+            if (!i) return;
+            focus.current = c.id;
+            put(ids.map((x, k) => (k === i - 1 ? ids[i]! : k === i ? ids[i - 1]! : x)), "Reorder groove leads");
+          }}><b>{i + 1}</b> {c.name}</button>
+          <button type="button" className="x" aria-label={`Leave ${c.name} out of the groove`} onClick={() => {
+            focus.current = ids[i + 1] ?? ids[i - 1] ?? "";
+            put(ids.filter((x) => x !== c.id), "Remove groove lead");
+          }}>×</button>
+        </span>
+      ))}
+      {!leads.length && <span className="leadchip none">the MIDI's own time</span>}
+      <select aria-label="Add a groove lead" value="" onChange={(e) => {
+        const v = e.target.value;
+        if (v === "midi") put([], "Keep the MIDI's own time");
+        else if (v === "auto") put(null, "Let the groove leads be chosen");
+        else put([...ids, v], "Add groove lead");
+      }}>
+        <option value="" disabled>{leads.length ? "Then…" : "Choose…"}</option>
+        {cats.filter((c) => !ids.includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        {leads.length > 0 && <option value="midi">None: the MIDI's own time</option>}
+        {own && <option value="auto">Choose by itself</option>}
+      </select>
+      {leads.length > 0 && groove.length > 0 && <span className="n" data-testid="groove">up to {Math.round((furthest / s.rate) * 1000)} ms</span>}
+      {leads.length > 0 && (st.grooveOld(song.id) || !groove.length) && <span><FlagIcon /> Not read on these notes yet: press Analyse in Sort</span>}
+    </div>
+  );
+}
+
 const EDGE = 6;
+const STRAIGHT: Groove = new Float64Array(0);
 /** Chords in time: typed on the lane, dragged on the beat, taken away. `still` only shows them. */
-export function ChordLane({ song, t, still = false, ask }: { song: Song; t: Time; still?: boolean; /** Raised to open the field, and where. */ ask?: { readonly n: number; readonly at: number } }) {
+export function ChordLane({ song, groove = STRAIGHT, t, still = false, ask }: { song: Song; groove?: Groove; t: Time; still?: boolean; /** Raised to open the field, and where. */ ask?: { readonly n: number; readonly at: number } }) {
   const st = useStore();
   const [at, setAt] = useState<number | null>(null);
   const [typing, setTyping] = useState<{ readonly id: number | null; readonly at: number; readonly text: string } | null>(null);
@@ -82,7 +146,7 @@ export function ChordLane({ song, t, still = false, ask }: { song: Song; t: Time
   useLayoutEffect(() => field.current?.select(), [typing?.id, typing?.at]);
   // At once, so that the first letter typed is not lost.
   useLayoutEffect(() => {
-    if (ask?.n) setTyping({ id: null, at: onBeat(song, ask.at), text: "" });
+    if (ask?.n) setTyping({ id: null, at: onBeat(song, fromPlayed(groove, ask.at)), text: "" });
   }, [ask?.n]);
   const lane = useRef<HTMLDivElement>(null);
   /** Where the focus goes once the field or a chord is gone: the chord nearest to it. */
@@ -105,7 +169,7 @@ export function ChordLane({ song, t, still = false, ask }: { song: Song; t: Time
     drag.current = null;
     setDraft(null);
   });
-  const x = (sample: number) => (sample - t.from) / t.per;
+  const x = (sample: number) => (played(groove, sample) - t.from) / t.per;
   const chords = (song.chords ?? []).map((c) => (draft?.id === c.id ? draft : c));
   const zone = (e: React.PointerEvent) => {
     const w = e.currentTarget.clientWidth;
@@ -128,10 +192,10 @@ export function ChordLane({ song, t, still = false, ask }: { song: Song; t: Time
     <div ref={lane} className="chords" role="group" aria-label="Chords" title={still ? undefined : "Double-click to type chords, such as C Am | F G7: one to a bar"}
       onDoubleClick={(e) => {
         if (still || e.target !== e.currentTarget) return;
-        setTyping({ id: null, at: onBeat(song, t.from + e.nativeEvent.offsetX * t.per), text: "" });
+        setTyping({ id: null, at: onBeat(song, fromPlayed(groove, t.from + e.nativeEvent.offsetX * t.per)), text: "" });
       }}>
       {chords.map((c) => {
-        const [a, w] = [x(c.start), c.length / t.per];
+        const [a, w] = [x(c.start), x(c.start + c.length) - x(c.start)];
         if (a + w < 0 || a > 6000) return null;
         const read = parseChord(c.symbol);
         const style = { left: a, width: Math.max(2, w - 1) };

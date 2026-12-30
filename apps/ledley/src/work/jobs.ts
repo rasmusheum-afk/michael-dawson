@@ -18,6 +18,8 @@ export interface Render {
   readonly do: "render";
   readonly source: Source;
   readonly part: Part;
+  /** The part where it is played once the file was moved to the groove. */
+  readonly moved: Part;
   readonly at: Pick<Analysis, "offset" | "octave" | "reads" | "copies">;
   readonly tier: number;
   readonly chain: Chain;

@@ -703,6 +703,9 @@ pub struct FirstDone {
 /// Steps one to five, on a recording placed at `offset`: what a lead is comped from, too.
 pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave: i32, reads: &[Read], groove: &[(f64, f64)], s: &First) -> (Vec<f32>, FirstDone) {
     let mut y = place(x, offset, len, rate);
+    // Until the file is moved it keeps its own time, so the notes are taken from where it plays them.
+    let late: Vec<f64> = reads.iter().map(|r| if r.heard { r.late } else { f64::NAN }).collect();
+    let own = part.played(&late, groove, rate);
     let mut d = FirstDone { noise: f64::NAN, pitch: PitchDone { before: f64::NAN, after: f64::NAN, shift: f64::NAN, dip: f64::NAN }, moved: f64::NAN, furthest: f64::NAN, dip: f64::NAN, limited: 0.0 };
     let mut even = |y: &mut Vec<f32>| {
         let (_, m) = level(y, rate);
@@ -713,18 +716,20 @@ pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave:
     }
     even(&mut y);
     if let Some(r) = s.noise {
-        d.noise = denoise(&mut y, rate, part, offset, x.len(), r).unwrap_or(f64::NAN);
+        d.noise = denoise(&mut y, rate, &own, offset, x.len(), r).unwrap_or(f64::NAN);
         even(&mut y);
     }
     if let (Some((mode, intensity, speed)), true) = (s.pitch, part.kind != Kind::Percussion) {
-        if let Some(p) = pitch(&mut y, rate, part, octave, reads, mode, intensity, speed) {
+        if let Some(p) = pitch(&mut y, rate, &own, octave, reads, mode, intensity, speed) {
             d.pitch = p;
         }
         even(&mut y);
     }
     if let Some((strength, most)) = s.quantize {
-        // Pitch may have moved a phrase, so the starts are read again as they are now.
-        let now: Vec<Read> = if d.pitch.shift > 0.0 { reads.iter().zip(crate::detail::starts(&y, rate, part, octave)).map(|(r, n)| Read { late: n.late, ..*r }).collect() } else { reads.to_vec() };
+        // Pitch may have moved a phrase, so the starts are read again as they are now. It moves them
+        // little: what is not found, or found far from where it was, is still where it was.
+        let near = |n: f64, was: f64| if libm::fabs(n - was) < 0.02 * rate { n } else { was };
+        let now: Vec<Read> = if d.pitch.shift > 0.0 { reads.iter().zip(crate::detail::starts(&y, rate, part, octave)).map(|(r, n)| Read { late: near(n.late, r.late), ..*r }).collect() } else { reads.to_vec() };
         let m = quantize(&y, rate, part, &now, groove, strength, most);
         y = shift(&y, &m, rate);
         d.moved = m.iter().filter(|m| m.by != 0).count() as f64;
@@ -925,6 +930,36 @@ mod tests {
         assert!((crate::limit::lufs(&y, None, RATE) + 23.0).abs() < 0.2);
         let (y2, _) = first(&x, RATE, x.len(), &low, off, 0, &r, &[], &ALL);
         assert_eq!(y, y2);
+    }
+
+    #[test]
+    fn pitch_is_corrected_toward_the_note_that_is_played_then() {
+        // A joined line a tone up and down, dragged by up to 70 ms: at its own time every note is 25
+        // cents flat, at the MIDI's the next one is asked for while this one still sounds.
+        let p = part(Kind::Mono, (0..48).map(|i| note(1.0 + 0.3 * i as f64, 0.3, if i % 2 == 0 { 60.0 } else { 62.0 })).collect());
+        let drag = |t: f64| 0.07 * RATE * libm::sin(t / RATE * 0.9);
+        let sung = part(Kind::Mono, p.notes.iter().map(|n| crate::part::PNote { start: n.start + drag(n.start), len: n.len + drag(n.start + n.len) - drag(n.start), ..*n }).collect());
+        let x = play(&sung, &Take { secs: 17.0, flat: -25.0, noise_db: -60.0, ..Take::default() });
+        let (off, r) = found(&p, &x, 0.0);
+        let late: Vec<f64> = r.iter().map(|q| q.late).collect();
+        let own = p.played(&late, &[], RATE);
+        let mean = |q: &Part| q.notes.iter().zip(&sung.notes).map(|(a, b)| libm::fabs(a.start - off - b.start) / 48.0).sum::<f64>() / 48.0;
+        eprintln!("the MIDI is {:.1} ms from what is sung, its notes as played {:.1} ms", mean(&p), mean(&own));
+        assert!(mean(&own) < 0.5 * mean(&p) && late.iter().filter(|l| l.is_finite()).count() > 40);
+        let one = First { low_cut: None, noise: None, pitch: Some((Mode::Wow, 1.0, 0.7)), quantize: None, ride: None };
+        let (_, d) = first(&x, RATE, x.len(), &p, off, 0, &r, &[], &one);
+        let mut z = place(&x, off, x.len(), RATE);
+        let s = pitch(&mut z, RATE, &p, 0, &r, Mode::Wow, 1.0, 0.7).unwrap();
+        eprintln!("own time {:.1} -> {:.1}, MIDI time {:.1} -> {:.1}", d.pitch.before, d.pitch.after, s.before, s.after);
+        assert!((d.pitch.before - 25.0).abs() < 4.0 && d.pitch.after < s.after);
+        // Whether its pitch was corrected or not, a joined line is moved by the same time.
+        let to = |pitch| first(&x, RATE, x.len(), &p, off, 0, &r, &[], &First { pitch, quantize: Some((1.0, 80.0)), ..one }).1.furthest;
+        let (with, without) = (to(one.pitch), to(None));
+        eprintln!("moved {with:.1} ms with pitch, {without:.1} ms without");
+        assert!((with - without).abs() < 6.0);
+        // What was not heard goes with its neighbours, or with the groove.
+        let none = vec![f64::NAN; p.notes.len()];
+        assert!(p.played(&none, &[(0.0, 480.0)], RATE).notes.iter().zip(&p.notes).all(|(a, b)| a.start == b.start + 480.0 && (a.len - b.len).abs() < 0.01));
     }
 
     #[test]

@@ -1,26 +1,31 @@
 // Songs: every piece's MIDI on one timeline, as on Michael Dawson's Deck, and the notes of the
 // chosen part below, where tuning and glides are set by hand.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addSong, byBeats, changePart, KINDS, KIND_NAMES, moveMidi, partStart, removePart, removeSong, renameSong, songLength, together, type Kind, type Part, type Song } from "@md/ledley";
-import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCancel, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
+import { playedPart, playedSong, quantize, addSong, byBeats, changePart, KINDS, KIND_NAMES, moveMidi, partStart, removePart, removeSong, renameSong, songLength, together, type Groove, type Kind, type Part, type Song, type Timed } from "@md/ledley";
+import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCancel, useCanvas, usePlaying, typing, useStore, useTime, type Time } from "./kit.tsx";
 import { count } from "../work/store.ts";
 import { Roll } from "./Roll.tsx";
-import { ChordLane, TimeSettings } from "./Timeline.tsx";
+import { ChordLane, GrooveLeads, TimeSettings } from "./Timeline.tsx";
 
 const ROW = 58;
+const STRAIGHT: Groove = new Float64Array(0);
 
 export function Songs() {
   const st = useStore();
   const s = st.s;
   const song = s.songs.find((x) => x.id === st.view.song) ?? null;
   const parts = useMemo(() => s.parts.filter((p) => p.song === song?.id), [s.parts, song?.id]);
+  // Everything below is drawn, played and dragged where the groove has it.
+  const groove = song ? st.groove(song.id) : STRAIGHT;
+  const timed = useMemo(() => song && playedSong(song, groove), [song, groove]);
+  const shown = useMemo(() => parts.map((p) => playedPart(p, groove)), [parts, groove]);
   const end = song ? Math.max(songLength(s, song.id), 8 * s.rate) : 0;
   const time = useTime(end, song?.id);
   const [quiet, setQuiet] = useState<ReadonlySet<string>>(new Set());
   const [solo, setSolo] = useState<ReadonlySet<string>>(new Set());
   const [name, setName] = useState("");
   const [ask, setAsk] = useState({ n: 0, at: 0 });
-  const heard = useMemo(() => parts.filter((p) => (solo.size ? solo.has(p.id) : !quiet.has(p.id))), [parts, solo, quiet]);
+  const heard = useMemo(() => shown.filter((p) => (solo.size ? solo.has(p.id) : !quiet.has(p.id))), [shown, solo, quiet]);
   const playing = usePlaying();
   useEffect(() => sound.setParts(heard), [heard]);
   const play = () => (sound.playing ? sound.stop() : sound.play({ parts: heard }, sound.at, end, s.rate));
@@ -35,6 +40,25 @@ export function Songs() {
     return n;
   };
   const chosen = parts.find((p) => p.id === st.view.part) ?? null;
+  /** The notes chosen in Notes, if it is open. */
+  const picked = useRef<ReadonlySet<number> | null>(new Set());
+  const q = (strength: number) => {
+    if (!song || (chosen && !picked.current)) return;
+    const list = chosen ? [chosen] : parts;
+    const e = quantize(st.s, song.id, list, st.view.grid, strength, chosen ? picked.current! : undefined);
+    if (!st.edit(e) || !e.ok) return;
+    const again = st.waiting().filter((f) => st.analyses.has(f.id)).length;
+    st.say(`${count(e.moved!, "note")} moved, the furthest by ${Math.round((e.furthest! / s.rate) * 1000)} ms.${e.kept ? ` ${count(e.kept, "note")} finer than the grid stayed.` : ""}${again ? " Press Analyse in Sort to read the recordings on them." : ""}`);
+  };
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "q" || e.repeat || cmd(e) || e.altKey || (typing(e) && !(e.target instanceof HTMLSelectElement))) return;
+      e.preventDefault();
+      q(e.shiftKey ? 0.5 : 1);
+    };
+    addEventListener("keydown", f);
+    return () => removeEventListener("keydown", f);
+  });
   const pickMidi = async () => {
     try {
       const f = await (window as unknown as { showOpenFilePicker(o: object): Promise<FileSystemFileHandle[]> }).showOpenFilePicker({ multiple: true, id: "kl-midi", types: [{ description: "MIDI", accept: { "audio/midi": [".mid", ".midi"] } }] });
@@ -87,10 +111,11 @@ export function Songs() {
             <span className="grow" />
             <button type="button" className="btn quiet" onClick={() => st.edit(removeSong(s, song.id))}>Remove song</button>
           </div>
-          <TimeSettings song={song} parts={parts} />
+          <TimeSettings song={song} parts={parts} onQuantize={q} what={chosen ? chosen.label : "every part"} />
+          <GrooveLeads song={song} />
           <div className="deck" style={{ flex: chosen ? `0 1 ${52 + ROW * Math.min(parts.length, 4)}px` : 1 }}>
-            <div className="deck-head"><span /><div ref={time.bind}><Ruler song={song} t={time.t} /></div></div>
-            <div className="deck-head"><span className="lane-name">Chords<button type="button" className="mini" aria-label="Type chords at the playhead" title="Type chords at the playhead" onClick={() => setAsk({ n: ask.n + 1, at: sound.now() })}>+</button></span><ChordLane key={song.id} song={song} t={time.t} ask={ask} /></div>
+            <div className="deck-head"><span /><div ref={time.bind}><Ruler song={timed!} t={time.t} /></div></div>
+            <div className="deck-head"><span className="lane-name">Chords<button type="button" className="mini" aria-label="Type chords at the playhead" title="Type chords at the playhead" onClick={() => setAsk({ n: ask.n + 1, at: sound.now() })}>+</button></span><ChordLane key={song.id} song={song} groove={groove} t={time.t} ask={ask} /></div>
             <div className="deck-rows">
               <div className="heads">
                 {parts.map((p) => (
@@ -110,12 +135,12 @@ export function Songs() {
                   </div>
                 ))}
               </div>
-              <Lanes song={song} parts={parts} t={time.t} listen={time.listen} chosen={chosen?.id ?? null} />
+              <Lanes song={song} timed={timed!} shown={shown} parts={parts} t={time.t} listen={time.listen} chosen={chosen?.id ?? null} />
               {parts.length > 0 && <div className="over"><Playhead t={time.t} /></div>}
             </div>
             {!parts.length && <p className="hint">No parts yet. Drop MIDI files here: each track becomes a part.</p>}
           </div>
-          {chosen && <Roll key={chosen.id} song={song} part={chosen} others={parts} t={time.t} time={time} />}
+          {chosen && <Roll key={chosen.id} song={timed!} written={chosen} part={shown.find((p) => p.id === chosen.id)!} others={shown} groove={groove} chosen={picked} t={time.t} time={time} />}
         </div>
       )}
     </div>
@@ -123,13 +148,13 @@ export function Songs() {
 }
 
 /** One lane a part, its notes small, like clips on the Deck. */
-function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly Part[]; t: Time; listen: (el: HTMLElement) => () => void; chosen: string | null }) {
+function Lanes({ song, timed, shown, parts, t, listen, chosen }: { song: Song; /** The song and its parts where the groove has them. */ timed: Timed; shown: readonly Part[]; parts: readonly Part[]; t: Time; listen: (el: HTMLElement) => () => void; chosen: string | null }) {
   const st = useStore();
   // Dragged sideways, a part's block takes the rest of its MIDI file along.
   const [move, setMove] = useState<{ readonly ids: ReadonlySet<string>; readonly by: number } | null>(null);
   const drag = useRef<{ readonly p: Part; readonly x: number; readonly block: boolean } | null>(null);
   const block = (x: number, y: number) => {
-    const p = parts[Math.floor(y / ROW)];
+    const p = shown[Math.floor(y / ROW)];
     if (!p?.notes.length) return false;
     const last = p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
     return x >= (partStart(p) - t.from) / t.per && x <= (last - t.from) / t.per;
@@ -141,8 +166,8 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
         g.fillRect(0, i * ROW, w, ROW);
       }
     });
-    drawGrid(g, song, t, w, h, c);
-    parts.forEach((p, i) => {
+    drawGrid(g, timed, t, w, h, c, false, st.view.grid);
+    shown.forEach((p, i) => {
       const y = i * ROW;
       g.fillStyle = c("line");
       g.fillRect(0, y + ROW - 1, w, 1);
@@ -170,7 +195,7 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
       }
       g.globalAlpha = 1;
     });
-  }, [song, parts, t, chosen, move]);
+  }, [timed, shown, t, chosen, move, st.view.grid]);
   useEffect(() => listen(ref.current!), [listen]);
   useCancel(() => !!drag.current, () => {
     drag.current = null;

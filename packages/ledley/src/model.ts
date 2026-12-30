@@ -172,8 +172,9 @@ export interface Session {
   readonly rulings: Readonly<Record<string, Ruling>>;
   readonly categories: Readonly<Record<string, CategorySet>>;
   readonly chain: ChainSet;
-  /** The category whose master lead every other follows in time, by song; none: percussion's. */
-  readonly rhythm: Readonly<Record<string, string>>;
+  /** The categories whose master leads set a song's groove, by song: the first one, and the next where
+   *  it is silent. An empty list keeps the MIDI's own time; none: percussion's. */
+  readonly rhythm: Readonly<Record<string, readonly string[]>>;
   /** How well a recording must fit a part to belong to it, 0 to 1. */
   readonly strict: number;
   readonly out: ExportSet;
@@ -231,7 +232,9 @@ export function readSession(text: string): Session | string {
   void amount;
   // One stem for each box was asked for; the rest follow today's one stem of all that is ticked.
   const split = join === "box" ? { byCategory: true, byTier: true } : {};
-  return { ...fresh, ...s, out: { ...EXPORT, ...pan, ...split, ...out } } as Session;
+  // One rhythm reference, or "midi", before leads could follow each other.
+  const rhythm = Object.fromEntries(Object.entries((s.rhythm ?? {}) as Record<string, string | readonly string[]>).map(([k, v]) => [k, typeof v !== "string" ? v : v === "midi" ? [] : [v]]));
+  return { ...fresh, ...s, rhythm, out: { ...EXPORT, ...pan, ...split, ...out } } as Session;
 }
 
 /** A part's last sample, and a song's: where the stems end, with room for a tail. */

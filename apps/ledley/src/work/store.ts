@@ -1,11 +1,11 @@
 // The open session and everything done with it: importing, analysing, rendering, exporting, saving.
 // The page reads it through `useStore`; every change bumps `version`.
 import {
-  addMidi, flagsOf, partStart, saidOf, setPlaces, setSong, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
+  addMidi, flagsOf, partStart, saidOf, setPlaces, setSong, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Groove, type Part, type SecondReport, type Session, type Sorted, type Stem,
 } from "@md/ledley";
 import { db, type Handles } from "./db.ts";
 import { PEAK, type Load, type Source } from "./jobs.ts";
-import { itemsOf, looseName, planCategory, type CategoryPlan, type FilePlan } from "./plan.ts";
+import { grooveFor, itemsOf, looseName, notesKey, partKey, planCategory, type CategoryPlan, type FilePlan } from "./plan.ts";
 import { Pool } from "./pool.ts";
 import { AUDIO, PLAIN } from "./readAudio.ts";
 import { drop, kept } from "./renders.ts";
@@ -47,6 +47,8 @@ export interface View {
   readonly guide: boolean;
   /** What rulers count. */
   readonly clock: "bars" | "time";
+  /** Lines of the grid to a quarter, for the magnet in Notes and for Quantize; 0: off. */
+  readonly grid: number;
 }
 
 type Picker = { showDirectoryPicker(o?: object): Promise<FileSystemDirectoryHandle>; showOpenFilePicker(o?: object): Promise<FileSystemFileHandle[]>; showSaveFilePicker(o?: object): Promise<FileSystemFileHandle> };
@@ -58,13 +60,10 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocale
 /** 24-bit mono. */
 const BYTES = 3;
 
-/** A part's notes in short, counted from `from`. */
-const notesKey = (p: Part, from: number) => keyOf(p.kind, p.notes.map((n) => [n.start - from, n.length, n.key, n.fine, n.glide ?? 0]));
-
 export class Store {
   version = 0;
   history: History;
-  view: View = { room: "songs", song: null, part: null, category: null, show: "categories", picked: new Set(), lead: null, guide: false, clock: "bars" };
+  view: View = { room: "songs", song: null, part: null, category: null, show: "categories", picked: new Set(), lead: null, guide: false, clock: "bars", grid: 4 };
   analyses = new Map<string, Analysis>();
   /** Raised when any analysis changed. */
   heard = 0;
@@ -81,7 +80,6 @@ export class Store {
   #open = new Map<string, FileSystemFileHandle>();
   #listeners = new Set<() => void>();
   #sorted: { key: readonly unknown[]; value: Sorted } | null = null;
-  #keys = new WeakMap<Part, string>();
   #saving: ReturnType<typeof setTimeout> | undefined;
   #toasting: ReturnType<typeof setTimeout> | undefined;
   #stop = false;
@@ -197,12 +195,7 @@ export class Store {
 
   // ---- What follows from the session ----
 
-  keyOfPart(p: Part): string {
-    let k = this.#keys.get(p);
-    // Colour and label decide nothing that is read from a recording, nor does where the part lies.
-    if (!k) this.#keys.set(p, (k = notesKey(p, partStart(p))));
-    return k;
-  }
+  keyOfPart = partKey;
   get sorted(): Sorted {
     const s = this.s;
     // Marks and takes sort nothing, and change at every press of an arrow.
@@ -258,6 +251,20 @@ export class Store {
       const [a, r] = [this.analyses.get(f.id), this.s.rulings[f.id]];
       return a && !r?.checked && !r?.out && flagsOf(this.s, a).length > 0;
     }).map((f) => f.id);
+  }
+  /** How the lead tracks play a song: where its grid and its MIDI lie. */
+  groove(song: string): Groove {
+    return grooveFor(this.s, this.sorted, this.analyses, this.heard, song).groove;
+  }
+  /** Its leads' notes changed since they were read: nothing is rendered until they are read again. */
+  grooveOld(song: string): boolean {
+    return grooveFor(this.s, this.sorted, this.analyses, this.heard, song).old;
+  }
+  #stale(cats: readonly Category[], files: readonly string[]): boolean {
+    const want = new Set(files);
+    if (!cats.some((c) => this.grooveOld(c.song)) && !this.waiting().some((f) => this.analyses.has(f.id) && want.has(f.id))) return false;
+    this.say("Some recordings were read before their notes changed. Press Analyse in Sort first.", true);
+    return true;
   }
   plan(c: Category): CategoryPlan {
     return planCategory(this.s, this.sorted, this.analyses, this.heard, c);
@@ -586,6 +593,7 @@ export class Store {
   /** Render only a category's master lead, and what the lead window plays: its best takes. */
   async renderLead(c: Category): Promise<void> {
     if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    if (this.#stale([c], c.files.map((f) => f.id))) return;
     const p = this.plan(c);
     const best = new Set(c.files.filter((f) => f.tier === 1).map((f) => f.id));
     const list = p.files.filter((f) => best.has(f.id) && !this.renders.has(f.first));
@@ -605,10 +613,9 @@ export class Store {
     if (this.task) return;
     const stems = this.stems(song);
     if (!stems.length) return this.say("Tick at least one box first.", true);
-    const old = this.waiting();
     const need = this.needs(stems);
     const ids = [...need.files.values()].flatMap((x) => [...x]);
-    if (old.some((f) => this.analyses.has(f.id) && ids.includes(f.id))) return this.say("Some recordings were read before their notes changed. Press Analyse in Sort first.", true);
+    if (this.#stale(need.categories.map((p) => p.category), [...ids, ...need.categories.flatMap((p) => p.leads.map((l) => l.id))])) return;
     const folder = await this.#pick(() => pickers.showDirectoryPicker({ mode: "readwrite", id: "kl-export" }));
     if (!folder) return;
     if (!(await this.reach([...ids, ...need.loose]))) return;

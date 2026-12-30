@@ -105,7 +105,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
             engine.free(l);
             lead = j.lead;
           }
-          second = engine.second(x, rate, j.part, j.chain);
+          second = engine.second(x, rate, j.moved, j.chain);
         }
         bytes += await put(j.out, x);
       }

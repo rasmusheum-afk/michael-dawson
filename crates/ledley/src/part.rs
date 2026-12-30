@@ -78,6 +78,49 @@ impl Part {
         Some(Part { kind, notes })
     }
 
+    /// The part as somebody played it: every note where it was heard, `late` samples after its place,
+    /// and one that was not heard as late as its neighbours, or as `groove` says where there are none.
+    /// What follows the notes then asks for the right one at every moment. A note that led into the
+    /// next still does.
+    pub fn played(&self, late: &[f64], groove: &[(f64, f64)], rate: f64) -> Part {
+        let ms = rate / 1000.0;
+        let own: Vec<(f64, f64)> = self.notes.iter().zip(late).filter(|(_, l)| l.is_finite()).map(|(n, l)| (n.start, *l)).collect();
+        // Far from all its neighbours, another note's start was read.
+        let sure: Vec<(f64, f64)> = own
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| {
+                let mut near: Vec<f64> = own[i.saturating_sub(2)..(i + 3).min(own.len())].iter().map(|q| q.1).collect();
+                libm::fabs(p.1 - crate::quantile(&mut near, 0.5, 0.0)) <= 40.0 * ms
+            })
+            .map(|(_, p)| *p)
+            .collect();
+        let curve = if sure.is_empty() { groove } else { &sure[..] };
+        let least = 10.0 * ms;
+        let mut at: Vec<f64> = self.notes.iter().map(|n| n.start + crate::chain::groove_at(curve, n.start)).collect();
+        for i in 1..at.len() {
+            // In their order still; notes struck together stay together.
+            let room = if self.notes[i].start - self.notes[i - 1].start < least { 0.0 } else { least };
+            at[i] = at[i].max(at[i - 1] + room);
+        }
+        let mut notes = self.notes.clone();
+        for i in 0..notes.len() {
+            let n = self.notes[i];
+            let end = n.start + n.len;
+            let next = (i + 1..notes.len()).take_while(|j| self.notes[*j].start < end + 20.0 * ms).find(|j| self.notes[*j].start > end - 20.0 * ms);
+            let mut to = match next {
+                Some(j) => at[j] + end - self.notes[j].start,
+                None => at[i] + n.len,
+            };
+            if self.kind == Kind::Mono && i + 1 < at.len() && self.notes[i + 1].start >= end {
+                to = to.min(at[i + 1]);
+            }
+            notes[i].start = at[i];
+            notes[i].len = (to - at[i]).max(least);
+        }
+        Part { kind: self.kind, notes }
+    }
+
     /// The notes as the Pitch guide reads them, `shift` samples later and `octaves` up.
     pub fn melody(&self, shift: f64, octaves: i32) -> Vec<Note> {
         self.notes.iter().map(|n| Note { start: n.start + shift, len: n.len, cents: n.cents + 1200.0 * octaves as f64, glide: n.glide, trim: 0.0 }).collect()

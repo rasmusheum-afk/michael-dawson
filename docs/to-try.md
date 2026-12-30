@@ -2,6 +2,8 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, quantize and groove:** unzip `king-ledley-3.zip`; the session from before opens as it was; press Analyse all again once.
+  **Try:** a swung song with straight MIDI: type its swing, choose the Grid, press Q, then Analyse, and play the MIDI over the backing track. Choose drums as first groove lead and bass as second, in a song where the drums rest. **Listen:** whether the MIDI and the metre follow the players in the drums' rests, and whether pitch correction still jumps early or late on fast lines.
 - **King Ledley, first revision:** unzip `king-ledley-2.zip`; the session from before opens as it was; press Analyse all again once, so that partial recordings are placed.
   1. In Songs, drag a part a few beats and back, type a tempo, and type chords on the lane.
   2. In Sort, open To check: does a loop or a partial take lie where it belongs? Copy one to more places.

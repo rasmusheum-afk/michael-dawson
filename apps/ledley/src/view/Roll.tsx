@@ -1,14 +1,14 @@
 // The notes of one part, on the grammar of Michael Dawson's Pitch window: one smart tool whose zone
 // decides the drag. Inside a note moves it, its ends stretch it, a glide has its own handles, and empty space selects. The other parts lie behind as ghosts.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { beatAt, changePart, keyInfo, moveMidi, nextOf, partStart, sampleAt, snap, together, tuned, withGlide, type Glide, type Note, type Part, type Song } from "@md/ledley";
+import { beatAt, changePart, keyInfo, moveMidi, nextOf, partStart, playedPart, sampleAt, snap, together, tuned, withGlide, writtenNotes, type Glide, type Groove, type Note, type Part, type Timed } from "@md/ledley";
 import { ease } from "../work/sound.ts";
 import { cmd, drawGrid, Num, Playhead, Slider, sound, typing, useCancel, useCanvas, useStore, type Time, type useTime } from "./kit.tsx";
 
 const KEYS_W = 220;
 const NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 export const keyName = (k: number) => `${NAMES[k % 12]}${Math.floor(k / 12) - 1}`;
-const GRIDS = [[0, "Off"], [1, "1/4"], [2, "1/8"], [3, "1/8 T"], [4, "1/16"], [6, "1/16 T"], [8, "1/32"]] as const;
+export const GRIDS = [[0, "Off"], [1, "1/4"], [2, "1/8"], [3, "1/8 T"], [4, "1/16"], [6, "1/16 T"], [8, "1/32"]] as const;
 
 type Zone = { readonly z: "body" | "left" | "right"; readonly id: number } | { readonly z: "g0" | "g1" | "h1" | "h2"; readonly id: number } | { readonly z: "empty" };
 interface Drag {
@@ -20,12 +20,15 @@ interface Drag {
   readonly copy: boolean;
 }
 
-export function Roll({ song, part, others, t, time }: { song: Song; part: Part; others: readonly Part[]; t: Time; time: ReturnType<typeof useTime> }) {
+/** `written` is the part as the session has it; `song`, `part` and `others` lie where the groove has
+ *  them, and so does everything drawn and dragged here. `chosen` tells the notes picked, or null
+ *  while some are being dragged. */
+export function Roll({ song, written, part, others, groove, chosen, t, time }: { song: Timed; written: Part; part: Part; others: readonly Part[]; groove: Groove; chosen: { current: ReadonlySet<number> | null }; t: Time; time: ReturnType<typeof useTime> }) {
   const st = useStore();
   const rate = st.s.rate;
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [ghost, setGhost] = useState(0.35);
-  const [div, setDiv] = useState(4);
+  const div = st.view.grid;
   const [other, setTonic] = useState<number | null>(null);
   // The song's key says it until another is chosen.
   const tonic = other ?? keyInfo(song.key)?.tonic ?? 0;
@@ -37,6 +40,12 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
   }, [part.id]);
   const [view, setView] = useState({ mid: middle, h: 13 });
   const drag = useRef<Drag | null>(null);
+  // Those an undo took away are picked no more.
+  useEffect(() => {
+    const here = new Set(part.notes.map((n) => n.id));
+    if ([...picked].some((id) => !here.has(id))) setPicked(new Set([...picked].filter((id) => here.has(id))));
+  }, [part, picked]);
+  chosen.current = drag.current ? null : picked;
   const notes = draft ?? part.notes;
   const sel = picked.size ? notes.filter((n) => picked.has(n.id)) : [];
   const one = sel.length === 1 ? sel[0]! : null;
@@ -152,7 +161,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     }
     return { z: "empty" };
   };
-  const put = (list: readonly Note[], name: string, same = "") => st.edit(changePart(st.s, part.id, { notes: list }, name), same);
+  const put = (list: readonly Note[], name: string, same = "") => st.edit(changePart(st.s, part.id, { notes: writtenNotes(written, groove, list) }, name), same);
 
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [x, y] = [e.nativeEvent.offsetX, e.nativeEvent.offsetY];
@@ -229,22 +238,25 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     }
     setPicked(now);
     // Taking the focus may just have taken in a number typed beside the notes.
-    drag.current = { zone, x, y, notes: st.s.parts.find((p) => p.id === part.id)!.notes, picked: now, copy: e.altKey && zone.z === "body" };
+    chosen.current = null;
+    drag.current = { zone, x, y, notes: playedPart(st.s.parts.find((p) => p.id === part.id)!, groove).notes, picked: now, copy: e.altKey && zone.z === "body" };
   };
   useCancel(() => !!drag.current, () => {
     drag.current = null;
+    chosen.current = picked;
     setDraft(null);
     setBox(null);
   });
   const up = () => {
     const d = drag.current;
     drag.current = null;
+    chosen.current = picked;
     setBox(null);
     if (d && draft) {
       let next = st.s.next;
       const fresh = draft.map((n) => (n.id < 0 ? { ...n, id: next++ } : n));
       const names = { body: d.copy ? "Copy notes" : "Move notes", left: "Stretch notes", right: "Stretch notes", g0: "Shape glide", g1: "Shape glide", h1: "Shape glide", h2: "Shape glide", empty: "" };
-      const e = changePart({ ...st.s, next }, part.id, { notes: fresh }, names[d.zone.z]);
+      const e = changePart({ ...st.s, next }, part.id, { notes: writtenNotes(written, groove, fresh) }, names[d.zone.z]);
       if (JSON.stringify(fresh) !== JSON.stringify(part.notes)) st.edit(e);
       if (d.copy) setPicked(new Set(fresh.filter((n) => !part.notes.some((o) => o.id === n.id)).map((n) => n.id)));
     }
@@ -255,7 +267,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     const start = snap(song, t.from + x * t.per, off ? 0 : div);
     const length = Math.max(Math.round(rate * 0.05), snap(song, start + rate * 0.3, div || 4) - start);
     const n: Note = { id: st.s.next, start, length, key: Math.min(127, Math.max(0, Math.round(pitchAt(y, h)))), fine: 0, velocity: 0.8 };
-    if (st.edit(changePart({ ...st.s, next: st.s.next + 1 }, part.id, { notes: [...part.notes, n] }, "Add note"))) {
+    if (st.edit(changePart({ ...st.s, next: st.s.next + 1 }, part.id, { notes: writtenNotes(written, groove, [...part.notes, n]) }, "Add note"))) {
       setPicked(new Set([n.id]));
       sound.try(part, n, rate);
     }
@@ -358,12 +370,11 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
             <button type="button" className="btn small" title="Back to equal temperament" onClick={() => put(tuned(part.notes, null, picked), "Equal temperament")}>Equal</button>
           </div>
         )}
-        <label className="row">Grid <select value={div} onChange={(e) => setDiv(Number(e.target.value))}>{GRIDS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
         <Slider label="View other parts" value={ghost} min={0} max={1} step={0.01} text={`${Math.round(ghost * 100)} %`} onChange={setGhost} />
       </div>
       <div className="roll-canvas">
         <canvas ref={ref} tabIndex={0} role="application" aria-label={`${part.notes.length} notes. Command and arrows go from note to note, arrows move it, Option and up or down fine-tunes it, Enter adds one, Delete removes it.`} data-testid="roll"
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setDraft(null); setBox(null); }}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; chosen.current = picked; setDraft(null); setBox(null); }}
           onDoubleClick={(e) => zoneAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY).z === "empty" && add(e.nativeEvent.offsetX, e.nativeEvent.offsetY, cmd(e))} />
         <Playhead t={t} />
       </div>

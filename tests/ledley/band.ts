@@ -1,7 +1,7 @@
 // A small made-up session, written in the page into the browser's own storage: a MIDI file with a
 // tune, chords and drums, and recordings of them by players who differ in timing, pitch and noise.
 // The pickers then hand out those folders, so the app is driven as a person would.
-export async function band({ bars = 8, copies = 1, few = false, bits = false }: { bars?: number; copies?: number; few?: boolean; bits?: boolean } = {}): Promise<void> {
+export async function band({ bars = 8, copies = 1, few = false, bits = false, swing = 0 }: { bars?: number; copies?: number; few?: boolean; bits?: boolean; /** How much later than the straight MIDI, in beats, the drummers play every second eighth. */ swing?: number } = {}): Promise<void> {
   const RATE = 48_000;
   const SPB = 0.6;
   let seed = 7;
@@ -102,7 +102,7 @@ export async function band({ bars = 8, copies = 1, few = false, bits = false }: 
   for (const [i, n] of vox.slice(0, few ? 2 : 8).entries()) await put(rec, `${n}.wav`, wav(play(tune, { loose: 0.004 + 0.004 * i, sour: 3 + 4 * i, noise: -70 + 3 * i, skip: i % 3 === 1 ? 0.35 : 0, late: 0.02 * (i % 3), soft: 0.1 * (i % 4) })));
   for (let i = 0; i < (few ? 1 : 6); i++) await put(rec, `gitar ${i + 1}.wav`, wav(play(chords, { loose: 0.004 * i, noise: -68 + 2 * i, soft: 0.15 * (i % 3) })));
   for (let i = 0; i < (few ? 0 : 3); i++) await put(rec, `gitar top ${i + 1}.wav`, wav(play(upper, { loose: 0.005 * i })));
-  for (let i = 0; i < (few ? 1 : 5); i++) await put(rec, `drumkit ${i + 1}.wav`, wav(play(drums, { loose: 0.003 * i, late: 0.012, drums: true })));
+  for (let i = 0; i < (few ? 1 : 5); i++) await put(rec, `drumkit ${i + 1}.wav`, wav(play(drums.map(([b, l, k]): N => [b + (b % 1 ? swing : 0), l, k]), { loose: 0.003 * i, late: 0.012, drums: true })));
   if (bits) {
     // Two bars of the tune, and one bar of the drums, which fits every bar.
     await put(rec, "tune bit.wav", wav(play(tune.filter(([b]) => b >= 16 && b < 24), { skip: 16 * SPB, secs: 8 * SPB + 0.5, loose: 0.004 })));

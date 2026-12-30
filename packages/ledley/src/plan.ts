@@ -1,6 +1,6 @@
-// What is rendered and summed: the rhythm every part follows, where a part's lead comp takes each
-// stretch from, how files are spread left to right, and which stems the ticked boxes make.
-import { PER_NOTE, type Analysis, type Category, type Sorted } from "./sort.ts";
+// What is rendered and summed: where a part's lead comp takes each stretch from, how files are spread
+// left to right, and which stems the ticked boxes make.
+import type { Category, Sorted } from "./sort.ts";
 import { songLength, type CategorySet, type ExportSet, type Master, type Part, type Session } from "./model.ts";
 
 /** A part as the engine reads it (crates/ledley, `Part::read`). */
@@ -20,18 +20,6 @@ export function masterOf(s: Session, c: Category): Master {
   if (m && "comp" in m && s.categories[c.id]?.lead) return m;
   if (m && "file" in m && c.files.some((f) => f.id === m.file)) return m;
   return { file: c.files[0]!.id };
-}
-
-/** The category every other one in the song takes its time from: the user's, else the largest
- *  percussion one that plays everything, else any percussion; null follows the MIDI alone. */
-export function rhythmOf(s: Session, song: string, cats: readonly Category[]): Category | null {
-  const here = cats.filter((c) => c.song === song);
-  const own = s.rhythm[song];
-  if (own === "midi") return null;
-  const said = here.find((c) => c.id === own);
-  if (said) return said;
-  const drums = here.filter((c) => c.part.kind === "percussion");
-  return drums.sort((a, b) => Number(b.id.includes("|all|")) - Number(a.id.includes("|all|")) || b.files.length - a.files.length)[0] ?? null;
 }
 
 export interface Stretch {
@@ -61,25 +49,6 @@ export function compOf(c: Category, set: CategorySet | undefined, length: number
 /** The files ↑ and ↓ go through in a stretch: tier 1; with ⌥, the other tiers, tier 2 first. */
 export function takesFor(c: Category, others: boolean): readonly string[] {
   return c.files.filter((f) => (others ? f.tier > 1 : f.tier === 1)).map((f) => f.id);
-}
-
-/** How early or late the rhythm's master lead plays, through the song: pairs of sample and
- *  lateness, each the middle of three hits so that one wild hit moves nothing. */
-export function grooveOf(part: Part, pieces: readonly Pick<Stretch, "from" | "to" | "file">[], analyses: ReadonlyMap<string, Analysis>): Float64Array<ArrayBuffer> {
-  const pts: [number, number][] = [];
-  part.notes.forEach((n, i) => {
-    const p = pieces.find((x) => n.start >= x.from && n.start < x.to);
-    const r = p && analyses.get(p.file)?.reads;
-    const late = r?.[i * PER_NOTE + 2];
-    if (r?.[i * PER_NOTE + 1] === 1 && late !== null && late !== undefined) {
-      const last = pts[pts.length - 1];
-      // Hits that start together count as one.
-      if (last && n.start - last[0] < 480) last[1] = (last[1] + late) / 2;
-      else pts.push([n.start, late]);
-    }
-  });
-  const mid = pts.map((_, i) => [pts[Math.max(0, i - 1)]![1], pts[i]![1], pts[Math.min(pts.length - 1, i + 1)]![1]].sort((a, b) => a - b)[1]!);
-  return new Float64Array(pts.flatMap((p, i) => [p[0], mid[i]!]));
 }
 
 /** A seeded number from 0 to 1 for a name. */

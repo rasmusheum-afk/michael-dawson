@@ -31,6 +31,16 @@ sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30
   without the magnet; arrows and a typed start do the same. Recordings, splice lines and takes follow
   without being read again. The chord lane and the backing track stay.
 
+- **Quantize** (second revision): Q brings notes to the grid as it swings, ⇧Q halfway: the chosen
+  notes, all of the part open in Notes, or every part of the song. Straight notes swing when the grid
+  does: which line a note belongs to is told by the swing it was written with. Two notes never take
+  one line, and none passes one that stays. Recordings are then analysed again.
+- **Groove** (second revision): the song follows its lead tracks' master leads, in order. Where the
+  first is silent for more than a beat the next tells the time, brought to the first one's feel.
+  Unless chosen, the largest percussion category leads; none is the MIDI's own time. The grid, the
+  chords, the notes and the synthesizer then lie where the leads play. The notes stay as written in
+  the session, so the groove can always be taken away or changed without reading anything again.
+
 ## Sort
 - Recordings are read where they are, never copied or changed. WAV and AIFF are read by the workers;
   FLAC, MP3, M4A, OGG and Opus by the browser.
@@ -71,9 +81,11 @@ In order, each with a switch, settings for all, and settings for one category:
 1. **Low cut**, a semitone below the part's lowest note; percussion 20 Hz.
 2. **Noise editor**, Michael Dawson's, taught by the recording's own pauses. Skipped without pauses.
 3. **Pitch**, the Pitch guide on single lines: auto-wow in tier 1, pivot in 2 and 3, auto-dip in 4 to
-   6. Chords and polyphony only dip, note by note.
-4. **Quantize**, phrase by phrase (hits one by one), to where the rhythm reference plays: the
-   percussion's master lead unless another is chosen (answer 13), else the MIDI.
+   6. Chords and polyphony only dip, note by note. Every note is looked for where this recording plays
+   it, not where the MIDI has it (second revision), and so are the noise editor's pauses.
+4. **Quantize**, phrase by phrase (hits one by one), to where the song's groove has its
+   notes (answer 13, second revision). Steps 6 and 7 find them there. A lead that is one recording
+   keeps its own time; the takes of a comp follow the comp.
 5. **Smart-rider** on single lines (answer 12).
 6. **Match lead**: 3 to 10 bells that only cut, gliding every 10 ms, toward the master lead's Bark
    spectrum. The aim is a spread of ±4 dB; freedom from artifacts comes first (answer 14).
@@ -103,11 +115,19 @@ In order, each with a switch, settings for all, and settings for one category:
 - A mark, a take, a note and a setting are each one named undo step.
 - An export never writes over a file: the same boxes exported again get a number after the name.
 - A recording sent to another part and back returns to what the matching had found, without being read again.
+- While a lead track's own notes are edited by hand the last groove stays in view, and nothing is
+  rendered until its recordings are read on them. Quantized anew, a lead has no groove until then.
+- One hit unlike the same place a beat before and after moves nothing; a swing that comes back does.
 - The Coda stands where Michael Dawson has the Dal Segno (answer 19). Background #1C1D22.
 
 ## Gaps
 - A recording must play at the MIDI's tempo: its place is matched, not its speed. Drift within it is
   corrected phrase by phrase up to the furthest move.
+- A start more than 85 ms from its note (percussion 60 ms) is not read. A hard swing played over
+  straight MIDI needs the swing typed and Q first, then Analyse.
+- The Grid chosen is not kept on reload.
+- With a groove and the magnet off, a chord or a single part dragged in the lanes can land a few
+  milliseconds beside the pointer, and a copied note keeps its heard length, not its written one.
 - The Pitch guide moves sound by at most 50 ms, so a long phrase that is far off is only partly tuned.
 - Chords are never retuned, only dipped.
 - Phase never flips polarity.
