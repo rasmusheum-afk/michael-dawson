@@ -33,9 +33,11 @@ test("notes are edited by hand, heard, and undone", async ({ page }) => {
   expect((await tune())[0]).toMatchObject({ key: was!.key + 1, fine: -14 });
   await page.getByRole("button", { name: "Glide to next" }).click();
   expect((await tune())[0]!.glide).toBeTruthy();
-  await page.getByLabel("Velocity").fill("40");
-  await page.getByLabel("Velocity").press("Enter");
-  expect((await tune())[0]!.velocity).toBe(0.4);
+  await page.getByLabel("Cents").fill("-20");
+  await page.getByLabel("Cents").press("Enter");
+  expect((await tune())[0]!.fine).toBe(-20);
+  await expect(page.getByLabel("Velocity")).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "View other parts" })).toBeVisible();
   await shot(page, "songs");
   // Drag the second note's body four sixteenths on, and an octave is left alone.
   const box = (await roll.boundingBox())!;
@@ -45,7 +47,7 @@ test("notes are edited by hand, heard, and undone", async ({ page }) => {
   });
   const mid = (Math.min(...at.keys, was!.key) + Math.max(...at.keys)) / 2;
   const per = at.end / box.width;
-  const y = box.y + (box.height - 54) / 2 - (at.n.key - mid) * 13;
+  const y = box.y + box.height / 2 - (at.n.key - mid) * 13;
   const x = box.x + (at.n.start + at.n.length / 2) / per;
   await page.mouse.move(x, y);
   await page.mouse.down();

@@ -9,7 +9,7 @@ export function partValues(p: Part, drumClass: (key: number) => number): Float64
   const out = [kind];
   for (const n of p.notes) {
     const g = n.glide;
-    out.push(n.start, n.length, n.key * 100 + n.fine, n.velocity, p.kind === "percussion" ? drumClass(n.key) : 0, g ? 1 : 0, g?.offset ?? 0, g?.length ?? 0, g?.x1 ?? 0, g?.y1 ?? 0, g?.x2 ?? 1, g?.y2 ?? 1);
+    out.push(n.start, n.length, n.key * 100 + n.fine, 0.8, p.kind === "percussion" ? drumClass(n.key) : 0, g ? 1 : 0, g?.offset ?? 0, g?.length ?? 0, g?.x1 ?? 0, g?.y1 ?? 0, g?.x2 ?? 1, g?.y2 ?? 1);
   }
   return new Float64Array(out);
 }

@@ -1,18 +1,16 @@
 // The notes of one part, on the grammar of Michael Dawson's Pitch window: one smart tool whose zone
-// decides the drag. Inside a note moves it, its ends stretch it, the strip below sets velocity, a
-// glide has its own handles, and empty space selects. The other parts lie behind as ghosts.
+// decides the drag. Inside a note moves it, its ends stretch it, a glide has its own handles, and empty space selects. The other parts lie behind as ghosts.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { changePart, nextOf, tuned, withGlide, type Glide, type Note, type Part, type Song } from "@md/ledley";
+import { beatAt, changePart, keyInfo, moveMidi, nextOf, partStart, sampleAt, snap, together, tuned, withGlide, type Glide, type Note, type Part, type Song } from "@md/ledley";
 import { ease } from "../work/sound.ts";
-import { cmd, drawGrid, Num, Playhead, Slider, snap, sound, typing, useCanvas, useStore, type Time, type useTime } from "./kit.tsx";
+import { cmd, drawGrid, Num, Playhead, Slider, sound, typing, useCanvas, useStore, type Time, type useTime } from "./kit.tsx";
 
 const KEYS_W = 220;
-const VEL_H = 54;
 const NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 export const keyName = (k: number) => `${NAMES[k % 12]}${Math.floor(k / 12) - 1}`;
 const GRIDS = [[0, "Off"], [1, "1/4"], [2, "1/8"], [3, "1/8 T"], [4, "1/16"], [6, "1/16 T"], [8, "1/32"]] as const;
 
-type Zone = { readonly z: "body" | "left" | "right" | "velocity"; readonly id: number } | { readonly z: "g0" | "g1" | "h1" | "h2"; readonly id: number } | { readonly z: "empty" };
+type Zone = { readonly z: "body" | "left" | "right"; readonly id: number } | { readonly z: "g0" | "g1" | "h1" | "h2"; readonly id: number } | { readonly z: "empty" };
 interface Drag {
   readonly zone: Zone;
   readonly x: number;
@@ -28,7 +26,9 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [ghost, setGhost] = useState(0.35);
   const [div, setDiv] = useState(4);
-  const [tonic, setTonic] = useState(0);
+  const [other, setTonic] = useState<number | null>(null);
+  // The song's key says it until another is chosen.
+  const tonic = other ?? keyInfo(song.key)?.tonic ?? 0;
   const [draft, setDraft] = useState<readonly Note[] | null>(null);
   const [box, setBox] = useState<readonly [number, number, number, number] | null>(null);
   const middle = useMemo(() => {
@@ -41,8 +41,8 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
   const sel = picked.size ? notes.filter((n) => picked.has(n.id)) : [];
   const one = sel.length === 1 ? sel[0]! : null;
 
-  const yOf = (pitch: number, h: number) => (h - VEL_H) / 2 - (pitch - view.mid) * view.h;
-  const pitchAt = (y: number, h: number) => view.mid - (y - (h - VEL_H) / 2) / view.h;
+  const yOf = (pitch: number, h: number) => h / 2 - (pitch - view.mid) * view.h;
+  const pitchAt = (y: number, h: number) => view.mid - (y - h / 2) / view.h;
   const xOf = (s: number) => (s - t.from) / t.per;
   const pitch = (n: Note) => n.key + n.fine / 100;
   const glideAt = (n: Note, list: readonly Note[]) => {
@@ -54,7 +54,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
   };
 
   const ref = useCanvas((g, w, h, c) => {
-    const top = h - VEL_H;
+    const top = h;
     g.save();
     g.beginPath();
     g.rect(0, 0, w, top);
@@ -89,7 +89,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
       const on = picked.has(n.id);
       const y = yOf(pitch(n) + 0.5, h) + 1;
       g.fillStyle = colour;
-      g.globalAlpha = 0.35 + 0.6 * n.velocity;
+      g.globalAlpha = 0.85;
       g.beginPath();
       g.roundRect(x, y, l, view.h - 2, 3);
       g.fill();
@@ -125,21 +125,6 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
       });
     }
     g.restore();
-    // Velocity.
-    g.fillStyle = c("surface-1");
-    g.fillRect(0, top, w, VEL_H);
-    g.fillStyle = c("line-2");
-    g.fillRect(0, top, w, 1);
-    for (const n of notes) {
-      const x = xOf(n.start);
-      if (x < -4 || x > w) continue;
-      const v = n.velocity * (VEL_H - 10);
-      g.fillStyle = picked.has(n.id) ? c("text") : colour;
-      g.fillRect(x, h - 2 - v, 2, v);
-      g.beginPath();
-      g.arc(x + 1, h - 2 - v, 3, 0, 7);
-      g.fill();
-    }
     if (box) {
       g.strokeStyle = c("text-2");
       g.setLineDash([4, 3]);
@@ -150,14 +135,6 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
 
   const zoneAt = (x: number, y: number): Zone => {
     const h = ref.current!.clientHeight;
-    if (y > h - VEL_H) {
-      let [best, far] = [-1, 9];
-      for (const n of notes) {
-        const d = Math.abs(xOf(n.start) + 1 - x) + (picked.has(n.id) ? 0 : 0.5);
-        if (d < far) [best, far] = [n.id, d];
-      }
-      return best < 0 ? { z: "empty" } : { z: "velocity", id: best };
-    }
     for (const n of sel) {
       const q = glideAt(n, notes);
       if (!q) continue;
@@ -183,7 +160,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     const h = ref.current!.clientHeight;
     if (!d) {
       const z = zoneAt(x, y).z;
-      ref.current!.style.cursor = z === "empty" ? "crosshair" : z === "left" || z === "right" ? "ew-resize" : z === "velocity" ? "ns-resize" : z === "body" ? "grab" : "pointer";
+      ref.current!.style.cursor = z === "empty" ? "crosshair" : z === "left" || z === "right" ? "ew-resize" : z === "body" ? "grab" : "pointer";
       return;
     }
     const z = d.zone;
@@ -214,10 +191,6 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
         const start = Math.min(n.start + n.length - least, Math.max(0, n.start + ds));
         return { ...n, start, length: n.start + n.length - start };
       }));
-    } else if (z.z === "velocity") {
-      const v = Math.round(Math.min(1, Math.max(0.01, (h - 2 - y) / (VEL_H - 10))) * 100) / 100;
-      const dv = v - lead.velocity;
-      setDraft(some((n) => ({ ...n, velocity: Math.round(Math.min(1, Math.max(0.01, n.velocity + dv)) * 100) / 100 })));
     } else {
       const q = glideAt(lead, d.notes)!;
       const at = t.from + x * t.per;
@@ -265,7 +238,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     if (d && draft) {
       let next = st.s.next;
       const fresh = draft.map((n) => (n.id < 0 ? { ...n, id: next++ } : n));
-      const names = { body: d.copy ? "Copy notes" : "Move notes", left: "Stretch notes", right: "Stretch notes", velocity: "Set velocity", g0: "Shape glide", g1: "Shape glide", h1: "Shape glide", h2: "Shape glide", empty: "" };
+      const names = { body: d.copy ? "Copy notes" : "Move notes", left: "Stretch notes", right: "Stretch notes", g0: "Shape glide", g1: "Shape glide", h1: "Shape glide", h2: "Shape glide", empty: "" };
       const e = changePart({ ...st.s, next }, part.id, { notes: fresh }, names[d.zone.z]);
       if (JSON.stringify(fresh) !== JSON.stringify(part.notes)) st.edit(e);
       if (d.copy) setPicked(new Set(fresh.filter((n) => !part.notes.some((o) => o.id === n.id)).map((n) => n.id)));
@@ -274,7 +247,6 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
   };
   const add = (x: number, y: number, off: boolean) => {
     const h = ref.current!.clientHeight;
-    if (y > h - VEL_H) return;
     const start = snap(song, t.from + x * t.per, off ? 0 : div);
     const length = Math.max(Math.round(rate * 0.05), snap(song, start + rate * 0.3, div || 4) - start);
     const n: Note = { id: st.s.next, start, length, key: Math.min(127, Math.max(0, Math.round(pitchAt(y, h)))), fine: 0, velocity: 0.8 };
@@ -323,7 +295,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
       const first = part.notes.find((n) => picked.has(n.id))!;
       const d = k === "ArrowRight" ? 1 : -1;
       const beat = 1 / (div || 4);
-      const to = e.altKey ? first.start + d * Math.round(rate / 1000) : snap(song, first.start + d * beat * (song.beats[1]! - song.beats[0]! || rate / 2), div || 4);
+      const to = e.altKey ? first.start + d * Math.round(rate / 1000) : snap(song, sampleAt(song, beatAt(song, first.start) + d * beat), div || 4);
       each((n) => ({ ...n, start: Math.max(0, n.start + to - first.start) }), "Move notes", "move");
       done();
     } else if (k === "Escape") {
@@ -356,7 +328,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
         <p className="count" aria-live="polite">{sel.length ? (one ? `${keyName(one.key)}, ${(one.start / rate).toFixed(2)} s` : `${sel.length} notes chosen`) : `${part.notes.length} notes`}</p>
         <div className="pair">
           <Num label="Cents" value={same((n) => n.fine)} min={-99} max={99} digits={1} disabled={!sel.length || part.kind === "percussion"} onChange={(v) => each((n) => ({ ...n, fine: Math.round(v * 10) / 10 }), "Fine-tune")} />
-          <Num label="Velocity" value={same((n) => Math.round(n.velocity * 100))} min={1} max={100} disabled={!sel.length} onChange={(v) => each((n) => ({ ...n, velocity: v / 100 }), "Set velocity")} />
+          <Num label="Part starts at, s" value={partStart(part) / rate} min={0} max={36_000} digits={3} step={0.1} disabled={!part.notes.length} onChange={(v) => st.edit(moveMidi(st.s, part.id, v * rate - partStart(part)))} />
         </div>
         {glides && (
           <div className="row">
@@ -382,7 +354,7 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
           </div>
         )}
         <label className="row">Grid <select value={div} onChange={(e) => setDiv(Number(e.target.value))}>{GRIDS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
-        <Slider label="Other parts" value={ghost} min={0} max={1} step={0.01} text={`${Math.round(ghost * 100)} %`} onChange={setGhost} />
+        <Slider label="View other parts" value={ghost} min={0} max={1} step={0.01} text={`${Math.round(ghost * 100)} %`} onChange={setGhost} />
       </div>
       <div className="roll-canvas">
         <canvas ref={ref} tabIndex={0} role="application" aria-label={`${part.notes.length} notes. Command and arrows go from note to note, arrows move it, Option and up or down fine-tunes it, Enter adds one, Delete removes it.`} data-testid="roll"

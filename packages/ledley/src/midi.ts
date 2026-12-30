@@ -21,6 +21,8 @@ export interface MidiFile {
   /** Every quarter note in seconds, a beat past the end. */
   readonly beats: readonly number[];
   readonly perBar: number;
+  /** The first time signature, as written. */
+  readonly meter: { readonly beats: number; readonly unit: number };
 }
 
 interface Event {
@@ -42,7 +44,7 @@ export function readMidi(bytes: Uint8Array): MidiFile | string {
   if (division === 0 || division & 0x8000) return bad("it counts video frames, not beats.");
   const events: Event[] = [];
   const names: string[] = [];
-  let perBar = 0;
+  let meter: { beats: number; unit: number } | null = null;
   let pos = 8 + v.getUint32(4);
   let track = 0;
   for (; tag(pos) !== "" && track < 4096; ) {
@@ -77,7 +79,7 @@ export function readMidi(bytes: Uint8Array): MidiFile | string {
         const n = vlq();
         if (i + n > end) return bad(`track ${track + 1} is cut short.`);
         if (type === 0x51 && n === 3) events.push({ tick, rank: 0, track, status: 0xff, a: (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!, b: 0 });
-        if (type === 0x58 && n >= 2 && !perBar) perBar = Math.max(1, Math.round((bytes[i]! * 4) / 2 ** bytes[i + 1]!));
+        if (type === 0x58 && n >= 2 && !meter && bytes[i]! > 0 && bytes[i + 1]! < 6) meter = { beats: bytes[i]!, unit: 2 ** bytes[i + 1]! };
         if (type === 0x03 && names[track] === undefined) names[track] = new TextDecoder().decode(bytes.subarray(i, i + n)).replace(/[\u0000-\u001f]/g, "").trim();
         i += n;
         status = 0;
@@ -144,7 +146,8 @@ export function readMidi(bytes: Uint8Array): MidiFile | string {
   if (tracks.length === 0) return bad("it has no notes.");
   const beats: number[] = [];
   for (let t = 0; t <= last + division && beats.length < 200_000; t += division) beats.push(secs(t));
-  return { tracks, beats, perBar: perBar || 4 };
+  meter ??= { beats: 4, unit: 4 };
+  return { tracks, beats, perBar: (meter.beats * 4) / meter.unit, meter };
 }
 
 /** What kind of part a track looks like: drums by its channel or name, a line when notes hardly

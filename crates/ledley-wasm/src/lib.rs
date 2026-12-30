@@ -116,9 +116,21 @@ pub extern "C" fn ld_find(k: usize, rate: f64) -> usize {
     let v = HELD.with(|h| {
         let h = &mut *h.borrow_mut();
         let (Some(r), Some(x)) = (h.refs.get_mut(k), h.heard.as_mut()) else { return Vec::new() };
-        let Some(f) = r.find(x, rate) else { return Vec::new() };
-        let (fit, heard, explained) = r.fit(&x.feat, &f, rate);
-        vec![fit, f.offset, f.octave as f64, f.likeness, heard, explained, f.rival]
+        let Some(p) = r.best(x, rate) else { return Vec::new() };
+        let f = p.found;
+        vec![p.fit, f.offset, f.octave as f64, f.likeness, p.heard, p.explained, f.rival]
+    });
+    give(v)
+}
+
+/// Every place on part `k` the recording fits about as well as its best, best first: offset and fit
+/// for each. After `ld_find(k)`, with the best place it gave.
+#[no_mangle]
+pub extern "C" fn ld_places(k: usize, rate: f64, offset: f64, octave: i32) -> usize {
+    let v = HELD.with(|h| {
+        let h = h.borrow();
+        let (Some(r), Some(x)) = (h.refs.get(k), h.heard.as_ref()) else { return Vec::new() };
+        r.places(x, &Found { offset, likeness: 1.0, octave, rival: 0.0 }, rate).iter().flat_map(|p| [p.found.offset, p.fit]).collect()
     });
     give(v)
 }
@@ -247,13 +259,33 @@ pub unsafe extern "C" fn ld_second(x: *mut f32, n: usize, rate: f64, part: *cons
     give(v)
 }
 
-/// Add one stretch of a file to a lead being put together.
+/// Add one stretch of a file to a lead being put together: `gain` in dB, and the crossfades at its
+/// ends in samples.
 ///
 /// # Safety
 /// `out` and `x` hold `n` samples each.
 #[no_mangle]
-pub unsafe extern "C" fn ld_splice(out: *mut f32, x: *const f32, n: usize, from: usize, to: usize, rate: f64) {
-    chain::splice(std::slice::from_raw_parts_mut(out, n), list(x, n), from, to, rate);
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ld_splice(out: *mut f32, x: *const f32, n: usize, from: usize, to: usize, gain: f64, fade_in: f64, fade_out: f64) {
+    chain::splice(std::slice::from_raw_parts_mut(out, n), list(x, n), &chain::Piece { from, to, gain, fade_in, fade_out });
+}
+
+/// The K-weighted power of every 100 ms, from which any stretch's loudness is read.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_powers(x: *const f32, n: usize, rate: f64) -> usize {
+    give(chain::k_powers(list(x, n), rate))
+}
+
+/// The gain, in dB, that brings a take between two samples to the loudness all stretches share.
+///
+/// # Safety
+/// `p` holds `n` values from `ld_powers`.
+#[no_mangle]
+pub unsafe extern "C" fn ld_match(p: *const f64, n: usize, from: f64, to: f64, rate: f64) -> f64 {
+    chain::match_gain(list(p, n), from, to, rate)
 }
 
 /// Add `x × gain` into `out`.

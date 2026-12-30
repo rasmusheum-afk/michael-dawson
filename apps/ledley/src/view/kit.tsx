@@ -1,6 +1,6 @@
 // Small shared pieces: the canvas that redraws itself, the time axis, sliders, windows.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import type { Song } from "@md/ledley";
+import { beatAt, lineAt, meterOf, sampleAt, type Song } from "@md/ledley";
 import { Sound } from "../work/sound.ts";
 import { Store } from "../work/store.ts";
 
@@ -128,60 +128,78 @@ export function Playhead({ t, left = 0 }: { t: Time; left?: number }) {
 
 // ---- Bars ----
 
-/** The beat, with its fraction, at a sample; beats past the last go on at its pace. */
-export function beatAt(song: Song, at: number): number {
-  const b = song.beats;
-  if (b.length < 2) return 0;
-  let [lo, hi] = [0, b.length - 1];
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (b[m]! <= at) lo = m;
-    else hi = m;
-  }
-  return lo + (at - b[lo]!) / Math.max(1, b[hi]! - b[lo]!);
-}
-export function sampleAt(song: Song, beat: number): number {
-  const b = song.beats;
-  if (b.length < 2) return 0;
-  const i = Math.min(b.length - 2, Math.max(0, Math.floor(beat)));
-  return b[i]! + (beat - i) * (b[i + 1]! - b[i]!);
-}
-export const snap = (song: Song, at: number, div: number) => (div ? Math.max(0, Math.round(sampleAt(song, Math.round(beatAt(song, at) * div) / div))) : Math.max(0, Math.round(at)));
-export function placeName(song: Song, at: number, rate: number): string {
-  const b = beatAt(song, at);
+/** A red flag: something here needs the user's own look. */
+export const FlagIcon = () => <svg className="flagicon" viewBox="0 0 12 14" width="10" height="12" aria-hidden="true"><path d="M1.5 0.5v13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><path d="M2 1h9l-2.4 3.2L11 7.5H2z" fill="currentColor" /></svg>;
+
+export function placeName(song: Song, at: number, rate: number, only: "both" | "bars" = "both"): string {
+  const b = beatAt(song, at) + 1e-6;
   const sec = at / rate;
+  if (only === "bars") return `Bar ${Math.floor(b / song.perBar) + 1}.${Math.floor(b % song.perBar) + 1}`;
   return `Bar ${Math.floor(b / song.perBar) + 1}.${Math.floor(b % song.perBar) + 1} · ${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
 }
 
-/** Bar and beat lines, fewer as they crowd; `numbers` for a ruler. */
-export function drawGrid(g: CanvasRenderingContext2D, song: Song, t: Time, w: number, h: number, c: (n: string) => string, numbers = false, div = 1): void {
-  const [a, b] = [Math.max(0, Math.floor(beatAt(song, t.from))), Math.ceil(beatAt(song, t.from + w * t.per))];
-  const beat = (sampleAt(song, a + 1) - sampleAt(song, a)) / t.per;
-  let every: number = song.perBar;
-  while (beat * every < (numbers ? 44 : 14)) every *= 2;
-  const step = beat / div > 9 ? 1 / div : beat > 9 ? 1 : every;
-  g.lineWidth = 1;
-  g.font = "500 10.5px 'DM Mono', monospace";
-  g.textBaseline = "middle";
-  for (let i = Math.floor(a / every) * every; i <= b; i += step) {
-    const bar = Math.abs(i / song.perBar - Math.round(i / song.perBar)) < 1e-6;
-    const x = Math.round((sampleAt(song, i) - t.from) / t.per) + 0.5;
-    g.strokeStyle = c(bar ? "line-2" : "line");
-    g.globalAlpha = bar ? 1 : Number.isInteger(i) ? 0.75 : 0.4;
+/** Bar and beat lines, fewer as they crowd, `div` finer ones to a quarter; `numbers` for a ruler. */
+export function drawGrid(g: CanvasRenderingContext2D, song: Song, t: Time, w: number, h: number, c: (n: string) => string, numbers = false, div = 0): void {
+  if (song.beats.length < 2) return;
+  const [a, b] = [Math.max(0, beatAt(song, t.from)), beatAt(song, t.from + w * t.per)];
+  const quarter = w / Math.max(1e-6, b - a);
+  const line = (beat: number, kind: "bar" | "beat" | "fine") => {
+    const x = Math.round((sampleAt(song, beat) - t.from) / t.per) + 0.5;
+    g.strokeStyle = c(kind === "bar" ? "line-2" : "line");
+    g.globalAlpha = kind === "fine" ? 0.4 : kind === "beat" ? 0.75 : 1;
     g.beginPath();
-    g.moveTo(x, numbers && !bar ? h - 5 : 0);
+    g.moveTo(x, numbers && kind !== "bar" ? h - 5 : 0);
     g.lineTo(x, h);
     g.stroke();
     g.globalAlpha = 1;
-    if (numbers && bar && Math.abs(i / every - Math.round(i / every)) < 1e-6) {
+    return x;
+  };
+  g.lineWidth = 1;
+  g.font = "500 10.5px 'DM Mono', monospace";
+  g.textBaseline = "middle";
+  if (div && quarter / div > 9) for (let k = Math.ceil(a * div); k <= b * div; k++) line(lineAt(song, k, div), "fine");
+  const m = meterOf(song);
+  const step = song.perBar / m.beats;
+  let every = 1;
+  while (quarter * song.perBar * every < (numbers ? 44 : 14)) every *= 2;
+  for (let bar = Math.floor(a / song.perBar / every) * every; bar * song.perBar <= b; bar += every) {
+    if (every === 1 && quarter * step > 9) for (let k = 1; k < m.beats; k++) line(bar * song.perBar + k * step, "beat");
+    const x = line(bar * song.perBar, "bar");
+    if (numbers) {
       g.fillStyle = c("text-2");
-      g.fillText(String(Math.round(i / song.perBar) + 1), x + 5, h / 2);
+      g.fillText(String(bar + 1), x + 5, h / 2);
+    }
+  }
+}
+
+const clock = (sec: number, fine: boolean) => `${Math.floor(sec / 60)}:${fine ? (sec % 60).toFixed(1).padStart(4, "0") : String(Math.round(sec % 60)).padStart(2, "0")}`;
+/** Minutes and seconds along a ruler. */
+function drawClock(g: CanvasRenderingContext2D, t: Time, w: number, h: number, rate: number, c: (n: string) => string): void {
+  const px = rate / t.per;
+  const step = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * px >= 52) ?? 600;
+  const small = step / (step === 0.5 || step === 5 || step === 10 || step === 15 ? 5 : 4);
+  g.lineWidth = 1;
+  g.font = "500 10.5px 'DM Mono', monospace";
+  g.textBaseline = "middle";
+  for (let k = Math.floor(t.from / rate / small); (k * small * rate - t.from) / t.per <= w; k++) {
+    const x = Math.round((k * small * rate - t.from) / t.per) + 0.5;
+    const big = Math.abs((k * small) / step - Math.round((k * small) / step)) < 1e-6;
+    g.strokeStyle = c(big ? "line-2" : "line");
+    g.beginPath();
+    g.moveTo(x, big ? 0 : h - 5);
+    g.lineTo(x, h);
+    g.stroke();
+    if (big) {
+      g.fillStyle = c("text-2");
+      g.fillText(clock(k * small, step < 1), x + 5, h / 2);
     }
   }
 }
 
 export function Ruler({ song, t }: { song: Song; t: Time }) {
-  const ref = useCanvas((g, w, h, c) => drawGrid(g, song, t, w, h, c, true), [song, t]);
+  const st = useStore();
+  const time = st.view.clock === "time";
+  const ref = useCanvas((g, w, h, c) => (time ? drawClock(g, t, w, h, st.s.rate, c) : drawGrid(g, song, t, w, h, c, true)), [song, t, time, st.s.rate]);
   return (
     <canvas ref={ref} className="ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuenow={Math.round(sound.at)} tabIndex={0}
       onPointerDown={(e) => {

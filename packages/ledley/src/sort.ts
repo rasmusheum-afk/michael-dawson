@@ -4,7 +4,8 @@
 // part and at least two recordings, and show a clear pattern.
 import { drumClass, DRUM_NAMES } from "./midi.ts";
 import { FAMILIES, instrumentOf } from "./names.ts";
-import type { Part, Session, Weights } from "./model.ts";
+import { placesOf } from "./timeline.ts";
+import { partStart, type Part, type Ruling, type Session, type Weights } from "./model.ts";
 
 /** What was measured on one recording, kept beside the session. `reads` holds six values a note. */
 export interface Analysis {
@@ -13,7 +14,16 @@ export interface Analysis {
   readonly part: string | null;
   /** The part's notes as they were when it was read (`keyOf`): other notes, and it is out of date. */
   readonly of?: string;
+  /** Song sample its first one lies on, with the part's first note at `origin`: when the part is
+   *  moved, the recording follows it (`startOf`). */
   readonly offset: number;
+  readonly origin?: number;
+  /** Where else it is laid, in samples after `offset`: none for most, more for a loop copied. */
+  readonly copies?: readonly number[];
+  /** Every place it fits about as well, best first; one or none for most. */
+  readonly places?: readonly { readonly at: number; readonly fit: number }[];
+  /** How long it plays, in samples: copies closer than this would lie on each other. */
+  readonly span?: number;
   readonly octave: number;
   readonly fit: number;
   readonly rival: number;
@@ -28,11 +38,18 @@ export interface Analysis {
   readonly comb: number;
   readonly lufs: number;
   readonly reads: readonly (number | null)[];
-  /** Read on a part the user chose. `own` is what the matching had found, to go back to. */
+  /** Read on a part or at places the user chose, `said` which. `own` is what the matching had found, to go back to. */
   readonly asked?: boolean;
+  readonly said?: string;
   readonly own?: Analysis;
 }
 export const PER_NOTE = 6;
+
+/** Where a recording starts now, the part moved or not since it was read. */
+export const startOf = (a: Analysis, part: Part): number => a.offset + (a.origin === undefined ? 0 : partStart(part) - a.origin);
+
+/** What the user said about where a recording goes, as one word; none: "". */
+export const saidOf = (r: Ruling | undefined): string => (typeof r?.part === "string" || r?.places ? JSON.stringify([r.part ?? null, r.places ?? null]) : "");
 
 export interface Scored {
   readonly id: string;
@@ -297,12 +314,18 @@ function rank(s: Session, id: string, part: Part, files: readonly Analysis[]): S
   return v.map((x, i) => ({ ...x, tier: tierOf(i, v.length) }));
 }
 
-/** Why a recording should be looked at by hand, in words. */
-export function flagsOf(s: Session, a: Analysis): string[] {
-  const out: string[] = [];
-  if (a.clean) out.push("Its pauses are quieter than a microphone gives: made with a synthesizer, MIDI or AI?");
-  if (a.comb > 0.6) out.push("Evenly spaced peaks in its spectrum, a trace some AI generators leave.");
-  if (a.part !== null && a.next && a.fit - a.next.fit < 0.05 && a.next.fit >= s.strict) out.push(`Fits ${s.parts.find((p) => p.id === a.next!.part)?.label ?? "another part"} ${a.next.fit > a.fit ? "better" : "almost as well"}.`);
-  if (a.part !== null && a.rival > 0.97 && Math.abs(a.offset) > 0.5 * s.rate) out.push("Could sit in another repeat of the same passage.");
+export interface Flag {
+  readonly label: string;
+  readonly why: string;
+}
+
+/** Why a recording should be looked at by hand: a word or two, and the reason. */
+export function flagsOf(s: Session, a: Analysis): Flag[] {
+  const out: Flag[] = [];
+  if (a.clean) out.push({ label: "Too clean", why: "Its pauses are quieter than a microphone gives: made with a synthesizer, MIDI or AI?" });
+  if (a.comb > 0.6) out.push({ label: "AI trace?", why: "Evenly spaced peaks in its spectrum, a trace some AI generators leave." });
+  if (a.part !== null && a.next && a.fit - a.next.fit < 0.05 && a.next.fit >= s.strict) out.push({ label: "Near tie", why: `Fits ${s.parts.find((p) => p.id === a.next!.part)?.label ?? "another part"} ${a.next.fit > a.fit ? "better" : "almost as well"}.` });
+  const places = s.rulings[a.id]?.places ? 1 : placesOf(s, a).length;
+  if (places > 1) out.push({ label: "Several places", why: `Fits ${places} places equally well. Choose one, or copy it to several.` });
   return out;
 }

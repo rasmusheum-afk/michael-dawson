@@ -24,7 +24,10 @@ interface Exports {
   ld_first(x: number, n: number, rate: number, part: number, np: number, offset: number, octave: number, reads: number, nr: number, groove: number, ng: number, s: number, out: number, len: number): number;
   ld_lead(x: number, n: number, rate: number): void;
   ld_second(x: number, n: number, rate: number, part: number, np: number, s: number): number;
-  ld_splice(out: number, x: number, n: number, from: number, to: number, rate: number): void;
+  ld_places(k: number, rate: number, offset: number, octave: number): number;
+  ld_splice(out: number, x: number, n: number, from: number, to: number, gain: number, fadeIn: number, fadeOut: number): void;
+  ld_powers(x: number, n: number, rate: number): number;
+  ld_match(p: number, n: number, from: number, to: number, rate: number): number;
   ld_add(out: number, x: number, n: number, gain: number): void;
   ld_pan(pan: number): number;
   ld_low_cut(x: number, n: number, rate: number, hz: number): void;
@@ -165,6 +168,12 @@ export class Engine {
     return out.sort((a, b) => b.fit - a.fit);
   }
 
+  /** Every place on the part it fits about as well as the best one, best first. After `find`. */
+  places(on: Fit, rate: number): { at: number; fit: number }[] {
+    const v = this.#out(this.#x.ld_places(on.part, rate, on.offset, on.octave));
+    return Array.from({ length: v.length / 2 }, (_, i) => ({ at: Math.round(v[2 * i]!), fit: Math.round(v[2 * i + 1]! * 1000) / 1000 }));
+  }
+
   /** The recording read on part `k` note by note, or, with no part, only its quality. */
   measure(x: Held, rate: number, on: { readonly part: number; readonly offset: number; readonly octave: number } | null): Measured {
     const n = on ? this.#x.ld_read(x.ptr, x.length, rate, on.part, on.offset, on.octave) : this.#x.ld_quality(x.ptr, x.length, rate);
@@ -212,8 +221,17 @@ export class Engine {
     return { before: orNull(v[0]), after: orNull(v[1]), nudged: orNull(v[2]), bells };
   }
 
-  splice(out: Held, x: Held, from: number, to: number, rate: number): void {
-    this.#x.ld_splice(out.ptr, x.ptr, Math.min(out.length, x.length), from, to, rate);
+  /** One stretch into a lead: gain in dB, and the crossfades at its ends in samples. */
+  splice(out: Held, x: Held, from: number, to: number, gain: number, fadeIn: number, fadeOut: number): void {
+    this.#x.ld_splice(out.ptr, x.ptr, Math.min(out.length, x.length), from, to, gain, fadeIn, fadeOut);
+  }
+  /** The K-weighted power of every 100 ms, for `match`. */
+  powers(x: Held, rate: number): Float64Array<ArrayBuffer> {
+    return this.#out(this.#x.ld_powers(x.ptr, x.length, rate));
+  }
+  /** The gain, in dB, that brings a take between two samples to the loudness all stretches share. */
+  match(powers: Float64Array, from: number, to: number, rate: number): number {
+    return this.#with([powers], (p) => this.#x.ld_match(p, powers.length, from, to, rate));
   }
   add(out: Held, x: Held, gain = 1): void {
     this.#x.ld_add(out.ptr, x.ptr, Math.min(out.length, x.length), gain);

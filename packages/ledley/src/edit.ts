@@ -4,8 +4,8 @@ import { guessKind, type MidiFile } from "./midi.ts";
 import type { CategorySet, Chain, ChainSet, Kind, Note, Part, Ruling, Session, Step } from "./model.ts";
 
 export type Edit = { readonly ok: true; readonly session: Session; readonly name: string } | { readonly ok: false; readonly reason: string };
-const done = (session: Session, name: string): Edit => ({ ok: true, session, name });
-const refuse = (reason: string): Edit => ({ ok: false, reason });
+export const done = (session: Session, name: string): Edit => ({ ok: true, session, name });
+export const refuse = (reason: string): Edit => ({ ok: false, reason });
 
 export function addSong(s: Session, name: string): Edit {
   const n = name.trim();
@@ -29,7 +29,7 @@ export function removeSong(s: Session, id: string): Edit {
 function clean(s: Session, parts: ReadonlySet<string>): Session {
   const rulings = Object.fromEntries(Object.entries(s.rulings).map(([k, r]) => {
     if (typeof r.part !== "string" || !parts.has(r.part)) return [k, r];
-    const { part: _, ...rest } = r;
+    const { part: _, places: __, ...rest } = r;
     return [k, rest];
   }));
   return { ...s, rulings };
@@ -42,9 +42,11 @@ export function addMidi(s: Session, song: string, file: MidiFile, fileName: stri
   const at = (sec: number) => Math.round(sec * s.rate);
   const base = fileName.replace(/\.(mid|midi)$/i, "");
   const hues = s.parts.filter((p) => p.song === song).length;
+  const midi = `m${next++}`;
   const parts = file.tracks.map((t, i): Part => ({
     id: `p${next++}`,
     song,
+    midi,
     // One track: the file's own name says more than "Track 1".
     label: file.tracks.length === 1 && /^(track \d+|untitled|midi.*|drums)$/i.test(t.name) ? base : t.name,
     kind: guessKind(t),
@@ -53,7 +55,7 @@ export function addMidi(s: Session, song: string, file: MidiFile, fileName: stri
   }));
   const first = !s.parts.some((p) => p.song === song);
   const end = Math.max(0, ...file.tracks.flatMap((t) => t.notes.map((n) => n.off)));
-  const songs = s.songs.map((x) => (x.id === song && (first || (x.beats[x.beats.length - 1] ?? 0) < at(end)) ? { ...x, beats: file.beats.map(at), perBar: file.perBar } : x));
+  const songs = s.songs.map((x) => (x.id === song && (first || (x.beats[x.beats.length - 1] ?? 0) < at(end)) ? { ...x, beats: file.beats.map(at), perBar: file.perBar, meter: file.meter } : x));
   return done({ ...s, next, songs, parts: [...s.parts, ...parts] }, `Add ${parts.length === 1 ? parts[0]!.label : `${parts.length} parts`}`);
 }
 
@@ -71,7 +73,11 @@ export function removePart(s: Session, id: string): Edit {
 export function rule(s: Session, files: readonly string[], change: Ruling, name: string): Edit {
   if (files.length === 0) return refuse("Choose a recording first.");
   const rulings = { ...s.rulings };
-  for (const f of files) rulings[f] = { ...rulings[f], ...change };
+  for (const f of files) {
+    // Places belong to a part: another part, and they mean nothing.
+    const { places, ...rest } = rulings[f] ?? {};
+    rulings[f] = { ...rest, ...(places && change.part === undefined ? { places } : {}), ...change };
+  }
   return done({ ...s, rulings }, name);
 }
 
@@ -79,10 +85,21 @@ export function rule(s: Session, files: readonly string[], change: Ruling, name:
 export function unrule(s: Session, files: readonly string[]): Edit {
   const rulings = { ...s.rulings };
   for (const f of files) {
-    const { part: _, ...rest } = rulings[f] ?? {};
+    const { part: _, places: __, ...rest } = rulings[f] ?? {};
     rulings[f] = rest;
   }
   return done({ ...s, rulings }, "Match again");
+}
+
+/** Lay recordings at one or more places of their part, in samples from its first note. */
+export function setPlaces(s: Session, at: ReadonlyMap<string, readonly number[]>, name: string): Edit {
+  if (at.size === 0) return refuse("Choose a recording that fits several places first.");
+  const rulings = { ...s.rulings };
+  for (const [f, places] of at) {
+    if (places.length === 0) return refuse("It has to lie somewhere. Leave it out instead if you do not want it.");
+    rulings[f] = { ...rulings[f], places: [...places].sort((a, b) => a - b) };
+  }
+  return done({ ...s, rulings }, name);
 }
 
 export function setCategory(s: Session, id: string, change: CategorySet, name: string): Edit {

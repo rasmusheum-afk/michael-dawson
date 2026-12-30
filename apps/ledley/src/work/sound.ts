@@ -159,7 +159,7 @@ export class Sound {
     const t = Math.max(at, ctx.currentTime);
     const g = ctx.createGain();
     g.connect(out);
-    const v = 0.16 * (0.15 + 0.85 * n.velocity) ** 1.6;
+    const v = 0.12;
     if (p.kind === "percussion") {
       const c = drumClass(n.key);
       const len = [0.22, 0.16, 0.25, 0.05, 0.7][c] ?? 0.1;

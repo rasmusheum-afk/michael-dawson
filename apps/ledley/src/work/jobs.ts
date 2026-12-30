@@ -11,12 +11,14 @@ export interface Analyse {
   readonly source: Source;
   /** A part the user chose; none: the one that fits best. */
   readonly on: string | null;
+  /** The places the user chose, in samples from the part's first note; none: the best one. */
+  readonly places: readonly number[] | null;
 }
 export interface Render {
   readonly do: "render";
   readonly source: Source;
   readonly part: Part;
-  readonly at: Pick<Analysis, "offset" | "octave" | "reads">;
+  readonly at: Pick<Analysis, "offset" | "octave" | "reads" | "copies">;
   readonly tier: number;
   readonly chain: Chain;
   readonly groove: Float64Array<ArrayBuffer> | null;
@@ -54,6 +56,8 @@ export interface Load {
   readonly do: "load";
   readonly from: string | Source;
   readonly gain: number;
+  /** Where else a recording is laid, in samples after its start. */
+  readonly copies: readonly number[];
 }
 export type Job = Analyse | Render | Comp | Loose | Sum | Load;
 

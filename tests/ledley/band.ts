@@ -1,7 +1,7 @@
 // A small made-up session, written in the page into the browser's own storage: a MIDI file with a
 // tune, chords and drums, and recordings of them by players who differ in timing, pitch and noise.
 // The pickers then hand out those folders, so the app is driven as a person would.
-export async function band({ bars = 8, copies = 1, few = false }: { bars?: number; copies?: number; few?: boolean } = {}): Promise<void> {
+export async function band({ bars = 8, copies = 1, few = false, bits = false }: { bars?: number; copies?: number; few?: boolean; bits?: boolean } = {}): Promise<void> {
   const RATE = 48_000;
   const SPB = 0.6;
   let seed = 7;
@@ -36,8 +36,8 @@ export async function band({ bars = 8, copies = 1, few = false }: { bars?: numbe
   };
   const mid = [...chunk("MThd", [0, 1, 0, 4, 1, 0xe0]), ...chunk("MTrk", [0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0, 0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0]), ...track("Tune", 0, tune), ...track("Chords", 1, chords), ...track("Drums", 9, drums)];
 
-  const play = (list: N[], o: { late?: number; loose?: number; sour?: number; noise?: number; skip?: number; drums?: boolean; soft?: number }) => {
-    const x = new Float32Array(Math.round((bars * 4 * SPB + 1.5 - (o.skip ?? 0)) * RATE));
+  const play = (list: N[], o: { late?: number; loose?: number; sour?: number; noise?: number; skip?: number; drums?: boolean; soft?: number; secs?: number }) => {
+    const x = new Float32Array(Math.round((o.secs ?? bars * 4 * SPB + 1.5 - (o.skip ?? 0)) * RATE));
     for (const [b, l, key] of list) {
       const a = Math.round((b * SPB - (o.skip ?? 0) + (o.late ?? 0) + (o.loose ?? 0) * gauss()) * RATE);
       const f = 440 * 2 ** ((key - 69 + ((o.sour ?? 0) * gauss()) / 100) / 12);
@@ -102,6 +102,11 @@ export async function band({ bars = 8, copies = 1, few = false }: { bars?: numbe
   for (let i = 0; i < (few ? 1 : 6); i++) await put(rec, `gitar ${i + 1}.wav`, wav(play(chords, { loose: 0.004 * i, noise: -68 + 2 * i, soft: 0.15 * (i % 3) })));
   for (let i = 0; i < (few ? 0 : 3); i++) await put(rec, `gitar top ${i + 1}.wav`, wav(play(upper, { loose: 0.005 * i })));
   for (let i = 0; i < (few ? 1 : 5); i++) await put(rec, `drumkit ${i + 1}.wav`, wav(play(drums, { loose: 0.003 * i, late: 0.012, drums: true })));
+  if (bits) {
+    // Two bars of the tune, and one bar of the drums, which fits every bar.
+    await put(rec, "tune bit.wav", wav(play(tune.filter(([b]) => b >= 16 && b < 24), { skip: 16 * SPB, secs: 8 * SPB + 0.5, loose: 0.004 })));
+    await put(rec, "drum loop.wav", wav(play(drums.filter(([b]) => b >= 8 && b < 12), { skip: 8 * SPB, secs: 4 * SPB, drums: true })));
+  }
   // More files, made of the same ones.
   for (let k = 1; k < copies; k++) for (const [n, h] of [...(await names(rec))]) if (!/^\d+ /.test(n)) await put(rec, `${k} ${n}`, await (await h.getFile()).arrayBuffer());
   await put(rec, "rain.wav", wav(play([], { noise: -30 })));

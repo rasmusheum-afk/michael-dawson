@@ -1,10 +1,11 @@
 // Songs: every piece's MIDI on one timeline, as on Michael Dawson's Deck, and the notes of the
-// chosen part below, where velocity, tuning and glides are set by hand.
-import { useEffect, useMemo, useState } from "react";
-import { addSong, changePart, KINDS, KIND_NAMES, removePart, removeSong, renameSong, songLength, type Kind, type Part, type Song } from "@md/ledley";
-import { drawGrid, hue, Name, Playhead, Ruler, sound, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
+// chosen part below, where tuning and glides are set by hand.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addSong, byBeats, changePart, KINDS, KIND_NAMES, moveMidi, partStart, removePart, removeSong, renameSong, songLength, together, type Kind, type Part, type Song } from "@md/ledley";
+import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
 import { count } from "../work/store.ts";
 import { Roll } from "./Roll.tsx";
+import { ChordLane, TimeSettings } from "./Timeline.tsx";
 
 const ROW = 58;
 
@@ -85,8 +86,10 @@ export function Songs() {
             <span className="grow" />
             <button type="button" className="btn quiet" onClick={() => st.edit(removeSong(s, song.id))}>Remove song</button>
           </div>
-          <div className="deck" style={{ flex: chosen ? `0 1 ${26 + ROW * Math.min(parts.length, 4)}px` : 1 }}>
+          <TimeSettings song={song} parts={parts} />
+          <div className="deck" style={{ flex: chosen ? `0 1 ${52 + ROW * Math.min(parts.length, 4)}px` : 1 }}>
             <div className="deck-head"><span /><div ref={time.bind}><Ruler song={song} t={time.t} /></div></div>
+            <div className="deck-head"><span className="lane-name">Chords</span><ChordLane song={song} t={time.t} /></div>
             <div className="deck-rows">
               <div className="heads">
                 {parts.map((p) => (
@@ -121,6 +124,15 @@ export function Songs() {
 /** One lane a part, its notes small, like clips on the Deck. */
 function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly Part[]; t: Time; listen: (el: HTMLElement) => () => void; chosen: string | null }) {
   const st = useStore();
+  // Dragged sideways, a part's block takes the rest of its MIDI file along.
+  const [move, setMove] = useState<{ readonly ids: ReadonlySet<string>; readonly by: number } | null>(null);
+  const drag = useRef<{ readonly p: Part; readonly x: number; readonly block: boolean } | null>(null);
+  const block = (x: number, y: number) => {
+    const p = parts[Math.floor(y / ROW)];
+    if (!p?.notes.length) return false;
+    const last = p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
+    return x >= (partStart(p) - t.from) / t.per && x <= (last - t.from) / t.per;
+  };
   const ref = useCanvas((g, w, h, c) => {
     parts.forEach((p, i) => {
       if (p.id === chosen) {
@@ -139,8 +151,9 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
       const span = Math.max(12, hi - lo + 1);
       const k = (ROW - 14) / span;
       const mid = (lo + hi) / 2;
-      const first = p.notes[0]!.start;
-      const last = p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
+      const by = move?.ids.has(p.id) ? move.by : 0;
+      const first = p.notes[0]!.start + by;
+      const last = p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0) + by;
       g.fillStyle = g.strokeStyle = c(`hue-${p.hue}`);
       const [a, b] = [(first - t.from) / t.per, (last - t.from) / t.per];
       g.globalAlpha = 0.14;
@@ -148,19 +161,66 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
       g.roundRect(a, y + 4, Math.max(3, b - a), ROW - 9, 6);
       g.fill();
       for (const n of p.notes) {
-        const x = (n.start - t.from) / t.per;
+        const x = (n.start + by - t.from) / t.per;
         const l = p.kind === "percussion" ? 2.5 : Math.max(1.5, n.length / t.per - 0.5);
         if (x > w || x + l < 0) continue;
-        g.globalAlpha = 0.35 + 0.65 * n.velocity;
+        g.globalAlpha = 0.9;
         g.fillRect(x, y + ROW / 2 - (n.key - mid + 0.5) * k, l, Math.max(2, k - 0.5));
       }
       g.globalAlpha = 1;
     });
-  }, [song, parts, t, chosen]);
+  }, [song, parts, t, chosen, move]);
   useEffect(() => listen(ref.current!), [listen]);
-  return <canvas ref={ref} className="lanes" style={{ height: Math.max(1, parts.length * ROW) }} aria-hidden="true" onPointerDown={(e) => {
-    const p = parts[Math.floor(e.nativeEvent.offsetY / ROW)];
-    if (p) st.show({ part: p.id });
-    sound.seek(t.from + e.nativeEvent.offsetX * t.per);
-  }} />;
+  const nudge = (e: React.KeyboardEvent) => {
+    const i = parts.findIndex((p) => p.id === chosen);
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const down = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (down) st.show({ part: parts[Math.min(parts.length - 1, Math.max(0, i + down))]?.id ?? null });
+    else if (side && parts[i]) {
+      const p = parts[i]!;
+      const from = partStart(p);
+      const beat = byBeats(song, from, side * Math.max(1, (song.beats[1] ?? st.s.rate / 2) - (song.beats[0] ?? 0)));
+      st.edit(moveMidi(st.s, p.id, e.altKey ? (side * st.s.rate) / 1000 : beat || side * from, e.shiftKey), `midi${p.id}`);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  return <canvas ref={ref} className="lanes" style={{ height: Math.max(1, parts.length * ROW) }} tabIndex={parts.length ? 0 : -1} role="application" data-testid="lanes"
+    aria-label="Parts on the timeline. Up and down choose one, left and right move its MIDI file by a beat, with Option by a millisecond, with Shift only this part."
+    title="Drag to move the MIDI file. ⇧ moves only this part, ⌘ turns the magnet off."
+    onKeyDown={nudge}
+    onPointerDown={(e) => {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const [x, y] = [e.nativeEvent.offsetX, e.nativeEvent.offsetY];
+      const p = parts[Math.floor(y / ROW)];
+      if (p) drag.current = { p, x, block: block(x, y) };
+    }}
+    onPointerMove={(e) => {
+      const d = drag.current;
+      const [x, y] = [e.nativeEvent.offsetX, e.nativeEvent.offsetY];
+      if (!d) return void (e.currentTarget.style.cursor = block(x, y) ? "grab" : "default");
+      if (!d.block || (!move && Math.abs(x - d.x) < 4)) return;
+      e.currentTarget.style.cursor = "grabbing";
+      const list = e.shiftKey ? [d.p] : together(st.s, d.p.id);
+      const first = Math.min(...list.filter((p) => p.notes.length).map(partStart));
+      const by = (x - d.x) * t.per;
+      setMove({ ids: new Set(list.map((p) => p.id)), by: Math.max(-first, cmd(e) ? Math.round(by) : byBeats(song, partStart(d.p), by)) });
+    }}
+    onPointerUp={(e) => {
+      const d = drag.current;
+      drag.current = null;
+      e.currentTarget.style.cursor = "";
+      if (move) {
+        if (move.by && d) st.edit(moveMidi(st.s, d.p.id, move.by, move.ids.size === 1));
+        return setMove(null);
+      }
+      if (!d) return;
+      st.show({ part: d.p.id });
+      sound.seek(t.from + e.nativeEvent.offsetX * t.per);
+    }}
+    onPointerCancel={() => {
+      drag.current = null;
+      setMove(null);
+    }} />;
 }

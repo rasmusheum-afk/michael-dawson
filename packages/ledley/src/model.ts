@@ -24,7 +24,7 @@ export interface Note {
   readonly key: number;
   /** Cents away from the key: just intonation and microtones. */
   readonly fine: number;
-  /** 0 to 1. */
+  /** 0 to 1, as its file has it. It decides nothing: recordings bring their own. */
   readonly velocity: number;
   readonly glide?: Glide | null;
 }
@@ -32,10 +32,39 @@ export interface Note {
 export interface Song {
   readonly id: string;
   readonly name: string;
-  /** Every quarter note, in samples; and beats to the bar. */
+  /** Every quarter note, in samples; and quarter notes to the bar. */
   readonly beats: readonly number[];
   readonly perBar: number;
+  /** The time signature as written; none: `perBar` quarters. */
+  readonly meter?: Meter;
+  /** Where the second half of a beat falls, 0.5 (straight) to 0.75. */
+  readonly swing?: number;
+  /** A key as "A minor"; none: not set. */
+  readonly key?: string | null;
+  readonly chords?: readonly Chord[];
+  /** A backing track to listen to under the leads, by its file's name, and where it starts. */
+  readonly backing?: { readonly name: string; readonly at: number } | null;
+  /** What the lead window's two faders and their EQ stand at: for listening only. */
+  readonly mix?: { readonly [K in "backing" | "lead"]?: Fader };
 }
+export interface Meter {
+  readonly beats: number;
+  readonly unit: number;
+}
+export interface Chord {
+  readonly id: number;
+  readonly start: number;
+  readonly length: number;
+  readonly symbol: string;
+}
+/** All in dB. */
+export interface Fader {
+  readonly level: number;
+  readonly low: number;
+  readonly mid: number;
+  readonly high: number;
+}
+export const FLAT: Fader = { level: 0, low: 0, mid: 0, high: 0 };
 
 export interface Part {
   readonly id: string;
@@ -44,6 +73,8 @@ export interface Part {
   readonly kind: Kind;
   /** Which of the eight channel colours. */
   readonly hue: number;
+  /** The MIDI file it came in: its parts are moved as one. */
+  readonly midi?: string;
   readonly notes: readonly Note[];
 }
 
@@ -62,6 +93,9 @@ export interface Ruling {
   readonly part?: string | null;
   readonly out?: boolean;
   readonly checked?: boolean;
+  /** Where it goes when it fits several places: samples from the part's first note, one or more.
+   *  With more, it is laid at each. */
+  readonly places?: readonly number[];
 }
 
 export type Master = { readonly file: string } | { readonly comp: true };
@@ -81,6 +115,10 @@ export interface CategorySet {
   /** The lead comp: marks on the timeline, and the file chosen between each and the next. */
   readonly marks?: readonly number[];
   readonly takes?: Readonly<Record<string, string>>;
+  /** By the mark a stretch starts at: gain in dB on top of the matched loudness; and by mark, how
+   *  long the crossfade over it is, in samples. */
+  readonly gains?: Readonly<Record<string, number>>;
+  readonly fades?: Readonly<Record<string, number>>;
   readonly chain?: ChainSet;
 }
 
@@ -188,6 +226,8 @@ export function readSession(text: string): Session | string {
 
 /** A part's last sample, and a song's: where the stems end, with room for a tail. */
 export const partEnd = (p: Part): number => p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
+/** Where a part begins: its first note. */
+export const partStart = (p: Part): number => p.notes[0]?.start ?? 0;
 export function songLength(s: Session, song: string): number {
   const end = s.parts.filter((p) => p.song === song).reduce((m, p) => Math.max(m, partEnd(p)), 0);
   return end === 0 ? 0 : end + Math.round(4 * s.rate);

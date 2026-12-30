@@ -124,7 +124,11 @@ importers:
         specifier: workspace:*
         version: link:../project
 
-  packages/ledley: {}
+  packages/ledley:
+    dependencies:
+      '@md/project':
+        specifier: workspace:*
+        version: link:../project
 
   packages/project: {}
 

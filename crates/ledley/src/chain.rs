@@ -756,17 +756,67 @@ pub fn second(x: &[f32], rate: f64, part: &Part, lead: &[f32], heard: &Curve, s:
     (y, shaped, furthest)
 }
 
-/// One stretch of a lead put together from several files, crossing over 10 ms at its ends. The files
-/// are as long as the song.
-pub fn splice(out: &mut [f32], file: &[f32], from: usize, to: usize, rate: f64) {
-    let half = libm::round(0.005 * rate) as i64;
+/// K-weighted mean squares of every whole 100 ms of a file: what the loudness of any stretch of it
+/// is read from.
+pub fn k_powers(x: &[f32], rate: f64) -> Vec<f64> {
+    let c = dsp_core::loudness::k_filters(rate);
+    let mut k = dsp_core::loudness::KState::default();
+    let hop = libm::round(0.1 * rate) as usize;
+    x.chunks(hop).map(|b| b.iter().map(|v| { let y = k.step(&c, *v as f64); y * y }).sum::<f64>() / hop as f64).collect()
+}
+
+/// Takes are brought at most this far toward the loudness all stretches share, in dB.
+pub const MATCH_MOST: f64 = 9.0;
+
+/// The gain, in dB, that brings a take between two samples to the working loudness, so that every
+/// take there is as loud as every other and as what comes before and after. Loudness is short-term:
+/// 400 ms every 100 ms, without the rests (10 LU under the mean, −70 LUFS). `zoneGain` in
+/// packages/ledley says the same for listening.
+pub fn match_gain(powers: &[f64], from: f64, to: f64, rate: f64) -> f64 {
+    let hop = libm::round(0.1 * rate);
+    let a = (libm::ceil(from / hop).max(0.0) as usize).min(powers.len());
+    let b = (libm::floor(to / hop).max(0.0) as usize).min(powers.len()).max((a + 1).min(powers.len()));
+    let p = &powers[a..b];
+    if p.is_empty() {
+        return 0.0;
+    }
+    let w = p.len().min(4);
+    let blocks: Vec<f64> = p.windows(w).map(|v| v.iter().sum::<f64>() / w as f64).collect();
+    let over = |least: f64| {
+        let (mut s, mut n) = (0.0, 0.0);
+        for b in blocks.iter().filter(|b| **b > least) {
+            s += b;
+            n += 1.0;
+        }
+        if n > 0.0 { s / n } else { 0.0 }
+    };
+    let m = over(0.1 * over(1.1724e-7));
+    if m > 1.1724e-7 { (crate::limit::WORKING_LUFS - dsp_core::loudness::lufs(m)).clamp(-MATCH_MOST, MATCH_MOST) } else { 0.0 }
+}
+
+/// How a stretch of a lead is laid: samples from `from` to `to`, `gain` in dB, and the crossfades at
+/// its two ends, each centred on the line it lies on.
+pub struct Piece {
+    pub from: usize,
+    pub to: usize,
+    pub gain: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+/// One stretch of a lead put together from several files. Two takes of one passage are lined up and
+/// alike, so they cross over evenly in level (a straight fade). The files are as long as the song.
+pub fn splice(out: &mut [f32], file: &[f32], p: &Piece) {
     let n = out.len().min(file.len()) as i64;
-    let (a, b) = (from as i64, to as i64);
-    let (lo, hi) = (if a <= 0 { 0 } else { a - half }, if b >= n { n } else { b + half });
+    let (a, b) = (p.from as i64, p.to as i64);
+    let half = |len: f64| (libm::round(len / 2.0) as i64).max(1);
+    let (hi_a, hi_b) = (half(p.fade_in), half(p.fade_out));
+    let (lo, hi) = (if a <= 0 { 0 } else { a - hi_a }, if b >= n { n } else { b + hi_b });
+    let g = libm::pow(10.0, p.gain / 20.0);
     for i in lo.max(0)..hi.min(n) {
-        let up = if a <= 0 { 1.0 } else { ((i - lo) as f64 + 0.5) / (2 * half) as f64 };
-        let down = if b >= n { 1.0 } else { ((hi - i) as f64 - 0.5) / (2 * half) as f64 };
-        out[i as usize] += (file[i as usize] as f64 * up.min(1.0) * down.min(1.0)) as f32;
+        let up = if a <= 0 { 1.0 } else { ((i - lo) as f64 + 0.5) / (2 * hi_a) as f64 };
+        let down = if b >= n { 1.0 } else { ((hi - i) as f64 - 0.5) / (2 * hi_b) as f64 };
+        out[i as usize] += (file[i as usize] as f64 * g * up.min(1.0) * down.min(1.0)) as f32;
     }
 }
 
@@ -895,8 +945,21 @@ mod tests {
         let x: Vec<f32> = vec![0.5; 48_000];
         let mut y = vec![0f32; 48_000];
         for (a, b) in [(0, 10_000), (10_000, 31_000), (31_000, 48_000)] {
-            splice(&mut y, &x, a, b, RATE);
+            splice(&mut y, &x, &Piece { from: a, to: b, gain: 0.0, fade_in: if a == 10_000 { 480.0 } else { 9_600.0 }, fade_out: if b == 10_000 { 480.0 } else { 9_600.0 } });
         }
         assert!(y.iter().all(|v| (v - 0.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn takes_in_a_stretch_come_out_equally_loud() {
+        let s = song(60.0, 0);
+        let loud = play(&s[0], &Take { secs: 20.0, ..Take::default() });
+        // The other one is 7 dB softer, and falls silent halfway through the stretch.
+        let soft: Vec<f32> = loud.iter().enumerate().map(|(i, v)| if (8.0 * RATE..10.0 * RATE).contains(&(i as f64)) { 0.0 } else { v * 0.4467 }).collect();
+        let (a, b) = (5.0 * RATE, 12.0 * RATE);
+        let (g, h) = (match_gain(&k_powers(&loud, RATE), a, b, RATE), match_gain(&k_powers(&soft, RATE), a, b, RATE));
+        eprintln!("{g:.2} {h:.2}");
+        assert!((h - g - 7.0).abs() < 0.6);
+        assert_eq!(match_gain(&k_powers(&vec![0.0; 48_000], RATE), 0.0, 48_000.0, RATE), 0.0);
     }
 }

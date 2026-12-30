@@ -1,9 +1,9 @@
 // Sort: which recording belongs to which category, how good it is, and what needs a look.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { flagsOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
+import { apart, flagsOf, placesOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
 import { LEAST_FIT } from "../work/jobs.ts";
 import { count } from "../work/store.ts";
-import { cmd, hue, Name, Slider, sound, usePlaying, useStore } from "./kit.tsx";
+import { cmd, FlagIcon, hue, Name, placeName, Slider, sound, usePlaying, useStore } from "./kit.tsx";
 
 const ROW = 30;
 type Row = { readonly id: string; readonly s: Scored | null; readonly a: Analysis | undefined };
@@ -39,7 +39,7 @@ export function Sort() {
         <Slider label="How well a recording must fit" value={s.strict} min={LEAST_FIT} max={0.8} step={0.01} text={s.strict.toFixed(2)} onChange={(v) => st.edit({ ok: true, session: { ...s, strict: v }, name: "Set how well recordings must fit" }, "strict")} />
         <div className="tabs" role="group" aria-label="Show">
           {([["check", "To check", check.length], ["loose", "Uncategorized", loose.length], ["out", "Left out", out.length]] as const).map(([k, n, c]) => (
-            <button key={k} type="button" aria-pressed={show === k} onClick={() => go(show === k ? "categories" : k)}>{n}<b>{c}</b></button>
+            <button key={k} type="button" aria-pressed={show === k} onClick={() => go(show === k ? "categories" : k)}>{n}<b>{k === "check" && c > 0 && <FlagIcon />}{c}</b></button>
           ))}
         </div>
         <div className="cats">
@@ -116,6 +116,44 @@ function CategoryHead({ c }: { c: Category }) {
 }
 
 const Bar = ({ v }: { v: number | null | undefined }) => (v === null || v === undefined ? <span className="none">–</span> : <span className="meter" style={{ "--v": v } as React.CSSProperties}>{v.toFixed(2)}</span>);
+
+/** For recordings that fit several places of their part: which one, or a copy at each. */
+function Places({ ids }: { ids: readonly string[] }) {
+  const st = useStore();
+  const s = st.s;
+  const many = ids.flatMap((id) => {
+    const a = st.analyses.get(id);
+    const at = a ? placesOf(s, a) : [];
+    return a && at.length > 1 ? [{ a, at, all: apart(at, a.span ?? 0) }] : [];
+  });
+  if (!many.length) return null;
+  const all = () => st.place(new Map(many.map((x) => [x.a.id, x.all])), "Copy to every place");
+  const one = ids.length === 1 ? many[0]! : null;
+  if (!one) return (
+    <div className="places" role="group" aria-label="Places">
+      <span>{count(many.length, "chosen recording")} {many.length === 1 ? "fits" : "fit"} several places</span>
+      <button type="button" className="btn small" onClick={() => void all()}>Copy to every place</button>
+      <button type="button" className="btn small" onClick={() => void st.place(new Map(many.map((x) => [x.a.id, [x.at[0]!]])), "Best place only")}>Best place only</button>
+    </div>
+  );
+  const { a, at, all: free } = one;
+  const part = s.parts.find((p) => p.id === a.part)!;
+  const song = s.songs.find((x) => x.id === part.song)!;
+  const list = [...at].sort((x, y) => x - y);
+  const on = s.rulings[a.id]?.places ?? [at[0]!];
+  // Its first sound, rather than the silence a recording may begin with, names the bar.
+  const name = (p: number) => placeName(song, Math.max(0, p + st.startOf(a) - on[0]! + (st.quiet(a) ?? 0)), s.rate, "bars");
+  return (
+    <div className="places" role="group" aria-label="Places">
+      <span title="Click moves it there. ⇧-click adds a copy there, or takes it away.">Fits {list.length} places</span>
+      {list.map((p) => <button key={p} type="button" className="chip" aria-pressed={on.includes(p)} disabled={!!st.task} title="⇧-click adds a copy here, or takes it away" onClick={(e) => {
+        const next = e.shiftKey ? (on.includes(p) ? on.filter((x) => x !== p) : [...on, p]) : [p];
+        void st.place(new Map([[a.id, next]]), e.shiftKey ? "Copy to a place" : "Move to a place");
+      }}>{name(p)}</button>)}
+      <button type="button" className="btn small" disabled={!!st.task} onClick={() => void all()}>{free.length < list.length ? `Copy to ${free.length}, none overlapping` : "Copy to all"}</button>
+    </div>
+  );
+}
 
 function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: ReadonlyMap<string, { name: string; path: string }>; cat: Category | null; where: (id: string) => Category | null }) {
   const st = useStore();
@@ -195,7 +233,8 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
           : <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ out: true }, "Leave out")}>Leave out</button>}
         <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ checked: true }, "Keep as checked")}>Checked, keep</button>
       </div>
-      <div className="thead" aria-hidden="true"><span /><span>Tier</span><span>Recording</span><span>Score</span><span>Audio</span><span>Timing</span><span>Pitch</span><span>Fit</span><span>Starts at</span><span>To check</span></div>
+      <Places ids={chosen} />
+      <div className="thead" aria-hidden="true"><span /><span>Tier</span><span>Recording</span><span>Score</span><span>Audio</span><span>Timing</span><span>Pitch</span><span>Fit</span><span>Starts at</span><span><FlagIcon /></span></div>
       <div ref={box} className="table" role="listbox" aria-multiselectable="true" aria-label="Recordings" tabIndex={0} aria-activedescendant={rows[at] ? `r-${rows[at].id}` : undefined} onScroll={(e) => setTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
           const d = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
@@ -234,8 +273,8 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
                 <span className="file" title={f.path}>{f.name}{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
                 <Bar v={r.s?.score} /><Bar v={r.s?.audio} /><Bar v={r.s?.timing} /><Bar v={r.s?.pitch} />
                 <span className="n">{r.a ? r.a.fit.toFixed(2) : "–"}</span>
-                <span className="n">{r.a?.part ? `${(r.a.offset / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}</span>
-                <span className="flags" title={flags.join("\n")}>{old ? "Read before its notes changed" : checked && flags.length ? "Checked" : flags.join(" ")}</span>
+                <span className="n">{r.a?.part ? `${(st.startOf(r.a) / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}{r.a?.copies && <b title={`Laid at ${r.a.copies.length + 1} places`}> ×{r.a.copies.length + 1}</b>}</span>
+                <span className="flags">{old ? "Out of date" : flags.length > 0 && (checked ? "Checked" : <span className="flag" role="img" aria-label={`To check: ${flags.map((x) => x.label).join(", ")}`} title={flags.map((x) => `${x.label}: ${x.why}`).join("\n")}><FlagIcon />{flags.length > 1 && flags.length}{(i === at || picked.has(r.id)) && <em>{flags.map((x) => x.label).join(", ")}</em>}</span>)}</span>
               </div>
             );
           })}

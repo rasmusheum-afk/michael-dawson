@@ -1,7 +1,7 @@
 // The open session and everything done with it: importing, analysing, rendering, exporting, saving.
 // The page reads it through `useStore`; every change bumps `version`.
 import {
-  addMidi, flagsOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
+  addMidi, flagsOf, partStart, saidOf, setPlaces, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
 } from "@md/ledley";
 import { db, type Handles } from "./db.ts";
 import type { Load, Source } from "./jobs.ts";
@@ -41,6 +41,8 @@ export interface View {
   readonly picked: ReadonlySet<string>;
   readonly lead: string | null;
   readonly guide: boolean;
+  /** What rulers count. */
+  readonly clock: "bars" | "time";
 }
 
 type Picker = { showDirectoryPicker(o?: object): Promise<FileSystemDirectoryHandle>; showOpenFilePicker(o?: object): Promise<FileSystemFileHandle[]>; showSaveFilePicker(o?: object): Promise<FileSystemFileHandle> };
@@ -52,10 +54,13 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocale
 /** 24-bit mono. */
 const BYTES = 3;
 
+/** A part's notes in short, counted from `from`. */
+const notesKey = (p: Part, from: number) => keyOf(p.kind, p.notes.map((n) => [n.start - from, n.length, n.key, n.fine, n.glide ?? 0]));
+
 export class Store {
   version = 0;
   history: History;
-  view: View = { room: "songs", song: null, part: null, category: null, show: "categories", picked: new Set(), lead: null, guide: false };
+  view: View = { room: "songs", song: null, part: null, category: null, show: "categories", picked: new Set(), lead: null, guide: false, clock: "bars" };
   analyses = new Map<string, Analysis>();
   /** Raised when any analysis changed. */
   heard = 0;
@@ -130,10 +135,15 @@ export class Store {
   }
   /** Nothing is shown that is no longer there. */
   #tidy(): void {
-    // A recording no longer sent to a part goes back to what the matching had found.
-    for (const [id, a] of this.analyses) if (a.asked && a.own && typeof this.s.rulings[id]?.part !== "string") {
-      this.analyses.set(id, a.own);
-      void db.putAnalysis(this.s.id, a.own).catch(() => {});
+    // A recording no longer sent to a part or place goes back to what the matching had found,
+    // and one sent somewhere before is as it was read there.
+    for (const [id, a] of this.analyses) {
+      const said = saidOf(this.s.rulings[id]);
+      if ((a.said ?? "") === said) continue;
+      const had = said ? this.#read.get(`${id} ${said}`) : a.own;
+      if (!had) continue;
+      this.analyses.set(id, had);
+      void db.putAnalysis(this.s.id, had).catch(() => {});
       this.heard++;
     }
     const v = this.view;
@@ -149,8 +159,8 @@ export class Store {
 
   keyOfPart(p: Part): string {
     let k = this.#keys.get(p);
-    // Loudness, colour and label decide nothing that is read from a recording.
-    if (!k) this.#keys.set(p, (k = keyOf(p.kind, p.notes.map((n) => [n.start, n.length, n.key, n.fine, n.glide ?? 0]))));
+    // Colour and label decide nothing that is read from a recording, nor does where the part lies.
+    if (!k) this.#keys.set(p, (k = notesKey(p, partStart(p))));
     return k;
   }
   get sorted(): Sorted {
@@ -171,12 +181,14 @@ export class Store {
       if (this.s.rulings[f.id]?.out || this.bad.has(f.id)) return false;
       const a = this.analyses.get(f.id);
       if (!a) return true;
-      const said = this.s.rulings[f.id]?.part;
-      if (said) return a.part !== said || this.#old(a, parts);
-      if (a.asked) return true;
+      const said = saidOf(this.s.rulings[f.id]);
+      if ((a.said ?? "") !== said) return true;
+      if (said) return !a.part || this.#old(a, parts);
       return a.part !== null ? this.#old(a, parts) : this.#tried.get(f.id) !== this.partsKey();
     });
   }
+  /** What was read at the user's word, by recording and word, so that undo and redo need no reading. */
+  #read = new Map<string, Analysis>();
   #tried = new Map<string, string>();
   #old(a: Analysis, parts: ReadonlyMap<string, Part>): boolean {
     const p = parts.get(a.part!);
@@ -186,6 +198,17 @@ export class Store {
   isOld(id: string): boolean {
     const a = this.analyses.get(id);
     return !!a?.part && this.#old(a, new Map(this.s.parts.map((p) => [p.id, p])));
+  }
+  /** Song sample a recording starts on now. */
+  startOf(a: Analysis): number {
+    const p = this.s.parts.find((x) => x.id === a.part);
+    return p ? startOf(a, p) : a.offset;
+  }
+  /** How long into a recording its first note comes, in samples. */
+  quiet(a: Analysis): number | null {
+    const p = this.s.parts.find((x) => x.id === a.part);
+    const i = p ? p.notes.findIndex((_, k) => a.reads[k * PER_NOTE + 1] === 1) : -1;
+    return i < 0 ? null : p!.notes[i]!.start - this.startOf(a);
   }
   partsKey(): string {
     return keyOf(this.s.parts.map((p) => [p.id, this.keyOfPart(p)]));
@@ -384,14 +407,20 @@ export class Store {
     }
   }
 
-  async analyse(again = false): Promise<void> {
+  /** Lay recordings at the places given (samples from the part's first note), read there at once. */
+  async place(at: ReadonlyMap<string, readonly number[]>, name: string): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    if (this.edit(setPlaces(this.s, at, name))) await this.analyse(false, new Set(at.keys()));
+  }
+
+  async analyse(again = false, only: ReadonlySet<string> | null = null): Promise<void> {
     if (this.task) return;
     const s = this.s;
     const parts = s.parts.filter((p) => p.notes.length > 0);
     if (!parts.length) return this.say("Add the MIDI of at least one part first: recordings are recognised by it.", true);
     if (again) this.bad.clear();
-    const list = again ? s.files.filter((f) => !s.rulings[f.id]?.out) : this.waiting();
-    if (!list.length) return this.say(s.files.length ? "Every recording is up to date." : "Add recordings first.", true);
+    const list = again ? s.files.filter((f) => !s.rulings[f.id]?.out) : this.waiting().filter((f) => !only || only.has(f.id));
+    if (!list.length) return only ? undefined : this.say(s.files.length ? "Every recording is up to date." : "Add recordings first.", true);
     if (!(await this.reach(list.map((f) => f.id)))) return;
     const keys = parts.map((p) => this.keyOfPart(p));
     const all = this.partsKey();
@@ -399,12 +428,14 @@ export class Store {
     await this.#task("Analysing", list.length, async () => {
       await this.#each(list, async (f) => {
         const had = this.analyses.get(f.id);
-        const said = s.rulings[f.id]?.part ?? null;
+        const ruling = s.rulings[f.id];
+        const said = saidOf(ruling);
         // Known already, only its part's notes were edited: read again on that part.
-        const on = said ?? (!again && had?.part && had.fit >= s.strict && parts.some((p) => p.id === had.part) ? had.part : null);
-        const r = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on });
-        const own = had?.asked ? had.own : had;
-        const a = said ? { ...r, asked: true, ...(own ? { own } : {}) } : r;
+        const on = ruling?.part ?? (ruling?.places && had?.part ? had.part : null) ?? (!again && had?.part && had.fit >= s.strict && parts.some((p) => p.id === had.part) ? had.part : null);
+        const r = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on, places: ruling?.places ?? null });
+        const own = had?.said || had?.asked ? had.own : had;
+        const a = said ? { ...r, asked: true, said, ...(own ? { own } : {}) } : r;
+        if (said) this.#read.set(`${f.id} ${said}`, a);
         this.analyses.set(f.id, a);
         if (!said) this.#tried.set(f.id, all);
         this.bad.delete(f.id);
@@ -413,6 +444,7 @@ export class Store {
       this.heard++;
     });
     const r = this.sorted;
+    if (only && !this.bad.size) return;
     this.say(`${this.#stop ? "Stopped. " : ""}${count(r.categories.length, "category", "categories")}, ${r.loose.length} uncategorized, ${this.toCheck().length} to check${this.bad.size ? `, ${this.bad.size} could not be read` : ""}.`);
   }
 
@@ -584,9 +616,9 @@ export class Store {
     const a = this.analyses.get(id);
     const name = (c && this.plan(c).files.find((f) => f.id === id)?.first) ?? null;
     const rendered = name !== null && this.renders.has(name);
-    const job: Load = rendered ? { do: "load", from: name, gain: 1 } : { do: "load", from: await this.source(id), gain: Math.min(8, 10 ** ((-23 - (a && Number.isFinite(a.lufs) ? a.lufs : -23)) / 20)) };
+    const job: Load = rendered ? { do: "load", from: name, gain: 1, copies: [] } : { do: "load", from: await this.source(id), copies: a?.copies ?? [], gain: Math.min(8, 10 ** ((-23 - (a && Number.isFinite(a.lufs) ? a.lufs : -23)) / 20)) };
     const r = await this.pool.run(job, true);
-    return { ...r, from: rendered ? r.from : (a?.offset ?? 0), rendered };
+    return { ...r, from: rendered ? r.from : a ? this.startOf(a) : 0, rendered };
   }
 
   // ---- Sessions ----
@@ -634,11 +666,22 @@ export class Store {
     this.#handles = (await db.handles(s.id)) ?? { folders: [], files: [] };
     this.#open.clear();
     this.#tried.clear();
+    this.#read.clear();
     this.bad.clear();
     this.reports.clear();
     this.made = [];
     const files = new Set(s.files.map((f) => f.id));
     this.analyses = new Map((await db.analyses(s.id)).filter((a) => files.has(a.id)).map((a) => [a.id, a]));
+    // Read before parts could be moved: the same notes, known by where they lay.
+    const parts = new Map(s.parts.map((p) => [p.id, p]));
+    const old = new Map(s.parts.map((p) => [p.id, notesKey(p, 0)]));
+    const now = (a: Analysis): Analysis => {
+      const p = a.part === null ? undefined : parts.get(a.part);
+      const own = a.own && { own: now(a.own) };
+      const said = a.asked && !a.said && { said: JSON.stringify([a.part, null]) };
+      return p && a.origin === undefined && a.of === old.get(p.id) ? { ...a, ...own, ...said, of: this.keyOfPart(p), origin: partStart(p) } : { ...a, ...own, ...said };
+    };
+    for (const [id, a] of this.analyses) this.analyses.set(id, now(a));
     const key = this.partsKey();
     for (const id of this.analyses.keys()) this.#tried.set(id, key);
     this.heard++;

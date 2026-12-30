@@ -1,6 +1,6 @@
 // Which renders a set of stems needs, in which order, and under which names. A name is made from
 // everything that decides the sound, so a render is never used after what it was made from changed.
-import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, partValues, rhythmOf, songLength, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
+import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, partValues, rhythmOf, songLength, startOf, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
 import type { Render } from "./jobs.ts";
 
 /** The engine itself: another build of it may sound different, so its renders are its own. */
@@ -52,10 +52,11 @@ export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<s
   const plan = (id: string, tier: number) => {
     const a = analyses.get(id)!;
     const f = files.get(id)!;
+    const offset = startOf(a, c.part);
     // The reference keeps its own time; everything else follows it.
     const free = rhythm?.id === c.id && own.has(id);
-    const first = `a${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, a.offset, a.octave, a.of, partKey, early, chain.pitch.modes[tier - 1], free ? "own" : grooveKey, length)}`;
-    const base = { do: "render", part: c.part, at: { offset: a.offset, octave: a.octave, reads: a.reads }, tier, chain, groove: free ? null : groove, length } as const;
+    const first = `a${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, partKey, early, chain.pitch.modes[tier - 1], free ? "own" : grooveKey, length)}`;
+    const base = { do: "render", part: c.part, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [] }, tier, chain, groove: free ? null : groove, length } as const;
     return { id, first, base };
   };
   const all = c.files.map((f) => plan(f.id, f.tier));

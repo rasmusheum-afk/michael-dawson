@@ -25,23 +25,23 @@ test("a typed number, an undo in a field and a reload lose nothing", async ({ pa
   const roll = page.getByTestId("roll");
   await roll.focus();
   await page.keyboard.press("Control+ArrowRight");
-  await page.getByLabel("Velocity").fill("22");
+  await page.getByLabel("Cents").fill("22");
   // Straight from the field to a drag on the second note.
   const box = (await roll.boundingBox())!;
   const n = await st<{ start: number; length: number; key: number; end: number; lo: number; hi: number }>(page, "(() => { const s = st.s, k = s.parts[0].notes.map((n) => n.key); return { ...s.parts[0].notes[1], end: s.parts.flatMap((p) => p.notes).reduce((m, n) => Math.max(m, n.start + n.length), 0) + 4 * s.rate, lo: Math.min(...k), hi: Math.max(...k) }; })()");
-  const [x, y] = [box.x + ((n.start + n.length / 2) / n.end) * box.width, box.y + (box.height - 54) / 2 - (n.key - (n.lo + n.hi) / 2) * 13];
+  const [x, y] = [box.x + ((n.start + n.length / 2) / n.end) * box.width, box.y + box.height / 2 - (n.key - (n.lo + n.hi) / 2) * 13];
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y - 26, { steps: 4 });
   await page.mouse.up();
-  expect(await st(page, "st.s.parts[0].notes[0].velocity")).toBe(0.22);
+  expect(await st(page, "st.s.parts[0].notes[0].fine")).toBe(22);
   expect(await st(page, "st.s.parts[0].notes[1].key")).toBe(n.key + 2);
 
   // Escape puts a typed number back.
-  await page.getByLabel("Velocity").fill("5");
+  await page.getByLabel("Cents").fill("5");
   await page.keyboard.press("Escape");
   await roll.focus();
-  expect(await st(page, "st.s.parts[0].notes[1].velocity")).not.toBe(0.05);
+  expect(await st(page, "st.s.parts[0].notes[1].fine")).not.toBe(5);
 
   await page.getByLabel("New song's name").fill("Second");
   await page.keyboard.press("Enter");

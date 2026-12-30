@@ -1,4 +1,4 @@
-import { Engine, WORKING_LUFS, type Held, type Part } from "@md/ledley";
+import { Engine, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
 import { encodeMp3 } from "../../../web/src/workers/mp3.ts";
 import { LEAST_FIT, PEAK, type FromWorker, type Job, type Results, type Source, type ToWorker } from "./jobs.ts";
 import { readPlain, wavFile } from "./readAudio.ts";
@@ -29,6 +29,16 @@ async function take(s: Source): Promise<Held> {
   return engine.take(a.channels, a.rate, rate);
 }
 
+/** The recording, laid again at each of `copies` samples after its start. */
+function spread(x: Held, copies: readonly number[] | undefined): Held {
+  if (!copies?.length) return x;
+  const one = engine.read(x);
+  const out = new Float32Array(one.length + Math.max(...copies));
+  for (const at of [0, ...copies]) for (let i = 0; i < one.length; i++) out[at + i]! += one[i]!;
+  engine.free(x);
+  return engine.hold(out);
+}
+
 /** A render laid out over `length` samples. */
 async function lay(name: string, length = 0): Promise<Held> {
   const r = await fetchRender(name);
@@ -42,17 +52,33 @@ async function run<K extends Job["do"]>(job: Extract<Job, { do: K }>): Promise<R
 async function run(j: Job): Promise<Results[Job["do"]]> {
   switch (j.do) {
     case "analyse": {
-      const x = await take(j.source);
+      let x = await take(j.source);
       const fits = engine.find(x, parts.length, rate);
       const k = j.on === null ? -1 : parts.findIndex((p) => p.id === j.on);
       const best = k >= 0 ? fits.find((f) => f.part === k) : fits[0];
       const on = best && (k >= 0 || best.fit >= LEAST_FIT) ? best : null;
-      const m = engine.measure(x, rate, on);
+      const places = on ? engine.places(on, rate) : [];
+      const origin = on ? (parts[on.part]!.notes[0]?.start ?? 0) : 0;
+      let copies: number[] = [];
+      let read = on;
+      let span = 0;
+      if (on && j.places?.length) {
+        // Each place to the sample, then all of them together as one longer recording.
+        const each = j.places.map((p) => engine.measure(x, rate, { ...on, offset: origin + p }));
+        span = spanOf(parts[on.part]!, each[0]!.reads);
+        const at = [...new Set(each.map((m) => Math.round(m.offset)))].sort((a, b) => a - b);
+        copies = at.slice(1).map((p) => p - at[0]!);
+        x = spread(x, copies);
+        read = { ...on, offset: at[0]! };
+      }
+      const m = engine.measure(x, rate, read);
+      if (on && !j.places?.length) span = spanOf(parts[on.part]!, m.reads);
       const seconds = x.length / rate;
       engine.free(x);
       const other = fits.find((f) => f.part !== on?.part);
       return {
         id: j.id, part: on ? parts[on.part]!.id : null, ...(on ? { of: keys[on.part]! } : {}), offset: on ? m.offset : 0, octave: on?.octave ?? 0, fit: best?.fit ?? 0, rival: on?.rival ?? 0,
+        ...(on ? { origin, places, span } : {}), ...(copies.length ? { copies } : {}),
         next: other ? { part: parts[other.part]!.id, fit: other.fit } : null,
         seconds, level: m.level, floor: m.floor, clips: m.clips, air: m.air, follows: m.follows, clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
       };
@@ -62,7 +88,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       let first = null;
       if (j.first && j.have) x = await lay(j.first, j.length);
       else {
-        const raw = await take(j.source);
+        const raw = spread(await take(j.source), j.at.copies);
         const r = engine.first(raw, rate, j.part, j.at, j.tier, j.chain, j.groove, j.length);
         engine.free(raw);
         x = r.out;
@@ -90,7 +116,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       const out = engine.hold(j.length);
       for (const name of new Set(j.pieces.map((p) => p.name))) {
         const x = await lay(name, j.length);
-        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, rate);
+        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, 0, rate / 100, rate / 100);
         engine.free(x);
       }
       const bytes = await put(j.out, out);
@@ -150,7 +176,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       let x: Float32Array<ArrayBuffer>;
       if (typeof j.from === "string") ({ from, x } = await fetchRender(j.from));
       else {
-        const h = await take(j.from);
+        const h = spread(await take(j.from), j.copies);
         x = engine.read(h);
         engine.free(h);
       }

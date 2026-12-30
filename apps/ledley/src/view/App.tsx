@@ -146,7 +146,10 @@ function Sessions({ onClose }: { onClose: () => void }) {
 const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
   songs: ["Songs", [
     "A song is a piece, and its parts are its MIDI tracks. Each part's kind decides how recordings of it are read: a single line, polyphonic, chords, or percussion.",
-    "Notes opens a part. Drag a note to move it, its ends to stretch it, and the stems below for velocity. ⇧ adds to the choice, ⌥ copies, ⌘ turns the grid off. Double-click adds a note.",
+    "Notes opens a part. Drag a note to move it, and its ends to stretch it. ⇧ adds to the choice, ⌥ copies, ⌘ turns the grid off. Double-click adds a note.",
+    "Drag a part sideways to move its whole MIDI file by beats. ⇧ moves only that part, ⌘ turns the magnet off, and Part starts at takes a time. Recordings follow without being read again.",
+    "Time sets what the ruler counts, the tempo, the signature, the swing of the grid and the key. A typed tempo moves the notes with the bars.",
+    "Double-click the chord lane to type chords, one to a bar. Drag them or their ends, type over one, or read them all from a part.",
     "Cents and the ratios of Just tune the part. Pitch correction later follows exactly these notes, with their glides.",
     "⌥ ↑ and ⌥ ↓ fine-tune by a cent. ⌘ ← and ⌘ → go from note to note. ⌘ and the wheel zoom.",
   ]],
