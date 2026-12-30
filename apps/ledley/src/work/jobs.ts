@@ -30,9 +30,18 @@ export interface Render {
   readonly lead: string | null;
   readonly out: string | null;
 }
+/** A stretch of a lead: its render, what the user added to the matched loudness (dB), its crossfades. */
+export interface Piece {
+  readonly from: number;
+  readonly to: number;
+  readonly name: string;
+  readonly gain: number;
+  readonly fadeIn: number;
+  readonly fadeOut: number;
+}
 export interface Comp {
   readonly do: "comp";
-  readonly pieces: readonly { readonly from: number; readonly to: number; readonly name: string }[];
+  readonly pieces: readonly Piece[];
   readonly length: number;
   readonly out: string;
 }
@@ -58,6 +67,9 @@ export interface Load {
   readonly gain: number;
   /** Where else a recording is laid, in samples after its start. */
   readonly copies: readonly number[];
+  /** Where in the song a recording starts, and the song's length, to read its loudness along it. */
+  readonly at: number;
+  readonly length: number;
 }
 export type Job = Analyse | Render | Comp | Loose | Sum | Load;
 
@@ -67,7 +79,7 @@ export interface Results {
   comp: { readonly bytes: number };
   loose: { readonly bytes: number };
   sum: { readonly lufs: number; readonly peak: number; readonly limited: number; readonly seconds: number };
-  load: { readonly from: number; readonly x: Float32Array<ArrayBuffer>; readonly peaks: Float32Array<ArrayBuffer> };
+  load: { readonly from: number; readonly x: Float32Array<ArrayBuffer>; readonly peaks: Float32Array<ArrayBuffer>; /** From the song's start, for `Engine.match`. */ readonly powers: Float64Array<ArrayBuffer> };
 }
 
 export type ToWorker =

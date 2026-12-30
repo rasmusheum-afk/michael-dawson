@@ -1,7 +1,7 @@
 // Which renders a set of stems needs, in which order, and under which names. A name is made from
 // everything that decides the sound, so a render is never used after what it was made from changed.
 import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, partValues, rhythmOf, songLength, startOf, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
-import type { Render } from "./jobs.ts";
+import type { Piece, Render } from "./jobs.ts";
 
 /** The engine itself: another build of it may sound different, so its renders are its own. */
 const ENGINE = keyOf(LEDLEY_WASM_BASE64);
@@ -18,7 +18,7 @@ export interface CategoryPlan {
   readonly length: number;
   /** The files the master lead is made of, only as far as step five. */
   readonly leads: readonly FilePlan[];
-  readonly comp: { readonly pieces: readonly { readonly from: number; readonly to: number; readonly name: string }[]; readonly out: string } | null;
+  readonly comp: { readonly pieces: readonly Piece[]; readonly out: string } | null;
   /** The master lead's own render. */
   readonly lead: string;
   readonly files: readonly FilePlan[];
@@ -28,7 +28,7 @@ export interface CategoryPlan {
 export function piecesOf(s: Session, c: Category): Stretch[] {
   const m = masterOf(s, c);
   const length = songLength(s, c.song);
-  return "comp" in m ? compOf(c, s.categories[c.id], length) : [{ from: 0, to: length, file: m.file }];
+  return "comp" in m ? compOf(c, s.categories[c.id], length, s.rate) : [{ from: 0, to: length, file: m.file, gain: 0, fadeIn: 0, fadeOut: 0 }];
 }
 
 const memo = new WeakMap<Session, { analyses: number; plans: Map<string, CategoryPlan> }>();
@@ -62,8 +62,8 @@ export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<s
   const all = c.files.map((f) => plan(f.id, f.tier));
   const name = new Map(all.map((p) => [p.id, p.first]));
   const leads = all.filter((p) => own.has(p.id)).map((p) => ({ id: p.id, first: p.first, out: p.first, job: { ...p.base, first: p.first, lead: null, out: null } }));
-  const single = own.size === 1;
-  const cut = pieces.map((p) => ({ from: p.from, to: p.to, name: name.get(p.file)! }));
+  const single = pieces.length === 1 && pieces[0]!.gain === 0;
+  const cut = pieces.map(({ file, ...p }) => ({ ...p, name: name.get(file)! }));
   const comp = single ? null : { pieces: cut, out: `c${keyOf(ENGINE, cut, length)}` };
   const lead = comp?.out ?? name.get(pieces[0]!.file)!;
   const shaped = chain.shape.on || chain.phase.on;
@@ -86,19 +86,17 @@ export const looseName = (s: Session, id: string): string => {
 };
 
 /** The renders a stem is summed from, with where each file sits. */
-export function itemsOf(s: Session, sorted: Sorted, analyses: ReadonlyMap<string, Analysis>, version: number, stem: Stem, pans: (c: Category) => ReadonlyMap<string, number>): { items: { name: string; pan: number }[]; length: number } {
+export function itemsOf(s: Session, sorted: Sorted, analyses: ReadonlyMap<string, Analysis>, version: number, stem: Stem, pans: ReadonlyMap<string, number>): { items: { name: string; pan: number }[]; length: number } {
   if (stem.loose) return { items: stem.from[0]!.files.map((id) => ({ name: looseName(s, id), pan: 0 })), length: 0 };
   const length = songLength(s, stem.song);
-  if (stem.master) {
-    const c = sorted.categories.find((x) => x.id === stem.master)!;
-    return { items: [{ name: planCategory(s, sorted, analyses, version, c).lead, pan: 0 }], length };
-  }
-  const items = stem.from.flatMap((f) => {
-    const c = sorted.categories.find((x) => x.id === f.category)!;
-    const p = planCategory(s, sorted, analyses, version, c);
-    const at = pans(c);
+  // A master lead that is one of the ticked files is not summed twice; it stays in the middle.
+  const items = new Map<string, number>();
+  const plan = (id: string) => planCategory(s, sorted, analyses, version, sorted.categories.find((x) => x.id === id)!);
+  for (const f of stem.from) {
+    const p = plan(f.category);
     const want = new Set(f.files);
-    return p.files.filter((x) => want.has(x.id)).map((x) => ({ name: x.out, pan: at.get(x.id) ?? 0 }));
-  });
-  return { items, length };
+    for (const x of p.files) if (want.has(x.id)) items.set(x.out, pans.get(x.id) ?? 0);
+  }
+  for (const id of stem.masters) items.set(plan(id).lead, 0);
+  return { items: [...items].map(([name, pan]) => ({ name, pan })), length };
 }

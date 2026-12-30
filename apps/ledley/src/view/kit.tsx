@@ -230,6 +230,45 @@ export function Slider({ label, value, min, max, step = 1, text, onChange, disab
   );
 }
 
+/** A dial: dragged up and down (⌥ for finer), by keys, and back to `rest` by a double-click. */
+export function Dial({ label, value, min, max, step, text, rest, onChange, small = false }: { label: string; value: number; min: number; max: number; step: number; text: string; rest: number; onChange: (v: number) => void; small?: boolean }) {
+  const drag = useRef<{ y: number; v: number } | null>(null);
+  const put = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const at = (value - min) / (max - min);
+  const [turn, zero] = [-135 + 270 * at, -135 + 270 * ((rest - min) / (max - min))];
+  const p = (deg: number, r: number) => `${20 + r * Math.sin((deg * Math.PI) / 180)} ${20 - r * Math.cos((deg * Math.PI) / 180)}`;
+  const arc = (a: number, b: number) => `M${p(Math.min(a, b), 16)}A16 16 0 ${Math.abs(b - a) > 180 ? 1 : 0} 1 ${p(Math.max(a, b), 16)}`;
+  return (
+    <div className={`dial${small ? " small" : ""}`}>
+      <div role="slider" tabIndex={0} aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={text} title="Drag up or down. ⌥ is finer, a double-click sets it back."
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { y: e.clientY, v: value };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const v = d.v + ((d.y - e.clientY) / (e.altKey ? 800 : 160)) * (max - min);
+          drag.current = { y: e.clientY, v: Math.min(max, Math.max(min, v)) };
+          put(v);
+        }}
+        onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
+        onDoubleClick={() => put(rest)}
+        onKeyDown={(e) => {
+          const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+          if (!d) return;
+          e.preventDefault();
+          e.stopPropagation();
+          put(value + d * step);
+        }}>
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path d={arc(-135, 135)} className="track" /><path d={arc(zero, turn)} className="arc" /><line x1="20" y1="20" x2={p(turn, 12).split(" ")[0]} y2={p(turn, 12).split(" ")[1]} /></svg>
+      </div>
+      <span>{label}</span>
+      <output>{text}</output>
+    </div>
+  );
+}
+
 /** A number that is typed: taken when left or on Enter, put back when it is none. */
 export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", onChange, disabled = false }: { label: string; value: number | null; min: number; max: number; step?: number; digits?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
   const shown = value === null ? "" : value.toFixed(digits);

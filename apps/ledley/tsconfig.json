@@ -8,5 +8,5 @@
     "tsBuildInfoFile": "../../node_modules/.tsbuild/king-ledley.tsbuildinfo"
   },
   "include": ["src", "vite.config.ts"],
-  "references": [{ "path": "../../packages/ledley" }, { "path": "../../packages/audio" }, { "path": "../web" }]
+  "references": [{ "path": "../../packages/ledley" }, { "path": "../../packages/audio" }, { "path": "../../packages/ui" }, { "path": "../web" }]
 }

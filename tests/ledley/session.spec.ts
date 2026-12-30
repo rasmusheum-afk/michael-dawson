@@ -127,10 +127,10 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
   await page.getByRole("checkbox", { name: /Uncategorized/ }).click();
   await page.getByRole("button", { name: "Stereo" }).click();
   await page.getByRole("button", { name: "Export", exact: true }).last().click();
-  await expect(page.getByText(/6 stems written/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/2 stems written/)).toBeVisible({ timeout: 90_000 });
   await shot(page, "export");
   const files = await page.evaluate(stems);
-  expect(files).toHaveLength(6);
+  expect(files).toHaveLength(2);
   for (const f of files) {
     const r = await page.evaluate(stem, f);
     expect([r.channels, r.rate], f).toEqual([2, 48_000]);
@@ -141,6 +141,11 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
     expect(Math.abs(m.lufs + 18), `${m.name} ${m.lufs}`).toBeLessThan(0.3);
     expect(m.peak, m.name).toBeLessThan(-0.9);
   }
+  // The same boxes, split, need nothing rendered again.
+  await page.getByRole("checkbox", { name: "Split by category" }).click();
+  await expect(page.getByRole("list", { name: "Stems to write" }).getByRole("listitem")).toHaveCount(5);
+  await page.getByRole("checkbox", { name: "Split by tier" }).click();
+  await expect(page.getByRole("list", { name: "Stems to write" }).getByText("and 4 more")).toBeVisible();
   // Everything is kept: other boxes need only what is new, and the same ones nothing.
   await expect(page.getByText("Everything is rendered.")).toBeVisible();
   await page.reload();

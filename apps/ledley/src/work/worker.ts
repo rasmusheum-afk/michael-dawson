@@ -116,7 +116,8 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       const out = engine.hold(j.length);
       for (const name of new Set(j.pieces.map((p) => p.name))) {
         const x = await lay(name, j.length);
-        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, 0, rate / 100, rate / 100);
+        const powers = engine.powers(x, rate);
+        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, engine.match(powers, p.from, p.to, rate) + p.gain, p.fadeIn, p.fadeOut);
         engine.free(x);
       }
       const bytes = await put(j.out, out);
@@ -187,7 +188,17 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         const k = (i / PEAK) | 0;
         if (v > peaks[k]!) peaks[k] = v;
       }
-      return { from, x, peaks };
+      let powers = new Float64Array(0);
+      if (j.length) {
+        // On the song, as it is spliced, so that what is heard is as loud as what is made.
+        const at = typeof j.from === "string" ? from : Math.round(j.at);
+        const song = new Float32Array(j.length);
+        for (let i = Math.max(0, -at); i < x.length && at + i < j.length; i++) song[at + i] = x[i]!;
+        const h = engine.hold(song);
+        powers = engine.powers(h, rate);
+        engine.free(h);
+      }
+      return { from, x, peaks, powers };
     }
   }
 }

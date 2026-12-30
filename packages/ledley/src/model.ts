@@ -143,13 +143,15 @@ export interface ExportSet {
   readonly tiers: Readonly<Record<string, readonly number[]>>;
   readonly masters: Readonly<Record<string, boolean>>;
   readonly loose: boolean;
-  readonly join: "category" | "box" | "song";
+  /** All ticked boxes make one stem; or one for each category, each tier, or (both) each box. */
+  readonly byCategory: boolean;
+  readonly byTier: boolean;
   readonly format: "wav24" | "wav16" | "wav32" | "mp3";
   readonly stereo: boolean;
-  /** Shares in per cent that go left and right; the rest stays in the middle. How far, 0 to 1. */
-  readonly left: number;
-  readonly right: number;
-  readonly amount: number;
+  /** How many of the files leave the middle, in per cent; and the power, 0.01 to 1, that a number
+   *  drawn from −1 to 1 is raised to for how far: 1 spreads evenly, 0.01 is hard left or right. */
+  readonly share: number;
+  readonly power: number;
   readonly seed: number;
   readonly highPass: number | null;
   readonly target: number;
@@ -175,7 +177,7 @@ export interface Session {
   readonly out: ExportSet;
 }
 
-export const EXPORT: ExportSet = { tiers: {}, masters: {}, loose: false, join: "category", format: "wav24", stereo: false, left: 35, right: 35, amount: 0.7, seed: 1, highPass: null, target: -18, ceiling: -1 };
+export const EXPORT: ExportSet = { tiers: {}, masters: {}, loose: false, byCategory: false, byTier: false, format: "wav24", stereo: false, share: 70, power: 0.1, seed: 1, highPass: null, target: -18, ceiling: -1 };
 
 export function newSession(name: string, rate = 48_000, id = "session"): Session {
   return { format: 1, id, name, rate, next: 1, songs: [], parts: [], files: [], rulings: {}, categories: {}, chain: {}, rhythm: {}, strict: 0.5, out: EXPORT };
@@ -221,7 +223,11 @@ export function readSession(text: string): Session | string {
   if (!(s.rate >= 22_050 && s.rate <= 192_000)) return "That session has a sample rate this version cannot use.";
   if (s.format !== 1) return "That session was saved by a newer King Ledley. Open it there.";
   const fresh = newSession(s.name ?? "Session", s.rate, s.id ?? "session");
-  return { ...fresh, ...s, out: { ...EXPORT, ...s.out } } as Session;
+  // Panning was a share to each side and one distance before the first revision.
+  const { join: _, left, right, amount, ...out } = (s.out ?? {}) as Partial<ExportSet> & { join?: unknown; left?: number; right?: number; amount?: number };
+  const pan = left === undefined && right === undefined ? {} : { share: Math.min(100, (left ?? 0) + (right ?? 0)) };
+  void amount;
+  return { ...fresh, ...s, out: { ...EXPORT, ...pan, ...out } } as Session;
 }
 
 /** A part's last sample, and a song's: where the stems end, with room for a tail. */

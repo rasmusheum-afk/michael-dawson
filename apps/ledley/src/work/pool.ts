@@ -1,5 +1,5 @@
 // The workers: one for each core but one, at most eight, each with its own engine.
-import { LEDLEY_WASM_BASE64, type Part } from "@md/ledley";
+import { Engine, LEDLEY_WASM_BASE64, type Part } from "@md/ledley";
 import type { FromWorker, Job, Results, ToWorker } from "./jobs.ts";
 import LedleyWorker from "./worker.ts?worker&inline";
 
@@ -17,6 +17,8 @@ export class Pool {
   #queue: Waiting[] = [];
   #busy = new Map<Worker, { readonly n: number; readonly w: Waiting }>();
   #n = 0;
+  /** An engine on the page, for the few numbers a drawing or a fader needs at once. */
+  engine: Engine | null = null;
 
   constructor() {
     const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
@@ -26,6 +28,7 @@ export class Pool {
   async start(): Promise<void> {
     const text = atob(LEDLEY_WASM_BASE64);
     const module = await WebAssembly.compile(Uint8Array.from(text, (c) => c.charCodeAt(0)));
+    this.engine = new Engine(await WebAssembly.instantiate(module, {}));
     for (let i = 0; i < this.size; i++) {
       const w: Worker = new LedleyWorker();
       w.onmessage = (e: MessageEvent<FromWorker>) => {

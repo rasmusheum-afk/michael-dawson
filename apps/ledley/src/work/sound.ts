@@ -1,6 +1,6 @@
 // Listening: recordings laid on the song, and a plain synthesizer for the MIDI, so that edits to
 // notes, tuning and glides can be heard. Nothing here is ever part of a stem.
-import { drumClass, type Note, type Part } from "@md/ledley";
+import { drumClass, type Fader, type Note, type Part } from "@md/ledley";
 
 export interface Heard {
   readonly x: Float32Array<ArrayBuffer>;
@@ -8,6 +8,58 @@ export interface Heard {
   readonly from: number;
   readonly start: number;
   readonly end: number;
+  /** In dB, and the crossfades at its ends in samples, each centred on that end. */
+  readonly gain?: number;
+  readonly fadeIn?: number;
+  readonly fadeOut?: number;
+}
+export interface Backing {
+  readonly buffer: AudioBuffer;
+  /** Song sample it starts on. */
+  readonly at: number;
+}
+export type Mix = Readonly<Record<"backing" | "lead", Fader>>;
+interface What {
+  readonly heard?: readonly Heard[];
+  readonly parts?: readonly Part[];
+  readonly backing?: Backing | null;
+  /** Faders and EQ, for the lead window. */
+  readonly mix?: Mix;
+}
+const times = (db: number) => (db <= -60 ? 0 : 10 ** (db / 20));
+
+/** A fader with three bands, for listening. */
+class Strip {
+  readonly in: GainNode;
+  readonly #low: BiquadFilterNode;
+  readonly #mid: BiquadFilterNode;
+  readonly #high: BiquadFilterNode;
+  readonly #level: GainNode;
+  constructor(readonly ctx: AudioContext, f: Fader) {
+    const band = (type: BiquadFilterType, hz: number, q: number) => {
+      const b = ctx.createBiquadFilter();
+      [b.type, b.frequency.value, b.Q.value] = [type, hz, q];
+      return b;
+    };
+    this.in = ctx.createGain();
+    this.#low = band("lowshelf", 180, 0.7);
+    this.#mid = band("peaking", 1_200, 0.7);
+    this.#high = band("highshelf", 5_000, 0.7);
+    this.#level = ctx.createGain();
+    this.in.connect(this.#low).connect(this.#mid).connect(this.#high).connect(this.#level).connect(ctx.destination);
+    this.set(f, true);
+  }
+  set(f: Fader, now = false): void {
+    const put = (p: AudioParam, v: number) => (now ? (p.value = v) : p.setTargetAtTime(v, this.ctx.currentTime, 0.015));
+    put(this.#low.gain, f.low);
+    put(this.#mid.gain, f.mid);
+    put(this.#high.gain, f.high);
+    put(this.#level.gain, times(f.level));
+  }
+  off(): void {
+    this.in.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+    setTimeout(() => this.#level.disconnect(), 120);
+  }
 }
 
 const AHEAD = 0.4;
@@ -24,7 +76,10 @@ export class Sound {
   #parts: readonly Part[] = [];
   #buffers = new WeakMap<Float32Array, AudioBuffer>();
   #done = 0;
-  #sources: AudioBufferSourceNode[] = [];
+  #sources: { readonly s: AudioBufferSourceNode; readonly level: GainNode; readonly h: Heard }[] = [];
+  #backing: Backing | null = null;
+  #mix: Mix | null = null;
+  #strips: { readonly lead: Strip; readonly backing: Strip } | null = null;
   #noise: AudioBuffer | null = null;
   playing = false;
   /** Where the playhead stands, in song samples. */
@@ -46,12 +101,17 @@ export class Sound {
     return Math.min(this.#end, Math.max(this.at, (this.#ctx.currentTime - late - this.#zero) * this.#rate));
   }
 
-  play(what: { readonly heard?: readonly Heard[]; readonly parts?: readonly Part[] }, at: number, end: number, rate: number): void {
+  play(what: What, at: number, end: number, rate: number): void {
     this.stop();
     const ctx = (this.#ctx ??= new AudioContext());
     void ctx.resume();
     this.#out = ctx.createGain();
-    this.#out.connect(ctx.destination);
+    this.#mix = what.mix ?? null;
+    this.#backing = what.backing ?? null;
+    if (this.#mix) {
+      this.#strips = { lead: new Strip(ctx, this.#mix.lead), backing: new Strip(ctx, this.#mix.backing) };
+      this.#out.connect(this.#strips.lead.in);
+    } else this.#out.connect(ctx.destination);
     this.#rate = rate;
     this.at = Math.max(0, at >= end - rate / 10 ? 0 : at);
     this.#end = end;
@@ -60,19 +120,50 @@ export class Sound {
     this.#done = this.at;
     this.playing = true;
     this.change(what.heard ?? []);
+    this.#under();
     this.#tick();
     this.#timer = setInterval(() => this.#tick(), 100);
     this.#tell();
   }
-  /** Other recordings from here on, without stopping: what ↑ and ↓ do while it plays. */
+  /** The backing track from where the playhead is. */
+  #under(): void {
+    const [ctx, b] = [this.#ctx, this.#backing];
+    if (!ctx || !b || !this.#strips) return;
+    const s = ctx.createBufferSource();
+    s.buffer = b.buffer;
+    s.connect(this.#strips.backing.in);
+    const start = Math.max(this.#zero + b.at / this.#rate, ctx.currentTime + 0.02);
+    const into = Math.max(0, start - this.#zero - b.at / this.#rate);
+    if (into < b.buffer.duration) s.start(start, into);
+  }
+  /** The faders and their EQ, at once. */
+  mix(m: Mix): void {
+    this.#mix = m;
+    this.#strips?.lead.set(m.lead);
+    this.#strips?.backing.set(m.backing);
+  }
+  /** Other recordings from here on, without stopping: what ↑ and ↓ do while it plays. Only turned
+   *  up or down, they play on. */
   change(heard: readonly Heard[]): void {
     const ctx = this.#ctx;
     if (!this.playing || !ctx || !this.#out) return;
+    const alike = (a: Heard, b: Heard | undefined) => !!b && a.x === b.x && a.from === b.from && a.start === b.start && a.end === b.end && a.fadeIn === b.fadeIn && a.fadeOut === b.fadeOut;
+    if (this.#heard.length === heard.length && this.#heard.every((h, i) => alike(h, heard[i]))) {
+      for (const x of this.#sources) {
+        const h = heard[this.#heard.indexOf(x.h)];
+        if (h && h.gain !== x.h.gain) x.level.gain.setTargetAtTime(times(h.gain ?? 0), ctx.currentTime, 0.02);
+      }
+      this.#sources = this.#sources.map((x) => ({ ...x, h: heard[this.#heard.indexOf(x.h)]! }));
+      this.#heard = heard;
+      return;
+    }
     this.#heard = heard;
     const t = ctx.currentTime + 0.02;
-    for (const s of this.#sources) {
+    for (const { s, level } of this.#sources) {
+      level.gain.cancelScheduledValues(t);
+      level.gain.setTargetAtTime(0, t, FADE / 3);
       try {
-        s.stop(t + FADE);
+        s.stop(t + 2 * FADE);
       } catch {}
     }
     this.#sources = [];
@@ -83,20 +174,29 @@ export class Sound {
         b.copyToChannel(h.x, 0);
         this.#buffers.set(h.x, b);
       }
-      const start = Math.max(this.#zero + Math.max(h.start, h.from) / this.#rate, t);
-      const end = this.#zero + Math.min(h.end, h.from + h.x.length) / this.#rate;
+      const at = (sample: number) => this.#zero + sample / this.#rate;
+      const [lead, tail] = [(h.fadeIn ?? 0) / this.#rate, (h.fadeOut ?? 0) / this.#rate];
+      const [up, down] = [at(h.start) - lead / 2, at(h.end) + tail / 2];
+      const start = Math.max(up, at(h.from), t);
+      const end = Math.min(down, at(h.from + h.x.length));
       if (!b || end <= start + 0.01) continue;
       const s = ctx.createBufferSource();
-      const g = ctx.createGain();
+      const level = ctx.createGain();
+      const cross = ctx.createGain();
       s.buffer = b;
-      s.connect(g).connect(this.#out);
-      g.gain.setValueAtTime(0, start);
-      g.gain.linearRampToValueAtTime(1, start + FADE);
-      g.gain.setValueAtTime(1, Math.max(start + FADE, end - FADE));
-      g.gain.linearRampToValueAtTime(0, end);
-      s.start(start, Math.max(0, start - this.#zero - h.from / this.#rate));
+      s.connect(level).connect(cross).connect(this.#out);
+      const g = times(h.gain ?? 0);
+      // In and out quickly where it is cut, and as long as set where it crosses over.
+      level.gain.setValueAtTime(0, start);
+      level.gain.linearRampToValueAtTime(g, start + (lead && start === up ? 0.001 : FADE));
+      cross.gain.setValueAtTime(lead ? Math.min(1, (start - up) / lead) : 1, start);
+      if (lead && start < up + lead) cross.gain.linearRampToValueAtTime(1, up + lead);
+      const out = Math.max(tail, FADE);
+      cross.gain.setValueAtTime(1, Math.max(end - out, start + (lead && start < up + lead ? up + lead - start : 0)));
+      cross.gain.linearRampToValueAtTime(0, end);
+      s.start(start, Math.max(0, start - at(h.from)));
       s.stop(end + 0.01);
-      this.#sources.push(s);
+      this.#sources.push({ s, level, h });
     }
   }
   setParts(parts: readonly Part[]): void {
@@ -104,10 +204,13 @@ export class Sound {
   }
   stop(): void {
     if (!this.playing) return;
-    this.at = this.now();
+    this.at = Math.round(this.now());
     this.playing = false;
     clearInterval(this.#timer);
     const [o, ctx] = [this.#out, this.#ctx];
+    this.#strips?.lead.off();
+    this.#strips?.backing.off();
+    this.#strips = null;
     if (o && ctx) {
       o.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
       setTimeout(() => o.disconnect(), 120);
@@ -117,10 +220,10 @@ export class Sound {
   }
   seek(at: number): void {
     if (this.playing) {
-      const [heard, parts, end] = [this.#heard, this.#parts, this.#end];
-      this.play({ heard, parts }, at, end, this.#rate);
+      const [heard, parts, end, backing, mix] = [this.#heard, this.#parts, this.#end, this.#backing, this.#mix];
+      this.play({ heard, parts, backing, ...(mix ? { mix } : {}) }, at, end, this.#rate);
     } else {
-      this.at = Math.max(0, at);
+      this.at = Math.max(0, Math.round(at));
       this.#tell();
     }
   }

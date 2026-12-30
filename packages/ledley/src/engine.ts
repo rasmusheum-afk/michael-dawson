@@ -99,8 +99,9 @@ export function lowCutHz(p: Part): number {
 
 export class Engine {
   readonly #x: Exports;
-  constructor(module: WebAssembly.Module) {
-    this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+  /** A module, or an instance of it: a page may not make one of a module this large at once. */
+  constructor(from: WebAssembly.Module | WebAssembly.Instance) {
+    this.#x = (from instanceof WebAssembly.Module ? new WebAssembly.Instance(from, {}) : from).exports as unknown as Exports;
   }
 
   #out(n: number): Float64Array<ArrayBuffer> {

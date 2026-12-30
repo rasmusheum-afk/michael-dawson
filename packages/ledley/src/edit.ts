@@ -174,42 +174,62 @@ export class History {
 
 // ---- The lead comp ----
 
-const lead = (s: Session, id: string) => ({ marks: s.categories[id]?.marks ?? [], takes: s.categories[id]?.takes ?? {} });
+const lead = (s: Session, id: string) => ({ marks: s.categories[id]?.marks ?? [], takes: s.categories[id]?.takes ?? {}, gains: s.categories[id]?.gains ?? {}, fades: s.categories[id]?.fades ?? {} });
 /** The mark a stretch starts at: 0 before the first. */
 const startOf = (marks: readonly number[], at: number) => marks.reduce((m, x) => (x <= at && x > m ? x : m), 0);
+const moved = <T,>(r: Readonly<Record<string, T>>, from: number, to: number | null): Record<string, T> => {
+  const { [String(from)]: v, ...rest } = r;
+  return to === null || v === undefined ? rest : { ...rest, [String(to)]: v };
+};
 
 /** Marks closer than this (s) would leave no room for a join. */
 const ROOM = 0.05;
 
 export function addMark(s: Session, id: string, at: number): Edit {
-  const { marks, takes } = lead(s, id);
+  const { marks, takes, gains } = lead(s, id);
   const m = Math.round(at);
-  if (m < ROOM * s.rate || marks.some((x) => Math.abs(x - m) < ROOM * s.rate)) return refuse("There is a mark here already.");
+  if (m < ROOM * s.rate || marks.some((x) => Math.abs(x - m) < ROOM * s.rate)) return refuse("There is a line here already.");
   // What played here goes on on both sides of the new mark.
-  const now = takes[String(startOf(marks, m))];
-  return setCategory(s, id, { marks: [...marks, m].sort((a, b) => a - b), takes: now ? { ...takes, [String(m)]: now } : takes }, "Add mark");
+  const from = String(startOf(marks, m));
+  const both = <T,>(r: Readonly<Record<string, T>>) => (r[from] === undefined ? r : { ...r, [String(m)]: r[from]! });
+  return setCategory(s, id, { marks: [...marks, m].sort((a, b) => a - b), takes: both(takes), gains: both(gains) }, "Add splice line");
 }
 
 export function moveMark(s: Session, id: string, from: number, to: number): Edit {
-  const { marks, takes } = lead(s, id);
+  const { marks, takes, gains, fades } = lead(s, id);
   const m = Math.round(to);
   const others = marks.filter((x) => x !== from);
   const [before, after] = [Math.max(0, ...others.filter((x) => x < from)), Math.min(Infinity, ...others.filter((x) => x > from))];
-  if (m < before + ROOM * s.rate || m > after - ROOM * s.rate) return refuse("A mark stays between its neighbours.");
-  const { [String(from)]: take, ...rest } = takes;
-  return setCategory(s, id, { marks: [...others, m].sort((a, b) => a - b), takes: take ? { ...rest, [String(m)]: take } : rest }, "Move mark");
+  if (m < before + ROOM * s.rate || m > after - ROOM * s.rate) return refuse("A splice line stays between its neighbours.");
+  return setCategory(s, id, { marks: [...others, m].sort((a, b) => a - b), takes: moved(takes, from, m), gains: moved(gains, from, m), fades: moved(fades, from, m) }, "Move splice line");
 }
 
 export function removeMark(s: Session, id: string, at: number): Edit {
-  const { marks, takes } = lead(s, id);
-  if (!marks.includes(at)) return refuse("There is no mark there.");
-  const { [String(at)]: _, ...rest } = takes;
-  return setCategory(s, id, { marks: marks.filter((x) => x !== at), takes: rest }, "Remove mark");
+  const { marks, takes, gains, fades } = lead(s, id);
+  if (!marks.includes(at)) return refuse("There is no splice line there.");
+  return setCategory(s, id, { marks: marks.filter((x) => x !== at), takes: moved(takes, at, null), gains: moved(gains, at, null), fades: moved(fades, at, null) }, "Remove splice line");
 }
 
-export function setTake(s: Session, id: string, at: number, file: string, name: string): Edit {
+/** The take of the stretches holding these samples. */
+export function setTake(s: Session, id: string, at: number | readonly number[], file: string, name: string): Edit {
   const { marks, takes } = lead(s, id);
-  return setCategory(s, id, { takes: { ...takes, [String(startOf(marks, at))]: file } }, name);
+  const now = { ...takes };
+  for (const x of typeof at === "number" ? [at] : at) now[String(startOf(marks, x))] = file;
+  return setCategory(s, id, { takes: now }, name);
+}
+
+/** The most and least a stretch is turned up or down by hand, in dB. */
+export const GAIN: readonly [number, number] = [-24, 12];
+/** Set the gain of stretches, by the sample each starts at. */
+export function setGains(s: Session, id: string, by: ReadonlyMap<number, number>, name = "Set gain"): Edit {
+  const now = { ...lead(s, id).gains };
+  for (const [from, db] of by) now[String(from)] = Math.round(Math.min(GAIN[1], Math.max(GAIN[0], db)) * 100) / 100;
+  return setCategory(s, id, { gains: now }, name);
+}
+export function setFade(s: Session, id: string, at: number, length: number): Edit {
+  const { marks, fades } = lead(s, id);
+  if (!marks.includes(at)) return refuse("There is no splice line there.");
+  return setCategory(s, id, { fades: { ...fades, [String(at)]: Math.max(Math.round(s.rate / 500), Math.round(length)) } }, "Set crossfade");
 }
 
 /** Give a step of one category back to the settings for all. */

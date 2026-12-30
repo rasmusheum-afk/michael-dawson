@@ -55,6 +55,9 @@ export function tempoOf(song: Song, rate: number): { readonly bpm: number; reado
 
 const onSong = (s: Session, id: string, change: Partial<Song>, name: string): Edit => done({ ...s, songs: s.songs.map((x) => (x.id === id ? { ...x, ...change } : x)) }, name);
 
+/** Change a song's listening mix or backing track. */
+export const setSong = onSong;
+
 /** Move everything a category holds in time: marks, and what was chosen between them. */
 function onMarks(set: CategorySet, f: (at: number) => number): CategorySet {
   const keyed = <T,>(r: Readonly<Record<string, T>> | undefined) => r && Object.fromEntries(Object.entries(r).map(([k, v]) => [k === "0" ? k : String(f(Number(k))), v]));

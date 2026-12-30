@@ -30,6 +30,8 @@ export interface SavedSession {
 export interface Handles {
   readonly folders: readonly FileSystemDirectoryHandle[];
   readonly files: readonly { readonly path: string; readonly handle: FileSystemFileHandle }[];
+  /** Backing tracks, by song and file name. */
+  readonly backing?: Readonly<Record<string, FileSystemFileHandle>>;
   /** Where the session was saved, so that it is saved there again. */
   readonly saved?: FileSystemFileHandle | null;
 }

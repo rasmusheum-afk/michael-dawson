@@ -1,10 +1,10 @@
 // The open session and everything done with it: importing, analysing, rendering, exporting, saving.
 // The page reads it through `useStore`; every change bumps `version`.
 import {
-  addMidi, flagsOf, partStart, saidOf, setPlaces, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
+  addMidi, flagsOf, partStart, saidOf, setPlaces, setSong, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
 } from "@md/ledley";
 import { db, type Handles } from "./db.ts";
-import type { Load, Source } from "./jobs.ts";
+import { PEAK, type Load, type Source } from "./jobs.ts";
 import { itemsOf, looseName, planCategory, type CategoryPlan, type FilePlan } from "./plan.ts";
 import { Pool } from "./pool.ts";
 import { AUDIO, PLAIN } from "./readAudio.ts";
@@ -27,6 +27,10 @@ export interface Made {
   readonly lufs: number;
   readonly peak: number;
   readonly limited: number;
+}
+export interface BackingTrack {
+  readonly buffer: AudioBuffer;
+  readonly peaks: Float32Array<ArrayBuffer>;
 }
 export type Room = "songs" | "sort" | "chain" | "export";
 export const ROOMS: readonly Room[] = ["songs", "sort", "chain", "export"];
@@ -222,8 +226,9 @@ export class Store {
   plan(c: Category): CategoryPlan {
     return planCategory(this.s, this.sorted, this.analyses, this.heard, c);
   }
-  stems(): Stem[] {
-    return stemsOf(this.s, this.sorted);
+  /** What the ticked boxes make, of one song or (null) of all. */
+  stems(song: string | null): Stem[] {
+    return stemsOf(this.s, this.sorted, song);
   }
 
   // ---- Files ----
@@ -461,7 +466,7 @@ export class Store {
         f.files.forEach((x) => g.add(x));
         files.set(f.category, g);
       }
-      if (st.master) cats.add(st.master);
+      st.masters.forEach((m) => cats.add(m));
     }
     const categories = this.sorted.categories.filter((c) => cats.has(c.id)).map((c) => this.plan(c));
     let [n, bytes] = [0, 0];
@@ -554,9 +559,9 @@ export class Store {
       }, (f, why) => this.bad.set(f.id, why));
     });
   }
-  async export(): Promise<void> {
+  async export(song: string | null): Promise<void> {
     if (this.task) return;
-    const stems = this.stems();
+    const stems = this.stems(song);
     if (!stems.length) return this.say("Tick at least one box first.", true);
     const old = this.waiting();
     const need = this.needs(stems);
@@ -579,7 +584,7 @@ export class Store {
       await this.#room(need.bytes);
       failed = await this.#render(need);
       if (this.#stop) return;
-      const pans = (c: Category) => pansOf(c, s.out);
+      const pans = new Map(s.songs.flatMap((x) => [...pansOf(this.sorted.categories.filter((c) => c.song === x.id), s.out)]));
       const lost: string[] = [];
       this.task = this.task && { ...this.task, name: "Summing stems" };
       // Stems are held whole, on both sides: two at a time is what memory allows for long songs.
@@ -612,13 +617,54 @@ export class Store {
   // ---- Listening ----
 
   /** Sound for a file of a category: its render if there is one, else the recording as it is. */
-  async listen(c: Category | null, id: string): Promise<{ from: number; x: Float32Array<ArrayBuffer>; peaks: Float32Array<ArrayBuffer>; rendered: boolean }> {
+  async listen(c: Category | null, id: string): Promise<{ from: number; x: Float32Array<ArrayBuffer>; peaks: Float32Array<ArrayBuffer>; powers: Float64Array<ArrayBuffer>; rendered: boolean }> {
     const a = this.analyses.get(id);
     const name = (c && this.plan(c).files.find((f) => f.id === id)?.first) ?? null;
     const rendered = name !== null && this.renders.has(name);
-    const job: Load = rendered ? { do: "load", from: name, gain: 1, copies: [] } : { do: "load", from: await this.source(id), copies: a?.copies ?? [], gain: Math.min(8, 10 ** ((-23 - (a && Number.isFinite(a.lufs) ? a.lufs : -23)) / 20)) };
+    const at = { at: a ? this.startOf(a) : 0, length: c ? this.plan(c).length : 0 };
+    const job: Load = rendered ? { do: "load", ...at, from: name, gain: 1, copies: [] } : { do: "load", ...at, from: await this.source(id), copies: a?.copies ?? [], gain: Math.min(8, 10 ** ((-23 - (a && Number.isFinite(a.lufs) ? a.lufs : -23)) / 20)) };
     const r = await this.pool.run(job, true);
-    return { ...r, from: rendered ? r.from : a ? this.startOf(a) : 0, rendered };
+    return { ...r, from: rendered ? r.from : at.at, rendered };
+  }
+
+  /** Choose a backing track for a song: heard in the lead window, never part of a stem. */
+  async addBacking(song: string): Promise<void> {
+    const h = (await this.#pick(() => pickers.showOpenFilePicker({ id: "kl-backing", types: [{ description: "Sound", accept: { "audio/*": [".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".ogg", ".opus"] } }] })))?.[0];
+    if (!h) return;
+    this.#handles = { ...this.#handles, backing: { ...this.#handles.backing, [`${song}|${h.name}`]: h } };
+    await db.putHandles(this.s.id, this.#handles);
+    this.#backing.delete(`${song}|${h.name}`);
+    this.tracks++;
+    const had = this.s.songs.find((x) => x.id === song)?.backing;
+    // The same file again keeps its place: it was only out of reach.
+    if (had?.name === h.name) this.changed();
+    this.edit(setSong(this.s, song, { backing: { name: h.name, at: had?.name === h.name ? had.at : 0 } }, `Add ${h.name}`));
+  }
+  /** Raised when a backing track was chosen, so that one out of reach is read again. */
+  tracks = 0;
+  #backing = new Map<string, Promise<BackingTrack>>();
+  /** A song's backing track, read once: its sound and what is drawn of it. */
+  backing(song: string, name: string): Promise<BackingTrack> {
+    const key = `${song}|${name}`;
+    let b = this.#backing.get(key);
+    if (!b) {
+      const read = async (): Promise<BackingTrack> => {
+        const h = this.#handles.backing?.[key] as (FileSystemFileHandle & Partial<Asking>) | undefined;
+        if (!h) throw new Error("It is not known on this computer. Choose it again.");
+        if (h.queryPermission && (await h.queryPermission({ mode: "read" })) !== "granted" && (await h.requestPermission!({ mode: "read" })) !== "granted") throw new Error("It may not be read. Choose it again.");
+        const buffer = await new OfflineAudioContext(2, 1, this.s.rate).decodeAudioData(await (await h.getFile()).arrayBuffer());
+        const peaks = new Float32Array(Math.ceil(buffer.length / PEAK));
+        for (let c = 0; c < buffer.numberOfChannels; c++) buffer.getChannelData(c).forEach((v, i) => {
+          const k = (i / PEAK) | 0;
+          if (Math.abs(v) > peaks[k]!) peaks[k] = Math.abs(v);
+        });
+        return { buffer, peaks };
+      };
+      this.#backing.set(key, (b = read()));
+      // Asked for again, it is tried again.
+      b.catch(() => this.#backing.delete(key));
+    }
+    return b;
   }
 
   // ---- Sessions ----
@@ -668,6 +714,7 @@ export class Store {
     this.#tried.clear();
     this.#read.clear();
     this.bad.clear();
+    this.#backing.clear();
     this.reports.clear();
     this.made = [];
     const files = new Set(s.files.map((f) => f.id));

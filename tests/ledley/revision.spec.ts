@@ -1,6 +1,6 @@
 // The first major revision, by pointer and keys (docs/king-ledley/spec.md).
 import { expect, test, type Page } from "@playwright/test";
-import { band } from "./band.ts";
+import { band, stem, stems } from "./band.ts";
 
 const shot = (page: Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : Promise.resolve());
 const rooms = (page: Page) => page.getByRole("navigation", { name: "Rooms" });
@@ -134,5 +134,144 @@ test("a song has its own time, and its MIDI moves with everything on it", async 
   expect(await st<number>(page, vox)).toBe(at + 3 * 48_000 - was[0]!);
   expect(await st(page, "st.waiting().length")).toBe(0);
   await shot(page, "songs-moved");
+  expect(errors).toEqual([]);
+});
+
+test("a lead is spliced, highlighted, matched and listened to over a backing track", async ({ page }) => {
+  const errors = await open(page);
+  await analyse(page);
+  await page.getByRole("button", { name: "Make a lead" }).click();
+  await page.getByRole("button", { name: /Render the/ }).click();
+  await expect(page.getByRole("button", { name: /Render the/ })).toHaveCount(0, { timeout: 60_000 });
+  const cat = "st.s.categories[st.view.lead]";
+  const lead = page.getByTestId("lead");
+  await page.getByRole("button", { name: "Add backing track" }).click();
+  await expect(page.getByLabel("Starts at, s")).toBeVisible();
+  const box = (await lead.boundingBox())!;
+  const [w, h] = [box.width, box.height - 60];
+  const px = (x: number, y: number) => [box.x + w * x, box.y + y] as const;
+  const drag = async (a: readonly [number, number], dx: number, dy: number) => {
+    await page.mouse.move(...a);
+    await page.mouse.down();
+    await page.mouse.move(a[0] + dx, a[1] + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  // Two lines by double-clicks, a third by M and away again.
+  await page.mouse.dblclick(...px(0.3, 120));
+  await page.mouse.dblclick(...px(0.6, 120));
+  expect(await st(page, `${cat}.marks.length`)).toBe(2);
+  // A click highlights the middle stretch, and another take goes there only.
+  await page.mouse.click(...px(0.45, 120));
+  await page.keyboard.press("Alt+ArrowDown");
+  const [a, b] = await st<number[]>(page, `${cat}.marks`);
+  expect(await st(page, `Object.keys(${cat}.takes)`)).toEqual([String(a)]);
+  // Two at once with Shift.
+  await page.mouse.click(...px(0.8, 120), { modifiers: [] });
+  await page.keyboard.down("Shift");
+  await page.mouse.click(...px(0.1, 120));
+  await page.keyboard.up("Shift");
+  await expect(page.getByText("2 stretches highlighted")).toBeVisible();
+  await page.keyboard.press("Alt+ArrowDown");
+  expect(await st(page, `Object.keys(${cat}.takes).length`)).toBe(3);
+  // The pill, two fingers, and keys.
+  await page.mouse.click(...px(0.45, 120));
+  const mid = (a! / (await st<number>(page, "st.plan(st.sorted.categories[0]).length"))) * w;
+  await drag([box.x + mid + 28, box.y + h - 17], 0, -25);
+  expect(await st(page, `${cat}.gains[${a}]`)).toBeCloseTo(3, 1);
+  const steps = await st<number>(page, "st.history.steps.length");
+  await page.keyboard.press("Space");
+  await page.mouse.move(...px(0.45, 120));
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 7);
+  await expect.poll(() => st(page, "st.history.steps.length")).toBe(steps + 1);
+  expect(await st(page, "sound.playing")).toBe(true);
+  expect(Math.abs((await st<number>(page, `${cat}.gains[${a}]`)) - 3)).toBeGreaterThan(1);
+  await shot(page, "lead-window");
+  await page.keyboard.press("0");
+  expect(await st(page, `${cat}.gains[${a}]`)).toBe(0);
+  // It goes round the highlighted stretch: started there, it never leaves it.
+  expect(await st<number>(page, "sound.now()")).toBeGreaterThanOrEqual(a!);
+  await page.evaluate(([x]) => (window as any).klSound.seek(x! - 12_000), [b]);
+  await page.waitForTimeout(700);
+  expect(await st<number>(page, "sound.now()")).toBeLessThan(b!);
+  await page.keyboard.press("Space");
+  // A longer crossfade at the first line's foot, and the line dragged with everything on it.
+  await drag([box.x + mid, box.y + h - 14], 20, 0);
+  const fade = await st<number>(page, `${cat}.fades[${a}]`);
+  expect(fade).toBeGreaterThan(20_000);
+  await drag([box.x + mid, box.y + 200], 40, 0);
+  const now = await st<number>(page, `${cat}.marks[0]`);
+  expect(now).toBeGreaterThan(a!);
+  expect(await st(page, `${cat}.fades[${now}]`)).toBe(fade);
+  expect(await st(page, `Object.keys(${cat}.takes).includes("${now}")`)).toBe(true);
+  // The takes are matched: with their gains, every stretch is equally loud.
+  await expect(page.getByTestId("gain")).toContainText("matched");
+  // The track's own lane, the faders and their dials.
+  await drag(px(0.5, h + 30), 60, 0);
+  expect(await st<number>(page, "st.s.songs[0].backing.at")).toBeGreaterThan(10_000);
+  await page.getByRole("slider", { name: "Backing level" }).fill("-12");
+  const dial = page.getByRole("group", { name: "Lead", exact: true }).getByRole("slider", { name: "High" });
+  await dial.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+  expect(await st(page, "st.s.songs[0].mix")).toMatchObject({ backing: { level: -12 }, lead: { high: 2 } });
+  await shot(page, "lead-mixer");
+  // Reloaded, the track is read again from where it was.
+  await page.reload();
+  await page.waitForTimeout(2100);
+  await rooms(page).getByRole("button", { name: "Sort" }).click();
+  await page.getByRole("button", { name: "Open lead" }).click();
+  await expect(page.getByRole("group", { name: "Backing", exact: true })).not.toHaveAttribute("data-off", "true");
+  expect(errors).toEqual([]);
+});
+
+test("each song has its boxes, and files are panned by how many and how far", async ({ page }) => {
+  const errors = await open(page);
+  await page.getByLabel("New song's name").fill("Second");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Add MIDI" }).first().click();
+  await expect.poll(() => st(page, "st.s.parts.length")).toBe(6);
+  // Told apart by hand: the songs are the same.
+  await page.getByRole("button", { name: "Night train" }).click();
+  await analyse(page);
+  await page.getByRole("listbox", { name: "Recordings" }).getByRole("option").nth(2).click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.getByLabel("Move to part").selectOption(await st<string>(page, "st.s.parts[3].id"));
+  await page.getByRole("button", { name: "Analyse 2", exact: true }).click();
+  await expect.poll(() => st(page, "st.task === null && st.waiting().length")).toBe(0);
+
+  await rooms(page).getByRole("button", { name: "Export" }).click();
+  const song = page.getByRole("group", { name: "Song" });
+  await song.getByRole("button", { name: "Night train" }).click();
+  const rows = page.locator(".matrix tbody tr");
+  const n = await rows.count();
+  await page.getByRole("checkbox", { name: /^Drums.*tier 1/ }).click();
+  await page.getByRole("checkbox", { name: /^Tune.*tier 1/ }).click();
+  await expect(page.getByText("All ticked boxes together become one stem.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Stems to write" }).getByRole("listitem")).toHaveCount(1);
+  await song.getByRole("button", { name: "Second" }).click();
+  expect(await rows.count()).toBeLessThan(n);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: /tier 1/ }).first().click();
+  // Stereo: the two dials, and what they do.
+  await page.getByRole("button", { name: "Stereo" }).click();
+  await page.getByRole("slider", { name: "Panned" }).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("PageUp");
+  expect(await st(page, "st.s.out.share")).toBe(100);
+  const wide = page.getByRole("slider", { name: "Exponent" });
+  const at = (await wide.boundingBox())!;
+  await page.mouse.move(at.x + 20, at.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 20, at.y + 120, { steps: 5 });
+  await page.mouse.up();
+  expect(await st(page, "st.s.out.power")).toBe(0.01);
+  await expect(page.getByText("Hard left, middle and right.")).toBeVisible();
+  await song.getByRole("button", { name: "Night train" }).click();
+  await shot(page, "export-songs");
+  await page.getByRole("button", { name: "Export all songs" }).click();
+  await expect(page.getByText(/2 stems written/)).toBeVisible({ timeout: 90_000 });
+  const files = await page.evaluate(stems);
+  expect(files.map((f) => f.split(" - ")[0]).sort()).toEqual(["Night train", "Second"]);
+  // One file, hard to one side.
+  const r = await page.evaluate(stem, files.find((f) => f.startsWith("Second"))!);
+  expect(Math.min(...r.rms) / Math.max(...r.rms)).toBeLessThan(0.1);
   expect(errors).toEqual([]);
 });

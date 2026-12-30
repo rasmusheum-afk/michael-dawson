@@ -161,9 +161,11 @@ const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
     "↑ and ↓ choose, Space plays. Move to… sends the chosen ones to another part.",
   ]],
   lead: ["Lead", [
-    "Space plays. M sets a mark at the playhead, and marks can be dragged. Delete removes the nearest one.",
-    "↑ and ↓ go through the tier 1 takes in the stretch under the playhead. ⌥ ↑ and ⌥ ↓ go through the other tiers, tier 2 first.",
-    "← and → go from mark to mark, ⌥ ← and ⌥ → move the nearest mark by 10 ms. With the ruler focused, ← and → go beat by beat. L repeats the stretch.",
+    "Space plays. M or a double-click sets a splice line; drag it, or double-click it to take it away. Drag at its foot for the crossfade.",
+    "Click a stretch to highlight it, ⇧ adds more, Enter does the same under the playhead. Highlighted ones go round until L. ↑ and ↓ go through the tier 1 takes there, ⌥ ↑ and ⌥ ↓ through the other tiers, tier 2 first.",
+    "Every take is brought to one loudness within its stretch, so takes and neighbours match. Two fingers up or down over it, its pill, or + and − change the gain from there. 0 sets it back.",
+    "← and → go from line to line, ⌥ ← and ⌥ → move the nearest one by 10 ms, Delete removes it. With the ruler focused, ← and → go beat by beat.",
+    "The backing track, the faders and their EQ are for listening only. Drag the track or type its start to line it up.",
     "The result is the category's master lead unless you choose another in Chain, and has its own box in Export.",
   ]],
   chain: ["Chain", [
@@ -172,11 +174,12 @@ const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
     "Every recording is shaped and lined up toward the master lead. Which one that is, you choose at the foot of the strip.",
   ]],
   export: ["Export", [
-    "Tick any boxes. Each stem is levelled again to the loudness you set, whatever is in it.",
+    "Tick any boxes: together they become one stem, without the rest. Split by category or by tier makes several. Each is levelled again to the loudness you set.",
+    "Every song has its own boxes; choose it above them. Export all songs appears when others have ticks too.",
     "All stems of a song start together and are equally long, so they line up when dropped into a mixer at the start.",
     "Nothing in the folder is written over: a second export of the same boxes gets a 2 after its name.",
     "Recordings already rendered are not rendered again. Changing the chain, the notes or the master lead makes new ones.",
-    "Panning is drawn once for the whole song, evenly in every tier. Draw again gives another spread.",
+    "Panned sets how many files leave the middle. Each gets a number from −1 to 1, and the exponent says how far out it goes: at 1 they spread evenly, at 0.01 they sit hard left or right. Draw again gives another spread.",
   ]],
 };
 

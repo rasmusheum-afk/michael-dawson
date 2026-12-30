@@ -91,6 +91,7 @@ export async function band({ bars = 8, copies = 1, few = false, bits = false }: 
   const out = await root.getDirectoryHandle("Stems", { create: true });
   const midi = await root.getDirectoryHandle("MIDI", { create: true });
   await put(midi, "Night train.mid", new Uint8Array(mid));
+  await put(midi, "Backing.wav", wav(play([...chords, ...drums.map(([b, l, k]): N => [b, l, k - 12])], { noise: -60 })));
   const names = async (d: FileSystemDirectoryHandle) => {
     const list: [string, FileSystemFileHandle][] = [];
     for await (const e of (d as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) list.push(e);
@@ -113,7 +114,7 @@ export async function band({ bars = 8, copies = 1, few = false, bits = false }: 
   await put(rec, "broken.wav", new Uint8Array([1, 2, 3]));
   Object.assign(window, {
     showDirectoryPicker: async (o?: { id?: string }) => (o?.id === "kl-export" ? out : rec),
-    showOpenFilePicker: async () => [await midi.getFileHandle("Night train.mid")],
+    showOpenFilePicker: async (o?: { id?: string }) => [await midi.getFileHandle(o?.id === "kl-backing" ? "Backing.wav" : "Night train.mid")],
   });
 }
 

@@ -38,15 +38,23 @@ export interface Stretch {
   readonly from: number;
   readonly to: number;
   readonly file: string;
+  /** In dB, on top of the matched loudness; and the crossfades at its ends, in samples. */
+  readonly gain: number;
+  readonly fadeIn: number;
+  readonly fadeOut: number;
 }
+/** A crossfade nobody has set, in seconds. */
+export const FADE = 0.01;
 
 /** The lead comp: between the marks, the chosen file, or the best one. */
-export function compOf(c: Category, set: CategorySet | undefined, length: number): Stretch[] {
+export function compOf(c: Category, set: CategorySet | undefined, length: number, rate = 48_000): Stretch[] {
   const marks = [0, ...[...(set?.marks ?? [])].filter((m) => m > 0 && m < length).sort((a, b) => a - b), length];
   const best = c.files[0]!.id;
+  // A crossfade is centred on its mark and never reaches past the middle of a stretch.
+  const fade = (i: number) => (i <= 0 || i >= marks.length - 1 ? 0 : Math.min(set?.fades?.[String(marks[i]!)] ?? Math.round(FADE * rate), marks[i]! - marks[i - 1]!, marks[i + 1]! - marks[i]!));
   return marks.slice(0, -1).map((from, i) => {
     const id = set?.takes?.[String(from)];
-    return { from, to: marks[i + 1]!, file: id && c.files.some((f) => f.id === id) ? id : best };
+    return { from, to: marks[i + 1]!, file: id && c.files.some((f) => f.id === id) ? id : best, gain: set?.gains?.[String(from)] ?? 0, fadeIn: fade(i), fadeOut: fade(i + 1) };
   });
 }
 
@@ -57,7 +65,7 @@ export function takesFor(c: Category, others: boolean): readonly string[] {
 
 /** How early or late the rhythm's master lead plays, through the song: pairs of sample and
  *  lateness, each the middle of three hits so that one wild hit moves nothing. */
-export function grooveOf(part: Part, pieces: readonly Stretch[], analyses: ReadonlyMap<string, Analysis>): Float64Array<ArrayBuffer> {
+export function grooveOf(part: Part, pieces: readonly Pick<Stretch, "from" | "to" | "file">[], analyses: ReadonlyMap<string, Analysis>): Float64Array<ArrayBuffer> {
   const pts: [number, number][] = [];
   part.notes.forEach((n, i) => {
     const p = pieces.find((x) => n.start >= x.from && n.start < x.to);
@@ -83,19 +91,25 @@ function lot(name: string, seed: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
 }
 
-/** Where each file sits, −1 left to 1 right: drawn by lot, once for the whole song, so that the
- *  shares hold within every tier and any choice of tiers stays balanced. */
-export function pansOf(c: Pick<Category, "id" | "files">, o: Pick<ExportSet, "left" | "right" | "amount" | "seed">): Map<string, number> {
+/** How far out a number from −1 to 1 lands when raised to a power, its side kept. */
+export const panAt = (u: number, power: number): number => Math.sign(u) * Math.abs(u) ** power;
+
+/** Where each file of a song sits, −1 left to 1 right: `share` per cent of them away from the
+ *  middle, each as far as its own number between −1 and 1, raised to `power`, says. Drawn once for
+ *  the whole song, tier by tier through all its categories, and evenly spread: the best files of
+ *  different categories lie apart, and any choice of boxes stays about balanced. */
+export function pansOf(cats: readonly Pick<Category, "id" | "files">[], o: Pick<ExportSet, "share" | "power" | "seed">): Map<string, number> {
   const out = new Map<string, number>();
-  // Its own start in every category: else the best file of each would sit on the same side.
-  let carry = lot(c.id, o.seed);
-  for (let tier = 1; tier <= 6; tier++) {
+  let who = lot("who", o.seed);
+  let where = lot("where", o.seed);
+  for (let tier = 1; tier <= 6; tier++) for (const c of cats) {
     const list = c.files.filter((f) => f.tier === tier).map((f) => ({ id: f.id, k: lot(f.id, o.seed) })).sort((a, b) => a.k - b.k);
-    // Each takes its turn round a circle of 100: left, right, middle. The step keeps neighbours apart.
+    // Steps round a circle that keep neighbours apart and fill it evenly.
     for (const f of list) {
-      const at = carry * 100;
-      out.set(f.id, at < o.left ? -o.amount : at < o.left + o.right ? o.amount : 0);
-      carry = (carry + 0.618_033_988_75) % 1;
+      const away = who * 100 < o.share;
+      who = (who + 0.414_213_562_37) % 1;
+      out.set(f.id, away ? panAt(2 * where - 1, o.power) : 0);
+      if (away) where = (where + 0.618_033_988_75) % 1;
     }
   }
   return out;
@@ -104,33 +118,46 @@ export function pansOf(c: Pick<Category, "id" | "files">, o: Pick<ExportSet, "le
 export interface Stem {
   readonly name: string;
   readonly song: string;
-  /** Files by category; a master lead alone has one and `master`. */
   readonly from: readonly { readonly category: string; readonly files: readonly string[] }[];
-  readonly master?: string;
+  /** Categories whose master lead is in it. */
+  readonly masters: readonly string[];
   readonly loose?: boolean;
 }
 
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
 
-/** The stems the ticked boxes make, in the matrix's order; no two with one name. */
-export function stemsOf(s: Session, sorted: Sorted): Stem[] {
+/** The stems the ticked boxes make: one of all of a song's, unless they are to be split. One song's,
+ *  or every song's; what fits no part is a stem of its own. No two have one name. */
+export function stemsOf(s: Session, sorted: Sorted, only: string | null = null): Stem[] {
   const o = s.out;
   const stems: Stem[] = [];
-  const song = (id: string) => s.songs.find((x) => x.id === id)?.name ?? "Song";
-  const joined = new Map<string, { category: string; files: string[] }[]>();
   const tierText = (t: readonly number[]) => (t.length === 6 ? "all tiers" : `tier ${t.join("+")}`);
-  for (const c of sorted.categories) {
-    const tiers = [...(o.tiers[c.id] ?? [])].sort();
-    const files = (t: readonly number[]) => c.files.filter((f) => t.includes(f.tier)).map((f) => f.id);
-    if (o.masters[c.id]) stems.push({ name: safe(`${song(c.song)} - ${c.name} - master lead`), song: c.song, from: [], master: c.id });
-    if (files(tiers).length === 0) continue;
-    if (o.join === "song") joined.set(c.song, [...(joined.get(c.song) ?? []), { category: c.id, files: files(tiers) }]);
-    else if (o.join === "box") {
-      for (const t of tiers) if (files([t]).length) stems.push({ name: safe(`${song(c.song)} - ${c.name} - tier ${t}`), song: c.song, from: [{ category: c.id, files: files([t]) }] });
-    } else stems.push({ name: safe(`${song(c.song)} - ${c.name} - ${tierText(tiers)}`), song: c.song, from: [{ category: c.id, files: files(tiers) }] });
+  type Box = { readonly c: Category; readonly tiers: readonly number[]; readonly master: boolean };
+  for (const song of s.songs) {
+    if (only !== null && song.id !== only) continue;
+    const rows = sorted.categories.filter((c) => c.song === song.id).map((c): Box => ({
+      c, tiers: [...(o.tiers[c.id] ?? [])].filter((t) => c.files.some((f) => f.tier === t)).sort((a, b) => a - b), master: !!o.masters[c.id],
+    })).filter((r) => r.tiers.length || r.master);
+    const add = (boxes: readonly Box[]) => {
+      const on = boxes.filter((b) => b.tiers.length || b.master);
+      if (!on.length) return;
+      const cats = on.length > 3 ? `${on.length} categories` : on.map((b) => b.c.name).join(", ");
+      const tiers = [...new Set(on.map((b) => [...(b.tiers.length ? [tierText(b.tiers)] : []), ...(b.master ? ["master lead"] : [])].join(" and ")))];
+      stems.push({
+        name: safe(`${song.name} - ${cats} - ${tiers.length === 1 ? tiers[0] : "mix"}`), song: song.id, masters: on.filter((b) => b.master).map((b) => b.c.id),
+        from: on.filter((b) => b.tiers.length).map((b) => ({ category: b.c.id, files: b.c.files.filter((f) => b.tiers.includes(f.tier)).map((f) => f.id) })),
+      });
+    };
+    const groups = o.byCategory ? rows.map((r) => [r]) : [rows];
+    for (const g of groups) {
+      if (!o.byTier) add(g);
+      else {
+        for (let t = 1; t <= 6; t++) add(g.map((r) => ({ c: r.c, tiers: r.tiers.filter((x) => x === t), master: false })));
+        add(g.map((r) => ({ c: r.c, tiers: [], master: r.master })));
+      }
+    }
   }
-  for (const [id, from] of joined) stems.push({ name: safe(`${song(id)} - stems together`), song: id, from });
-  if (o.loose && sorted.loose.length) stems.push({ name: "Uncategorized", song: "", from: [{ category: "", files: sorted.loose.map((a) => a.id) }], loose: true });
+  if (o.loose && sorted.loose.length) stems.push({ name: "Uncategorized", song: "", masters: [], from: [{ category: "", files: sorted.loose.map((a) => a.id) }], loose: true });
   const seen = new Map<string, number>();
   return stems.map((x) => {
     const k = x.name.toLowerCase();

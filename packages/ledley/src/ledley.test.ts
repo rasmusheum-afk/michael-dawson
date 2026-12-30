@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setTake, tuned, withGlide } from "./edit.ts";
+import { addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setFade, setGains, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
 import { instrumentOf, slips, wordsOf } from "./names.ts";
@@ -136,7 +136,7 @@ describe("plans", () => {
   });
 
   it("comp between marks, from tier 1, or with the others from tier 2 down", () => {
-    expect(compOf(c, { marks: [100, 50], takes: { "50": "f4", "100": "gone" } }, 200)).toEqual([{ from: 0, to: 50, file: "f0" }, { from: 50, to: 100, file: "f4" }, { from: 100, to: 200, file: "f0" }]);
+    expect(compOf(c, { marks: [100, 50], takes: { "50": "f4", "100": "gone" } }, 200)).toMatchObject([{ from: 0, to: 50, file: "f0" }, { from: 50, to: 100, file: "f4" }, { from: 100, to: 200, file: "f0" }]);
     expect(takesFor(c, false)).toEqual(["f0", "f1"]);
     expect(takesFor(c, true)[0]).toBe("f2");
   });
@@ -149,29 +149,49 @@ describe("plans", () => {
     let t = go(setTake(s, c.id, 0, "f1", "Take"));
     t = go(addMark(t, c.id, 100_000));
     expect(t.categories[c.id]!.takes).toEqual({ "0": "f1", "100000": "f1" });
+    t = go(setGains(t, c.id, new Map([[100_000, -3]])));
+    t = go(setFade(t, c.id, 100_000, 24_000));
     t = go(setTake(t, c.id, 150_000, "f4", "Take"));
     t = go(moveMark(t, c.id, 100_000, 90_000));
     expect(compOf(c, t.categories[c.id], 200_000).map((x) => [x.from, x.file])).toEqual([[0, "f1"], [90_000, "f4"]]);
+    // Its gain and crossfade came along.
+    expect(compOf(c, t.categories[c.id], 200_000)).toMatchObject([{ gain: 0, fadeOut: 24_000 }, { gain: -3, fadeIn: 24_000 }]);
     expect(addMark(t, c.id, 90_100)).toMatchObject({ ok: false });
-    expect(compOf(c, go(removeMark(t, c.id, 90_000)).categories[c.id], 200_000)).toEqual([{ from: 0, to: 200_000, file: "f1" }]);
+    expect(compOf(c, go(removeMark(t, c.id, 90_000)).categories[c.id], 200_000)).toEqual([{ from: 0, to: 200_000, file: "f1", gain: 0, fadeIn: 0, fadeOut: 0 }]);
   });
 
-  it("spread files left and right by the shares asked for", () => {
-    const pans = [...pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }).values()];
-    expect(Math.abs(pans.filter((x) => x < 0).length - 12)).toBeLessThanOrEqual(2);
-    expect(Math.abs(pans.filter((x) => x > 0).length - 12)).toBeLessThanOrEqual(2);
+  it("pan as many files as asked, each its own way out, evenly to both sides", () => {
+    const o = { share: 60, power: 1, seed: 3 };
+    const many = { ...c, files: Array.from({ length: 400 }, (_, i) => ({ ...c.files[0]!, id: `x${i}`, tier: 1 + (i % 6) })) };
+    const pans = (p: Partial<typeof o>) => [...pansOf([many], { ...o, ...p }).values()];
+    const away = pans({}).filter((x) => x !== 0);
+    expect(Math.abs(away.length - 240)).toBeLessThanOrEqual(3);
+    expect(Math.abs(away.filter((x) => x < 0).length - away.length / 2)).toBeLessThanOrEqual(3);
+    // At 1 they lie evenly from left to right; at 0.01 all but a few are hard left or right.
+    expect(away.filter((x) => Math.abs(x) < 0.5).length / away.length).toBeCloseTo(0.5, 1);
+    expect(pans({ power: 0.01 }).filter((x) => x !== 0 && Math.abs(x) < 0.95).length).toBeLessThan(5);
+    expect(new Set(away.map((x) => x.toFixed(6))).size).toBe(away.length);
+    expect(pans({ share: 0 }).every((x) => x === 0)).toBe(true);
+    expect(pans({ share: 100 }).filter((x) => x === 0)).toHaveLength(0);
     // The best file of every category does not end up on one side.
-    const best = Array.from({ length: 200 }, (_, i) => pansOf({ ...c, id: `p${i}|all|kit` }, { left: 30, right: 30, amount: 0.5, seed: 3 }).get("f0")!);
-    expect(best.filter((x) => x < 0).length).toBeGreaterThan(40);
-    expect(best.filter((x) => x > 0).length).toBeGreaterThan(40);
-    expect(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 })).toEqual(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }));
+    const cats = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}|all|kit`, files: many.files.slice(i * 20, i * 20 + 20) }));
+    const best = [...pansOf(cats, { ...o, share: 100 }).values()].slice(0, 60);
+    expect(Math.abs(best.filter((x) => x < 0).length - 30)).toBeLessThanOrEqual(3);
+    expect(pansOf([c], o)).toEqual(pansOf([c], o));
   });
 
-  it("make a stem for every row, every box or every song", () => {
-    const with_ = (o: Partial<Session["out"]>) => stemsOf({ ...s, out: { ...s.out, tiers: { [c.id]: [2, 1] }, ...o } }, { categories: [c], loose: [], out: [] });
-    expect(with_({}).map((x) => [x.name, x.from[0]!.files.length])).toEqual([["One - Drums Drum kits - tier 1+2", 6]]);
-    expect(with_({ join: "box", masters: { [c.id]: true } })).toHaveLength(3);
-    expect(with_({ join: "song" })[0]!.name).toBe("One - stems together");
+  it("make one stem of all ticked boxes, or split them by category and tier", () => {
+    const d: typeof c = { ...c, id: "p2|all|kit", name: "Tune" };
+    const make = (o: Partial<Session["out"]>, only: string | null = null) => stemsOf({ ...s, out: { ...s.out, tiers: { [c.id]: [2, 1], [d.id]: [1] }, ...o } }, { categories: [c, d], loose: [], out: [] }, only);
+    expect(make({}).map((x) => [x.name, x.from.map((f) => f.files.length)])).toEqual([["One - Drums Drum kits, Tune - mix", [6, 2]]]);
+    expect(make({ masters: { [d.id]: true } })[0]!.masters).toEqual([d.id]);
+    expect(make({ byCategory: true }).map((x) => x.name)).toEqual(["One - Drums Drum kits - tier 1+2", "One - Tune - tier 1"]);
+    expect(make({ byTier: true, masters: { [d.id]: true } }).map((x) => x.name)).toEqual(["One - Drums Drum kits, Tune - tier 1", "One - Drums Drum kits - tier 2", "One - Tune - master lead"]);
+    expect(make({ byTier: true, byCategory: true })).toHaveLength(3);
+    expect(make({}, "another")).toHaveLength(0);
+    // Sessions from before keep their boxes and how many files were panned.
+    const old = readSession(JSON.stringify({ ...s, out: { tiers: { [c.id]: [1] }, join: "box", left: 20, right: 30, amount: 0.5 } }));
+    expect(typeof old === "object" && old.out).toMatchObject({ tiers: { [c.id]: [1] }, byCategory: false, share: 50 });
   });
 
   it("skip steps that mean nothing for a part, and nudge drums less", () => {
