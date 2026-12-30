@@ -4,6 +4,13 @@ Read at the start of every session; update at the end. Keep it short.
 
 **Phase:** 9, the rest built (Saturation, Chorus, Spectral Attenuator, Delay, tape stop and start, polarity, dither). **Updated:** 2026-12-29 (revision 12: Smart-rider's Leveler back ahead of the dips, three dials, its gain curve edited by hand, the page's chains, flags, notes and saves gone, project format 45; before it revision 11: the fitted Smart-rider after the owner's Vocal-Rider page, project format 44, kept in `reference/fitted-rider/`; before it revision 10: Smart-rider rebuilt after the owner's plug-in description, project format 43; a click un-highlights a clip; the Noise editor's spectrogram fills its window, the trackpad for time and with ⇧ for pitch; module windows at full size with scrolling, their words in H; the Send window holds still; before it revision 9: the owner's clip list. Takes are plain clips swapped with ↑ ↓ by time stamp, crossfades only by hand and adjustable both ways, recordings are clips, [ ] and C, playhead and Space, MP3, deleting projects, new H cards, everything fits the screen, Example Song gone; project format 42; revision 8.1: a bug scan of revision 8, fourteen bugs fixed, each with a test that fails without its fix; revision 8: the owner's version 8 list, every item; before it revision 7: the owner's "bad and the ugly" list, with fades drawn at every zoom, ⇧Space loops, wholesale set effects, Bloom Follow chords, short H cards, Smart-rider rebuilt, PAN+ cleaned up with per-ear Doppler, R and Space recording, melody and chord lane editing and MIDI chord inference; before it revision 6: the Pitch guide's own window ported, with MIDI tracks, pitch bend as fine pitch and the melody bank; before it revision 5: the owner's list of 2026-12-19, the Pitch guide, MXF, the monitoring buttons, the Guide at the pointer with Help and FAQ, the Nielsen review of revision 4 and the first editing upgrades from the DAW editing research).
 
+
+## King Ledley (second application)
+First build, 2026-12-30: `docs/king-ledley/spec.md`. It lives in `crates/ledley`,
+`crates/ledley-wasm`, `packages/ledley` and `apps/ledley`, and changes nothing of Michael Dawson's.
+`pnpm build:ledley`, `pnpm serve:ledley`, `pnpm e2e:ledley`. Waiting for the owner's first try on real
+recordings (`docs/to-try.md`), which decides the thresholds for fit, splits and hints.
+
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.
 - `CLAUDE.md`, `.claude/` rules, five skills, three subagents, two hooks.

@@ -2,6 +2,14 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, first build:** with one song you know, its MIDI and 20 to 50 recordings.
+  1. In Songs, add the MIDI. Check each part's kind, then play it.
+  2. In Sort, add the folder and press Analyse. Are the categories right? Is anything uncategorized
+     that belongs, or placed where it does not? Does tier 1 sound better than tier 6?
+  3. Make a lead of one category and comp it. Listen to the joins.
+  4. In Export, tick tiers 1 and 2 of everything and export. Listen for phasing, pumping and lisping,
+     then turn steps off one by one in Chain and export again to find where it comes from.
+
 - **Revision 12: the Smart-rider as clip gain.** Open: unzip `michael-dawson-revision-12.zip` and start it as before. **Try:** a new Smart-rider on a vocal; turn Leveler from 0 to 100 % while it plays; then drag, add (click the line) and remove (right-click) points; click a dip in the lower lane and move all of it; turn Depth afterwards and see your points stay; X for the original. A Smart-rider from revision 11 opens with Leveler at 0: turn it up. **Listen for:** whether 68 % is the right place to start, and whether the dips still sit right after the Leveler. **Works if** the first pass saves you most of the work, and the rest is quick to fix.
 - **Revision 11: the fitted Smart-rider.** Open: unzip `michael-dawson-revision-11.zip` and start it as before. **Try:** a new Smart-rider on a 48 kHz vocal you also open in your Vocal-Rider page: the same dips; the four chains; 1 and 2 while it plays; Depth and Threshold; zoom in, L, then X, S, D and M on what is wrong; Save with rider beside the page's file. **Listen for:** whether No chain is right in a mix that already has an EQ and a Compressor, and how it does on another singer. **Works if** the dips are the page's, and a flag is heard at once.
 
