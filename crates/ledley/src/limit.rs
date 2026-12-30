@@ -6,6 +6,12 @@ use dsp_core::loudness;
 pub const WORKING_LUFS: f64 = -23.0;
 
 pub fn lufs(l: &[f32], r: Option<&[f32]>, rate: f64) -> f64 {
+    // Shorter than one block of the measure: said again until it fills two.
+    let need = libm::ceil(0.8 * rate) as usize;
+    if !l.is_empty() && loudness::blocks(l.len(), rate) == 0 {
+        let long = |x: &[f32]| x.iter().copied().cycle().take(need).collect::<Vec<f32>>();
+        return lufs(&long(l), r.map(long).as_deref(), rate);
+    }
     let mut scratch = vec![0.0; loudness::blocks(l.len(), rate)];
     loudness::integrated(l, r, rate, &mut scratch)
 }
@@ -125,25 +131,32 @@ pub struct Finished {
 pub fn finish(l: &mut [f32], mut r: Option<&mut [f32]>, rate: f64, target: f64, ceiling: f64) -> Finished {
     let now = lufs(l, r.as_deref(), rate);
     if now < -100.0 {
-        return Finished { lufs: now, peak: -200.0, limited: 0.0 };
+        // Too quiet to measure: left as it is, but never over the ceiling.
+        let limited = soft_limit(l, r.as_deref_mut(), rate, ceiling - 0.2);
+        return Finished { lufs: now, peak: loudness::true_peak(l).max(r.map_or(-200.0, |r| loudness::true_peak(r))), limited };
     }
     let (wl, wr) = (l.to_vec(), r.as_deref().map(|r| r.to_vec()));
-    let (mut gain, mut limited) = (target - now, 0.0);
-    for _ in 0..6 {
+    let tp = |l: &[f32], r: Option<&[f32]>| loudness::true_peak(l).max(r.map_or(-200.0, loudness::true_peak));
+    let (mut gain, mut limited, mut under) = (target - now, 0.0, ceiling - 0.2);
+    for _ in 0..8 {
         l.copy_from_slice(&wl);
         scale(l, gain);
         if let (Some(r), Some(w)) = (r.as_deref_mut(), &wr) {
             r.copy_from_slice(w);
             scale(r, gain);
         }
-        limited = soft_limit(l, r.as_deref_mut(), rate, ceiling - 0.2);
+        limited = soft_limit(l, r.as_deref_mut(), rate, under);
+        // Peaks between the samples: the limiter aims lower, so that no loudness is lost to them.
+        let over = if limited > 0.0 { tp(l, r.as_deref()) - ceiling } else { 0.0 };
+        if over > 0.0 {
+            under -= over + 0.05;
+        }
         let miss = target - lufs(l, r.as_deref(), rate);
-        if libm::fabs(miss) < 0.03 || (limited > 9.0 && miss > 0.0) {
+        if (libm::fabs(miss) < 0.03 && over <= 0.0) || (limited > 9.0 && miss > 0.0) {
             break;
         }
         gain += miss;
     }
-    let tp = |l: &[f32], r: Option<&[f32]>| loudness::true_peak(l).max(r.map_or(-200.0, loudness::true_peak));
     let mut peak = tp(l, r.as_deref());
     if peak > ceiling {
         // What the sample peaks missed between samples.
@@ -167,6 +180,13 @@ pub fn pan(p: f64) -> Vec<f64> {
 mod tests {
     use super::*;
     use crate::synth::*;
+
+    #[test]
+    fn a_very_short_file_is_levelled_too() {
+        let mut x: Vec<f32> = (0..14_400).map(|i| (1.4 * libm::sin(i as f64 * 0.05) * libm::exp(-(i as f64) / 4_000.0)) as f32).collect();
+        let f = finish(&mut x, None, RATE, -18.0, -1.0);
+        assert!((f.lufs + 18.0).abs() < 0.5 && f.peak <= -1.0, "{f:?}");
+    }
 
     #[test]
     fn a_sum_lands_on_its_target_under_the_ceiling() {

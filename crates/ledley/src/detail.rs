@@ -83,7 +83,7 @@ pub fn read(x: &[f32], rate: f64, part: &Part, f: &Found) -> (f64, Vec<Read>) {
         let top = crate::quantile(&mut loud, 0.9, -200.0);
         let mut late: Vec<f64> = out.iter().filter(|r| r.level > top - 25.0 && !r.late.is_nan()).map(|r| r.late).collect();
         let by = crate::quantile(&mut late, 0.5, 0.0);
-        if late.len() < 3 || libm::fabs(by) < 0.003 * rate {
+        if late.is_empty() || libm::fabs(by) < 0.003 * rate {
             break;
         }
         at.offset -= by;
@@ -94,7 +94,7 @@ pub fn read(x: &[f32], rate: f64, part: &Part, f: &Found) -> (f64, Vec<Read>) {
     let mut loud: Vec<f64> = out.iter().filter(|r| r.inside).map(|r| r.level).collect();
     let top = crate::quantile(&mut loud, 0.9, -200.0);
     let mut late: Vec<f64> = out.iter().filter(|r| r.level > top - 25.0 && !r.late.is_nan()).map(|r| r.late).collect();
-    let shift = if late.len() >= 3 { crate::quantile(&mut late, 0.5, 0.0) } else { 0.0 };
+    let shift = crate::quantile(&mut late, 0.5, 0.0);
     let offset = libm::round(f.offset - shift);
     let moved = f.offset - offset;
     for r in out.iter_mut() {
@@ -296,6 +296,16 @@ mod tests {
                 assert!(heard as f64 > 0.9 * inside as f64, "{heard} of {inside}");
                 assert!((sd - loose * 1000.0).abs() < near, "{sd}");
             }
+        }
+    }
+
+    #[test]
+    fn a_part_of_one_note_is_placed_too() {
+        for at in [2.013, 2.03] {
+            let p = part(Kind::Mono, vec![note(at, 1.0, 64.0)]);
+            let x = play(&p, &Take { secs: 6.0, ..Take::default() });
+            let (off, _) = read(&x, RATE, &p, &found(-0.04));
+            assert!(off.abs() < 0.008 * RATE, "{off}");
         }
     }
 

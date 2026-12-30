@@ -169,7 +169,7 @@ export function Lead({ c }: { c: Category }) {
           const q = (t.from + x * t.per - l.from) / PEAK;
           let v = 0;
           for (let j = Math.max(0, Math.floor(q)); j <= q + t.per / PEAK && j < l.peaks.length; j++) v = Math.max(v, l.peaks[j]!);
-          const y = Math.max(0.5, Math.min(1, v * 1.4) * amp);
+          const y = Math.max(0.5, Math.min(1, v * 2) * amp);
           g.rect(x, mid - y, 1, 2 * y);
         }
         g.fill();

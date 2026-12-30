@@ -52,7 +52,7 @@ export function Export() {
                 </tr>
               ));
             })}
-            {loose.length > 0 && <tr className="first"><th scope="row">Uncategorized</th><td colSpan={7}><button type="button" role="checkbox" aria-checked={o.loose} aria-label={`Uncategorized, ${loose.length} recordings`} className={`cell wide ${loose.every((a) => st.renders.has(looseName(s, a.id))) ? "solid" : ""}`} onClick={() => put({ loose: !o.loose }, "Tick uncategorized")}>{loose.length} recordings, only levelled and summed from their own starts</button></td></tr>}
+            {loose.length > 0 && <tr className="first"><th scope="row">Uncategorized</th><td colSpan={7}><button type="button" role="checkbox" aria-checked={o.loose} aria-label={`Uncategorized, ${loose.length} recordings`} className={`cell wide ${loose.every((a) => st.renders.has(looseName(s, a.id))) ? "solid" : ""}`} onClick={() => put({ loose: !o.loose }, "Tick uncategorized")}>{loose.length} {loose.length === 1 ? "recording" : "recordings"}, only levelled and summed from their own starts</button></td></tr>}
           </tbody>
         </table>
         <p className="legend"><i className="key solid" /> rendered <i className="key outlined" /> partly <i className="key" /> not yet <i className="key hatched" /> out of date</p>

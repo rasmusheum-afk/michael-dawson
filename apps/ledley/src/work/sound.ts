@@ -94,7 +94,7 @@ export class Sound {
       g.gain.linearRampToValueAtTime(1, start + FADE);
       g.gain.setValueAtTime(1, Math.max(start + FADE, end - FADE));
       g.gain.linearRampToValueAtTime(0, end);
-      s.start(start, start - this.#zero - h.from / this.#rate);
+      s.start(start, Math.max(0, start - this.#zero - h.from / this.#rate));
       s.stop(end + 0.01);
       this.#sources.push(s);
     }

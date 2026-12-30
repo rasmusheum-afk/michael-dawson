@@ -98,7 +98,7 @@ export interface Chain {
 export type Step = keyof Chain;
 export type ChainSet = { readonly [K in Step]?: Partial<Chain[K]> };
 export const STEPS: readonly Step[] = ["cut", "noise", "pitch", "time", "ride", "shape", "phase"];
-export const STEP_NAMES: Record<Step, string> = { cut: "Low cut", noise: "Noise editor", pitch: "Pitch", time: "Quantize", ride: "Smart-rider", shape: "Match master lead", phase: "Phase" };
+export const STEP_NAMES: Record<Step, string> = { cut: "Low cut", noise: "Noise editor", pitch: "Pitch", time: "Quantize", ride: "Smart-rider", shape: "Match lead", phase: "Phase" };
 
 export interface ExportSet {
   /** Ticked tiers by category. */
@@ -180,6 +180,7 @@ export function readSession(text: string): Session | string {
   }
   const s = v as Partial<Session> | null;
   if (!s || typeof s !== "object" || !Array.isArray(s.songs) || !Array.isArray(s.parts) || !Array.isArray(s.files) || typeof s.rate !== "number") return "That is not a King Ledley session.";
+  if (!(s.rate >= 22_050 && s.rate <= 192_000)) return "That session has a sample rate this version cannot use.";
   if (s.format !== 1) return "That session was saved by a newer King Ledley. Open it there.";
   const fresh = newSession(s.name ?? "Session", s.rate, s.id ?? "session");
   return { ...fresh, ...s, out: { ...EXPORT, ...s.out } } as Session;

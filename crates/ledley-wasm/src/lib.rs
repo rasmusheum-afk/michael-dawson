@@ -5,7 +5,7 @@
 use ledley::chain::{self, First, Second};
 use ledley::detail::Read;
 use ledley::matching::{Found, Heard, Reference};
-use ledley::part::Part;
+use ledley::part::{Kind, Part};
 use ledley::{detail, feat, limit, quality, resample};
 use std::cell::RefCell;
 
@@ -167,7 +167,7 @@ fn some(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
 
-/// Steps one to five. `s`: low cut (Hz), noise reduction (dB), pitch mode (0 Auto-Dip, 1 Auto-Wow,
+/// Steps one to five. `s`: low cut (Hz; below zero, by the part), noise reduction (dB), pitch mode (0 Auto-Dip, 1 Auto-Wow,
 /// 2 Pivot), its intensity and speed, quantize strength and reach (ms), the rider's Leveler, Depth
 /// and Threshold; NaN leaves a step out. `reads` are `ld_read`'s values per note and `groove` pairs
 /// of song sample and lateness. `out` is `len` samples, the song's length. Gives noise change,
@@ -187,7 +187,16 @@ pub unsafe extern "C" fn ld_first(x: *const f32, n: usize, rate: f64, part: *con
     }
     let g: Vec<(f64, f64)> = list(groove, ng).chunks_exact(2).map(|q| (q[0], q[1])).collect();
     let set = First {
-        low_cut: some(s[0]),
+        low_cut: some(s[0]).map(|hz| {
+            if hz >= 0.0 {
+                hz
+            } else if p.kind == Kind::Percussion {
+                20.0
+            } else {
+                // A semitone under the lowest note, or under where it is played when that is lower.
+                p.lowest_hz() * ledley::exp2(octave.min(0) as f64 - 1.0 / 12.0)
+            }
+        }),
         noise: some(s[1]),
         pitch: some(s[2]).map(|m| (modules_mode(m), s[3].clamp(0.0, 1.0), s[4].clamp(0.0, 1.0))),
         quantize: some(s[5]).map(|q| (q.clamp(0.0, 1.0), s[6].clamp(0.0, 500.0))),

@@ -5,27 +5,34 @@ const HEAD = 16;
 
 const dir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true });
 
-/** `data` is 24-bit little endian for the whole length. Resolves to the bytes kept. */
-export async function keep(name: string, data: Uint8Array<ArrayBuffer>): Promise<number> {
+/** Keep `x`, rounded to 24 bits with no dither: dither would fill the silence around a short
+ *  recording and add up in a sum; it is for the finished stem alone. Resolves to the bytes kept. */
+export async function keep(name: string, x: Float32Array): Promise<number> {
+  const whole = (v: number) => Math.max(-8_388_608, Math.min(8_388_607, Math.round(v * 8_388_608)));
   let a = 0;
-  let b = data.length;
-  while (a < b && data[a] === 0) a++;
-  while (b > a && data[b - 1] === 0) b--;
-  a -= a % 3;
-  b += (3 - (b % 3)) % 3;
+  let b = x.length;
+  while (a < b && whole(x[a]!) === 0) a++;
+  while (b > a && whole(x[b - 1]!) === 0) b--;
+  const data = new Uint8Array(3 * (b - a));
+  for (let i = a, j = 0; i < b; i++, j += 3) {
+    const v = whole(x[i]!);
+    data[j] = v;
+    data[j + 1] = v >> 8;
+    data[j + 2] = v >> 16;
+  }
   const head = new DataView(new ArrayBuffer(HEAD));
   head.setUint32(0, 0x4b4c3234);
-  head.setFloat64(8, a / 3, true);
+  head.setFloat64(8, a, true);
   const w = await (await (await dir()).getFileHandle(name, { create: true })).createWritable();
   try {
-    await w.write(new Blob([head.buffer, data.subarray(a, b)]));
+    await w.write(new Blob([head.buffer, data]));
     await w.close();
   } catch (e) {
     await w.abort().catch(() => {});
     if (e instanceof DOMException && e.name === "QuotaExceededError") throw new Error("The browser's storage is full. Free up space, or tick fewer boxes at a time.");
     throw e;
   }
-  return HEAD + b - a;
+  return HEAD + data.length;
 }
 
 export async function fetchRender(name: string): Promise<{ from: number; x: Float32Array<ArrayBuffer> }> {

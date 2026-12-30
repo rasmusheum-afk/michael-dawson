@@ -12,7 +12,7 @@ async function open(page: Page): Promise<string[]> {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "King Ledley" })).toBeVisible();
-  await page.evaluate(band);
+  await page.evaluate(band, {});
   await page.getByRole("button", { name: "Add MIDI" }).click();
   await expect(page.getByRole("button", { name: "Edit the notes of Drums" })).toBeVisible();
   return errors;
@@ -105,13 +105,14 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
   await page.keyboard.press("Alt+ArrowUp");
   await expect(page.getByTestId("take")).toHaveText(second);
   await page.keyboard.press("Space");
+  await expect(page.locator(".refused")).toHaveCount(0);
   await shot(page, "lead");
   await page.keyboard.press("Escape");
 
   // Chain: a step off for one category only.
   await rooms(page).getByRole("button", { name: "Chain" }).click();
   await page.getByRole("switch", { name: "Noise editor for Drums: Drum kits" }).or(page.getByRole("switch", { name: "Noise editor for Drums" })).first().click();
-  await page.getByRole("article").nth(1).getByRole("button", { name: /Match master lead/ }).click();
+  await page.getByRole("article").nth(1).getByRole("button", { name: /Match lead/ }).click();
   await page.getByRole("slider", { name: "Bells" }).fill("6");
   await shot(page, "chain");
   await page.keyboard.press("Escape");

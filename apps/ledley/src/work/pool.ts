@@ -15,7 +15,7 @@ export class Pool {
   #all: Worker[] = [];
   #free: Worker[] = [];
   #queue: Waiting[] = [];
-  #busy = new Map<Worker, Waiting>();
+  #busy = new Map<Worker, { readonly n: number; readonly w: Waiting }>();
   #n = 0;
 
   constructor() {
@@ -29,12 +29,24 @@ export class Pool {
     for (let i = 0; i < this.size; i++) {
       const w: Worker = new LedleyWorker();
       w.onmessage = (e: MessageEvent<FromWorker>) => {
-        const j = this.#busy.get(w);
+        const b = this.#busy.get(w);
+        if (b?.n !== e.data.n) return;
+        const j = b.w;
         this.#busy.delete(w);
         this.#free.push(w);
-        if (e.data.ok) j?.done(e.data.value);
-        else j?.failed(new Error(e.data.reason));
+        if (e.data.ok) j.done(e.data.value);
+        else j.failed(new Error(e.data.reason));
         this.#next();
+      };
+      // A worker that dies takes its job with it, not the whole run.
+      w.onerror = (e) => {
+        e.preventDefault();
+        const b = this.#busy.get(w);
+        this.#busy.delete(w);
+        this.#all = this.#all.filter((x) => x !== w);
+        w.terminate();
+        b?.w.failed(new Error("The engine stopped on it."));
+        if (!this.#all.length) for (const q of this.#queue.splice(0)) q.failed(new Error("The engine has stopped. Reload the page: what is rendered is kept."));
       };
       w.postMessage({ start: module } satisfies ToWorker);
       this.#all.push(w);
@@ -62,8 +74,9 @@ export class Pool {
     while (this.#free.length && this.#queue.length) {
       const w = this.#free.pop()!;
       const j = this.#queue.shift()!;
-      this.#busy.set(w, j);
-      w.postMessage({ n: ++this.#n, job: j.job } satisfies ToWorker, j.transfer);
+      const n = ++this.#n;
+      this.#busy.set(w, { n, w: j });
+      w.postMessage({ n, job: j.job } satisfies ToWorker, j.transfer);
     }
   }
 }

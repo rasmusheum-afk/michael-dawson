@@ -87,6 +87,7 @@ const HEAD = 10;
 const MODES: Record<PitchMode, number> = { dip: 0, wow: 1, pivot: 2 };
 const orNull = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? null : v);
 
+/** For showing only: the engine works out its own. */
 export function lowestHz(p: Part): number {
   const c = p.notes.reduce((m, n) => Math.min(m, n.key * 100 + n.fine), Infinity);
   return p.kind === "percussion" || !Number.isFinite(c) ? 20 : 440 * 2 ** ((c - 6900) / 1200);
@@ -99,11 +100,11 @@ export class Engine {
   }
 
   #out(n: number): Float64Array<ArrayBuffer> {
-    return new Float64Array(this.#x.memory.buffer as ArrayBuffer, this.#x.ld_out(), n).slice();
+    return new Float64Array(this.#x.memory.buffer as ArrayBuffer, this.#x.ld_out() >>> 0, n).slice();
   }
   /** Run `f` with lists of numbers in the engine's memory. */
   #with<T>(lists: readonly ArrayLike<number>[], f: (...at: number[]) => T): T {
-    const at = lists.map((v) => this.#x.ld_alloc_f64(v.length));
+    const at = lists.map((v) => this.#x.ld_alloc_f64(v.length) >>> 0);
     try {
       lists.forEach((v, i) => new Float64Array(this.#x.memory.buffer, at[i]!, v.length).set(v));
       return f(...at);
@@ -118,7 +119,7 @@ export class Engine {
   }
   hold(x: Samples | number): Held {
     const length = typeof x === "number" ? x : x.length;
-    const ptr = this.#x.ld_alloc(length);
+    const ptr = this.#x.ld_alloc(length) >>> 0;
     if (typeof x !== "number") new Float32Array(this.#x.memory.buffer, ptr, length).set(x);
     return { ptr, length };
   }
@@ -175,7 +176,7 @@ export class Engine {
   /** Steps one to five into a file as long as the song. */
   first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[] }, tier: number, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
     const s = new Float64Array(10).fill(NaN);
-    if (c.cut.on) s[0] = c.cut.hz ?? lowestHz(part) * (part.kind === "percussion" ? 1 : 2 ** (-1 / 12) * 2 ** Math.min(0, a.octave));
+    if (c.cut.on) s[0] = c.cut.hz ?? -1;
     if (c.noise.on) s[1] = c.noise.reduction;
     if (c.pitch.on) s.set([MODES[c.pitch.modes[tier - 1] ?? "dip"], c.pitch.intensity, c.pitch.speed], 2);
     // No list at all: this file is the reference, and keeps its own time.
@@ -203,6 +204,7 @@ export class Engine {
     const pv = partValues(part, drumClass);
     const s = [c.shape.on ? c.shape.bells : NaN, c.shape.depth, c.shape.glide, c.phase.on ? c.phase.most : NaN];
     const n = this.#with([pv, s], (p, st) => this.#x.ld_second(x.ptr, x.length, rate, p, pv.length, st));
+    if (n === 0) throw new Error("There is no master lead to match it to.");
     const v = this.#out(n);
     const bells = [];
     for (let i = 3; i + 2 < v.length; i += 3) bells.push({ hz: v[i]!, q: v[i + 1]!, cut: v[i + 2]! });
@@ -229,7 +231,7 @@ export class Engine {
   /** Dithered 16 or 24 bit samples, sides interleaved. */
   pcm(l: Held, r: Held | null, bits: 16 | 24, seed: number): Uint8Array<ArrayBuffer> {
     const bytes = l.length * (r ? 2 : 1) * (bits / 8);
-    const p = this.#x.ld_alloc_u8(bytes);
+    const p = this.#x.ld_alloc_u8(bytes) >>> 0;
     try {
       if (this.#x.ld_pcm(l.ptr, r?.ptr ?? 0, l.length, bits, seed, p, bytes) !== 1) throw new Error("The samples could not be written.");
       return new Uint8Array(this.#x.memory.buffer as ArrayBuffer, p, bytes).slice();

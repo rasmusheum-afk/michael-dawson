@@ -544,7 +544,7 @@ export class Store {
           try {
             if (!there.length) throw new Error("none of its recordings could be rendered.");
             const r = await this.pool.run({ do: "sum", items: there, length, set: s.out, folder, name: `${st.name}.${ext}` });
-            if (!Number.isFinite(r.lufs)) throw new Error("it is silent.");
+            if (r.lufs < -100) throw new Error("it is silent.");
             made.push({ name: `${st.name}.${ext}`, files: there.length, lufs: r.lufs, peak: r.peak, limited: r.limited });
           } catch (e) {
             lost.push(`${st.name}: ${reasonOf(e)}`);

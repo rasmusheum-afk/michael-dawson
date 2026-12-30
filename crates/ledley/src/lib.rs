@@ -16,6 +16,7 @@ pub mod resample;
 #[cfg(test)]
 pub mod synth;
 
+pub use libm::exp2;
 pub use modules::pitch_guide::Mode;
 
 pub(crate) fn db(power: f64) -> f64 {

@@ -10,7 +10,7 @@ use dsp_core::biquad::{Coeffs, Kind as Filter, Params as Band, Shape, State};
 use modules::{fitted, noise, pitch_guide};
 
 /// The recording laid out on the song: sample 0 is the song's start.
-pub fn place(x: &[f32], offset: f64, len: usize) -> Vec<f32> {
+pub fn place(x: &[f32], offset: f64, len: usize, rate: f64) -> Vec<f32> {
     let mut out = vec![0f32; len];
     let at = libm::round(offset) as i64;
     for (i, v) in x.iter().enumerate() {
@@ -19,7 +19,28 @@ pub fn place(x: &[f32], offset: f64, len: usize) -> Vec<f32> {
             out[j as usize] = *v;
         }
     }
+    let (a, b) = (at.clamp(0, len as i64) as usize, (at + x.len() as i64).clamp(0, len as i64) as usize);
+    if a < b {
+        edges(&mut out[a..b], rate, true, true);
+    }
     out
+}
+
+/// A recording cut off in the middle of a sound clicks where it ends and where it begins: 1 ms in,
+/// short enough for a hit cut tight, and 5 ms out.
+fn edges(x: &mut [f32], rate: f64, first: bool, last: bool) {
+    let n = x.len();
+    let (i, o) = ((libm::round(0.001 * rate) as usize).min(n / 2), (libm::round(0.005 * rate) as usize).min(n / 2));
+    if first {
+        for k in 0..i {
+            x[k] = (x[k] as f64 * k as f64 / i as f64) as f32;
+        }
+    }
+    if last {
+        for k in 0..o {
+            x[n - 1 - k] = (x[n - 1 - k] as f64 * k as f64 / o as f64) as f32;
+        }
+    }
 }
 
 /// 24 dB an octave below `hz` (a fourth-order Butterworth).
@@ -110,11 +131,24 @@ pub fn pitch(x: &mut [f32], rate: f64, part: &Part, octave: i32, reads: &[Read],
     };
     let p = pitch_guide::Params { mode, intensity, speed, ..pitch_guide::Params::default() };
     if part.kind == Kind::Mono {
-        if x.len() as f64 > pitch_guide::MAX_SECONDS * rate {
-            return None;
+        // The guide takes seven minutes at once: only where the recording is, and a longer one in
+        // sections that meet in the part's rests, where nothing sounds that could break.
+        let first = x.iter().position(|v| *v != 0.0)?;
+        let last = x.iter().rposition(|v| *v != 0.0)? + 1;
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let mut d = PitchDone::default();
+        for (a, b) in sections(part, rate, first, last) {
+            let one = Part { kind: part.kind, notes: part.notes.iter().filter(|n| n.start + n.len > a as f64 && n.start < b as f64).copied().collect() };
+            if one.notes.is_empty() {
+                continue;
+            }
+            let r = pitch_guide::render(&mut [&mut x[a..b]], rate, &one.melody(-(a as f64), octave), &p);
+            before.extend(r.before);
+            after.extend(r.after);
+            d.shift = d.shift.max(r.max_shift);
+            d.dip = d.dip.max(r.deepest);
         }
-        let r = pitch_guide::render(&mut [x], rate, &part.melody(0.0, octave), &p);
-        return Some(PitchDone { before: mean(&r.before), after: mean(&r.after), shift: r.max_shift, dip: r.deepest });
+        return Some(PitchDone { before: mean(&before), after: mean(&after), ..d });
     }
     let off: Vec<f64> = reads.iter().map(|r| r.cents).collect();
     let step = libm::round(0.006 * rate) as usize;
@@ -136,6 +170,34 @@ pub fn pitch(x: &mut [f32], rate: f64, part: &Part, octave: i32, reads: &[Read],
     envelope(x, step, &dip, -1.0);
     let m = mean(&off);
     Some(PitchDone { before: m, after: m, shift: 0.0, dip: deepest })
+}
+
+/// `first..last` in pieces the Pitch guide takes, each cut in the middle of the widest rest of its
+/// last three minutes; a part without a rest there is cut before a note.
+fn sections(part: &Part, rate: f64, first: usize, last: usize) -> Vec<(usize, usize)> {
+    let most = ((pitch_guide::MAX_SECONDS - 10.0) * rate) as usize;
+    let mut out = Vec::new();
+    let mut a = first;
+    while last - a > most {
+        let (lo, hi) = ((a + most) as f64 - 180.0 * rate, (a + most) as f64);
+        let (mut end, mut wide, mut cut) = (0.0f64, f64::MIN, a + most);
+        for n in &part.notes {
+            let mid = 0.5 * (end.max(lo) + n.start.min(hi));
+            if n.start > lo && end < hi && n.start - end >= wide {
+                wide = n.start - end;
+                cut = if wide > 0.0 { mid } else { n.start } as usize;
+            }
+            end = end.max(n.start + n.len);
+        }
+        if end < hi {
+            cut = a + most;
+        }
+        let cut = cut.clamp(a + most / 4, a + most);
+        out.push((a, cut));
+        a = cut;
+    }
+    out.push((a, last));
+    out
 }
 
 /// A running mean over `2 × half + 1` values, so that a curve has no corners.
@@ -196,6 +258,15 @@ pub fn shift(x: &[f32], moves: &[Move], rate: f64) -> Vec<f32> {
             out[j as usize] += (x[i as usize] as f64 * g) as f32;
         }
     }
+    // Where the first stretch moved later or the last one earlier, the file now begins or ends
+    // inside the song.
+    let (by0, by1) = (moves[0].by, moves[moves.len() - 1].by);
+    if by0 != 0 && by0 < n {
+        edges(&mut out[by0.max(0) as usize..], rate, true, false);
+    }
+    if by1 < 0 && -by1 < n {
+        edges(&mut out[..(n + by1) as usize], rate, false, true);
+    }
     out
 }
 
@@ -254,7 +325,7 @@ pub fn quantize(x: &[f32], rate: f64, part: &Part, reads: &[Read], groove: &[(f6
             let from = (h.1 - 4.0 * ms).max(0.0) as usize;
             if from > moves[moves.len() - 1].from + (20.0 * ms) as usize {
                 moves.push(Move { from: from.min(x.len()), by: quantized(by(h.2)) });
-            } else if from == 0 {
+            } else if moves.len() == 1 {
                 moves[0].by = quantized(by(h.2));
             }
         }
@@ -283,7 +354,7 @@ pub fn quantize(x: &[f32], rate: f64, part: &Part, reads: &[Read], groove: &[(f6
 /// The Smart-rider (Michael Dawson's fitted one): the Leveler, then its dips. Returns the
 /// deepest dip in dB.
 pub fn ride(x: &mut [f32], rate: f64, strength: f64, depth: f64, threshold: f64) -> f64 {
-    let Some(mut f) = fitted::Fit::new(x, None, rate, strength) else { return 0.0 };
+    let Some(mut f) = fitted::Fit::new(x, None, rate, strength) else { return f64::NAN };
     while f.step() {}
     let shape: Vec<f32> = f
         .depth()
@@ -631,7 +702,7 @@ pub struct FirstDone {
 
 /// Steps one to five, on a recording placed at `offset`: what a lead is comped from, too.
 pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave: i32, reads: &[Read], groove: &[(f64, f64)], s: &First) -> (Vec<f32>, FirstDone) {
-    let mut y = place(x, offset, len);
+    let mut y = place(x, offset, len, rate);
     let mut d = FirstDone { noise: f64::NAN, pitch: PitchDone { before: f64::NAN, after: f64::NAN, shift: f64::NAN, dip: f64::NAN }, moved: f64::NAN, furthest: f64::NAN, dip: f64::NAN, limited: 0.0 };
     let mut even = |y: &mut Vec<f32>| {
         let (_, m) = level(y, rate);
@@ -722,11 +793,49 @@ mod tests {
         let x: Vec<f32> = (0..48_000).map(|i| libm::sin(i as f64 * 0.05) as f32).collect();
         assert_eq!(shift(&x, &[Move { from: 0, by: 0 }, Move { from: 20_000, by: 0 }], RATE), x);
         let y = shift(&x, &[Move { from: 0, by: 7 }, Move { from: 20_000, by: 7 }], RATE);
-        assert_eq!(&y[7..], &x[..48_000 - 7]);
+        assert_eq!(&y[7 + 48..], &x[48..48_000 - 7]);
         let y = shift(&x, &[Move { from: 0, by: 0 }, Move { from: 20_000, by: 200 }], RATE);
         assert_eq!(&y[..19_700], &x[..19_700]);
         assert_eq!(&y[20_300..], &x[20_100..47_800]);
         assert!(y.windows(2).all(|w| (w[1] - w[0]).abs() < 0.06));
+    }
+
+    #[test]
+    fn a_recording_cut_off_mid_sound_does_not_click() {
+        let x = vec![0.5f32; 48_000];
+        let calm = |y: &[f32]| y.windows(2).all(|w| (w[1] - w[0]).abs() < 0.025) && y[0].abs() < 0.012;
+        for at in [-9_000.0, 0.0, 5_000.0] {
+            assert!(calm(&place(&x, at, 96_000, RATE)), "{at}");
+        }
+        for by in [480, -480] {
+            let y = shift(&place(&x, 0.0, 48_000, RATE), &[Move { from: 0, by }], RATE);
+            assert!(calm(&y), "{by}");
+        }
+    }
+
+    #[test]
+    fn a_first_hit_near_the_start_moves_too() {
+        let p = part(Kind::Percussion, (0..6).map(|i| hit(i as f64, crate::part::KICK)).collect());
+        let late = Read { inside: true, heard: true, late: 720.0, cents: f64::NAN, level: -10.0, ring: 100.0 };
+        let m = quantize(&vec![0.0; 300_000], RATE, &p, &[late; 6], &[], 1.0, 60.0);
+        assert!(m.iter().all(|m| m.by == -720), "{m:?}");
+    }
+
+    #[test]
+    fn a_long_song_is_tuned_in_sections() {
+        // Twelve minutes of a few notes a minute at a low rate keeps this quick.
+        let p = part(Kind::Mono, (0..360).map(|i| note(i as f64 * 2.0, 1.6, 60.0 + (i % 5) as f64)).collect());
+        let s = sections(&p, RATE, 0, 720 * 48_000);
+        assert!(s.len() == 2 && s[0].1 == s[1].0 && s[1].1 == 720 * 48_000, "{s:?}");
+        assert!(s.iter().all(|(a, b)| (b - a) as f64 <= pitch_guide::MAX_SECONDS * RATE));
+        let t = s[0].1 as f64 / RATE;
+        assert!(t % 2.0 > 1.6, "cut in a rest: {t}");
+        // A short recording late in a long song is tuned like any other.
+        let q = Part { kind: Kind::Mono, notes: p.notes.iter().filter(|n| n.start >= 700.0 * RATE).copied().collect() };
+        let x = play(&q, &Take { from: 700.0, secs: 18.0, flat: -60.0, ..Take::default() });
+        let mut y = place(&x, 700.0 * RATE, 720 * 48_000, RATE);
+        let d = pitch(&mut y, RATE, &p, 0, &[], Mode::Wow, 1.0, 0.7).unwrap();
+        assert!(d.before > 40.0 && d.after < 0.75 * d.before, "{d:?}");
     }
 
     #[test]
@@ -737,7 +846,7 @@ mod tests {
         // The reference drags by up to 12 ms.
         let groove: Vec<(f64, f64)> = (0..40).map(|k| (k as f64 * RATE, 576.0 * libm::sin(k as f64 * 0.3))).collect();
         let len = x.len();
-        let y = place(&x, off, len);
+        let y = place(&x, off, len, RATE);
         let z = shift(&y, &quantize(&y, RATE, p, &r, &groove, 1.0, 60.0), RATE);
         let (o2, r2) = found(p, &z, 0.0);
         let was = spread(&r, &groove, p);

@@ -101,6 +101,16 @@ describe("categories", () => {
     expect(sortFiles(t, map(t.files.map((f) => analysis(f.id, p, () => true)))).categories.map((x) => [x.name, x.files.length])).toEqual([["Tune: Vocals", 16], ["Tune: Woodwinds", 3]]);
   });
 
+  it("sort five thousand recordings while a person waits", () => {
+    const p = part("p9", "poly", Array.from({ length: 500 }, (_, i) => note(i, i / 2, 0.9, 50 + (i * 7) % 24)), "Piano");
+    const s = session([p], Array.from({ length: 5000 }, (_, i) => `take ${i} ${["piano", "vox", "gitar", ""][i % 4]}.wav`));
+    const base = analysis("x", p, () => true);
+    const a = map(s.files.map((f, i) => ({ ...base, id: f.id, level: -20 - (i % 97) / 10 })));
+    const t = performance.now();
+    expect(sortFiles(s, a).categories.reduce((n, c) => n + c.files.length, 0)).toBe(5000);
+    expect(performance.now() - t).toBeLessThan(3000);
+  });
+
   it("leave out what fits nothing, follow the user's word, and flag what needs a look", () => {
     const s = session([chords], ["a", "b", "c"]);
     const a = map([analysis("f0", chords, () => true), analysis("f1", chords, () => true, { fit: 0.3 }), analysis("f2", chords, () => true, { clean: true })]);
@@ -150,6 +160,10 @@ describe("plans", () => {
     const pans = [...pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }).values()];
     expect(Math.abs(pans.filter((x) => x < 0).length - 12)).toBeLessThanOrEqual(2);
     expect(Math.abs(pans.filter((x) => x > 0).length - 12)).toBeLessThanOrEqual(2);
+    // The best file of every category does not end up on one side.
+    const best = Array.from({ length: 200 }, (_, i) => pansOf({ ...c, id: `p${i}|all|kit` }, { left: 30, right: 30, amount: 0.5, seed: 3 }).get("f0")!);
+    expect(best.filter((x) => x < 0).length).toBeGreaterThan(40);
+    expect(best.filter((x) => x > 0).length).toBeGreaterThan(40);
     expect(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 })).toEqual(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }));
   });
 

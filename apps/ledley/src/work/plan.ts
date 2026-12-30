@@ -1,10 +1,10 @@
 // Which renders a set of stems needs, in which order, and under which names. A name is made from
 // everything that decides the sound, so a render is never used after what it was made from changed.
-import { chainOf, compOf, drumClass, grooveOf, keyOf, masterOf, partValues, rhythmOf, songLength, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
+import { chainOf, compOf, drumClass, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, partValues, rhythmOf, songLength, type Analysis, type Category, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
 import type { Render } from "./jobs.ts";
 
-/** Raised when the engine's sound changes, so that old renders are not used. */
-const ENGINE = 1;
+/** The engine itself: another build of it may sound different, so its renders are its own. */
+const ENGINE = keyOf(LEDLEY_WASM_BASE64);
 
 export interface FilePlan {
   readonly id: string;

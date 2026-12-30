@@ -85,9 +85,10 @@ function lot(name: string, seed: number): number {
 
 /** Where each file sits, −1 left to 1 right: drawn by lot, once for the whole song, so that the
  *  shares hold within every tier and any choice of tiers stays balanced. */
-export function pansOf(c: Pick<Category, "files">, o: Pick<ExportSet, "left" | "right" | "amount" | "seed">): Map<string, number> {
+export function pansOf(c: Pick<Category, "id" | "files">, o: Pick<ExportSet, "left" | "right" | "amount" | "seed">): Map<string, number> {
   const out = new Map<string, number>();
-  let carry = lot("start", o.seed);
+  // Its own start in every category: else the best file of each would sit on the same side.
+  let carry = lot(c.id, o.seed);
   for (let tier = 1; tier <= 6; tier++) {
     const list = c.files.filter((f) => f.tier === tier).map((f) => ({ id: f.id, k: lot(f.id, o.seed) })).sort((a, b) => a.k - b.k);
     // Each takes its turn round a circle of 100: left, right, middle. The step keeps neighbours apart.

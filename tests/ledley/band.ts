@@ -1,7 +1,7 @@
 // A small made-up session, written in the page into the browser's own storage: a MIDI file with a
 // tune, chords and drums, and recordings of them by players who differ in timing, pitch and noise.
 // The pickers then hand out those folders, so the app is driven as a person would.
-export async function band(): Promise<void> {
+export async function band({ bars = 8, copies = 1, few = false }: { bars?: number; copies?: number; few?: boolean } = {}): Promise<void> {
   const RATE = 48_000;
   const SPB = 0.6;
   let seed = 7;
@@ -13,8 +13,8 @@ export async function band(): Promise<void> {
   const drums: N[] = [];
   const roots = [60, 57, 53, 55, 60, 64, 53, 55];
   const steps = [0, 4, 7, 12, 11, 7, 4, 2];
-  for (let bar = 0; bar < 8; bar++) {
-    const r = roots[bar]!;
+  for (let bar = 0; bar < bars; bar++) {
+    const r = roots[(bar + (bar >> 3)) % 8]!;
     const third = [57, 64].includes(r) ? 3 : 4;
     for (let i = 0; i < 4; i++) {
       if (!(bar % 4 === 3 && i > 1)) tune.push([bar * 4 + i, 0.9, 65 + ((steps[(bar * 3 + i * 5) % 8]! + bar) % 14)]);
@@ -37,7 +37,7 @@ export async function band(): Promise<void> {
   const mid = [...chunk("MThd", [0, 1, 0, 4, 1, 0xe0]), ...chunk("MTrk", [0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0, 0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0]), ...track("Tune", 0, tune), ...track("Chords", 1, chords), ...track("Drums", 9, drums)];
 
   const play = (list: N[], o: { late?: number; loose?: number; sour?: number; noise?: number; skip?: number; drums?: boolean; soft?: number }) => {
-    const x = new Float32Array(Math.round((8 * 4 * SPB + 1.5 - (o.skip ?? 0)) * RATE));
+    const x = new Float32Array(Math.round((bars * 4 * SPB + 1.5 - (o.skip ?? 0)) * RATE));
     for (const [b, l, key] of list) {
       const a = Math.round((b * SPB - (o.skip ?? 0) + (o.late ?? 0) + (o.loose ?? 0) * gauss()) * RATE);
       const f = 440 * 2 ** ((key - 69 + ((o.sour ?? 0) * gauss()) / 100) / 12);
@@ -91,12 +91,19 @@ export async function band(): Promise<void> {
   const out = await root.getDirectoryHandle("Stems", { create: true });
   const midi = await root.getDirectoryHandle("MIDI", { create: true });
   await put(midi, "Night train.mid", new Uint8Array(mid));
+  const names = async (d: FileSystemDirectoryHandle) => {
+    const list: [string, FileSystemFileHandle][] = [];
+    for await (const e of (d as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) list.push(e);
+    return list;
+  };
   const upper = chords.filter((_, i) => i % 4 > 1);
   const vox = ["Vokal 1", "lead vocals 2", "vox_3", "voacl 4", "Gesang 5", "voix 6", "vox 7", "sang 8"];
-  for (const [i, n] of vox.entries()) await put(rec, `${n}.wav`, wav(play(tune, { loose: 0.004 + 0.004 * i, sour: 3 + 4 * i, noise: -70 + 3 * i, skip: i % 3 === 1 ? 0.35 : 0, late: 0.02 * (i % 3), soft: 0.1 * (i % 4) })));
-  for (let i = 0; i < 6; i++) await put(rec, `gitar ${i + 1}.wav`, wav(play(chords, { loose: 0.004 * i, noise: -68 + 2 * i, soft: 0.15 * (i % 3) })));
-  for (let i = 0; i < 3; i++) await put(rec, `gitar top ${i + 1}.wav`, wav(play(upper, { loose: 0.005 * i })));
-  for (let i = 0; i < 5; i++) await put(rec, `drumkit ${i + 1}.wav`, wav(play(drums, { loose: 0.003 * i, late: 0.012, drums: true })));
+  for (const [i, n] of vox.slice(0, few ? 2 : 8).entries()) await put(rec, `${n}.wav`, wav(play(tune, { loose: 0.004 + 0.004 * i, sour: 3 + 4 * i, noise: -70 + 3 * i, skip: i % 3 === 1 ? 0.35 : 0, late: 0.02 * (i % 3), soft: 0.1 * (i % 4) })));
+  for (let i = 0; i < (few ? 1 : 6); i++) await put(rec, `gitar ${i + 1}.wav`, wav(play(chords, { loose: 0.004 * i, noise: -68 + 2 * i, soft: 0.15 * (i % 3) })));
+  for (let i = 0; i < (few ? 0 : 3); i++) await put(rec, `gitar top ${i + 1}.wav`, wav(play(upper, { loose: 0.005 * i })));
+  for (let i = 0; i < (few ? 1 : 5); i++) await put(rec, `drumkit ${i + 1}.wav`, wav(play(drums, { loose: 0.003 * i, late: 0.012, drums: true })));
+  // More files, made of the same ones.
+  for (let k = 1; k < copies; k++) for (const [n, h] of [...(await names(rec))]) if (!/^\d+ /.test(n)) await put(rec, `${k} ${n}`, await (await h.getFile()).arrayBuffer());
   await put(rec, "rain.wav", wav(play([], { noise: -30 })));
   await put(rec, "broken.wav", new Uint8Array([1, 2, 3]));
   Object.assign(window, {

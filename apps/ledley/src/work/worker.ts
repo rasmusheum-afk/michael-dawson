@@ -22,6 +22,10 @@ function renew(): void {
 async function take(s: Source): Promise<Held> {
   const a = "audio" in s ? s.audio : readPlain(await s.file.arrayBuffer(), s.file.name);
   if (!a.channels[0]?.length) throw new Error("It is empty.");
+  for (const c of a.channels) {
+    const i = c.findIndex((v) => !Number.isFinite(v));
+    if (i >= 0) throw new Error(`It is damaged ${(i / a.rate).toFixed(2)} s in: a sample there is not a number.`);
+  }
   return engine.take(a.channels, a.rate, rate);
 }
 
@@ -32,7 +36,7 @@ async function lay(name: string, length = 0): Promise<Held> {
   x.set(r.x.subarray(0, Math.max(0, x.length - r.from)), Math.min(r.from, x.length));
   return engine.hold(x);
 }
-const put = (name: string, x: Held) => keep(name, engine.pcm(x, null, 24, 1));
+const put = (name: string, x: Held) => keep(name, engine.read(x));
 
 async function run<K extends Job["do"]>(job: Extract<Job, { do: K }>): Promise<Results[K]>;
 async function run(j: Job): Promise<Results[Job["do"]]> {
@@ -171,15 +175,21 @@ scope.onmessage = async (e) => {
     ({ parts, rate, keys } = m);
     renew();
   } else {
+    let stale = false;
     try {
       const value = await run(m.job as Extract<Job, { do: "load" }>);
       scope.postMessage({ n: m.n, ok: true, value }, m.job.do === "load" ? [value.x.buffer, value.peaks.buffer] : []);
-      if (engine.bytes > 900 * 2 ** 20) renew();
     } catch (err) {
       // A stopped engine is replaced, so the next recording is not lost with this one.
       const trap = err instanceof WebAssembly.RuntimeError || err instanceof RangeError;
-      renew();
       scope.postMessage({ n: m.n, ok: false, reason: trap ? "The engine ran out of memory or stopped on it." : err instanceof Error ? err.message : String(err) });
+      stale = true;
+    }
+    // After the answer, so that it is never lost: jobs wait in line behind this.
+    if (stale || engine.bytes > 900 * 2 ** 20) {
+      try {
+        renew();
+      } catch {}
     }
   }
 };
