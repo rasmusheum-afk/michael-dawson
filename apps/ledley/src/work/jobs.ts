@@ -1,0 +1,78 @@
+// What the page asks its workers to do. Each job holds one recording at a time.
+import type { Analysis, Chain, ExportSet, FirstReport, Part, SecondReport } from "@md/ledley";
+import type { Audio } from "./readAudio.ts";
+
+/** A recording: its file, or what the browser decoded of it on the page. */
+export type Source = { readonly file: File } | { readonly audio: Audio };
+
+export interface Analyse {
+  readonly do: "analyse";
+  readonly id: string;
+  readonly source: Source;
+  /** A part the user chose; none: the one that fits best. */
+  readonly on: string | null;
+}
+export interface Render {
+  readonly do: "render";
+  readonly source: Source;
+  readonly part: Part;
+  readonly at: Pick<Analysis, "offset" | "octave" | "reads">;
+  readonly tier: number;
+  readonly chain: Chain;
+  readonly groove: Float64Array<ArrayBuffer> | null;
+  readonly length: number;
+  /** Steps one to five, kept under this name when a lead needs them; taken from there if they are. */
+  readonly first: string | null;
+  readonly have: boolean;
+  /** The master lead's render, and what to keep the finished file as. */
+  readonly lead: string | null;
+  readonly out: string | null;
+}
+export interface Comp {
+  readonly do: "comp";
+  readonly pieces: readonly { readonly from: number; readonly to: number; readonly name: string }[];
+  readonly length: number;
+  readonly out: string;
+}
+/** A recording that fits nothing, only brought to the working loudness. */
+export interface Loose {
+  readonly do: "loose";
+  readonly source: Source;
+  readonly out: string;
+}
+export interface Sum {
+  readonly do: "sum";
+  readonly items: readonly { readonly name: string; readonly pan: number }[];
+  /** Zero: as long as the longest. */
+  readonly length: number;
+  readonly set: Pick<ExportSet, "format" | "stereo" | "highPass" | "target" | "ceiling">;
+  readonly folder: FileSystemDirectoryHandle;
+  readonly name: string;
+}
+/** Sound to listen to: a render, or a recording brought to the working loudness. */
+export interface Load {
+  readonly do: "load";
+  readonly from: string | Source;
+  readonly gain: number;
+}
+export type Job = Analyse | Render | Comp | Loose | Sum | Load;
+
+export interface Results {
+  analyse: Analysis;
+  render: { readonly first: FirstReport | null; readonly second: SecondReport | null; readonly bytes: number };
+  comp: { readonly bytes: number };
+  loose: { readonly bytes: number };
+  sum: { readonly lufs: number; readonly peak: number; readonly limited: number; readonly seconds: number };
+  load: { readonly from: number; readonly x: Float32Array<ArrayBuffer>; readonly peaks: Float32Array<ArrayBuffer> };
+}
+
+export type ToWorker =
+  | { readonly start: WebAssembly.Module }
+  | { readonly parts: readonly Part[]; readonly keys: readonly string[]; readonly rate: number }
+  | { readonly n: number; readonly job: Job };
+export type FromWorker = { readonly n: number; readonly ok: true; readonly value: unknown } | { readonly n: number; readonly ok: false; readonly reason: string };
+
+/** One peak for this many samples in the drawn waveforms. */
+export const PEAK = 512;
+/** A recording has to fit a part at least this well to be read on it at all. */
+export const LEAST_FIT = 0.35;

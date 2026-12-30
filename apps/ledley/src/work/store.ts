@@ -1,0 +1,656 @@
+// The open session and everything done with it: importing, analysing, rendering, exporting, saving.
+// The page reads it through `useStore`; every change bumps `version`.
+import {
+  addMidi, flagsOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Part, type SecondReport, type Session, type Sorted, type Stem,
+} from "@md/ledley";
+import { db, type Handles } from "./db.ts";
+import type { Load, Source } from "./jobs.ts";
+import { itemsOf, looseName, planCategory, type CategoryPlan, type FilePlan } from "./plan.ts";
+import { Pool } from "./pool.ts";
+import { AUDIO, PLAIN } from "./readAudio.ts";
+import { drop, kept } from "./renders.ts";
+
+export interface Task {
+  readonly name: string;
+  readonly done: number;
+  readonly total: number;
+  readonly started: number;
+  readonly stopping: boolean;
+}
+export interface Report {
+  readonly first: FirstReport | null;
+  readonly second: SecondReport | null;
+}
+export interface Made {
+  readonly name: string;
+  readonly files: number;
+  readonly lufs: number;
+  readonly peak: number;
+  readonly limited: number;
+}
+export type Room = "songs" | "sort" | "chain" | "export";
+export const ROOMS: readonly Room[] = ["songs", "sort", "chain", "export"];
+
+/** What is shown, never saved and never undone. */
+export interface View {
+  readonly room: Room;
+  readonly song: string | null;
+  readonly part: string | null;
+  readonly category: string | null;
+  readonly show: "categories" | "check" | "loose" | "out";
+  readonly picked: ReadonlySet<string>;
+  readonly lead: string | null;
+  readonly guide: boolean;
+}
+
+type Picker = { showDirectoryPicker(o?: object): Promise<FileSystemDirectoryHandle>; showOpenFilePicker(o?: object): Promise<FileSystemFileHandle[]>; showSaveFilePicker(o?: object): Promise<FileSystemFileHandle> };
+type Asking = { queryPermission(o: object): Promise<PermissionState>; requestPermission(o: object): Promise<PermissionState> };
+const pickers = window as unknown as Picker;
+const cancelled = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
+export const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+/** 24-bit mono. */
+const BYTES = 3;
+
+export class Store {
+  version = 0;
+  history: History;
+  view: View = { room: "songs", song: null, part: null, category: null, show: "categories", picked: new Set(), lead: null, guide: false };
+  analyses = new Map<string, Analysis>();
+  /** Raised when any analysis changed. */
+  heard = 0;
+  /** Recordings that could not be read, and why. */
+  bad = new Map<string, string>();
+  reports = new Map<string, Report>();
+  /** Renders kept, with their sizes. */
+  renders = new Map<string, number>();
+  made: readonly Made[] = [];
+  task: Task | null = null;
+  toast: { readonly text: string; readonly refusal: boolean; readonly at: number } | null = null;
+  readonly pool = new Pool();
+  #handles: Handles = { folders: [], files: [] };
+  #open = new Map<string, FileSystemFileHandle>();
+  #listeners = new Set<() => void>();
+  #sorted: { key: readonly unknown[]; value: Sorted } | null = null;
+  #keys = new WeakMap<Part, string>();
+  #saving: ReturnType<typeof setTimeout> | undefined;
+  #toasting: ReturnType<typeof setTimeout> | undefined;
+  #stop = false;
+
+  constructor() {
+    this.history = new History(newSession("New session", 48_000, crypto.randomUUID()));
+  }
+
+  get s(): Session {
+    return this.history.now;
+  }
+  subscribe = (f: () => void): (() => void) => {
+    this.#listeners.add(f);
+    return () => this.#listeners.delete(f);
+  };
+  snapshot = (): number => this.version;
+  changed(): void {
+    this.version++;
+    for (const f of this.#listeners) f();
+  }
+  show(v: Partial<View>): void {
+    this.view = { ...this.view, ...v };
+    this.changed();
+  }
+  say(text: string, refusal = false): void {
+    this.toast = { text, refusal, at: Date.now() };
+    clearTimeout(this.#toasting);
+    this.#toasting = setTimeout(() => {
+      this.toast = null;
+      this.changed();
+    }, Math.max(4000, text.length * 70));
+    this.changed();
+  }
+
+  // ---- Edits ----
+
+  /** Apply an edit as one undo step, or say why not. `same` joins the edits of one drag. */
+  edit(e: Edit, same = ""): boolean {
+    if (!e.ok) {
+      this.say(e.reason, true);
+      return false;
+    }
+    if (e.session === this.s) return true;
+    this.history.push(e.session, e.name, same);
+    this.#tidy();
+    this.save();
+    return true;
+  }
+  undo(redo = false): void {
+    const name = redo ? this.history.redo() : this.history.undo();
+    if (name === null) return this.say(`Nothing to ${redo ? "redo" : "undo"}.`, true);
+    this.#tidy();
+    this.save();
+    this.say(`${redo ? "Redone" : "Undone"}: ${name}`);
+  }
+  /** Nothing is shown that is no longer there. */
+  #tidy(): void {
+    const v = this.view;
+    const song = this.s.songs.some((x) => x.id === v.song) ? v.song : (this.s.songs[this.s.songs.length - 1]?.id ?? null);
+    const part = this.s.parts.some((p) => p.id === v.part && p.song === song) ? v.part : null;
+    const here = this.sorted.categories;
+    const category = here.some((c) => c.id === v.category) ? v.category : (here[0]?.id ?? null);
+    this.view = { ...v, song, part, category, lead: here.some((c) => c.id === v.lead) ? v.lead : null };
+    this.changed();
+  }
+
+  // ---- What follows from the session ----
+
+  keyOfPart(p: Part): string {
+    let k = this.#keys.get(p);
+    // Loudness, colour and label decide nothing that is read from a recording.
+    if (!k) this.#keys.set(p, (k = keyOf(p.kind, p.notes.map((n) => [n.start, n.length, n.key, n.fine, n.glide ?? 0]))));
+    return k;
+  }
+  get sorted(): Sorted {
+    const s = this.s;
+    // Marks and takes sort nothing, and change at every press of an arrow.
+    const said = JSON.stringify(Object.entries(s.categories).map(([k, c]) => [k, c.name, c.weights]));
+    const key = [s.songs, s.parts, s.files, s.rulings, said, s.strict, this.heard];
+    if (!this.#sorted || key.some((k, i) => k !== this.#sorted!.key[i])) this.#sorted = { key, value: sortFiles(s, this.analyses) };
+    return this.#sorted.value;
+  }
+  category(id: string | null): Category | null {
+    return this.sorted.categories.find((c) => c.id === id) ?? null;
+  }
+  /** Recordings with nothing heard yet, or read on notes or a part that have changed since. */
+  waiting(): AudioRef[] {
+    const parts = new Map(this.s.parts.map((p) => [p.id, p]));
+    return this.s.files.filter((f) => {
+      if (this.s.rulings[f.id]?.out || this.bad.has(f.id)) return false;
+      const a = this.analyses.get(f.id);
+      if (!a) return true;
+      const said = this.s.rulings[f.id]?.part;
+      if (said) return a.part !== said || this.#old(a, parts);
+      return a.part !== null ? this.#old(a, parts) : this.#tried.get(f.id) !== this.partsKey();
+    });
+  }
+  #tried = new Map<string, string>();
+  #old(a: Analysis, parts: ReadonlyMap<string, Part>): boolean {
+    const p = parts.get(a.part!);
+    return !p || a.of !== this.keyOfPart(p) || a.reads.length !== p.notes.length * PER_NOTE;
+  }
+  /** Notes changed since this recording was read: what is shown of it is out of date. */
+  isOld(id: string): boolean {
+    const a = this.analyses.get(id);
+    return !!a?.part && this.#old(a, new Map(this.s.parts.map((p) => [p.id, p])));
+  }
+  partsKey(): string {
+    return keyOf(this.s.parts.map((p) => [p.id, this.keyOfPart(p)]));
+  }
+  toCheck(): string[] {
+    return this.s.files.filter((f) => {
+      const [a, r] = [this.analyses.get(f.id), this.s.rulings[f.id]];
+      return a && !r?.checked && !r?.out && flagsOf(this.s, a).length > 0;
+    }).map((f) => f.id);
+  }
+  plan(c: Category): CategoryPlan {
+    return planCategory(this.s, this.sorted, this.analyses, this.heard, c);
+  }
+  stems(): Stem[] {
+    return stemsOf(this.s, this.sorted);
+  }
+
+  // ---- Files ----
+
+  async #pick<T>(f: () => Promise<T>): Promise<T | null> {
+    try {
+      return await f();
+    } catch (e) {
+      if (!cancelled(e)) this.say(reasonOf(e), true);
+      return null;
+    }
+  }
+  async addFolder(): Promise<void> {
+    const d = await this.#pick(() => pickers.showDirectoryPicker({ id: "kl-audio" }));
+    if (d) await this.addHandles([d]);
+  }
+  async addFiles(): Promise<void> {
+    const f = await this.#pick(() => pickers.showOpenFilePicker({ multiple: true, id: "kl-audio" }));
+    if (f) await this.addHandles(f);
+  }
+  /** Folders and files, picked or dropped: MIDI goes to the song shown, sound to the session. */
+  async addHandles(given: readonly (FileSystemDirectoryHandle | FileSystemFileHandle)[]): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    const found: { path: string; handle: FileSystemFileHandle }[] = [];
+    const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
+      for await (const [name, h] of d.entries()) {
+        if (name.startsWith(".")) continue;
+        if (h.kind === "directory") await walk(h as FileSystemDirectoryHandle, `${at}${name}/`);
+        else found.push({ path: at + name, handle: h as FileSystemFileHandle });
+      }
+    };
+    const midi: FileSystemFileHandle[] = [];
+    try {
+      for (const h of given) {
+        if (h.kind === "directory") {
+          const f = this.#handles.folders;
+          const same = await Promise.all(f.map((x) => x.isSameEntry(h)));
+          if (!same.includes(true)) this.#handles = { ...this.#handles, folders: [...f, h] };
+          await walk(h, `${h.name}/`);
+        } else if (/\.midi?$/i.test(h.name)) midi.push(h);
+        else if (AUDIO.test(h.name)) {
+          this.#handles = { ...this.#handles, files: [...this.#handles.files.filter((x) => x.path !== h.name), { path: h.name, handle: h }] };
+          found.push({ path: h.name, handle: h });
+        }
+      }
+      for (const m of midi) await this.addMidiFile(await m.getFile());
+      const sound = found.filter((f) => AUDIO.test(f.path));
+      if (sound.length) await this.#addSound(sound);
+      else if (!midi.length) this.say("There are no recordings in there that can be read: WAV, AIFF, FLAC, MP3, M4A, OGG or Opus.", true);
+      await db.putHandles(this.s.id, this.#handles);
+    } catch (e) {
+      this.say(reasonOf(e), true);
+    }
+  }
+  async #addSound(found: readonly { path: string; handle: FileSystemFileHandle }[]): Promise<void> {
+    const had = new Map(this.s.files.map((f) => [f.path, f]));
+    const files = [...this.s.files];
+    let next = this.s.next;
+    let [added, back, newer] = [0, 0, 0];
+    for (const { path, handle } of [...found].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+      const f = await handle.getFile();
+      const old = had.get(path);
+      if (old) {
+        this.#open.set(old.id, handle);
+        if (old.size === f.size && old.modified === f.lastModified) {
+          back++;
+          continue;
+        }
+        newer++;
+        files[files.findIndex((x) => x.id === old.id)] = { ...old, size: f.size, modified: f.lastModified };
+        this.analyses.delete(old.id);
+        this.bad.delete(old.id);
+        void db.dropAnalysis(this.s.id, old.id);
+        continue;
+      }
+      const ref: AudioRef = { id: `f${next++}`, path, name: handle.name, size: f.size, modified: f.lastModified };
+      files.push(ref);
+      this.#open.set(ref.id, handle);
+      added++;
+    }
+    this.heard++;
+    if (added || newer) this.edit({ ok: true, session: { ...this.s, next, files }, name: `Add ${count(added + newer, "recording")}` });
+    else this.changed();
+    this.say([added && `${count(added, "recording")} added.`, newer && `${newer} had changed and will be read again.`, back && !added && !newer && `${count(back, "recording")} found again.`].filter(Boolean).join(" "));
+  }
+  async addMidiFile(f: File): Promise<void> {
+    const m = readMidi(new Uint8Array(await f.arrayBuffer()));
+    if (typeof m === "string") return this.say(`${f.name}: ${m}`, true);
+    if (!m.tracks.length) return this.say(`${f.name} has no notes.`, true);
+    let song = this.view.song;
+    if (!song) {
+      const id = `s${this.s.next}`;
+      const name = f.name.replace(/\.midi?$/i, "");
+      this.edit({ ok: true, name: `Add ${name}`, session: { ...this.s, next: this.s.next + 1, songs: [...this.s.songs, { id, name, beats: [0], perBar: 4 }] } });
+      song = id;
+    }
+    this.edit(addMidi(this.s, song, m, f.name));
+  }
+
+  /** Whether the recordings can be read, asking for the folders again after a restart. */
+  async reach(ids: Iterable<string>): Promise<boolean> {
+    const missing = () => [...ids].filter((i) => !this.#open.has(i));
+    if (!missing().length) return true;
+    const may = async (h: FileSystemHandle) => {
+      const a = h as unknown as Asking;
+      return !a.queryPermission || (await a.queryPermission({ mode: "read" })) === "granted" || (await a.requestPermission({ mode: "read" })) === "granted";
+    };
+    const at = new Map(this.s.files.map((f) => [f.path, f.id]));
+    try {
+      for (const d of this.#handles.folders) {
+        if (!(await may(d))) continue;
+        const walk = async (x: FileSystemDirectoryHandle, p: string): Promise<void> => {
+          for await (const [name, h] of x.entries()) {
+            if (h.kind === "directory") await walk(h as FileSystemDirectoryHandle, `${p}${name}/`);
+            else if (at.has(p + name)) this.#open.set(at.get(p + name)!, h as FileSystemFileHandle);
+          }
+        };
+        await walk(d, `${d.name}/`);
+      }
+      for (const f of this.#handles.files) if (at.has(f.path) && !this.#open.has(at.get(f.path)!) && (await may(f.handle))) this.#open.set(at.get(f.path)!, f.handle);
+    } catch {}
+    const n = missing().length;
+    if (n) this.say(`${count(n, "recording")} cannot be reached. Add the folder again and they are found by their names.`, true);
+    return n === 0;
+  }
+  async source(id: string): Promise<Source> {
+    const h = this.#open.get(id);
+    if (!h) throw new Error("It cannot be reached. Add its folder again.");
+    const file = await h.getFile().catch(() => {
+      throw new Error("It is no longer where it was.");
+    });
+    if (PLAIN.test(file.name)) return { file };
+    try {
+      const b = await new OfflineAudioContext(1, 1, this.s.rate).decodeAudioData(await file.arrayBuffer());
+      return { audio: { rate: b.sampleRate, channels: Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c).slice()) } };
+    } catch {
+      throw new Error("The browser cannot read this file.");
+    }
+  }
+
+  // ---- Runs ----
+
+  stop(): void {
+    this.#stop = true;
+    if (this.task) this.task = { ...this.task, stopping: true };
+    this.changed();
+  }
+  /** Do `f` for each, a few at a time; a failure is told and the rest go on. */
+  async #each<T>(list: readonly T[], f: (x: T) => Promise<void>, failed: (x: T, why: string) => void): Promise<void> {
+    let i = 0;
+    let shown = 0;
+    const one = async () => {
+      while (i < list.length && !this.#stop) {
+        const x = list[i++]!;
+        await f(x).catch((e) => failed(x, reasonOf(e)));
+        if (this.task) this.task = { ...this.task, done: this.task.done + 1 };
+        // Hundreds of files a minute need not redraw the page each.
+        if (performance.now() - shown > 300) {
+          shown = performance.now();
+          this.changed();
+        }
+      }
+    };
+    // One more than there are workers, so that none waits for the page to read.
+    await Promise.all(Array.from({ length: this.pool.size + 1 }, one));
+  }
+  async #task(name: string, total: number, f: () => Promise<void>): Promise<void> {
+    this.#stop = false;
+    this.task = { name, done: 0, total, started: Date.now(), stopping: false };
+    this.changed();
+    const wake = await (navigator as { wakeLock?: { request(k: string): Promise<{ release(): Promise<void> }> } }).wakeLock?.request("screen").catch(() => null);
+    try {
+      await f();
+    } catch (e) {
+      this.say(reasonOf(e), true);
+    } finally {
+      this.task = null;
+      void wake?.release().catch(() => {});
+      this.#tidy();
+    }
+  }
+
+  async analyse(again = false): Promise<void> {
+    if (this.task) return;
+    const s = this.s;
+    const parts = s.parts.filter((p) => p.notes.length > 0);
+    if (!parts.length) return this.say("Add the MIDI of at least one part first: recordings are recognised by it.", true);
+    if (again) this.bad.clear();
+    const list = again ? s.files.filter((f) => !s.rulings[f.id]?.out) : this.waiting();
+    if (!list.length) return this.say(s.files.length ? "Every recording is up to date." : "Add recordings first.", true);
+    if (!(await this.reach(list.map((f) => f.id)))) return;
+    const keys = parts.map((p) => this.keyOfPart(p));
+    const all = this.partsKey();
+    this.pool.parts(parts, keys, s.rate);
+    await this.#task("Analysing", list.length, async () => {
+      await this.#each(list, async (f) => {
+        const had = this.analyses.get(f.id);
+        const said = s.rulings[f.id]?.part ?? null;
+        // Known already, only its part's notes were edited: read again on that part.
+        const on = said ?? (!again && had?.part && had.fit >= s.strict && parts.some((p) => p.id === had.part) ? had.part : null);
+        const a = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on });
+        this.analyses.set(f.id, a);
+        this.#tried.set(f.id, all);
+        this.bad.delete(f.id);
+        await db.putAnalysis(s.id, a);
+      }, (f, why) => this.bad.set(f.id, why));
+      this.heard++;
+    });
+    const r = this.sorted;
+    this.say(`${this.#stop ? "Stopped. " : ""}${count(r.categories.length, "category", "categories")}, ${r.loose.length} uncategorized, ${this.toCheck().length} to check${this.bad.size ? `, ${this.bad.size} could not be read` : ""}.`);
+  }
+
+  /** What has to be rendered for these stems, and how much room it takes. */
+  needs(stems: readonly Stem[]): { categories: CategoryPlan[]; files: Map<string, ReadonlySet<string>>; loose: readonly string[]; count: number; bytes: number } {
+    const files = new Map<string, Set<string>>();
+    const cats = new Set<string>();
+    let loose: readonly string[] = [];
+    for (const st of stems) {
+      if (st.loose) loose = st.from[0]!.files;
+      else for (const f of st.from) {
+        cats.add(f.category);
+        const g = files.get(f.category) ?? new Set();
+        f.files.forEach((x) => g.add(x));
+        files.set(f.category, g);
+      }
+      if (st.master) cats.add(st.master);
+    }
+    const categories = this.sorted.categories.filter((c) => cats.has(c.id)).map((c) => this.plan(c));
+    let [n, bytes] = [0, 0];
+    const seconds = (id: string) => (this.analyses.get(id)?.seconds ?? 0) * this.s.rate * BYTES;
+    for (const p of categories) {
+      for (const l of p.leads) if (!this.renders.has(l.out)) [n, bytes] = [n + 1, bytes + seconds(l.id)];
+      if (p.comp && !this.renders.has(p.comp.out)) bytes += p.length * BYTES;
+      const firsts = new Set(p.leads.map((l) => l.out));
+      for (const f of p.files) if (files.get(p.category.id)?.has(f.id) && !this.renders.has(f.out) && !firsts.has(f.out)) [n, bytes] = [n + 1, bytes + Math.min(seconds(f.id), p.length * BYTES)];
+    }
+    for (const id of loose) if (!this.renders.has(looseName(this.s, id))) [n, bytes] = [n + 1, bytes + seconds(id)];
+    return { categories, files, loose, count: n, bytes };
+  }
+
+  /** Make room for `bytes`, dropping only renders nothing in the session asks for now. */
+  async #room(bytes: number): Promise<void> {
+    const free = async () => {
+      const e = await navigator.storage.estimate();
+      return (e.quota ?? 0) - (e.usage ?? 0);
+    };
+    const need = bytes * 1.05 + 50e6;
+    if ((await free()) > need) return;
+    const used = new Set<string>(this.sorted.loose.map((a) => looseName(this.s, a.id)));
+    for (const c of this.sorted.categories) {
+      const p = this.plan(c);
+      for (const x of [...p.leads, ...p.files]) used.add(x.out);
+      used.add(p.lead);
+    }
+    await this.free([...this.renders.keys()].filter((k) => !used.has(k)));
+    const left = await free();
+    if (left < need) throw new Error(`This needs ${size(bytes)} for rendered files, and the browser can hold ${size(Math.max(0, left))} more. Export some boxes at a time, freeing up space in between, or make room on the disk.`);
+  }
+  async free(names: readonly string[] = [...this.renders.keys()]): Promise<void> {
+    await drop(names);
+    for (const n of names) {
+      this.renders.delete(n);
+      this.reports.delete(n);
+    }
+    this.changed();
+  }
+
+  async #render(need: ReturnType<Store["needs"]>): Promise<string[]> {
+    const failed: string[] = [];
+    const s = this.s;
+    const name = new Map(s.files.map((f) => [f.id, f.name]));
+    const fail = (id: string, why: string) => failed.push(`${name.get(id)}: ${why}`);
+    const make = async (f: FilePlan) => {
+      // What is kept already need not be read from the recording again.
+      const have = this.renders.has(f.first);
+      const r = await this.pool.run({ ...f.job, first: have ? f.first : f.job.first, have, source: have ? { audio: { rate: s.rate, channels: [] } } : await this.source(f.id) });
+      if (f.job.first && !have) this.renders.set(f.job.first, r.bytes);
+      if (f.job.out) this.renders.set(f.job.out, r.bytes);
+      this.reports.set(f.out, { first: r.first ?? this.reports.get(f.first)?.first ?? null, second: r.second });
+      if (f.job.first && r.first) this.reports.set(f.job.first, { first: r.first, second: null });
+    };
+    // Master leads first, in all categories: everything else is shaped toward them.
+    const leads = need.categories.flatMap((p) => p.leads.filter((l) => !this.renders.has(l.out)));
+    await this.#each(leads, make, (f, why) => fail(f.id, why));
+    const broken = new Set(need.categories.filter((p) => p.leads.some((l) => !this.renders.has(l.out))));
+    if (this.#stop) return failed;
+    for (const p of need.categories) if (p.comp && !broken.has(p) && !this.renders.has(p.comp.out)) {
+      const r = await this.pool.run({ do: "comp", pieces: p.comp.pieces, length: p.length, out: p.comp.out });
+      this.renders.set(p.comp.out, r.bytes);
+    }
+    const rest = need.categories.filter((p) => !broken.has(p)).flatMap((p) => p.files.filter((f) => need.files.get(p.category.id)?.has(f.id) && !this.renders.has(f.out)));
+    await this.#each(rest, make, (f, why) => fail(f.id, why));
+    await this.#each(need.loose.filter((id) => !this.renders.has(looseName(s, id))), async (id) => {
+      const out = looseName(s, id);
+      const r = await this.pool.run({ do: "loose", source: await this.source(id), out });
+      this.renders.set(out, r.bytes);
+    }, fail);
+    return failed;
+  }
+
+  /** Render only a category's master lead, and what the lead window plays: its best takes. */
+  async renderLead(c: Category): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    const p = this.plan(c);
+    const best = new Set(c.files.filter((f) => f.tier === 1).map((f) => f.id));
+    const list = p.files.filter((f) => best.has(f.id) && !this.renders.has(f.first));
+    if (!list.length || !(await this.reach(list.map((f) => f.id)))) return;
+    this.#stop = false;
+    await this.#task("Rendering the best takes", list.length, async () => {
+      await this.#room(list.length * p.length * BYTES);
+      await this.#each(list, async (f) => {
+        const first = f.first;
+        const r = await this.pool.run({ ...f.job, first, have: false, lead: null, out: null, source: await this.source(f.id) });
+        this.renders.set(first, r.bytes);
+        this.reports.set(first, { first: r.first, second: null });
+      }, (f, why) => this.bad.set(f.id, why));
+    });
+  }
+  async export(): Promise<void> {
+    if (this.task) return;
+    const stems = this.stems();
+    if (!stems.length) return this.say("Tick at least one box first.", true);
+    const old = this.waiting();
+    const need = this.needs(stems);
+    const ids = [...need.files.values()].flatMap((x) => [...x]);
+    if (old.some((f) => this.analyses.has(f.id) && ids.includes(f.id))) return this.say("Some recordings were read before their notes changed. Press Analyse in Sort first.", true);
+    const folder = await this.#pick(() => pickers.showDirectoryPicker({ mode: "readwrite", id: "kl-export" }));
+    if (!folder) return;
+    if (!(await this.reach([...ids, ...need.loose]))) return;
+    const s = this.s;
+    const ext = s.out.format === "mp3" ? "mp3" : "wav";
+    const made: Made[] = [];
+    let failed: string[] = [];
+    await this.#task("Rendering", need.count + stems.length, async () => {
+      await this.#room(need.bytes);
+      failed = await this.#render(need);
+      if (this.#stop) return;
+      const pans = (c: Category) => pansOf(c, s.out);
+      const lost: string[] = [];
+      this.task = this.task && { ...this.task, name: "Summing stems" };
+      // Stems are held whole, on both sides: two at a time is what memory allows for long songs.
+      let i = 0;
+      const one = async () => {
+        while (i < stems.length && !this.#stop) {
+          const st = stems[i++]!;
+          const { items, length } = itemsOf(s, this.sorted, this.analyses, this.heard, st, pans);
+          const there = items.filter((x) => this.renders.has(x.name));
+          try {
+            if (!there.length) throw new Error("none of its recordings could be rendered.");
+            const r = await this.pool.run({ do: "sum", items: there, length, set: s.out, folder, name: `${st.name}.${ext}` });
+            if (!Number.isFinite(r.lufs)) throw new Error("it is silent.");
+            made.push({ name: `${st.name}.${ext}`, files: there.length, lufs: r.lufs, peak: r.peak, limited: r.limited });
+          } catch (e) {
+            lost.push(`${st.name}: ${reasonOf(e)}`);
+          }
+          if (this.task) this.task = { ...this.task, done: this.task.done + 1 };
+          this.changed();
+        }
+      };
+      await Promise.all([one(), one()]);
+      failed.push(...lost);
+      this.made = made;
+    });
+    if (this.#stop) return this.say("Stopped. What was rendered is kept, so the next run goes on from there.");
+    if (made.length || failed.length) this.say(`${count(made.length, "stem")} written to ${folder.name}.${failed.length ? ` ${count(failed.length, "problem")}: ${failed.slice(0, 3).join(" ")}` : ""}`, failed.length > 0);
+  }
+
+  // ---- Listening ----
+
+  /** Sound for a file of a category: its render if there is one, else the recording as it is. */
+  async listen(c: Category | null, id: string): Promise<{ from: number; x: Float32Array<ArrayBuffer>; peaks: Float32Array<ArrayBuffer>; rendered: boolean }> {
+    const a = this.analyses.get(id);
+    const name = (c && this.plan(c).files.find((f) => f.id === id)?.first) ?? null;
+    const rendered = name !== null && this.renders.has(name);
+    const job: Load = rendered ? { do: "load", from: name, gain: 1 } : { do: "load", from: await this.source(id), gain: Math.min(8, 10 ** ((-23 - (a && Number.isFinite(a.lufs) ? a.lufs : -23)) / 20)) };
+    const r = await this.pool.run(job, true);
+    return { ...r, from: rendered ? r.from : (a?.offset ?? 0), rendered };
+  }
+
+  // ---- Sessions ----
+
+  async start(): Promise<void> {
+    await this.pool.start();
+    this.renders = await kept().catch(() => new Map());
+    const last = (await db.sessions().catch(() => []))[0];
+    if (last) await this.openKept(last.id);
+  }
+  save(): void {
+    clearTimeout(this.#saving);
+    this.#saving = setTimeout(() => void this.#write(), 400);
+  }
+  async #write(): Promise<void> {
+    const s = this.s;
+    const text = JSON.stringify(s);
+    await db.putSession(s.id, { text, name: s.name, at: Date.now() }).catch((e) => this.say(`The session could not be kept: ${reasonOf(e)}`, true));
+    const h = this.#handles.saved as (FileSystemFileHandle & Partial<Asking>) | null | undefined;
+    if (h && (!h.queryPermission || (await h.queryPermission({ mode: "readwrite" })) === "granted")) {
+      try {
+        const w = await h.createWritable();
+        await w.write(text);
+        await w.close();
+      } catch {}
+    }
+  }
+  async #become(s: Session): Promise<void> {
+    clearTimeout(this.#saving);
+    this.history = new History(s);
+    this.#handles = (await db.handles(s.id)) ?? { folders: [], files: [] };
+    this.#open.clear();
+    this.#tried.clear();
+    this.bad.clear();
+    this.reports.clear();
+    this.made = [];
+    const files = new Set(s.files.map((f) => f.id));
+    this.analyses = new Map((await db.analyses(s.id)).filter((a) => files.has(a.id)).map((a) => [a.id, a]));
+    const key = this.partsKey();
+    for (const id of this.analyses.keys()) this.#tried.set(id, key);
+    this.heard++;
+    this.view = { ...this.view, song: null, part: null, category: null, lead: null, picked: new Set(), show: "categories" };
+    this.#tidy();
+    this.save();
+  }
+  async openKept(id: string): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    const k = await db.session(id);
+    const s = k ? readSession(k.text) : "That session is no longer here.";
+    if (typeof s === "string") return this.say(s, true);
+    await this.#write();
+    await this.#become(s);
+  }
+  async create(): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    await this.#write();
+    await this.#become(newSession("New session", 48_000, crypto.randomUUID()));
+  }
+  async openFile(): Promise<void> {
+    if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
+    const h = (await this.#pick(() => pickers.showOpenFilePicker({ id: "kl-session", types: [{ description: "King Ledley session", accept: { "application/json": [".ledley"] } }] })))?.[0];
+    if (!h) return;
+    const s = readSession(await (await h.getFile()).text());
+    if (typeof s === "string") return this.say(s, true);
+    await this.#write();
+    await this.#become(s);
+    this.#handles = { ...this.#handles, saved: h };
+    await db.putHandles(s.id, this.#handles);
+    this.say(`${s.name} opened. Add its recordings' folder again if this computer has not seen it.`);
+  }
+  async saveFile(): Promise<void> {
+    const h = await this.#pick(() => pickers.showSaveFilePicker({ id: "kl-session", suggestedName: `${this.s.name}.ledley`, types: [{ description: "King Ledley session", accept: { "application/json": [".ledley"] } }] }));
+    if (!h) return;
+    this.#handles = { ...this.#handles, saved: h };
+    await db.putHandles(this.s.id, this.#handles);
+    await this.#write();
+    this.say(`Saved as ${h.name}, and kept up to date there while this page may write to it.`);
+  }
+}
+
+export function size(bytes: number): string {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`;
+}

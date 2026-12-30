@@ -1,0 +1,236 @@
+// Sort: which recording belongs to which category, how good it is, and what needs a look.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flagsOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
+import { LEAST_FIT } from "../work/jobs.ts";
+import { cmd, hue, Name, Slider, sound, usePlaying, useStore } from "./kit.tsx";
+
+const ROW = 30;
+type Row = { readonly id: string; readonly s: Scored | null; readonly a: Analysis | undefined };
+
+export function Sort() {
+  const st = useStore();
+  const s = st.s;
+  const { categories, loose, out } = st.sorted;
+  const check = useMemo(() => st.toCheck(), [st.sorted, s.rulings, s.parts]);
+  const show = st.view.show;
+  const cat = show === "categories" ? st.category(st.view.category) : null;
+  const waiting = st.waiting().length;
+  const byId = useMemo(() => {
+    const m = new Map<string, { c: Category; s: Scored }>();
+    for (const c of categories) for (const f of c.files) m.set(f.id, { c, s: f });
+    return m;
+  }, [categories]);
+  const names = useMemo(() => new Map(s.files.map((f) => [f.id, f])), [s.files]);
+  const rows: Row[] = useMemo(() => {
+    const ids = show === "categories" ? (cat?.files ?? []).map((f) => f.id) : show === "check" ? check : show === "loose" ? loose.map((a) => a.id) : out.map((a) => a.id);
+    return ids.map((id) => ({ id, s: byId.get(id)?.s ?? null, a: st.analyses.get(id) }));
+  }, [show, cat, check, loose, out, byId]);
+  const go = (v: typeof show) => st.show({ show: v, picked: new Set() });
+  const bad = [...st.bad].filter(([id]) => names.has(id));
+  return (
+    <div className="sort">
+      <aside className="side" aria-label="Categories">
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void st.addFolder()}>Add folder</button>
+          <button type="button" className="btn" onClick={() => void st.addFiles()}>Add files</button>
+        </div>
+        <button type="button" className={`btn wide${waiting ? " primary" : ""}`} disabled={!!st.task} onClick={(e) => void st.analyse(e.shiftKey || !waiting)} title="⇧ reads every recording again">{waiting ? `Analyse ${waiting.toLocaleString("en")}` : "Analyse all again"}</button>
+        <Slider label="How well a recording must fit" value={s.strict} min={LEAST_FIT} max={0.8} step={0.01} text={s.strict.toFixed(2)} onChange={(v) => st.edit({ ok: true, session: { ...s, strict: v }, name: "Set how well recordings must fit" }, "strict")} />
+        <div className="tabs" role="group" aria-label="Show">
+          {([["check", "To check", check.length], ["loose", "Uncategorized", loose.length], ["out", "Left out", out.length]] as const).map(([k, n, c]) => (
+            <button key={k} type="button" aria-pressed={show === k} onClick={() => go(show === k ? "categories" : k)}>{n}<b>{c}</b></button>
+          ))}
+        </div>
+        <div className="cats">
+          {s.songs.map((song) => {
+            const here = categories.filter((c) => c.song === song.id);
+            return here.length > 0 && (
+              <section key={song.id}>
+                <h3>{song.name}</h3>
+                <ul className="list">
+                  {here.map((c) => (
+                    <li key={c.id} aria-current={c.id === cat?.id} style={{ "--hue": hue(c.part.hue) } as React.CSSProperties}>
+                      <button type="button" onClick={() => st.show({ show: "categories", category: c.id, picked: new Set() })}>
+                        <b>{c.name}</b>
+                        <span>{c.files.length}</span>
+                        <TierBar files={c.files} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+        {bad.length > 0 && <details className="bad"><summary>{bad.length} could not be read</summary><ul>{bad.slice(0, 200).map(([id, why]) => <li key={id}><b>{names.get(id)!.name}</b> {why}</li>)}</ul></details>}
+      </aside>
+      {!s.files.length ? (
+        <div className="empty">
+          <p className="big">Add the recordings</p>
+          <p>Drop a folder here, however many files are in it. Nothing is copied or changed: King Ledley reads the files where they are.</p>
+          <button type="button" className="btn primary" onClick={() => void st.addFolder()}>Add folder</button>
+        </div>
+      ) : !st.analyses.size && !rows.length ? (
+        <div className="empty">
+          <p className="big">{s.files.length.toLocaleString("en")} recordings</p>
+          <p>{s.parts.length ? "Analyse them to find each one's song, part and place, and to sort them into categories and tiers." : "Add the MIDI of the parts in Songs first. Recordings are recognised by it."}</p>
+          {s.parts.length ? <button type="button" className="btn primary" disabled={!!st.task} onClick={() => void st.analyse()}>Analyse</button> : <button type="button" className="btn primary" onClick={() => st.show({ room: "songs" })}>Go to Songs</button>}
+        </div>
+      ) : (
+        <div className="stage">
+          {cat ? <CategoryHead c={cat} /> : <div className="bar"><h2 className="big">{show === "check" ? "To check" : show === "loose" ? "Uncategorized" : show === "out" ? "Left out" : "No categories yet"}</h2></div>}
+          <Table rows={rows} names={names} cat={cat} where={(id) => byId.get(id)?.c ?? null} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TierBar({ files }: { files: readonly Scored[] }) {
+  const n = [1, 2, 3, 4, 5, 6].map((t) => files.filter((f) => f.tier === t).length);
+  return <i className="tierbar" aria-hidden="true">{n.map((v, i) => <i key={i} style={{ flexGrow: v, opacity: 1 - i * 0.15 }} />)}</i>;
+}
+
+function CategoryHead({ c }: { c: Category }) {
+  const st = useStore();
+  const w = weightsOf(st.s, c.id, c.part);
+  const lead = !!st.s.categories[c.id]?.lead;
+  const set = (k: keyof typeof w, v: number) => st.edit(setCategory(st.s, c.id, { weights: { ...w, [k]: v } }, "Set weights"), `w${k}${c.id}`);
+  return (
+    <div className="bar" style={{ "--hue": hue(c.part.hue) } as React.CSSProperties}>
+      <Name className="big" value={c.name} label="Category name" onChange={(v) => st.edit(setCategory(st.s, c.id, { name: v }, "Rename category"))} />
+      <button type="button" className="btn" aria-pressed={lead} title="Comp this category's best takes into a lead composite" onClick={() => {
+        if (!lead && !st.edit(setCategory(st.s, c.id, { lead: true, master: { comp: true } }, "Make a lead"))) return;
+        st.show({ lead: c.id });
+      }}>{lead ? "Open lead" : "Make a lead"}</button>
+      {lead && <button type="button" className="btn quiet" onClick={() => st.edit(setCategory(st.s, c.id, { lead: false, master: null }, "Not a lead"))}>Not a lead</button>}
+      <span className="grow" />
+      <div className="weights" role="group" aria-label="What counts in the score">
+        <Slider label="Audio" value={w.audio} min={0} max={1} step={0.05} text={`${Math.round(w.audio * 100)}`} onChange={(v) => set("audio", v)} />
+        <Slider label="Timing" value={w.timing} min={0} max={1} step={0.05} text={`${Math.round(w.timing * 100)}`} onChange={(v) => set("timing", v)} />
+        {c.part.kind !== "percussion" && <Slider label="Pitch" value={w.pitch} min={0} max={1} step={0.05} text={`${Math.round(w.pitch * 100)}`} onChange={(v) => set("pitch", v)} />}
+      </div>
+    </div>
+  );
+}
+
+const Bar = ({ v }: { v: number | null | undefined }) => (v === null || v === undefined ? <span className="none">–</span> : <span className="meter" style={{ "--v": v } as React.CSSProperties}>{v.toFixed(2)}</span>);
+
+function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: ReadonlyMap<string, { name: string; path: string }>; cat: Category | null; where: (id: string) => Category | null }) {
+  const st = useStore();
+  const s = st.s;
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [at, setAt] = useState(0);
+  const [on, setOn] = useState<string | null>(null);
+  const playing = usePlaying();
+  const picked = st.view.picked;
+  const pick = (p: ReadonlySet<string>) => st.show({ picked: p });
+  useEffect(() => {
+    box.current?.scrollTo(0, 0);
+    setTop(0);
+    setAt(0);
+  }, [cat?.id, st.view.show]);
+  const h = box.current?.clientHeight ?? 700;
+  const from = Math.max(0, Math.floor(top / ROW) - 8);
+  const shown = rows.slice(from, from + Math.ceil(h / ROW) + 18);
+  const play = async (id: string) => {
+    if (sound.playing && on === id) return sound.stop();
+    sound.stop();
+    setOn(id);
+    try {
+      const c = where(id);
+      const r = await st.listen(null, id);
+      const end = c ? Math.max(songLength(s, c.song), r.from + r.x.length) : r.from + r.x.length;
+      // From the playhead when the recording is there, else from its first sound.
+      const lead = r.x.findIndex((v) => Math.abs(v) > 0.02);
+      const a = sound.at > r.from && sound.at < r.from + r.x.length - s.rate ? sound.at : Math.max(0, r.from + Math.max(0, lead - s.rate / 10));
+      sound.play({ heard: [{ x: r.x, from: r.from, start: 0, end }] }, a, end, s.rate);
+    } catch (e) {
+      st.say(`${names.get(id)?.name}: ${e instanceof Error ? e.message : e}`, true);
+    }
+  };
+  useEffect(() => {
+    const f = () => (sound.playing ? sound.stop() : rows[at] && void play(rows[at].id));
+    addEventListener("kl-play", f);
+    return () => removeEventListener("kl-play", f);
+  });
+  const chosen = [...picked].filter((id) => rows.some((r) => r.id === id));
+  const choose = (i: number, e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    const id = rows[i]!.id;
+    if (e.shiftKey) pick(new Set([...picked, ...rows.slice(Math.min(at, i), Math.max(at, i) + 1).map((r) => r.id)]));
+    else if (cmd(e)) {
+      const n = new Set(picked);
+      if (!n.delete(id)) n.add(id);
+      pick(n);
+    } else pick(new Set([id]));
+    if (!e.shiftKey) setAt(i);
+  };
+  const say = (change: Parameters<typeof rule>[2], name: string) => {
+    if (st.edit(rule(s, chosen, change, name))) pick(new Set());
+  };
+  return (
+    <>
+      <div className="acts" role="toolbar" aria-label="For the chosen recordings">
+        <span>{chosen.length ? `${chosen.length} chosen` : `${rows.length.toLocaleString("en")} recordings`}</span>
+        <select aria-label="Move to part" disabled={!chosen.length} value="" onChange={(e) => {
+          const v = e.target.value;
+          if (v === "auto") {
+            if (st.edit(unrule(s, chosen))) pick(new Set());
+          } else say({ part: v === "none" ? null : v }, v === "none" ? "Uncategorize" : "Move to another part");
+        }}>
+          <option value="" disabled>Move to…</option>
+          {s.songs.map((x) => <optgroup key={x.id} label={x.name}>{s.parts.filter((p) => p.song === x.id).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}
+          <option value="none">Uncategorized</option>
+          <option value="auto">Where it fits best</option>
+        </select>
+        {st.view.show === "out" ? <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ out: false }, "Bring back")}>Bring back</button>
+          : <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ out: true }, "Leave out")}>Leave out</button>}
+        <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ checked: true }, "Keep as checked")}>Checked, keep</button>
+      </div>
+      <div className="thead" aria-hidden="true"><span /><span>Tier</span><span>Recording</span><span>Score</span><span>Audio</span><span>Timing</span><span>Pitch</span><span>Fit</span><span>Starts at</span><span>To check</span></div>
+      <div ref={box} className="table" role="listbox" aria-multiselectable="true" aria-label="Recordings" tabIndex={0} aria-activedescendant={rows[at] ? `r-${rows[at].id}` : undefined} onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+        onKeyDown={(e) => {
+          const d = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
+          if (d && rows.length) {
+            e.preventDefault();
+            const i = Math.min(rows.length - 1, Math.max(0, at + d));
+            if (e.shiftKey) pick(new Set([...picked, rows[at]!.id, rows[i]!.id]));
+            else pick(new Set([rows[i]!.id]));
+            setAt(i);
+            const b = box.current!;
+            if (i * ROW < b.scrollTop) b.scrollTop = i * ROW;
+            else if ((i + 1) * ROW > b.scrollTop + b.clientHeight) b.scrollTop = (i + 1) * ROW - b.clientHeight;
+          } else if (e.key === "a" && cmd(e)) {
+            e.preventDefault();
+            pick(new Set(rows.map((r) => r.id)));
+          }
+        }}>
+        <div style={{ height: rows.length * ROW }}>
+          {shown.map((r, k) => {
+            const i = from + k;
+            const f = names.get(r.id)!;
+            const flags = r.a ? flagsOf(s, r.a) : [];
+            const checked = s.rulings[r.id]?.checked;
+            const old = st.isOld(r.id);
+            return (
+              <div key={r.id} id={`r-${r.id}`} role="option" aria-selected={picked.has(r.id)} className={`tr${old ? " hatched" : ""}${i === at ? " at" : ""}`} style={{ top: i * ROW, height: ROW }} onClick={(e) => choose(i, e)} onDoubleClick={() => void play(r.id)}>
+                <button type="button" tabIndex={-1} className="play" aria-label={`Play ${f.name}`} onClick={(e) => {
+                  e.stopPropagation();
+                  setAt(i);
+                  void play(r.id);
+                }}>{playing && on === r.id ? "■" : "▶"}</button>
+                <span className="tier" data-tier={r.s?.tier}>{r.s?.tier ?? "–"}</span>
+                <span className="file" title={f.path}>{f.name}{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
+                <Bar v={r.s?.score} /><Bar v={r.s?.audio} /><Bar v={r.s?.timing} /><Bar v={r.s?.pitch} />
+                <span className="n">{r.a ? r.a.fit.toFixed(2) : "–"}</span>
+                <span className="n">{r.a?.part ? `${(r.a.offset / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}</span>
+                <span className="flags" title={flags.join("\n")}>{old ? "Read before its notes changed" : checked && flags.length ? "Checked" : flags.join(" ")}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}

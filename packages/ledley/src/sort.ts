@@ -11,6 +11,8 @@ export interface Analysis {
   readonly id: string;
   /** Null: it fits no part. */
   readonly part: string | null;
+  /** The part's notes as they were when it was read (`keyOf`): other notes, and it is out of date. */
+  readonly of?: string;
   readonly offset: number;
   readonly octave: number;
   readonly fit: number;

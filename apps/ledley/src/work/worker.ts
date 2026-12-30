@@ -1,0 +1,185 @@
+import { Engine, WORKING_LUFS, type Held, type Part } from "@md/ledley";
+import { encodeMp3 } from "../../../web/src/workers/mp3.ts";
+import { LEAST_FIT, PEAK, type FromWorker, type Job, type Results, type Source, type ToWorker } from "./jobs.ts";
+import { readPlain, wavFile } from "./readAudio.ts";
+import { fetchRender, keep } from "./renders.ts";
+
+const scope = self as unknown as { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker, t?: Transferable[]): void };
+let module: WebAssembly.Module;
+let engine: Engine;
+let rate = 48_000;
+let parts: readonly Part[] = [];
+let keys: readonly string[] = [];
+let lead = "";
+
+/** A fresh engine: memory in WebAssembly grows and never shrinks, and a failure can leave it broken. */
+function renew(): void {
+  engine = new Engine(module);
+  engine.setParts(parts, rate);
+  lead = "";
+}
+
+async function take(s: Source): Promise<Held> {
+  const a = "audio" in s ? s.audio : readPlain(await s.file.arrayBuffer(), s.file.name);
+  if (!a.channels[0]?.length) throw new Error("It is empty.");
+  return engine.take(a.channels, a.rate, rate);
+}
+
+/** A render laid out over `length` samples. */
+async function lay(name: string, length = 0): Promise<Held> {
+  const r = await fetchRender(name);
+  const x = new Float32Array(length || r.from + r.x.length);
+  x.set(r.x.subarray(0, Math.max(0, x.length - r.from)), Math.min(r.from, x.length));
+  return engine.hold(x);
+}
+const put = (name: string, x: Held) => keep(name, engine.pcm(x, null, 24, 1));
+
+async function run<K extends Job["do"]>(job: Extract<Job, { do: K }>): Promise<Results[K]>;
+async function run(j: Job): Promise<Results[Job["do"]]> {
+  switch (j.do) {
+    case "analyse": {
+      const x = await take(j.source);
+      const fits = engine.find(x, parts.length, rate);
+      const k = j.on === null ? -1 : parts.findIndex((p) => p.id === j.on);
+      const best = k >= 0 ? fits.find((f) => f.part === k) : fits[0];
+      const on = best && (k >= 0 || best.fit >= LEAST_FIT) ? best : null;
+      const m = engine.measure(x, rate, on);
+      const seconds = x.length / rate;
+      engine.free(x);
+      const other = fits.find((f) => f.part !== on?.part);
+      return {
+        id: j.id, part: on ? parts[on.part]!.id : null, ...(on ? { of: keys[on.part]! } : {}), offset: on ? m.offset : 0, octave: on?.octave ?? 0, fit: best?.fit ?? 0, rival: on?.rival ?? 0,
+        next: other ? { part: parts[other.part]!.id, fit: other.fit } : null,
+        seconds, level: m.level, floor: m.floor, clips: m.clips, air: m.air, follows: m.follows, clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
+      };
+    }
+    case "render": {
+      let x: Held;
+      let first = null;
+      if (j.first && j.have) x = await lay(j.first, j.length);
+      else {
+        const raw = await take(j.source);
+        const r = engine.first(raw, rate, j.part, j.at, j.tier, j.chain, j.groove, j.length);
+        engine.free(raw);
+        x = r.out;
+        first = r.report;
+      }
+      let bytes = 0;
+      if (j.first && !j.have) bytes += await put(j.first, x);
+      let second = null;
+      if (j.out) {
+        if (j.lead) {
+          if (lead !== j.lead) {
+            const l = await lay(j.lead, j.length);
+            engine.lead(l, rate);
+            engine.free(l);
+            lead = j.lead;
+          }
+          second = engine.second(x, rate, j.part, j.chain);
+        }
+        bytes += await put(j.out, x);
+      }
+      engine.free(x);
+      return { first, second, bytes };
+    }
+    case "comp": {
+      const out = engine.hold(j.length);
+      for (const name of new Set(j.pieces.map((p) => p.name))) {
+        const x = await lay(name, j.length);
+        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, rate);
+        engine.free(x);
+      }
+      const bytes = await put(j.out, out);
+      engine.free(out);
+      return { bytes };
+    }
+    case "loose": {
+      const x = await take(j.source);
+      engine.finish(x, null, rate, WORKING_LUFS, -1);
+      const bytes = await put(j.out, x);
+      engine.free(x);
+      return { bytes };
+    }
+    case "sum": {
+      let length = j.length;
+      const cache = new Map<string, Awaited<ReturnType<typeof fetchRender>>>();
+      if (!length) for (const i of j.items) {
+        const r = await fetchRender(i.name);
+        length = Math.max(length, r.from + r.x.length);
+        if (j.items.length === 1) cache.set(i.name, r);
+      }
+      cache.clear();
+      const l = engine.hold(length);
+      const r = j.set.stereo ? engine.hold(length) : null;
+      for (const i of j.items) {
+        const x = await lay(i.name, length);
+        if (j.set.highPass) engine.lowCut(x, rate, j.set.highPass);
+        if (r) {
+          const [a, b] = engine.pan(i.pan);
+          engine.add(l, x, a);
+          engine.add(r, x, b);
+        } else engine.add(l, x);
+        engine.free(x);
+      }
+      const read = engine.finish(l, r, rate, j.set.target, j.set.ceiling);
+      const f = j.set.format;
+      let file: Blob;
+      if (f === "mp3") file = new Blob([await encodeMp3(engine.read(l), r && engine.read(r), rate)], { type: "audio/mpeg" });
+      else if (f === "wav32") {
+        const [a, b] = [engine.read(l), r && engine.read(r)];
+        const v = new Float32Array(length * (b ? 2 : 1));
+        if (b) for (let i = 0; i < length; i++) {
+          v[2 * i] = a[i]!;
+          v[2 * i + 1] = b[i]!;
+        }
+        else v.set(a);
+        file = wavFile(new Uint8Array(v.buffer), 32, r ? 2 : 1, rate);
+      } else file = wavFile(engine.pcm(l, r, f === "wav16" ? 16 : 24, 1), f === "wav16" ? 16 : 24, r ? 2 : 1, rate);
+      engine.free(l, r);
+      const w = await (await j.folder.getFileHandle(j.name, { create: true })).createWritable();
+      await w.write(file);
+      await w.close();
+      return { ...read, seconds: length / rate };
+    }
+    case "load": {
+      let from = 0;
+      let x: Float32Array<ArrayBuffer>;
+      if (typeof j.from === "string") ({ from, x } = await fetchRender(j.from));
+      else {
+        const h = await take(j.from);
+        x = engine.read(h);
+        engine.free(h);
+      }
+      const peaks = new Float32Array(Math.ceil(x.length / PEAK));
+      for (let i = 0; i < x.length; i++) {
+        x[i]! *= j.gain;
+        const v = Math.abs(x[i]!);
+        const k = (i / PEAK) | 0;
+        if (v > peaks[k]!) peaks[k] = v;
+      }
+      return { from, x, peaks };
+    }
+  }
+}
+
+scope.onmessage = async (e) => {
+  const m = e.data;
+  if ("start" in m) {
+    module = m.start;
+    renew();
+  } else if ("parts" in m) {
+    ({ parts, rate, keys } = m);
+    renew();
+  } else {
+    try {
+      const value = await run(m.job as Extract<Job, { do: "load" }>);
+      scope.postMessage({ n: m.n, ok: true, value }, m.job.do === "load" ? [value.x.buffer, value.peaks.buffer] : []);
+      if (engine.bytes > 900 * 2 ** 20) renew();
+    } catch (err) {
+      // A stopped engine is replaced, so the next recording is not lost with this one.
+      const trap = err instanceof WebAssembly.RuntimeError || err instanceof RangeError;
+      renew();
+      scope.postMessage({ n: m.n, ok: false, reason: trap ? "The engine ran out of memory or stopped on it." : err instanceof Error ? err.message : String(err) });
+    }
+  }
+};

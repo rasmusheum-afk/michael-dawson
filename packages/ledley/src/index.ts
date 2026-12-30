@@ -6,3 +6,4 @@ export * from "./sort.ts";
 export * from "./plan.ts";
 export * from "./engine.ts";
 export * from "./edit.ts";
+export { LEDLEY_WASM_BASE64 } from "./generated/ledley-wasm.ts";

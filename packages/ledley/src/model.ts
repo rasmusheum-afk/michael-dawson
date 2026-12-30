@@ -120,6 +120,7 @@ export interface ExportSet {
 
 export interface Session {
   readonly format: 1;
+  readonly id: string;
   readonly name: string;
   readonly rate: number;
   readonly next: number;
@@ -138,8 +139,8 @@ export interface Session {
 
 export const EXPORT: ExportSet = { tiers: {}, masters: {}, loose: false, join: "category", format: "wav24", stereo: false, left: 35, right: 35, amount: 0.7, seed: 1, highPass: null, target: -18, ceiling: -1 };
 
-export function newSession(name: string, rate = 48_000): Session {
-  return { format: 1, name, rate, next: 1, songs: [], parts: [], files: [], rulings: {}, categories: {}, chain: {}, rhythm: {}, strict: 0.5, out: EXPORT };
+export function newSession(name: string, rate = 48_000, id = "session"): Session {
+  return { format: 1, id, name, rate, next: 1, songs: [], parts: [], files: [], rulings: {}, categories: {}, chain: {}, rhythm: {}, strict: 0.5, out: EXPORT };
 }
 
 const BASE: Chain = {
@@ -180,7 +181,7 @@ export function readSession(text: string): Session | string {
   const s = v as Partial<Session> | null;
   if (!s || typeof s !== "object" || !Array.isArray(s.songs) || !Array.isArray(s.parts) || !Array.isArray(s.files) || typeof s.rate !== "number") return "That is not a King Ledley session.";
   if (s.format !== 1) return "That session was saved by a newer King Ledley. Open it there.";
-  const fresh = newSession(s.name ?? "Session", s.rate);
+  const fresh = newSession(s.name ?? "Session", s.rate, s.id ?? "session");
   return { ...fresh, ...s, out: { ...EXPORT, ...s.out } } as Session;
 }
 

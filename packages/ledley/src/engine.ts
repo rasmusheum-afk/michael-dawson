@@ -3,7 +3,6 @@
 import type { Chain, Part, PitchMode } from "./model.ts";
 import { drumClass } from "./midi.ts";
 import { partValues } from "./plan.ts";
-import { PER_NOTE } from "./sort.ts";
 
 interface Exports {
   readonly memory: WebAssembly.Memory;
@@ -240,4 +239,6 @@ export class Engine {
   }
 }
 
-export { PER_NOTE };
+
+/** Every file leaves the chain this loud (crates/ledley, `limit::WORKING_LUFS`). */
+export const WORKING_LUFS = -23;

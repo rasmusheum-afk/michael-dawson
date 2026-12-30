@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMidi, addSong, changePart, History, tuned } from "./edit.ts";
+import { addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
 import { instrumentOf, slips, wordsOf } from "./names.ts";
@@ -131,6 +131,21 @@ describe("plans", () => {
     expect(takesFor(c, true)[0]).toBe("f2");
   });
 
+  it("keep a stretch's take when its marks are added, moved and removed", () => {
+    const go = (e: ReturnType<typeof addMark>) => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.session;
+    };
+    let t = go(setTake(s, c.id, 0, "f1", "Take"));
+    t = go(addMark(t, c.id, 100_000));
+    expect(t.categories[c.id]!.takes).toEqual({ "0": "f1", "100000": "f1" });
+    t = go(setTake(t, c.id, 150_000, "f4", "Take"));
+    t = go(moveMark(t, c.id, 100_000, 90_000));
+    expect(compOf(c, t.categories[c.id], 200_000).map((x) => [x.from, x.file])).toEqual([[0, "f1"], [90_000, "f4"]]);
+    expect(addMark(t, c.id, 90_100)).toMatchObject({ ok: false });
+    expect(compOf(c, go(removeMark(t, c.id, 90_000)).categories[c.id], 200_000)).toEqual([{ from: 0, to: 200_000, file: "f1" }]);
+  });
+
   it("spread files left and right by the shares asked for", () => {
     const pans = [...pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }).values()];
     expect(Math.abs(pans.filter((x) => x < 0).length - 12)).toBeLessThanOrEqual(2);
@@ -181,6 +196,9 @@ describe("MIDI and edits", () => {
     const p = h.now.parts[0]!;
     expect(h.now.songs[0]!.beats[1]).toBe(28_800);
     expect(tuned([note(1, 0, 1, 64)], 0, new Set())[0]!.fine).toBeCloseTo(-13.7, 1);
+    const g = withGlide([note(1, 0, 1, 60), note(2, 1, 1, 64)], 1, 100, RATE);
+    expect(g[0]).toMatchObject({ glide: { length: 4800, offset: -2400 } });
+    expect(withGlide([note(1, 0, 1, 60)], 1, 100, RATE)).toContain("no next note");
     expect(changePart(h.now, p.id, { notes: [{ ...p.notes[0]!, start: -5 }] }, "Move")).toMatchObject({ ok: false });
     expect(h.undo()).toBe("Add 2 parts");
     expect(h.now.parts).toHaveLength(0);

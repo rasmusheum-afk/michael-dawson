@@ -154,3 +154,62 @@ export class History {
     return this.#past.map((p) => p.name);
   }
 }
+
+// ---- The lead comp ----
+
+const lead = (s: Session, id: string) => ({ marks: s.categories[id]?.marks ?? [], takes: s.categories[id]?.takes ?? {} });
+/** The mark a stretch starts at: 0 before the first. */
+const startOf = (marks: readonly number[], at: number) => marks.reduce((m, x) => (x <= at && x > m ? x : m), 0);
+
+/** Marks closer than this (s) would leave no room for a join. */
+const ROOM = 0.05;
+
+export function addMark(s: Session, id: string, at: number): Edit {
+  const { marks, takes } = lead(s, id);
+  const m = Math.round(at);
+  if (m < ROOM * s.rate || marks.some((x) => Math.abs(x - m) < ROOM * s.rate)) return refuse("There is a mark here already.");
+  // What played here goes on on both sides of the new mark.
+  const now = takes[String(startOf(marks, m))];
+  return setCategory(s, id, { marks: [...marks, m].sort((a, b) => a - b), takes: now ? { ...takes, [String(m)]: now } : takes }, "Add mark");
+}
+
+export function moveMark(s: Session, id: string, from: number, to: number): Edit {
+  const { marks, takes } = lead(s, id);
+  const m = Math.round(to);
+  const others = marks.filter((x) => x !== from);
+  const [before, after] = [Math.max(0, ...others.filter((x) => x < from)), Math.min(Infinity, ...others.filter((x) => x > from))];
+  if (m < before + ROOM * s.rate || m > after - ROOM * s.rate) return refuse("A mark stays between its neighbours.");
+  const { [String(from)]: take, ...rest } = takes;
+  return setCategory(s, id, { marks: [...others, m].sort((a, b) => a - b), takes: take ? { ...rest, [String(m)]: take } : rest }, "Move mark");
+}
+
+export function removeMark(s: Session, id: string, at: number): Edit {
+  const { marks, takes } = lead(s, id);
+  if (!marks.includes(at)) return refuse("There is no mark there.");
+  const { [String(at)]: _, ...rest } = takes;
+  return setCategory(s, id, { marks: marks.filter((x) => x !== at), takes: rest }, "Remove mark");
+}
+
+export function setTake(s: Session, id: string, at: number, file: string, name: string): Edit {
+  const { marks, takes } = lead(s, id);
+  return setCategory(s, id, { takes: { ...takes, [String(startOf(marks, at))]: file } }, name);
+}
+
+/** Give a step of one category back to the settings for all. */
+export function followAll(s: Session, category: string, step: Step): Edit {
+  const { [step]: _, ...rest } = s.categories[category]?.chain ?? {};
+  return setCategory(s, category, { chain: rest }, "Follow the settings for all");
+}
+
+// ---- Glides ----
+
+/** A glide from a note into the next: `ms` long, its middle on the next note's start. */
+export function withGlide(notes: readonly Note[], id: number, ms: number, rate: number): Note[] | string {
+  const next = nextOf(notes, id, rate);
+  const n = notes.find((x) => x.id === id);
+  if (!n || !next) return "There is no next note close enough to glide to.";
+  if (next.key === n.key && next.fine === n.fine) return "The next note has the same pitch.";
+  const length = Math.round(Math.min((ms / 1000) * rate, n.length, next.length));
+  const g = n.glide ?? { x1: 0.4, y1: 0, x2: 0.6, y2: 1 };
+  return notes.map((x) => (x.id === id ? { ...x, glide: { x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, length, offset: -Math.round(length / 2) } } : x));
+}
