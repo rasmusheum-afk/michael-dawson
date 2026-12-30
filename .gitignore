@@ -11,3 +11,4 @@ playwright-report/
 *.wav
 !tests/golden/**/*.wav
 packages/engine-wasm/src/generated/
+packages/ledley/src/generated/

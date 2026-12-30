@@ -1,0 +1,192 @@
+// What a King Ledley session holds (docs/king-ledley/spec.md): songs, their MIDI parts, where the
+// recordings are, and what the user decided. Never audio, and never what can be worked out again:
+// categories and tiers follow from the analyses. Times are whole samples at the session's rate.
+
+export type Kind = "mono" | "poly" | "chords" | "percussion";
+export const KINDS: readonly Kind[] = ["mono", "poly", "chords", "percussion"];
+export const KIND_NAMES: Record<Kind, string> = { mono: "Single line", poly: "Polyphonic", chords: "Chords", percussion: "Percussion" };
+
+/** A glide into the next note: a cubic Bézier over `length` samples, starting `offset` from the next
+ *  note's start (as Michael Dawson's Pitch guide has it). */
+export interface Glide {
+  readonly offset: number;
+  readonly length: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
+export interface Note {
+  readonly id: number;
+  readonly start: number;
+  readonly length: number;
+  readonly key: number;
+  /** Cents away from the key: just intonation and microtones. */
+  readonly fine: number;
+  /** 0 to 1. */
+  readonly velocity: number;
+  readonly glide?: Glide | null;
+}
+
+export interface Song {
+  readonly id: string;
+  readonly name: string;
+  /** Every quarter note, in samples; and beats to the bar. */
+  readonly beats: readonly number[];
+  readonly perBar: number;
+}
+
+export interface Part {
+  readonly id: string;
+  readonly song: string;
+  readonly label: string;
+  readonly kind: Kind;
+  /** Which of the eight channel colours. */
+  readonly hue: number;
+  readonly notes: readonly Note[];
+}
+
+/** A recording: where it is, never what is in it. */
+export interface AudioRef {
+  readonly id: string;
+  /** Path under the folder it was added from. */
+  readonly path: string;
+  readonly name: string;
+  readonly size: number;
+  readonly modified: number;
+}
+
+/** What the user said about one recording: a part by hand, left out, or looked at and kept. */
+export interface Ruling {
+  readonly part?: string | null;
+  readonly out?: boolean;
+  readonly checked?: boolean;
+}
+
+export type Master = { readonly file: string } | { readonly comp: true };
+
+export interface Weights {
+  readonly audio: number;
+  readonly timing: number;
+  readonly pitch: number;
+}
+
+/** What the user set for one category, by the category's own name. */
+export interface CategorySet {
+  readonly name?: string;
+  readonly lead?: boolean;
+  readonly weights?: Weights;
+  readonly master?: Master | null;
+  /** The lead comp: marks on the timeline, and the file chosen between each and the next. */
+  readonly marks?: readonly number[];
+  readonly takes?: Readonly<Record<string, string>>;
+  readonly chain?: ChainSet;
+}
+
+export type PitchMode = "wow" | "pivot" | "dip";
+
+export interface Chain {
+  readonly cut: { readonly on: boolean; /** null: just under the part's lowest note. */ readonly hz: number | null };
+  readonly noise: { readonly on: boolean; readonly reduction: number };
+  readonly pitch: { readonly on: boolean; readonly modes: readonly PitchMode[]; readonly intensity: number; readonly speed: number };
+  readonly time: { readonly on: boolean; readonly strength: number; readonly most: number };
+  readonly ride: { readonly on: boolean; readonly level: number; readonly depth: number; readonly threshold: number };
+  readonly shape: { readonly on: boolean; readonly bells: number; readonly depth: number; readonly glide: number };
+  readonly phase: { readonly on: boolean; readonly most: number };
+}
+export type Step = keyof Chain;
+export type ChainSet = { readonly [K in Step]?: Partial<Chain[K]> };
+export const STEPS: readonly Step[] = ["cut", "noise", "pitch", "time", "ride", "shape", "phase"];
+export const STEP_NAMES: Record<Step, string> = { cut: "Low cut", noise: "Noise editor", pitch: "Pitch", time: "Quantize", ride: "Smart-rider", shape: "Match master lead", phase: "Phase" };
+
+export interface ExportSet {
+  /** Ticked tiers by category. */
+  readonly tiers: Readonly<Record<string, readonly number[]>>;
+  readonly masters: Readonly<Record<string, boolean>>;
+  readonly loose: boolean;
+  readonly join: "category" | "box" | "song";
+  readonly format: "wav24" | "wav16" | "wav32" | "mp3";
+  readonly stereo: boolean;
+  /** Shares in per cent that go left and right; the rest stays in the middle. How far, 0 to 1. */
+  readonly left: number;
+  readonly right: number;
+  readonly amount: number;
+  readonly seed: number;
+  readonly highPass: number | null;
+  readonly target: number;
+  readonly ceiling: number;
+}
+
+export interface Session {
+  readonly format: 1;
+  readonly name: string;
+  readonly rate: number;
+  readonly next: number;
+  readonly songs: readonly Song[];
+  readonly parts: readonly Part[];
+  readonly files: readonly AudioRef[];
+  readonly rulings: Readonly<Record<string, Ruling>>;
+  readonly categories: Readonly<Record<string, CategorySet>>;
+  readonly chain: ChainSet;
+  /** The category whose master lead every other follows in time, by song; none: percussion's. */
+  readonly rhythm: Readonly<Record<string, string>>;
+  /** How well a recording must fit a part to belong to it, 0 to 1. */
+  readonly strict: number;
+  readonly out: ExportSet;
+}
+
+export const EXPORT: ExportSet = { tiers: {}, masters: {}, loose: false, join: "category", format: "wav24", stereo: false, left: 35, right: 35, amount: 0.7, seed: 1, highPass: null, target: -18, ceiling: -1 };
+
+export function newSession(name: string, rate = 48_000): Session {
+  return { format: 1, name, rate, next: 1, songs: [], parts: [], files: [], rulings: {}, categories: {}, chain: {}, rhythm: {}, strict: 0.5, out: EXPORT };
+}
+
+const BASE: Chain = {
+  cut: { on: true, hz: null },
+  noise: { on: true, reduction: 18 },
+  pitch: { on: true, modes: ["wow", "pivot", "pivot", "dip", "dip", "dip"], intensity: 0.7, speed: 0.7 },
+  time: { on: true, strength: 1, most: 120 },
+  ride: { on: true, level: 0.68, depth: 1, threshold: 1 },
+  shape: { on: true, bells: 8, depth: 9, glide: 120 },
+  phase: { on: true, most: 8 },
+};
+
+/** The steps that mean something for a kind of part. */
+export function stepsFor(kind: Kind): readonly Step[] {
+  return STEPS.filter((s) => (s !== "pitch" || kind !== "percussion") && (s !== "ride" || kind === "mono"));
+}
+
+/** The chain a category runs through: the defaults for its kind, the session's, then its own. */
+export function chainOf(s: Session, category: string, kind: Kind): Chain {
+  const own = s.categories[category]?.chain ?? {};
+  const out: Record<string, unknown> = {};
+  for (const k of STEPS) {
+    // Transients smear with far smaller nudges, and hits are moved one by one.
+    const kindly = kind === "percussion" ? (k === "phase" ? { most: 2 } : k === "time" ? { most: 60 } : {}) : {};
+    out[k] = { ...BASE[k], ...kindly, ...s.chain[k], ...own[k] };
+  }
+  return out as unknown as Chain;
+}
+
+/** Bring a saved session up to now, or say why it cannot be opened. */
+export function readSession(text: string): Session | string {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return "The session file is damaged: it is not complete.";
+  }
+  const s = v as Partial<Session> | null;
+  if (!s || typeof s !== "object" || !Array.isArray(s.songs) || !Array.isArray(s.parts) || !Array.isArray(s.files) || typeof s.rate !== "number") return "That is not a King Ledley session.";
+  if (s.format !== 1) return "That session was saved by a newer King Ledley. Open it there.";
+  const fresh = newSession(s.name ?? "Session", s.rate);
+  return { ...fresh, ...s, out: { ...EXPORT, ...s.out } } as Session;
+}
+
+/** A part's last sample, and a song's: where the stems end, with room for a tail. */
+export const partEnd = (p: Part): number => p.notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
+export function songLength(s: Session, song: string): number {
+  const end = s.parts.filter((p) => p.song === song).reduce((m, p) => Math.max(m, partEnd(p)), 0);
+  return end === 0 ? 0 : end + Math.round(4 * s.rate);
+}

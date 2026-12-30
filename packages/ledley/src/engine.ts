@@ -1,0 +1,243 @@
+// King Ledley's engine in WebAssembly, with plain calls over its boundary (crates/ledley-wasm). One
+// instance belongs to one worker.
+import type { Chain, Part, PitchMode } from "./model.ts";
+import { drumClass } from "./midi.ts";
+import { partValues } from "./plan.ts";
+import { PER_NOTE } from "./sort.ts";
+
+interface Exports {
+  readonly memory: WebAssembly.Memory;
+  ld_out(): number;
+  ld_alloc(n: number): number;
+  ld_free(p: number, n: number): void;
+  ld_alloc_f64(n: number): number;
+  ld_free_f64(p: number, n: number): void;
+  ld_alloc_u8(n: number): number;
+  ld_free_u8(p: number, n: number): void;
+  ld_resampled(n: number, from: number, to: number): number;
+  ld_resample(x: number, n: number, from: number, to: number, out: number): void;
+  ld_parts_clear(): void;
+  ld_part(v: number, n: number, rate: number): number;
+  ld_hear(x: number, n: number, rate: number): number;
+  ld_find(k: number, rate: number): number;
+  ld_read(x: number, n: number, rate: number, k: number, offset: number, octave: number): number;
+  ld_quality(x: number, n: number, rate: number): number;
+  ld_first(x: number, n: number, rate: number, part: number, np: number, offset: number, octave: number, reads: number, nr: number, groove: number, ng: number, s: number, out: number, len: number): number;
+  ld_lead(x: number, n: number, rate: number): void;
+  ld_second(x: number, n: number, rate: number, part: number, np: number, s: number): number;
+  ld_splice(out: number, x: number, n: number, from: number, to: number, rate: number): void;
+  ld_add(out: number, x: number, n: number, gain: number): void;
+  ld_pan(pan: number): number;
+  ld_low_cut(x: number, n: number, rate: number, hz: number): void;
+  ld_finish(l: number, r: number, n: number, rate: number, target: number, ceiling: number): number;
+  ld_pcm(l: number, r: number, n: number, bits: number, seed: number, out: number, bytes: number): number;
+}
+
+type Samples = Float32Array<ArrayBuffer>;
+/** Audio held in the engine's memory. */
+export interface Held {
+  readonly ptr: number;
+  readonly length: number;
+}
+
+export interface Fit {
+  readonly part: number;
+  readonly fit: number;
+  readonly offset: number;
+  readonly octave: number;
+  readonly likeness: number;
+  readonly heard: number;
+  readonly explained: number;
+  readonly rival: number;
+}
+
+export interface Measured {
+  readonly offset: number;
+  readonly level: number;
+  readonly floor: number | null;
+  readonly clips: number;
+  readonly air: number;
+  readonly follows: number;
+  readonly clean: boolean;
+  readonly comb: number;
+  readonly peak: number;
+  readonly lufs: number;
+  readonly reads: (number | null)[];
+}
+
+/** What steps one to five did; null where a step did not run or could not. */
+export interface FirstReport {
+  readonly noise: number | null;
+  readonly before: number | null;
+  readonly after: number | null;
+  readonly shift: number | null;
+  readonly dip: number | null;
+  readonly moved: number | null;
+  readonly furthest: number | null;
+  readonly ride: number | null;
+  readonly limited: number | null;
+}
+export interface SecondReport {
+  readonly before: number | null;
+  readonly after: number | null;
+  readonly nudged: number | null;
+  readonly bells: readonly { readonly hz: number; readonly q: number; readonly cut: number }[];
+}
+
+const HEAD = 10;
+const MODES: Record<PitchMode, number> = { dip: 0, wow: 1, pivot: 2 };
+const orNull = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? null : v);
+
+export function lowestHz(p: Part): number {
+  const c = p.notes.reduce((m, n) => Math.min(m, n.key * 100 + n.fine), Infinity);
+  return p.kind === "percussion" || !Number.isFinite(c) ? 20 : 440 * 2 ** ((c - 6900) / 1200);
+}
+
+export class Engine {
+  readonly #x: Exports;
+  constructor(module: WebAssembly.Module) {
+    this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+  }
+
+  #out(n: number): Float64Array<ArrayBuffer> {
+    return new Float64Array(this.#x.memory.buffer as ArrayBuffer, this.#x.ld_out(), n).slice();
+  }
+  /** Run `f` with lists of numbers in the engine's memory. */
+  #with<T>(lists: readonly ArrayLike<number>[], f: (...at: number[]) => T): T {
+    const at = lists.map((v) => this.#x.ld_alloc_f64(v.length));
+    try {
+      lists.forEach((v, i) => new Float64Array(this.#x.memory.buffer, at[i]!, v.length).set(v));
+      return f(...at);
+    } finally {
+      lists.forEach((v, i) => this.#x.ld_free_f64(at[i]!, v.length));
+    }
+  }
+
+  /** What the engine's memory has grown to; it never shrinks. */
+  get bytes(): number {
+    return this.#x.memory.buffer.byteLength;
+  }
+  hold(x: Samples | number): Held {
+    const length = typeof x === "number" ? x : x.length;
+    const ptr = this.#x.ld_alloc(length);
+    if (typeof x !== "number") new Float32Array(this.#x.memory.buffer, ptr, length).set(x);
+    return { ptr, length };
+  }
+  free(...h: (Held | null | undefined)[]): void {
+    for (const x of h) if (x) this.#x.ld_free(x.ptr, x.length);
+  }
+  read(h: Held): Samples {
+    return new Float32Array(this.#x.memory.buffer as ArrayBuffer, h.ptr, h.length).slice();
+  }
+
+  /** The mono sum of a recording at the session's rate, held. */
+  take(channels: readonly Samples[], from: number, to: number): Held {
+    const n = channels[0]!.length;
+    const mono = channels.length === 1 ? channels[0]! : new Float32Array(n);
+    if (channels.length > 1) for (const c of channels) for (let i = 0; i < n; i++) mono[i]! += c[i]! / channels.length;
+    const x = this.hold(mono);
+    if (from === to) return x;
+    const y = this.hold(this.#x.ld_resampled(n, from, to));
+    this.#x.ld_resample(x.ptr, n, from, to, y.ptr);
+    this.free(x);
+    return y;
+  }
+
+  setParts(parts: readonly Part[], rate: number): void {
+    this.#x.ld_parts_clear();
+    for (const p of parts) {
+      const v = partValues(p, drumClass);
+      if (this.#with([v], (at) => this.#x.ld_part(at, v.length, rate)) === 0) throw new Error(`The part ${p.label} could not be read.`);
+    }
+  }
+
+  /** The recording against every part, best first. */
+  find(x: Held, parts: number, rate: number): Fit[] {
+    this.#x.ld_hear(x.ptr, x.length, rate);
+    const out: Fit[] = [];
+    for (let k = 0; k < parts; k++) {
+      const n = this.#x.ld_find(k, rate);
+      if (n === 0) continue;
+      const v = this.#out(n);
+      out.push({ part: k, fit: v[0]!, offset: v[1]!, octave: v[2]!, likeness: v[3]!, heard: v[4]!, explained: v[5]!, rival: v[6]! });
+    }
+    return out.sort((a, b) => b.fit - a.fit);
+  }
+
+  /** The recording read on part `k` note by note, or, with no part, only its quality. */
+  measure(x: Held, rate: number, on: { readonly part: number; readonly offset: number; readonly octave: number } | null): Measured {
+    const n = on ? this.#x.ld_read(x.ptr, x.length, rate, on.part, on.offset, on.octave) : this.#x.ld_quality(x.ptr, x.length, rate);
+    const v = this.#out(n);
+    // Kept as text beside the session, so nothing finer than it means.
+    const reads = Array.from(v.subarray(HEAD), (q) => (Number.isFinite(q) ? Math.round(q * 10) / 10 : null));
+    return { offset: v[0]!, level: v[1]!, floor: orNull(v[2]), clips: v[3]!, air: v[4]!, follows: v[5]!, clean: v[6] === 1, comb: v[7]!, peak: v[8]!, lufs: v[9]!, reads };
+  }
+
+  /** Steps one to five into a file as long as the song. */
+  first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[] }, tier: number, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
+    const s = new Float64Array(10).fill(NaN);
+    if (c.cut.on) s[0] = c.cut.hz ?? lowestHz(part) * (part.kind === "percussion" ? 1 : 2 ** (-1 / 12) * 2 ** Math.min(0, a.octave));
+    if (c.noise.on) s[1] = c.noise.reduction;
+    if (c.pitch.on) s.set([MODES[c.pitch.modes[tier - 1] ?? "dip"], c.pitch.intensity, c.pitch.speed], 2);
+    // No list at all: this file is the reference, and keeps its own time.
+    if (c.time.on && groove) s.set([c.time.strength, c.time.most], 5);
+    if (c.ride.on) s.set([c.ride.level, c.ride.depth, c.ride.threshold], 7);
+    const reads = Float64Array.from(a.reads, (v) => v ?? NaN);
+    const pv = partValues(part, drumClass);
+    const g = groove ?? new Float64Array(0);
+    const out = this.hold(length);
+    const n = this.#with([pv, reads, g, s], (p, r, gr, st) => this.#x.ld_first(x.ptr, x.length, rate, p, pv.length, a.offset, a.octave, r, reads.length, gr, g.length, st, out.ptr, length));
+    if (n === 0) {
+      this.free(out);
+      throw new Error("The part changed after this recording was read. Analyse it again.");
+    }
+    const v = this.#out(n);
+    return { out, report: { noise: orNull(v[0]), before: orNull(v[1]), after: orNull(v[2]), shift: orNull(v[3]), dip: orNull(v[4]), moved: orNull(v[5]), furthest: orNull(v[6]), ride: orNull(v[7]), limited: orNull(v[8]) } };
+  }
+
+  lead(x: Held, rate: number): void {
+    this.#x.ld_lead(x.ptr, x.length, rate);
+  }
+
+  /** Steps six and seven in place, toward the lead given to `lead`. */
+  second(x: Held, rate: number, part: Part, c: Chain): SecondReport {
+    const pv = partValues(part, drumClass);
+    const s = [c.shape.on ? c.shape.bells : NaN, c.shape.depth, c.shape.glide, c.phase.on ? c.phase.most : NaN];
+    const n = this.#with([pv, s], (p, st) => this.#x.ld_second(x.ptr, x.length, rate, p, pv.length, st));
+    const v = this.#out(n);
+    const bells = [];
+    for (let i = 3; i + 2 < v.length; i += 3) bells.push({ hz: v[i]!, q: v[i + 1]!, cut: v[i + 2]! });
+    return { before: orNull(v[0]), after: orNull(v[1]), nudged: orNull(v[2]), bells };
+  }
+
+  splice(out: Held, x: Held, from: number, to: number, rate: number): void {
+    this.#x.ld_splice(out.ptr, x.ptr, Math.min(out.length, x.length), from, to, rate);
+  }
+  add(out: Held, x: Held, gain = 1): void {
+    this.#x.ld_add(out.ptr, x.ptr, Math.min(out.length, x.length), gain);
+  }
+  pan(p: number): readonly [number, number] {
+    const v = this.#out(this.#x.ld_pan(p));
+    return [v[0]!, v[1]!];
+  }
+  lowCut(x: Held, rate: number, hz: number): void {
+    this.#x.ld_low_cut(x.ptr, x.length, rate, hz);
+  }
+  finish(l: Held, r: Held | null, rate: number, target: number, ceiling: number): { lufs: number; peak: number; limited: number } {
+    const v = this.#out(this.#x.ld_finish(l.ptr, r?.ptr ?? 0, l.length, rate, target, ceiling));
+    return { lufs: v[0]!, peak: v[1]!, limited: v[2]! };
+  }
+  /** Dithered 16 or 24 bit samples, sides interleaved. */
+  pcm(l: Held, r: Held | null, bits: 16 | 24, seed: number): Uint8Array<ArrayBuffer> {
+    const bytes = l.length * (r ? 2 : 1) * (bits / 8);
+    const p = this.#x.ld_alloc_u8(bytes);
+    try {
+      if (this.#x.ld_pcm(l.ptr, r?.ptr ?? 0, l.length, bits, seed, p, bytes) !== 1) throw new Error("The samples could not be written.");
+      return new Uint8Array(this.#x.memory.buffer as ArrayBuffer, p, bytes).slice();
+    } finally {
+      this.#x.ld_free_u8(p, bytes);
+    }
+  }
+}
+
+export { PER_NOTE };

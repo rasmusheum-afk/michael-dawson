@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { addMidi, addSong, changePart, History, tuned } from "./edit.ts";
+import { drumClass, guessKind, readMidi } from "./midi.ts";
+import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
+import { instrumentOf, slips, wordsOf } from "./names.ts";
+import { compOf, grooveOf, masterOf, pansOf, rhythmOf, stemsOf, takesFor } from "./plan.ts";
+import { flagsOf, PER_NOTE, sortFiles, tierOf, type Analysis } from "./sort.ts";
+
+const RATE = 48_000;
+const note = (id: number, sec: number, len: number, key: number): Note => ({ id, start: Math.round(sec * RATE), length: Math.round(len * RATE), key, fine: 0, velocity: 0.8 });
+const part = (id: string, kind: Part["kind"], notes: Note[], label = id): Part => ({ id, song: "s1", label, kind, hue: 0, notes });
+
+/** An analysis whose notes are heard as `heard` says. */
+function analysis(id: string, p: Part | null, heard: (n: Note, i: number) => boolean, more: Partial<Analysis> = {}, late = 0, cents = 0): Analysis {
+  return {
+    id, part: p?.id ?? null, offset: 0, octave: 0, fit: p ? 0.9 : 0.2, rival: 0, next: null, seconds: 60, level: -20, floor: -70, clips: 0, air: 25, follows: 0.9, clean: false, comb: 0, lufs: -20,
+    reads: p ? p.notes.flatMap((n, i) => (heard(n, i) ? [1, 1, late, cents, -20, 100] : [1, 0, null, null, -90, 0])) : [], ...more,
+  };
+}
+function session(parts: Part[], names: string[]): Session {
+  return { ...newSession("Test"), songs: [{ id: "s1", name: "One", beats: [0], perBar: 4 }], parts, files: names.map((n, i) => ({ id: `f${i}`, path: n, name: n, size: 1, modified: 1 })) };
+}
+const map = (a: Analysis[]) => new Map(a.map((x) => [x.id, x]));
+
+describe("names", () => {
+  it("reads instruments in seven languages, abbreviations, compounds and misspellings", () => {
+    const say = (n: string) => instrumentOf(n)?.id ?? null;
+    for (const n of ["vox.wav", "Lead Vocals 03.wav", "vokal_2.wav", "voacl take.wav", "singer-anna.wav", "Hovedvokal.wav", "LeadVox_L.wav", "Gesang 1.aif", "voix.flac", "Sång.wav"]) expect(say(n), n).toBe("vocals");
+    for (const n of ["cor-anglais.wav", "English Horn 1.wav", "alt-obo 2.wav", "Engelsk horn.wav"]) expect(say(n), n).toBe("coranglais");
+    for (const n of ["clarinet.wav", "clarinette_2.wav", "Klarinett.wav", "clarinete.wav", "clarinnet.wav"]) expect(say(n), n).toBe("clarinet");
+    for (const n of ["Basstromme.wav", "KICK in.wav", "grosse caisse.wav", "bd_03.wav"]) expect(say(n), n).toBe("kick");
+    for (const n of ["bratsch 1.wav", "Bratsche.wav", "viola.wav", "vla 2.wav"]) expect(say(n), n).toBe("viola");
+    expect(say("Fløyte.wav")).toBe("flute");
+    expect(say("Flügel.wav")).toBe("piano");
+    expect(say("elgitarr 4.wav")).toBe("electric");
+    expect(say("Audio 1_07.wav")).toBeNull();
+    expect(say("Violins/take 3.wav")).toBe("violin");
+    expect(wordsOf("LeadVocal_02 (Å).wav")).toEqual(["lead", "vocal", "a"]);
+    expect(slips("voacl", "vocal", 1)).toBe(1);
+  });
+});
+
+describe("tiers", () => {
+  it("follow the owner's percentages, the best always in tier 1", () => {
+    const count = (n: number) => Array.from({ length: n }, (_, i) => tierOf(i, n)).reduce((m, t) => ((m[t - 1]! += 1), m), [0, 0, 0, 0, 0, 0]);
+    expect(count(100)).toEqual([5, 10, 15, 15, 15, 40]);
+    expect(count(1)).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(count(2000)).toEqual([100, 200, 300, 300, 300, 800]);
+  });
+
+  it("rank within the category by audio, timing and pitch, weighted as set", () => {
+    const p = part("p1", "mono", Array.from({ length: 30 }, (_, i) => note(i, i, 0.8, 60 + (i % 5))));
+    const s = session([p], ["vox 1.wav", "vox 2.wav", "vox 3.wav"]);
+    const a = map([analysis("f0", p, () => true, { floor: -45 }), analysis("f1", p, () => true, {}, 40 * 48), analysis("f2", p, () => true, {}, 48, 45)]);
+    const order = (t: Session) => sortFiles(t, a).categories[0]!.files.map((f) => f.id);
+    const w = (audio: number, timing: number, pitch: number) => ({ ...s, categories: { "p1|all|vocals": { weights: { audio, timing, pitch } } } });
+    expect(order(w(0, 1, 0))[2]).toBe("f1");
+    expect(order(w(0, 0, 1))[2]).toBe("f2");
+    expect(order(w(1, 0, 0))[2]).toBe("f0");
+  });
+});
+
+describe("categories", () => {
+  const chords = part("p1", "chords", Array.from({ length: 60 }, (_, i) => [note(i * 4, i, 0.9, 48), note(i * 4 + 1, i, 0.9, 55), note(i * 4 + 2, i, 0.9, 64), note(i * 4 + 3, i, 0.9, 72)]).flat(), "Guitar");
+
+  it("split off recordings that play only the upper notes, when there are enough", () => {
+    const upper = (n: Note) => n.key > 60;
+    const s = session([chords], Array.from({ length: 12 }, (_, i) => `take ${i}.wav`));
+    const some = (k: number) => map(s.files.map((f, i) => analysis(f.id, chords, i < k ? upper : () => true)));
+    expect(sortFiles(s, some(3)).categories.map((c) => [c.detail, c.files.length])).toEqual([["", 9], ["upper notes", 3]]);
+    // One in twelve is under a tenth, so it stays with the rest.
+    expect(sortFiles(s, some(1)).categories.map((c) => c.files.length)).toEqual([12]);
+    // All alike: nothing to split from.
+    expect(sortFiles(s, some(12)).categories.map((c) => c.files.length)).toEqual([12]);
+  });
+
+  it("split off recordings of one stretch of the song", () => {
+    const s = session([chords], Array.from({ length: 10 }, (_, i) => `take ${i}.wav`));
+    const a = map(s.files.map((f, i) => analysis(f.id, chords, i < 3 ? (_, k) => k >= 120 && k < 200 : () => true)));
+    const c = sortFiles(s, a).categories;
+    expect(c.map((x) => x.files.length)).toEqual([7, 3]);
+    expect(c[1]!.detail).toBe("from 50 to 83 % of the notes");
+  });
+
+  it("split drums by which are heard", () => {
+    const keys = [36, 38, 42, 42];
+    const drums = part("p2", "percussion", Array.from({ length: 80 }, (_, i) => note(i, i / 4, 0.1, keys[i % 4]!)), "Drums");
+    const s = session([drums], Array.from({ length: 8 }, (_, i) => `d ${i}.wav`));
+    const c = sortFiles(s, map(s.files.map((f, i) => analysis(f.id, drums, (n) => i > 3 || drumClass(n.key) === (i < 2 ? 0 : 1))))).categories;
+    expect(c.map((x) => [x.name, x.files.length])).toEqual([["Drums", 4], ["Drums: Kick", 2], ["Drums: Snare", 2]]);
+  });
+
+  it("split by name, and join small ones of one family", () => {
+    const p = part("p3", "mono", Array.from({ length: 30 }, (_, i) => note(i, i, 0.8, 60)), "Tune");
+    const names = [...Array.from({ length: 16 }, (_, i) => `vox ${i}`), "cor-anglais", "english horn", "clarinet"];
+    const s = session([p], names);
+    const c = sortFiles(s, map(s.files.map((f) => analysis(f.id, p, () => true)))).categories;
+    // Two English horns are 10.5 %, one clarinet is not enough alone nor with its family.
+    expect(c.map((x) => [x.name, x.files.length])).toEqual([["Tune: Vocals", 17], ["Tune: English horns", 2]]);
+    const t = session([p], [...names.slice(0, 16), "cor-anglais", "clarinet 1", "oboe"]);
+    expect(sortFiles(t, map(t.files.map((f) => analysis(f.id, p, () => true)))).categories.map((x) => [x.name, x.files.length])).toEqual([["Tune: Vocals", 16], ["Tune: Woodwinds", 3]]);
+  });
+
+  it("leave out what fits nothing, follow the user's word, and flag what needs a look", () => {
+    const s = session([chords], ["a", "b", "c"]);
+    const a = map([analysis("f0", chords, () => true), analysis("f1", chords, () => true, { fit: 0.3 }), analysis("f2", chords, () => true, { clean: true })]);
+    const r = sortFiles(s, a);
+    expect(r.loose.map((x) => x.id)).toEqual(["f1"]);
+    expect(flagsOf(s, a.get("f2")!)).toHaveLength(1);
+    expect(sortFiles({ ...s, rulings: { f1: { part: "p1" }, f2: { out: true } } }, a).categories[0]!.files.map((f) => f.id).sort()).toEqual(["f0", "f1"]);
+  });
+});
+
+describe("plans", () => {
+  const p = part("p1", "percussion", Array.from({ length: 40 }, (_, i) => note(i, i / 2, 0.1, i % 2 ? 38 : 36)), "Drums");
+  const s = session([p], Array.from({ length: 40 }, (_, i) => `kit ${i}.wav`));
+  const a = map(s.files.map((f, i) => analysis(f.id, p, () => true, {}, i === 0 ? 0 : i * 20)));
+  const c = sortFiles(s, a).categories[0]!;
+
+  it("take the rhythm from percussion unless told otherwise", () => {
+    expect(rhythmOf(s, "s1", [c])?.id).toBe(c.id);
+    expect(rhythmOf({ ...s, rhythm: { s1: "midi" } }, "s1", [c])).toBeNull();
+    expect(masterOf(s, c)).toEqual({ file: "f0" });
+    const g = grooveOf(p, [{ from: 0, to: 5 * RATE, file: "f0" }, { from: 5 * RATE, to: 1e9, file: "f3" }], a);
+    expect([g[1], g[g.length - 1]]).toEqual([0, 60]);
+  });
+
+  it("comp between marks, from tier 1, or with the others from tier 2 down", () => {
+    expect(compOf(c, { marks: [100, 50], takes: { "50": "f4", "100": "gone" } }, 200)).toEqual([{ from: 0, to: 50, file: "f0" }, { from: 50, to: 100, file: "f4" }, { from: 100, to: 200, file: "f0" }]);
+    expect(takesFor(c, false)).toEqual(["f0", "f1"]);
+    expect(takesFor(c, true)[0]).toBe("f2");
+  });
+
+  it("spread files left and right by the shares asked for", () => {
+    const pans = [...pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }).values()];
+    expect(Math.abs(pans.filter((x) => x < 0).length - 12)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pans.filter((x) => x > 0).length - 12)).toBeLessThanOrEqual(2);
+    expect(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 })).toEqual(pansOf(c, { left: 30, right: 30, amount: 0.5, seed: 3 }));
+  });
+
+  it("make a stem for every row, every box or every song", () => {
+    const with_ = (o: Partial<Session["out"]>) => stemsOf({ ...s, out: { ...s.out, tiers: { [c.id]: [2, 1] }, ...o } }, { categories: [c], loose: [], out: [] });
+    expect(with_({}).map((x) => [x.name, x.from[0]!.files.length])).toEqual([["One - Drums Drum kits - tier 1+2", 6]]);
+    expect(with_({ join: "box", masters: { [c.id]: true } })).toHaveLength(3);
+    expect(with_({ join: "song" })[0]!.name).toBe("One - stems together");
+  });
+
+  it("skip steps that mean nothing for a part, and nudge drums less", () => {
+    expect(stepsFor("percussion")).not.toContain("pitch");
+    expect(stepsFor("poly")).not.toContain("ride");
+    expect(chainOf(s, c.id, "percussion").phase.most).toBe(2);
+    expect(chainOf({ ...s, categories: { [c.id]: { chain: { phase: { most: 5 } } } } }, c.id, "percussion").phase.most).toBe(5);
+  });
+});
+
+describe("MIDI and edits", () => {
+  // Format 0: tempo 100, a line on channel 1 with a bend, and drums on channel 10.
+  const track = [0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0, 0, 0xe0, 0, 0x50, 0, 0x90, 60, 100, 0, 0x99, 36, 127, 0x83, 0x60, 0x80, 60, 0, 0, 0x89, 36, 0, 0, 0xe0, 0, 0x40, 0, 0x90, 62, 64, 0x83, 0x60, 62, 0, 0, 0xff, 0x2f, 0];
+  const bytes = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+
+  it("reads velocity, bends, drums and tempo", () => {
+    const m = readMidi(bytes);
+    if (typeof m === "string") throw new Error(m);
+    expect(m.tracks.map((t) => [t.drums, t.notes.length, guessKind(t)])).toEqual([[false, 2, "mono"], [true, 1, "percussion"]]);
+    expect(m.tracks[0]!.notes[0]).toMatchObject({ on: 0, key: 60, fine: 50 });
+    expect(m.tracks[0]!.notes[1]!.on).toBeCloseTo(0.6, 6);
+    expect(readMidi(new Uint8Array(20))).toContain("no MIDI header");
+  });
+
+  it("adds parts, tunes them, refuses in words, and goes back a step at a time", () => {
+    const m = readMidi(bytes);
+    if (typeof m === "string") throw new Error(m);
+    const h = new History(newSession("Test"));
+    const one = addSong(h.now, "One");
+    if (!one.ok) throw new Error(one.reason);
+    h.push(one.session, one.name);
+    expect(addSong(h.now, "one")).toMatchObject({ ok: false });
+    const two = addMidi(h.now, "s1", m, "tune.mid");
+    if (!two.ok) throw new Error(two.reason);
+    h.push(two.session, two.name);
+    const p = h.now.parts[0]!;
+    expect(h.now.songs[0]!.beats[1]).toBe(28_800);
+    expect(tuned([note(1, 0, 1, 64)], 0, new Set())[0]!.fine).toBeCloseTo(-13.7, 1);
+    expect(changePart(h.now, p.id, { notes: [{ ...p.notes[0]!, start: -5 }] }, "Move")).toMatchObject({ ok: false });
+    expect(h.undo()).toBe("Add 2 parts");
+    expect(h.now.parts).toHaveLength(0);
+    expect(h.redo()).toBe("Add 2 parts");
+    expect(readSession(JSON.stringify(h.now))).toEqual(h.now);
+    expect(readSession("{")).toContain("damaged");
+  });
+});

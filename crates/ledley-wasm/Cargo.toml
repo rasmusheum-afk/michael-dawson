@@ -1,0 +1,13 @@
+[package]
+name = "ledley-wasm"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "King Ledley's WebAssembly boundary: plain C-ABI exports over ledley."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ledley = { path = "../ledley" }
+dsp-core = { path = "../dsp-core" }

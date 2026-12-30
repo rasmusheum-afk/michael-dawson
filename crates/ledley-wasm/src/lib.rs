@@ -1,0 +1,297 @@
+//! King Ledley's WebAssembly boundary: plain exports, no bindings generator, as Michael Dawson's.
+//! Numbers a call gives back are kept here and read through `ld_out`; audio is written in place.
+//! One worker holds one instance, so nothing is shared.
+
+use ledley::chain::{self, First, Second};
+use ledley::detail::Read;
+use ledley::matching::{Found, Heard, Reference};
+use ledley::part::Part;
+use ledley::{detail, feat, limit, quality, resample};
+use std::cell::RefCell;
+
+#[derive(Default)]
+struct Held {
+    out: Vec<f64>,
+    refs: Vec<Reference>,
+    heard: Option<Heard>,
+    /// The lead a category is shaped toward, and its curve.
+    lead: Option<(Vec<f32>, chain::Curve)>,
+}
+
+thread_local! {
+    static HELD: RefCell<Held> = RefCell::new(Held::default());
+}
+
+fn give(v: Vec<f64>) -> usize {
+    HELD.with(|h| {
+        let n = v.len();
+        h.borrow_mut().out = v;
+        n
+    })
+}
+
+/// Where the last call's numbers are.
+#[no_mangle]
+pub extern "C" fn ld_out() -> *const f64 {
+    HELD.with(|h| h.borrow().out.as_ptr())
+}
+
+macro_rules! memory {
+    ($alloc:ident, $free:ident, $t:ty) => {
+        /// Zeroed room for `n` values; JavaScript owns it until it is freed.
+        #[no_mangle]
+        pub extern "C" fn $alloc(n: usize) -> *mut $t {
+            let mut v = vec![<$t>::default(); n].into_boxed_slice();
+            let p = v.as_mut_ptr();
+            std::mem::forget(v);
+            p
+        }
+        /// # Safety
+        /// `p` and `n` come from one call of the matching alloc, freed once.
+        #[no_mangle]
+        pub unsafe extern "C" fn $free(p: *mut $t, n: usize) {
+            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, n)));
+        }
+    };
+}
+memory!(ld_alloc, ld_free, f32);
+memory!(ld_alloc_f64, ld_free_f64, f64);
+memory!(ld_alloc_u8, ld_free_u8, u8);
+
+/// # Safety
+/// `p` points to `n` values that nothing else writes meanwhile.
+unsafe fn list<'a, T>(p: *const T, n: usize) -> &'a [T] {
+    if p.is_null() || n == 0 { &[] } else { std::slice::from_raw_parts(p, n) }
+}
+
+/// Samples a recording of `n` has at the session's rate.
+#[no_mangle]
+pub extern "C" fn ld_resampled(n: usize, from: f64, to: f64) -> usize {
+    resample::length(n, from, to)
+}
+
+/// # Safety
+/// `x` holds `n` samples and `out` holds `ld_resampled(n, from, to)`.
+#[no_mangle]
+pub unsafe extern "C" fn ld_resample(x: *const f32, n: usize, from: f64, to: f64, out: *mut f32) {
+    let y = resample::resample(list(x, n), from, to);
+    std::slice::from_raw_parts_mut(out, y.len()).copy_from_slice(&y);
+}
+
+/// Forget every part, then add them one by one. `ld_part` returns 1, or 0 for one it cannot read.
+#[no_mangle]
+pub extern "C" fn ld_parts_clear() {
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        h.refs.clear();
+        h.heard = None;
+    });
+}
+
+/// # Safety
+/// `v` holds `n` values as `Part::read` takes them.
+#[no_mangle]
+pub unsafe extern "C" fn ld_part(v: *const f64, n: usize, rate: f64) -> u32 {
+    let Some(p) = Part::read(list(v, n)) else { return 0 };
+    HELD.with(|h| h.borrow_mut().refs.push(Reference::new(p, rate)));
+    1
+}
+
+/// Listen to a recording: what `ld_find` then compares with the parts. Returns how tonal it is.
+///
+/// # Safety
+/// `x` holds `n` samples at the session's rate.
+#[no_mangle]
+pub unsafe extern "C" fn ld_hear(x: *const f32, n: usize, rate: f64) -> f64 {
+    let f = feat::of_audio(list(x, n), rate);
+    let t = f.tonal;
+    HELD.with(|h| h.borrow_mut().heard = Some(Heard::new(f)));
+    t
+}
+
+/// The recording heard against part `k`: fit, offset, octave, likeness, share of its notes heard,
+/// share explained, rival. 0 values when they have nothing in common.
+#[no_mangle]
+pub extern "C" fn ld_find(k: usize, rate: f64) -> usize {
+    let v = HELD.with(|h| {
+        let h = &mut *h.borrow_mut();
+        let (Some(r), Some(x)) = (h.refs.get_mut(k), h.heard.as_mut()) else { return Vec::new() };
+        let Some(f) = r.find(x, rate) else { return Vec::new() };
+        let (fit, heard, explained) = r.fit(&x.feat, &f, rate);
+        vec![fit, f.offset, f.octave as f64, f.likeness, heard, explained, f.rival]
+    });
+    give(v)
+}
+
+/// Values `ld_read` gives before its notes, and for each note.
+pub const HEAD: usize = 10;
+pub const PER_NOTE: usize = 6;
+
+/// A recording placed on part `k`, read note by note: offset, level, floor (NaN where the part
+/// never rests), clips a minute, air, follows, clean, comb, peak, LUFS; then for each note inside
+/// (1 or 0), heard, late (samples), cents, level, ring.
+///
+/// # Safety
+/// `x` holds `n` samples at the session's rate.
+#[no_mangle]
+pub unsafe extern "C" fn ld_read(x: *const f32, n: usize, rate: f64, k: usize, offset: f64, octave: i32) -> usize {
+    let x = list(x, n);
+    let v = HELD.with(|h| {
+        let h = h.borrow();
+        let Some(r) = h.refs.get(k) else { return Vec::new() };
+        let (off, notes) = detail::read(x, rate, &r.part, &Found { offset, likeness: 1.0, octave, rival: 0.0 });
+        let mut v = head(x, rate, off, quality::read(x, rate, Some((&r.part, off, octave, &notes))));
+        for q in &notes {
+            v.extend([q.inside as u8 as f64, q.heard as u8 as f64, q.late, q.cents, q.level, q.ring]);
+        }
+        v
+    });
+    give(v)
+}
+
+/// The same first values for a recording that belongs to no part.
+///
+/// # Safety
+/// `x` holds `n` samples at the session's rate.
+#[no_mangle]
+pub unsafe extern "C" fn ld_quality(x: *const f32, n: usize, rate: f64) -> usize {
+    let x = list(x, n);
+    give(head(x, rate, 0.0, quality::read(x, rate, None)))
+}
+
+fn head(x: &[f32], rate: f64, off: f64, q: quality::Quality) -> Vec<f64> {
+    vec![off, q.level, q.floor, q.clips, q.air, q.follows, q.clean as u8 as f64, q.comb, q.peak, limit::lufs(x, None, rate)]
+}
+
+fn some(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
+}
+
+/// Steps one to five. `s`: low cut (Hz), noise reduction (dB), pitch mode (0 Auto-Dip, 1 Auto-Wow,
+/// 2 Pivot), its intensity and speed, quantize strength and reach (ms), the rider's Leveler, Depth
+/// and Threshold; NaN leaves a step out. `reads` are `ld_read`'s values per note and `groove` pairs
+/// of song sample and lateness. `out` is `len` samples, the song's length. Gives noise change,
+/// pitch before and after, its shift and dip, phrases moved, furthest (ms), ride's dip, limiting;
+/// 0 values when the part or a setting cannot be read (nothing is written).
+///
+/// # Safety
+/// `x`, `reads`, `groove`, `s` (10) and `out` hold as many values as said, apart from each other.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ld_first(x: *const f32, n: usize, rate: f64, part: *const f64, np: usize, offset: f64, octave: i32, reads: *const f64, nr: usize, groove: *const f64, ng: usize, s: *const f64, out: *mut f32, len: usize) -> usize {
+    let s = list(s, 10);
+    let Some(p) = Part::read(list(part, np)) else { return give(Vec::new()) };
+    let r: Vec<Read> = list(reads, nr).chunks_exact(PER_NOTE).map(|q| Read { inside: q[0] != 0.0, heard: q[1] != 0.0, late: q[2], cents: q[3], level: q[4], ring: q[5] }).collect();
+    if r.len() != p.notes.len() {
+        return give(Vec::new());
+    }
+    let g: Vec<(f64, f64)> = list(groove, ng).chunks_exact(2).map(|q| (q[0], q[1])).collect();
+    let set = First {
+        low_cut: some(s[0]),
+        noise: some(s[1]),
+        pitch: some(s[2]).map(|m| (modules_mode(m), s[3].clamp(0.0, 1.0), s[4].clamp(0.0, 1.0))),
+        quantize: some(s[5]).map(|q| (q.clamp(0.0, 1.0), s[6].clamp(0.0, 500.0))),
+        ride: some(s[7]).map(|q| (q.clamp(0.0, 1.0), s[8], s[9])),
+    };
+    let (y, d) = chain::first(list(x, n), rate, len, &p, offset, octave, &r, &g, &set);
+    std::slice::from_raw_parts_mut(out, len).copy_from_slice(&y);
+    give(vec![d.noise, d.pitch.before, d.pitch.after, d.pitch.shift, d.pitch.dip, d.moved, d.furthest, d.dip, d.limited])
+}
+
+fn modules_mode(m: f64) -> ledley::Mode {
+    if m == 1.0 { ledley::Mode::Wow } else if m == 2.0 { ledley::Mode::Pivot } else { ledley::Mode::Dip }
+}
+
+/// Keep a category's master lead, `n` samples from the song's start.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_lead(x: *const f32, n: usize, rate: f64) {
+    let v = list(x, n).to_vec();
+    let c = chain::curve(&v, rate);
+    HELD.with(|h| h.borrow_mut().lead = Some((v, c)));
+}
+
+/// Steps six and seven in place, toward the lead kept. `s`: bells, deepest cut (dB), glide (ms),
+/// largest nudge (ms); NaN for the first or last leaves its step out. Gives the spread before and
+/// after (dB), the furthest nudge (ms), then centre, Q and mean cut for each bell.
+///
+/// # Safety
+/// `x` holds `n` samples, `part` `np` values and `s` 4.
+#[no_mangle]
+pub unsafe extern "C" fn ld_second(x: *mut f32, n: usize, rate: f64, part: *const f64, np: usize, s: *const f64) -> usize {
+    let s = list(s, 4);
+    let Some(p) = Part::read(list(part, np)) else { return give(Vec::new()) };
+    let v = HELD.with(|h| {
+        let h = h.borrow();
+        let Some((lead, c)) = &h.lead else { return Vec::new() };
+        let set = Second { shape: some(s[0]).map(|m| (m as usize, s[1].clamp(0.0, 24.0), s[2])), phase: some(s[3]).map(|m| m.clamp(0.0, 25.0)) };
+        let (y, q, moved) = chain::second(list(x, n), rate, &p, lead, c, &set);
+        std::slice::from_raw_parts_mut(x, n).copy_from_slice(&y);
+        let mut v = vec![q.before, q.after, moved];
+        for b in q.bells {
+            v.extend([b.0, b.1, b.2]);
+        }
+        v
+    });
+    give(v)
+}
+
+/// Add one stretch of a file to a lead being put together.
+///
+/// # Safety
+/// `out` and `x` hold `n` samples each.
+#[no_mangle]
+pub unsafe extern "C" fn ld_splice(out: *mut f32, x: *const f32, n: usize, from: usize, to: usize, rate: f64) {
+    chain::splice(std::slice::from_raw_parts_mut(out, n), list(x, n), from, to, rate);
+}
+
+/// Add `x × gain` into `out`.
+///
+/// # Safety
+/// `out` and `x` hold `n` samples each.
+#[no_mangle]
+pub unsafe extern "C" fn ld_add(out: *mut f32, x: *const f32, n: usize, gain: f64) {
+    for (o, v) in std::slice::from_raw_parts_mut(out, n).iter_mut().zip(list(x, n)) {
+        *o = (*o as f64 + *v as f64 * gain) as f32;
+    }
+}
+
+/// The gains of the left and right side for a pan from −1 to 1, equal in power; a file in the
+/// middle is as loud as in mono.
+#[no_mangle]
+pub extern "C" fn ld_pan(pan: f64) -> usize {
+    give(limit::pan(pan))
+}
+
+/// The high-pass before a sum, in place.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_low_cut(x: *mut f32, n: usize, rate: f64, hz: f64) {
+    chain::low_cut(std::slice::from_raw_parts_mut(x, n), rate, hz);
+}
+
+/// Bring a sum to its loudness target under its ceiling, in place (`r` null for mono). Gives LUFS,
+/// true peak and the most the limiter took off.
+///
+/// # Safety
+/// `l` (and `r` unless null) hold `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_finish(l: *mut f32, r: *mut f32, n: usize, rate: f64, target: f64, ceiling: f64) -> usize {
+    let right = if r.is_null() { None } else { Some(std::slice::from_raw_parts_mut(r, n)) };
+    let f = limit::finish(std::slice::from_raw_parts_mut(l, n), right, rate, target, ceiling);
+    give(vec![f.lufs, f.peak, f.limited])
+}
+
+/// 16 or 24 bit samples, dithered (the project's one writer). Returns 1, or 0 if a size is wrong.
+///
+/// # Safety
+/// `l` (and `r` unless null) hold `n` samples; `out` holds the bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ld_pcm(l: *const f32, r: *const f32, n: usize, bits: u32, seed: u32, out: *mut u8, bytes: usize) -> u32 {
+    let right = if r.is_null() { None } else { Some(list(r, n)) };
+    dsp_core::pcm::write_pcm(list(l, n), right, bits, seed as u64, std::slice::from_raw_parts_mut(out, bytes)) as u32
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "../../node_modules/.tsbuild/ledley",
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/ledley.tsbuildinfo"
+  },
+  "include": ["src"],
+  "references": []
+}
