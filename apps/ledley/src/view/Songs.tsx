@@ -2,7 +2,7 @@
 // chosen part below, where tuning and glides are set by hand.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addSong, byBeats, changePart, KINDS, KIND_NAMES, moveMidi, partStart, removePart, removeSong, renameSong, songLength, together, type Kind, type Part, type Song } from "@md/ledley";
-import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
+import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCancel, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
 import { count } from "../work/store.ts";
 import { Roll } from "./Roll.tsx";
 import { ChordLane, TimeSettings } from "./Timeline.tsx";
@@ -19,6 +19,7 @@ export function Songs() {
   const [quiet, setQuiet] = useState<ReadonlySet<string>>(new Set());
   const [solo, setSolo] = useState<ReadonlySet<string>>(new Set());
   const [name, setName] = useState("");
+  const [ask, setAsk] = useState({ n: 0, at: 0 });
   const heard = useMemo(() => parts.filter((p) => (solo.size ? solo.has(p.id) : !quiet.has(p.id))), [parts, solo, quiet]);
   const playing = usePlaying();
   useEffect(() => sound.setParts(heard), [heard]);
@@ -89,7 +90,7 @@ export function Songs() {
           <TimeSettings song={song} parts={parts} />
           <div className="deck" style={{ flex: chosen ? `0 1 ${52 + ROW * Math.min(parts.length, 4)}px` : 1 }}>
             <div className="deck-head"><span /><div ref={time.bind}><Ruler song={song} t={time.t} /></div></div>
-            <div className="deck-head"><span className="lane-name">Chords</span><ChordLane song={song} t={time.t} /></div>
+            <div className="deck-head"><span className="lane-name">Chords<button type="button" className="mini" aria-label="Type chords at the playhead" title="Type chords at the playhead" onClick={() => setAsk({ n: ask.n + 1, at: sound.now() })}>+</button></span><ChordLane key={song.id} song={song} t={time.t} ask={ask} /></div>
             <div className="deck-rows">
               <div className="heads">
                 {parts.map((p) => (
@@ -171,8 +172,17 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
     });
   }, [song, parts, t, chosen, move]);
   useEffect(() => listen(ref.current!), [listen]);
+  useCancel(() => !!drag.current, () => {
+    drag.current = null;
+    setMove(null);
+  });
+  /** The part last dragged: the arrows go on with it, though its notes are not open. */
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    last.current = null;
+  }, [chosen]);
   const nudge = (e: React.KeyboardEvent) => {
-    const i = parts.findIndex((p) => p.id === chosen);
+    const i = parts.findIndex((p) => p.id === (last.current ?? chosen));
     const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     const down = { ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (down) st.show({ part: parts[Math.min(parts.length - 1, Math.max(0, i + down))]?.id ?? null });
@@ -180,7 +190,7 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
       const p = parts[i]!;
       const from = partStart(p);
       const beat = byBeats(song, from, side * Math.max(1, (song.beats[1] ?? st.s.rate / 2) - (song.beats[0] ?? 0)));
-      st.edit(moveMidi(st.s, p.id, e.altKey ? (side * st.s.rate) / 1000 : beat || side * from, e.shiftKey), `midi${p.id}`);
+      st.edit(moveMidi(st.s, p.id, e.altKey ? (side * st.s.rate) / 1000 : beat || side * from, e.shiftKey), `midi${p.id}${e.shiftKey}`);
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -213,6 +223,9 @@ function Lanes({ song, parts, t, listen, chosen }: { song: Song; parts: readonly
       e.currentTarget.style.cursor = "";
       if (move) {
         if (move.by && d) st.edit(moveMidi(st.s, d.p.id, move.by, move.ids.size === 1));
+        // The arrows go on with what was just moved.
+        if (d && chosen && chosen !== d.p.id) st.show({ part: d.p.id });
+        else if (d && !chosen) last.current = d.p.id;
         return setMove(null);
       }
       if (!d) return;

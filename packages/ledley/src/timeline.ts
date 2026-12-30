@@ -4,7 +4,7 @@
 import { chordsOnGrid, parseChord } from "@md/project";
 import { PER_NOTE, type Analysis } from "./sort.ts";
 import { partStart, type CategorySet, type Chord, type Meter, type Part, type Session, type Song } from "./model.ts";
-import { done, refuse, type Edit } from "./edit.ts";
+import { done, onPlaces, refuse, type Edit } from "./edit.ts";
 
 /** The beat, with its fraction, at a sample; beats past the last go on at its pace. */
 export function beatAt(song: Song, at: number): number {
@@ -45,6 +45,10 @@ export function snap(song: Song, at: number, div: number): number {
 }
 
 export const meterOf = (song: Song): Meter => song.meter ?? { beats: song.perBar, unit: 4 };
+/** How many of the signature's beats there are to a quarter: 2 in 7/8, so that bar lines are on it. */
+export const pulse = (song: Song): number => meterOf(song).unit / 4;
+/** The nearest beat of the signature, which every bar line is; and the one `by` beats from there. */
+export const onBeat = (song: Song, at: number, by = 0): number => Math.max(0, Math.round(sampleAt(song, Math.max(0, Math.round(beatAt(song, at) * pulse(song)) + by) / pulse(song))));
 /** Beats a minute: the mean, and whether they change. */
 export function tempoOf(song: Song, rate: number): { readonly bpm: number; readonly steady: boolean } {
   const b = song.beats;
@@ -74,11 +78,15 @@ export function setTempo(s: Session, id: string, bpm: number): Edit {
   if (!song || !(bpm >= 20 && bpm <= 400)) return refuse("A tempo lies between 20 and 400.");
   const by = tempoOf(song, s.rate).bpm / bpm;
   const at = (x: number) => Math.round(x * by);
+  // Laid out anew, a steady song stays steady: rounding does not add up from one tempo to the next.
+  const { steady } = tempoOf(song, s.rate);
+  const beats = steady && song.beats.length > 1 ? song.beats.map((_, i) => Math.round(song.beats[0]! * by + (i * 60 * s.rate) / bpm)) : song.beats.map(at);
   const mine = new Set(s.parts.filter((p) => p.song === id).map((p) => p.id));
   // The notes keep their places in the bars, and everything set along the song goes with them.
   return done({
     ...s,
-    songs: s.songs.map((x) => (x.id === id ? { ...x, beats: x.beats.map(at), ...(x.chords ? { chords: x.chords.map((c) => ({ ...c, start: at(c.start), length: Math.max(1, at(c.start + c.length) - at(c.start)) })) } : {}) } : x)),
+    rulings: onPlaces(s, mine, at),
+    songs: s.songs.map((x) => (x.id === id ? { ...x, beats, ...(x.chords ? { chords: x.chords.map((c) => ({ ...c, start: at(c.start), length: Math.max(1, at(c.start + c.length) - at(c.start)) })) } : {}) } : x)),
     parts: s.parts.map((p) => (p.song !== id ? p : { ...p, notes: p.notes.map((n) => ({ ...n, start: at(n.start), length: Math.max(1, at(n.start + n.length) - at(n.start)), ...(n.glide ? { glide: { ...n.glide, offset: at(n.glide.offset), length: Math.max(1, at(n.glide.length)) } } : {}) })) })),
     categories: Object.fromEntries(Object.entries(s.categories).map(([k, c]) => [k, inParts(k, mine) ? onMarks(c, at) : c])),
   }, "Set tempo");
@@ -100,8 +108,8 @@ export const together = (s: Session, part: string): readonly Part[] => {
   return p ? s.parts.filter((x) => x.song === p.song && x.midi === p.midi) : [];
 };
 
-/** Moved by whole beats, a part keeps where it lies between them: how far, in samples. */
-export function byBeats(song: Song, from: number, by: number, div = 1): number {
+/** Moved by whole beats of the signature, a part keeps where it lies between them: how far, in samples. */
+export function byBeats(song: Song, from: number, by: number, div = pulse(song)): number {
   const b = beatAt(song, from);
   const k = Math.round((beatAt(song, from + by) - b) * div) / div;
   return k === 0 ? 0 : Math.round(sampleAt(song, Math.max(0, b + k))) - from;
@@ -113,7 +121,7 @@ export function moveMidi(s: Session, part: string, by: number, alone = false): E
   if (!list.some((p) => p.notes.length)) return refuse("There are no notes to move.");
   const first = Math.min(...list.filter((p) => p.notes.length).map(partStart));
   const d = Math.max(-first, Math.round(by));
-  if (d === 0) return by < 0 && first === 0 ? refuse("It starts at the beginning of the song already.") : done(s, "Move MIDI");
+  if (d === 0) return by >= 0 || first > 0 ? done(s, "Move MIDI") : refuse(partStart(s.parts.find((p) => p.id === part)!) > 0 ? "Another part of its MIDI file starts at the beginning of the song already. ⇧ and a drag moves only this part." : "It starts at the beginning of the song already.");
   const ids = new Set(list.map((p) => p.id));
   return done({
     ...s,
@@ -143,20 +151,20 @@ function lay(s: Session, song: Song, add: readonly Omit<Chord, "id">[], without:
 const barFrom = (song: Song, at: number): number => Math.floor(beatAt(song, at) / song.perBar + 1e-6) * song.perBar;
 
 /** Type chords from the beat at `at`, split by spaces or bars ("C Am | F G7"): each lasts to the end
- *  of its bar, the next one a bar. */
-export function typeChords(s: Session, id: string, at: number, text: string): Edit {
+ *  of its bar, the next one a bar. They may stand `instead` of a chord there. */
+export function typeChords(s: Session, id: string, at: number, text: string, instead: number | null = null): Edit {
   const song = s.songs.find((x) => x.id === id)!;
   const words = text.split(/[\s|]+/).filter(Boolean);
   if (!words.length) return refuse("Type one or more chords, such as C Am F G7.");
   const bad = words.find((w) => parseChord(w) === null);
   if (bad) return refuse(BAD(bad));
-  let start = snap(song, at, 1);
+  let start = instead === null ? onBeat(song, at) : at;
   return lay(s, song, words.map((symbol) => {
     const end = Math.round(sampleAt(song, barFrom(song, start + 1) + song.perBar));
     const c = { start, length: Math.max(1, end - start), symbol };
     start = end;
     return c;
-  }), null, words.length === 1 ? `Add ${words[0]}` : "Add chords");
+  }), instead, words.length === 1 ? `Add ${words[0]}` : "Add chords");
 }
 export function editChord(s: Session, id: string, chord: number, change: Partial<Omit<Chord, "id">>, name: string): Edit {
   const song = s.songs.find((x) => x.id === id)!;

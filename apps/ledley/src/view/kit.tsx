@@ -1,6 +1,6 @@
 // Small shared pieces: the canvas that redraws itself, the time axis, sliders, windows.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { beatAt, lineAt, meterOf, sampleAt, type Song } from "@md/ledley";
+import { beatAt, lineAt, meterOf, onBeat, pulse, sampleAt, type Song } from "@md/ledley";
 import { Sound } from "../work/sound.ts";
 import { Store } from "../work/store.ts";
 
@@ -18,6 +18,34 @@ export const typing = (e: Event) => {
   const t = e.target as HTMLElement | null;
   return !!t?.closest?.("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]");
 };
+
+/** Escape lets go of what is being dragged, before it means anything else. */
+export function useCancel(busy: () => boolean, cancel: () => void): void {
+  const f = useRef({ busy, cancel });
+  f.current = { busy, cancel };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !f.current.busy()) return;
+      f.current.cancel();
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    addEventListener("keydown", k, true);
+    return () => removeEventListener("keydown", k, true);
+  }, []);
+}
+/** When what had the focus is gone, the first control beside it has it, not the page. */
+export function useStay(ref: RefObject<HTMLElement | null>, on: unknown): void {
+  const inside = useRef(false);
+  useEffect(() => {
+    const f = (e: FocusEvent) => (inside.current = !!ref.current?.contains(e.target as Node));
+    addEventListener("focusin", f);
+    return () => removeEventListener("focusin", f);
+  }, [ref]);
+  useLayoutEffect(() => {
+    if (inside.current && document.activeElement === document.body) ref.current?.querySelector<HTMLElement>("button:not(:disabled), input")?.focus();
+  }, [on, ref]);
+}
 
 /** Colours are read from the page's variables on every redraw. */
 export function ink(el: Element): (name: string) => string {
@@ -99,6 +127,13 @@ export function useTime(end: number, key: unknown): { t: Time; set: (t: Time) =>
     if (n) fit();
   }, [listen, fit]);
   useLayoutEffect(fit, [key, end === 0, fit]);
+  // Shown whole, it stays whole as the song grows longer or shorter.
+  const before = useRef(end);
+  useLayoutEffect(() => {
+    const whole = live.current.t.per * (el.current?.clientWidth ?? 800) >= before.current * 0.995;
+    before.current = end;
+    if (whole) fit();
+  }, [end, fit]);
   return { t, set, bind, listen, fit };
 }
 
@@ -134,8 +169,9 @@ export const FlagIcon = () => <svg className="flagicon" viewBox="0 0 12 14" widt
 export function placeName(song: Song, at: number, rate: number, only: "both" | "bars" = "both"): string {
   const b = beatAt(song, at) + 1e-6;
   const sec = at / rate;
-  if (only === "bars") return `Bar ${Math.floor(b / song.perBar) + 1}.${Math.floor(b % song.perBar) + 1}`;
-  return `Bar ${Math.floor(b / song.perBar) + 1}.${Math.floor(b % song.perBar) + 1} · ${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
+  // Counted as the signature counts: eighths in 7/8.
+  const bar = `Bar ${Math.floor(b / song.perBar) + 1}.${Math.floor((b % song.perBar) * pulse(song)) + 1}`;
+  return only === "bars" ? bar : `${bar} · ${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
 }
 
 /** Bar and beat lines, fewer as they crowd, `div` finer ones to a quarter; `numbers` for a ruler. */
@@ -161,6 +197,7 @@ export function drawGrid(g: CanvasRenderingContext2D, song: Song, t: Time, w: nu
   const m = meterOf(song);
   const step = song.perBar / m.beats;
   let every = 1;
+  let told = false;
   while (quarter * song.perBar * every < (numbers ? 44 : 14)) every *= 2;
   for (let bar = Math.floor(a / song.perBar / every) * every; bar * song.perBar <= b; bar += every) {
     if (every === 1 && quarter * step > 9) for (let k = 1; k < m.beats; k++) line(bar * song.perBar + k * step, "beat");
@@ -168,8 +205,10 @@ export function drawGrid(g: CanvasRenderingContext2D, song: Song, t: Time, w: nu
     if (numbers) {
       g.fillStyle = c("text-2");
       g.fillText(String(bar + 1), x + 5, h / 2);
+      told ||= x > -12;
     }
   }
+  if (numbers && !told) g.fillText(`${Math.floor(a / song.perBar + 1e-6) + 1}`, 5, h / 2);
 }
 
 const clock = (sec: number, fine: boolean) => `${Math.floor(sec / 60)}:${fine ? (sec % 60).toFixed(1).padStart(4, "0") : String(Math.round(sec % 60)).padStart(2, "0")}`;
@@ -212,7 +251,7 @@ export function Ruler({ song, t }: { song: Song; t: Time }) {
         if (!d) return;
         e.preventDefault();
         e.stopPropagation();
-        sound.seek(sampleAt(song, Math.max(0, Math.round(beatAt(song, sound.now())) + d)));
+        sound.seek(onBeat(song, sound.now(), d));
       }}
     />
   );
@@ -270,7 +309,7 @@ export function Dial({ label, value, min, max, step, text, rest, onChange, small
 }
 
 /** A number that is typed: taken when left or on Enter, put back when it is none. */
-export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", onChange, disabled = false }: { label: string; value: number | null; min: number; max: number; step?: number; digits?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
+export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", onChange, disabled = false }: { label: string; value: number | null; min: number; max: number; step?: number; digits?: number; unit?: string; onChange: (v: number) => boolean | void; disabled?: boolean }) {
   const shown = value === null ? "" : value.toFixed(digits);
   const [text, setText] = useState(shown);
   useEffect(() => setText(shown), [shown]);
@@ -279,7 +318,8 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
     if (raw.trim() === "" || !Number.isFinite(v)) return setText(shown);
     const n = Math.min(max, Math.max(min, v));
     setText(n.toFixed(digits));
-    if (value === null || Math.abs(n - value) > 1e-9) onChange(n);
+    // What is shown is rounded: left as it was, it changes nothing.
+    if ((value === null || n.toFixed(digits) !== shown) && onChange(n) === false) setText(shown);
   };
   return (
     <label className="num">

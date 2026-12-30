@@ -63,7 +63,7 @@ test("a song has its own time, and its MIDI moves with everything on it", async 
   const song = <T,>(k: string) => st<T>(page, `st.s.songs[0].${k}`);
   const starts = () => st<number[]>(page, "st.s.parts.map((p) => p.notes[0].start)");
   // Chords typed, read, retyped, dragged and removed.
-  await page.getByRole("button", { name: /^Type chords/ }).click();
+  await page.getByRole("button", { name: /^Type chords, such/ }).click();
   await page.keyboard.type("Am7 | F G7");
   await page.keyboard.press("Enter");
   expect(await st(page, "st.s.songs[0].chords.map((c) => [c.symbol, c.start / 28800, c.length / 28800])")).toEqual([["Am7", 0, 4], ["F", 4, 4], ["G7", 8, 4]]);
@@ -72,6 +72,8 @@ test("a song has its own time, and its MIDI moves with everything on it", async 
   await page.keyboard.type("Hm");
   await page.keyboard.press("Enter");
   await expect(page.getByText(/is not a chord this lane reads/)).toBeVisible();
+  await expect(lane.locator("input")).toHaveValue("Hm");
+  await page.keyboard.press("Escape");
   const f = (await lane.getByRole("button", { name: /^F,/ }).boundingBox())!;
   await page.mouse.move(f.x + f.width - 2, f.y + 10);
   await page.mouse.down();

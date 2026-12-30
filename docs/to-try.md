@@ -2,6 +2,13 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, first revision:** unzip `king-ledley-2.zip`; the session from before opens as it was, press Analyse once.
+  1. In Songs, drag a part a few beats and back, type a tempo, and type chords on the lane.
+  2. In Sort, open To check: does a loop or a partial take lie where it belongs? Copy one to more places.
+  3. In a lead, add a backing track, set two splice lines and go through takes while it plays. **Listen
+     for:** whether takes come out equally loud to your ears, and whether two fingers turn them up the
+     right way and at the right speed.
+  4. In Export, tick a few boxes and write one stem in stereo at exponent 0.01, 0.1 and 1.
 - **King Ledley, first build:** with one song you know, its MIDI and 20 to 50 recordings.
   1. In Songs, add the MIDI. Check each part's kind, then play it.
   2. In Sort, add the folder and press Analyse. Are the categories right? Is anything uncategorized

@@ -109,7 +109,7 @@ function Pans({ cats }: { cats: readonly Category[] }) {
     // The ticked ones; before any are, all.
     const on = (c: Category) => c.files.filter((f) => (o.tiers[c.id] ?? []).includes(f.tier));
     const any = cats.some((c) => on(c).length);
-    for (const c of cats) for (const p of (any ? on(c) : c.files).map((f) => pans.get(f.id)!)) n[Math.min(COLUMNS - 1, Math.floor(((p + 1) / 2) * COLUMNS))]! += 1;
+    for (const c of cats) for (const p of (any ? on(c) : c.files).map((f) => panAt(pans.get(f.id)!, o.power))) n[Math.min(COLUMNS - 1, Math.floor(((p + 1) / 2) * COLUMNS))]! += 1;
     return n;
   }, [cats, o]);
   const all = at.reduce((a, b) => a + b, 0);

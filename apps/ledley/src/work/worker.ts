@@ -120,6 +120,8 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, engine.match(powers, p.from, p.to, rate) + p.gain, p.fadeIn, p.fadeOut);
         engine.free(x);
       }
+      // As every file leaves step five: a stretch turned far up is held, never cut off.
+      engine.limit(out, rate, -1);
       const bytes = await put(j.out, out);
       engine.free(out);
       return { bytes };
@@ -146,7 +148,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         const x = await lay(i.name, length);
         if (j.set.highPass) engine.lowCut(x, rate, j.set.highPass);
         if (r) {
-          const [a, b] = engine.pan(i.pan);
+          const [a, b] = engine.pan(i.pan, j.set.power);
           engine.add(l, x, a);
           engine.add(r, x, b);
         } else engine.add(l, x);

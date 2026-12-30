@@ -29,7 +29,8 @@ interface Exports {
   ld_powers(x: number, n: number, rate: number): number;
   ld_match(p: number, n: number, from: number, to: number, rate: number): number;
   ld_add(out: number, x: number, n: number, gain: number): void;
-  ld_pan(pan: number): number;
+  ld_pan(u: number, power: number): number;
+  ld_limit(x: number, n: number, rate: number, ceiling: number): void;
   ld_low_cut(x: number, n: number, rate: number, hz: number): void;
   ld_finish(l: number, r: number, n: number, rate: number, target: number, ceiling: number): number;
   ld_pcm(l: number, r: number, n: number, bits: number, seed: number, out: number, bytes: number): number;
@@ -237,8 +238,12 @@ export class Engine {
   add(out: Held, x: Held, gain = 1): void {
     this.#x.ld_add(out.ptr, x.ptr, Math.min(out.length, x.length), gain);
   }
-  pan(p: number): readonly [number, number] {
-    const v = this.#out(this.#x.ld_pan(p));
+  /** Hold what is held under `ceiling` dBFS. */
+  limit(x: Held, rate: number, ceiling: number): void {
+    this.#x.ld_limit(x.ptr, x.length, rate, ceiling);
+  }
+  pan(u: number, power: number): readonly [number, number] {
+    const v = this.#out(this.#x.ld_pan(u, power));
     return [v[0]!, v[1]!];
   }
   lowCut(x: Held, rate: number, hz: number): void {

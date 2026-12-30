@@ -1,8 +1,8 @@
 // A song's time, on the lines of Michael Dawson's lanes: what the ruler counts, tempo, time
 // signature, swing and key, and the lane of chords under the ruler.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { chordNotes, chordsFrom, editChord, KEY_NAMES, meterOf, parseChord, parseKey, removeChord, sampleAt, beatAt, setKey, setMeter, setSwing, setTempo, snap, tempoOf, typeChords, type Chord, type Part, type Song } from "@md/ledley";
-import { cmd, Num, useStore, type Time } from "./kit.tsx";
+import { chordNotes, chordsFrom, editChord, KEY_NAMES, meterOf, parseChord, onBeat, parseKey, removeChord, setKey, setMeter, setSwing, setTempo, tempoOf, typeChords, type Chord, type Part, type Song } from "@md/ledley";
+import { cmd, Num, useCancel, useStore, type Time } from "./kit.tsx";
 
 export function Clock() {
   const st = useStore();
@@ -72,7 +72,7 @@ export function TimeSettings({ song, parts }: { song: Song; parts: readonly Part
 
 const EDGE = 6;
 /** Chords in time: typed on the lane, dragged on the beat, taken away. `still` only shows them. */
-export function ChordLane({ song, t, still = false }: { song: Song; t: Time; still?: boolean }) {
+export function ChordLane({ song, t, still = false, ask }: { song: Song; t: Time; still?: boolean; /** Raised to open the field, and where. */ ask?: { readonly n: number; readonly at: number } }) {
   const st = useStore();
   const [at, setAt] = useState<number | null>(null);
   const [typing, setTyping] = useState<{ readonly id: number | null; readonly at: number; readonly text: string } | null>(null);
@@ -80,6 +80,31 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
   const drag = useRef<{ readonly c: Chord; readonly z: "left" | "right" | "body"; readonly x: number } | null>(null);
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => field.current?.select(), [typing?.id, typing?.at]);
+  // At once, so that the first letter typed is not lost.
+  useLayoutEffect(() => {
+    if (ask?.n) setTyping({ id: null, at: onBeat(song, ask.at), text: "" });
+  }, [ask?.n]);
+  const lane = useRef<HTMLDivElement>(null);
+  /** Where the focus goes once the field or a chord is gone: the chord nearest to it. */
+  const back = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (back.current === null || typing) return;
+    const near = [...(song.chords ?? [])].sort((a, b) => Math.abs(a.start - back.current!) - Math.abs(b.start - back.current!))[0];
+    back.current = null;
+    lane.current?.querySelector<HTMLElement>(near ? `[data-chord="${near.id}"]` : ".chordhint")?.focus();
+  }, [typing, song.chords]);
+  /** Arrows move a chord from where it first lay, so that it only covers what it ends on. */
+  const steps = useRef<{ readonly base: readonly Chord[]; readonly made: readonly Chord[] | undefined; readonly at: number } | null>(null);
+  const step = (c: Chord, change: Partial<Chord>, name: string) => {
+    const l = steps.current;
+    const base = l && l.made === song.chords && Date.now() - l.at < 1200 ? l.base : song.chords!;
+    const from = { ...st.s, songs: st.s.songs.map((x) => (x.id === song.id ? { ...x, chords: base.map((b) => (b.id === c.id ? { ...b, start: c.start, length: c.length } : b)) } : x)) };
+    if (st.edit(editChord(from, song.id, c.id, change, name), `chord${c.id}`)) steps.current = { base, made: st.s.songs.find((x) => x.id === song.id)?.chords, at: Date.now() };
+  };
+  useCancel(() => !!drag.current, () => {
+    drag.current = null;
+    setDraft(null);
+  });
   const x = (sample: number) => (sample - t.from) / t.per;
   const chords = (song.chords ?? []).map((c) => (draft?.id === c.id ? draft : c));
   const zone = (e: React.PointerEvent) => {
@@ -88,20 +113,22 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
     const edge = Math.min(EDGE, w / 3);
     return o < edge ? "left" : o > w - edge ? "right" : "body";
   };
-  const take = () => {
+  const take = (byKey = false) => {
     if (!typing) return;
     const v = typing.text.trim();
+    const { id, at } = typing;
+    const ok = id === null ? !v || st.edit(typeChords(st.s, song.id, at, v)) : !v ? st.edit(removeChord(st.s, song.id, id))
+      : /[\s|]/.test(v) ? st.edit(typeChords(st.s, song.id, at, v, id)) : st.edit(editChord(st.s, song.id, id, { symbol: v }, `Change to ${v}`));
+    // What cannot be read stays, to be put right; left by a click, a chord keeps its old name.
+    if (!ok && (byKey || id === null)) return;
+    if (byKey) back.current = at;
     setTyping(null);
-    if (typing.id === null) {
-      if (v) st.edit(typeChords(st.s, song.id, typing.at, v));
-    } else if (!v) st.edit(removeChord(st.s, song.id, typing.id));
-    else st.edit(editChord(st.s, song.id, typing.id, { symbol: v }, `Change to ${v}`));
   };
   return (
-    <div className="chords" role="group" aria-label="Chords" title={still ? undefined : "Double-click to type chords, such as C Am | F G7: one to a bar"}
+    <div ref={lane} className="chords" role="group" aria-label="Chords" title={still ? undefined : "Double-click to type chords, such as C Am | F G7: one to a bar"}
       onDoubleClick={(e) => {
         if (still || e.target !== e.currentTarget) return;
-        setTyping({ id: null, at: snap(song, t.from + e.nativeEvent.offsetX * t.per, 1), text: "" });
+        setTyping({ id: null, at: onBeat(song, t.from + e.nativeEvent.offsetX * t.per), text: "" });
       }}>
       {chords.map((c) => {
         const [a, w] = [x(c.start), c.length / t.per];
@@ -110,7 +137,7 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
         const style = { left: a, width: Math.max(2, w - 1) };
         if (still) return <span key={c.id} className="chord" style={style}><b>{c.symbol}</b></span>;
         return (
-          <button key={c.id} type="button" className="chord" style={style} aria-pressed={at === c.id} aria-label={`${c.symbol}${read ? `, ${chordNotes(read)}` : ""}`}
+          <button key={c.id} data-chord={c.id} type="button" className="chord" style={style} aria-pressed={at === c.id} aria-label={`${c.symbol}${read ? `, ${chordNotes(read)}` : ""}`}
             onFocus={() => setAt(c.id)} onBlur={() => setAt(null)}
             onDoubleClick={() => setTyping({ id: c.id, at: c.start, text: c.symbol })}
             onPointerDown={(e) => {
@@ -122,7 +149,7 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
               if (!d) return void (e.currentTarget.style.cursor = zone(e) === "body" ? "grab" : "ew-resize");
               if (!draft && Math.abs(e.clientX - d.x) < 3) return;
               const by = (e.clientX - d.x) * t.per;
-              const on = (v: number) => (cmd(e) ? Math.max(0, Math.round(v)) : snap(song, v, 1));
+              const on = (v: number) => (cmd(e) ? Math.max(0, Math.round(v)) : onBeat(song, v));
               const end = d.c.start + d.c.length;
               const least = Math.round(st.s.rate / 20);
               if (d.z === "body") setDraft({ ...d.c, start: on(d.c.start + by) });
@@ -133,7 +160,8 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
               }
             }}
             onPointerUp={() => {
-              if (draft && (draft.start !== c.start || drag.current?.z !== "body" || draft.length !== c.length)) st.edit(editChord(st.s, song.id, c.id, { start: draft.start, length: draft.length }, drag.current?.z === "body" ? "Move chord" : "Stretch chord"));
+              const d = drag.current;
+              if (d && draft && (draft.start !== d.c.start || draft.length !== d.c.length)) st.edit(editChord(st.s, song.id, c.id, { start: draft.start, length: draft.length }, d.z === "body" ? "Move chord" : "Stretch chord"));
               drag.current = null;
               setDraft(null);
             }}
@@ -143,20 +171,23 @@ export function ChordLane({ song, t, still = false }: { song: Song; t: Time; sti
             }}
             onKeyDown={(e) => {
               const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-              if (e.key === "Delete" || e.key === "Backspace") st.edit(removeChord(st.s, song.id, c.id));
-              else if (e.key === "Enter") setTyping({ id: c.id, at: c.start, text: c.symbol });
-              else if (side && e.shiftKey) st.edit(editChord(st.s, song.id, c.id, { length: snap(song, sampleAt(song, beatAt(song, c.start + c.length) + side), 1) - c.start }, "Stretch chord"));
-              else if (side) st.edit(editChord(st.s, song.id, c.id, { start: snap(song, sampleAt(song, beatAt(song, c.start) + side), 1) }, "Move chord"));
+              if (e.key === "Delete" || e.key === "Backspace") {
+                back.current = c.start;
+                st.edit(removeChord(st.s, song.id, c.id));
+              } else if (e.key === "Enter") setTyping({ id: c.id, at: c.start, text: c.symbol });
+              else if (side && e.shiftKey) step(c, { length: onBeat(song, c.start + c.length, side) - c.start }, "Stretch chord");
+              else if (side) step(c, { start: onBeat(song, c.start, side) }, "Move chord");
               else return;
               e.preventDefault();
               e.stopPropagation();
             }}><b>{c.symbol}</b></button>
         );
       })}
-      {typing && <input ref={field} className="chordfield" aria-label="Chords" style={{ left: Math.max(0, x(typing.at)) }} value={typing.text} onChange={(e) => setTyping({ ...typing, text: e.target.value })} onBlur={take}
+      {typing && <input ref={field} className="chordfield" aria-label="Chords" style={{ left: Math.max(0, x(typing.at)) }} value={typing.text} onChange={(e) => setTyping({ ...typing, text: e.target.value })} onBlur={() => take()}
         onKeyDown={(e) => {
-          if (e.key === "Enter") take();
+          if (e.key === "Enter") take(true);
           if (e.key === "Escape") {
+            back.current = typing.at;
             setTyping(null);
             e.stopPropagation();
           }

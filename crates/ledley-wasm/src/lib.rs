@@ -299,11 +299,20 @@ pub unsafe extern "C" fn ld_add(out: *mut f32, x: *const f32, n: usize, gain: f6
     }
 }
 
-/// The gains of the left and right side for a pan from −1 to 1, equal in power; a file in the
-/// middle is as loud as in mono.
+/// The gains of the left and right side for a number from −1 to 1 raised to `power`, equal in power;
+/// a file in the middle is as loud as in mono.
 #[no_mangle]
-pub extern "C" fn ld_pan(pan: f64) -> usize {
-    give(limit::pan(pan))
+pub extern "C" fn ld_pan(u: f64, power: f64) -> usize {
+    give(limit::pan(limit::far(u, power)))
+}
+
+/// Hold a finished comp under `ceiling` dBFS: a stretch turned far up would be cut off when kept.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_limit(x: *mut f32, n: usize, rate: f64, ceiling: f64) {
+    limit::soft_limit(std::slice::from_raw_parts_mut(x, n), None, rate, ceiling);
 }
 
 /// The high-pass before a sum, in place.

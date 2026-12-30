@@ -96,6 +96,8 @@ export interface Ruling {
   /** Where it goes when it fits several places: samples from the part's first note, one or more.
    *  With more, it is laid at each. */
   readonly places?: readonly number[];
+  /** The part those places count from, when it was not chosen by hand. */
+  readonly on?: string;
 }
 
 export type Master = { readonly file: string } | { readonly comp: true };
@@ -224,10 +226,12 @@ export function readSession(text: string): Session | string {
   if (s.format !== 1) return "That session was saved by a newer King Ledley. Open it there.";
   const fresh = newSession(s.name ?? "Session", s.rate, s.id ?? "session");
   // Panning was a share to each side and one distance before the first revision.
-  const { join: _, left, right, amount, ...out } = (s.out ?? {}) as Partial<ExportSet> & { join?: unknown; left?: number; right?: number; amount?: number };
+  const { join, left, right, amount, ...out } = (s.out ?? {}) as Partial<ExportSet> & { join?: string; left?: number; right?: number; amount?: number };
   const pan = left === undefined && right === undefined ? {} : { share: Math.min(100, (left ?? 0) + (right ?? 0)) };
   void amount;
-  return { ...fresh, ...s, out: { ...EXPORT, ...pan, ...out } } as Session;
+  // One stem for each box was asked for; the rest follow today's one stem of all that is ticked.
+  const split = join === "box" ? { byCategory: true, byTier: true } : {};
+  return { ...fresh, ...s, out: { ...EXPORT, ...pan, ...split, ...out } } as Session;
 }
 
 /** A part's last sample, and a song's: where the stems end, with room for a tail. */

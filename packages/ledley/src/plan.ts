@@ -91,14 +91,15 @@ function lot(name: string, seed: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
 }
 
-/** How far out a number from −1 to 1 lands when raised to a power, its side kept. */
+/** How far out a number from −1 to 1 lands when raised to a power, its side kept. For showing: the
+ *  engine works out its own. */
 export const panAt = (u: number, power: number): number => Math.sign(u) * Math.abs(u) ** power;
 
-/** Where each file of a song sits, −1 left to 1 right: `share` per cent of them away from the
- *  middle, each as far as its own number between −1 and 1, raised to `power`, says. Drawn once for
+/** The number from −1 (left) to 1 each file of a song draws, 0 for the middle: `share` per cent of
+ *  them leave it, each as far as its number raised to the set's power says (`panAt`). Drawn once for
  *  the whole song, tier by tier through all its categories, and evenly spread: the best files of
  *  different categories lie apart, and any choice of boxes stays about balanced. */
-export function pansOf(cats: readonly Pick<Category, "id" | "files">[], o: Pick<ExportSet, "share" | "power" | "seed">): Map<string, number> {
+export function pansOf(cats: readonly Pick<Category, "id" | "files">[], o: Pick<ExportSet, "share" | "seed">): Map<string, number> {
   const out = new Map<string, number>();
   let who = lot("who", o.seed);
   let where = lot("where", o.seed);
@@ -108,7 +109,7 @@ export function pansOf(cats: readonly Pick<Category, "id" | "files">[], o: Pick<
     for (const f of list) {
       const away = who * 100 < o.share;
       who = (who + 0.414_213_562_37) % 1;
-      out.set(f.id, away ? panAt(2 * where - 1, o.power) : 0);
+      out.set(f.id, away ? 2 * where - 1 : 0);
       if (away) where = (where + 0.618_033_988_75) % 1;
     }
   }

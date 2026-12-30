@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { beatAt, changePart, keyInfo, moveMidi, nextOf, partStart, sampleAt, snap, together, tuned, withGlide, type Glide, type Note, type Part, type Song } from "@md/ledley";
 import { ease } from "../work/sound.ts";
-import { cmd, drawGrid, Num, Playhead, Slider, sound, typing, useCanvas, useStore, type Time, type useTime } from "./kit.tsx";
+import { cmd, drawGrid, Num, Playhead, Slider, sound, typing, useCancel, useCanvas, useStore, type Time, type useTime } from "./kit.tsx";
 
 const KEYS_W = 220;
 const NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -231,6 +231,11 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     // Taking the focus may just have taken in a number typed beside the notes.
     drag.current = { zone, x, y, notes: st.s.parts.find((p) => p.id === part.id)!.notes, picked: now, copy: e.altKey && zone.z === "body" };
   };
+  useCancel(() => !!drag.current, () => {
+    drag.current = null;
+    setDraft(null);
+    setBox(null);
+  });
   const up = () => {
     const d = drag.current;
     drag.current = null;

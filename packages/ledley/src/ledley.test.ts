@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setFade, setGains, setTake, tuned, withGlide } from "./edit.ts";
+import { byBeats, onBeat, setMeter, setTempo, tempoOf, typeChords } from "./timeline.ts";
+import { type Edit, addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setFade, setGains, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
 import { instrumentOf, slips, wordsOf } from "./names.ts";
-import { compOf, grooveOf, masterOf, pansOf, rhythmOf, stemsOf, takesFor } from "./plan.ts";
+import { compOf, grooveOf, masterOf, panAt, pansOf, rhythmOf, stemsOf, takesFor } from "./plan.ts";
 import { flagsOf, PER_NOTE, sortFiles, tierOf, type Analysis } from "./sort.ts";
 
 const RATE = 48_000;
@@ -163,7 +164,7 @@ describe("plans", () => {
   it("pan as many files as asked, each its own way out, evenly to both sides", () => {
     const o = { share: 60, power: 1, seed: 3 };
     const many = { ...c, files: Array.from({ length: 400 }, (_, i) => ({ ...c.files[0]!, id: `x${i}`, tier: 1 + (i % 6) })) };
-    const pans = (p: Partial<typeof o>) => [...pansOf([many], { ...o, ...p }).values()];
+    const pans = (p: Partial<typeof o>) => [...pansOf([many], { ...o, ...p }).values()].map((u) => panAt(u, p.power ?? o.power));
     const away = pans({}).filter((x) => x !== 0);
     expect(Math.abs(away.length - 240)).toBeLessThanOrEqual(3);
     expect(Math.abs(away.filter((x) => x < 0).length - away.length / 2)).toBeLessThanOrEqual(3);
@@ -191,7 +192,7 @@ describe("plans", () => {
     expect(make({}, "another")).toHaveLength(0);
     // Sessions from before keep their boxes and how many files were panned.
     const old = readSession(JSON.stringify({ ...s, out: { tiers: { [c.id]: [1] }, join: "box", left: 20, right: 30, amount: 0.5 } }));
-    expect(typeof old === "object" && old.out).toMatchObject({ tiers: { [c.id]: [1] }, byCategory: false, share: 50 });
+    expect(typeof old === "object" && old.out).toMatchObject({ tiers: { [c.id]: [1] }, byCategory: true, byTier: true, share: 50 });
   });
 
   it("skip steps that mean nothing for a part, and nudge drums less", () => {
@@ -239,5 +240,40 @@ describe("MIDI and edits", () => {
     expect(h.redo()).toBe("Add 2 parts");
     expect(readSession(JSON.stringify(h.now))).toEqual(h.now);
     expect(readSession("{")).toContain("damaged");
+  });
+
+  it("keep a song's time and places through edits", () => {
+    const song = { id: "s1", name: "A", beats: Array.from({ length: 65 }, (_, i) => i * 24_000), perBar: 4 };
+    const part: Part = { id: "p1", song: "s1", label: "D", kind: "percussion", hue: 0, notes: Array.from({ length: 64 }, (_, i) => note(i, i / 2, 0.2, 36)) };
+    let s: Session = { ...newSession("T"), songs: [song], parts: [part], rulings: { f1: { places: [0, 96_000], on: "p1" }, f2: { places: [5], on: "p9" } } };
+    const go = (e: Edit) => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.session;
+    };
+    // Tempo after tempo, a steady song stays steady, and its chosen places go along.
+    const fast = go(setTempo(s, "s1", 240));
+    expect(fast.rulings.f1!.places).toEqual([0, 48_000]);
+    let t = s;
+    for (const bpm of [97, 140, 93, 160, 71, 180, 60, 133.33]) t = go(setTempo(t, "s1", bpm));
+    expect(tempoOf(t.songs[0]!, RATE).steady).toBe(true);
+    // Without its first note, the part begins later and the places stay where they were.
+    const cut = go(changePart(s, "p1", { notes: part.notes.slice(1) }, "Delete"));
+    expect(cut.rulings).toMatchObject({ f1: { places: [-24_000, 72_000] }, f2: { places: [5] } });
+    expect(go(changePart(s, "p1", { notes: part.notes.map((n) => ({ ...n, start: n.start + 100 })) }, "Move")).rulings).toEqual(s.rulings);
+    // In 7/8 the magnet has eighths, and so every bar line.
+    s = go(setMeter(s, "s1", { beats: 7, unit: 8 }));
+    expect(onBeat(s.songs[0]!, 10.4 * 24_000)).toBe(10.5 * 24_000);
+    expect(byBeats(s.songs[0]!, 0, 3.4 * 24_000)).toBe(3.5 * 24_000);
+    // Lines stay inside the song.
+    const c = "p1|all|kit";
+    const lined = go(addMark(s, c, 96_000));
+    expect(moveMark(lined, c, 96_000, 1e9)).toMatchObject({ ok: false });
+    expect(addMark(lined, c, 1e9)).toMatchObject({ ok: false });
+    // One chord typed over with a line of them.
+    s = go(typeChords(go(setMeter(s, "s1", { beats: 4, unit: 4 })), "s1", 0, "C F"));
+    s = go(typeChords(s, "s1", 0, "Am Dm", s.songs[0]!.chords![0]!.id));
+    expect(s.songs[0]!.chords!.map((x) => [x.symbol, x.start])).toEqual([["Am", 0], ["Dm", 96_000]]);
+    expect(readSession(JSON.stringify({ ...s, out: { join: "box" } }))).toMatchObject({ out: { byCategory: true, byTier: true } });
+    expect(readSession(JSON.stringify({ ...s, out: { join: "category" } }))).toMatchObject({ out: { byCategory: false, byTier: false } });
   });
 });

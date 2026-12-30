@@ -76,7 +76,10 @@ export class Sound {
   #parts: readonly Part[] = [];
   #buffers = new WeakMap<Float32Array, AudioBuffer>();
   #done = 0;
-  #sources: { readonly s: AudioBufferSourceNode; readonly level: GainNode; readonly h: Heard }[] = [];
+  /** `from` and `full`: when each comes in, and is at its level. */
+  #sources: { readonly s: AudioBufferSourceNode; readonly level: GainNode; readonly h: Heard; readonly from: number; readonly full: number }[] = [];
+  /** Gone round between these samples, when set. */
+  loop: readonly [number, number] | null = null;
   #backing: Backing | null = null;
   #mix: Mix | null = null;
   #strips: { readonly lead: Strip; readonly backing: Strip } | null = null;
@@ -151,7 +154,14 @@ export class Sound {
     if (this.#heard.length === heard.length && this.#heard.every((h, i) => alike(h, heard[i]))) {
       for (const x of this.#sources) {
         const h = heard[this.#heard.indexOf(x.h)];
-        if (h && h.gain !== x.h.gain) x.level.gain.setTargetAtTime(times(h.gain ?? 0), ctx.currentTime, 0.02);
+        if (!h || h.gain === x.h.gain) continue;
+        const g = times(h.gain ?? 0);
+        if (ctx.currentTime < x.from) {
+          // Not begun yet: it comes in at the new gain.
+          x.level.gain.cancelScheduledValues(0);
+          x.level.gain.setValueAtTime(0, x.from);
+          x.level.gain.linearRampToValueAtTime(g, x.full);
+        } else x.level.gain.setTargetAtTime(g, Math.max(ctx.currentTime, x.full), 0.02);
       }
       this.#sources = this.#sources.map((x) => ({ ...x, h: heard[this.#heard.indexOf(x.h)]! }));
       this.#heard = heard;
@@ -186,17 +196,21 @@ export class Sound {
       s.buffer = b;
       s.connect(level).connect(cross).connect(this.#out);
       const g = times(h.gain ?? 0);
-      // In and out quickly where it is cut, and as long as set where it crosses over.
+      // In quickly where it is cut, and as long as set where it crosses over.
+      const full = start + (lead && start === up ? 0.001 : FADE);
       level.gain.setValueAtTime(0, start);
-      level.gain.linearRampToValueAtTime(g, start + (lead && start === up ? 0.001 : FADE));
-      cross.gain.setValueAtTime(lead ? Math.min(1, (start - up) / lead) : 1, start);
-      if (lead && start < up + lead) cross.gain.linearRampToValueAtTime(1, up + lead);
-      const out = Math.max(tail, FADE);
-      cross.gain.setValueAtTime(1, Math.max(end - out, start + (lead && start < up + lead ? up + lead - start : 0)));
-      cross.gain.linearRampToValueAtTime(0, end);
+      level.gain.linearRampToValueAtTime(g, full);
+      // The crossfades lie on their lines, wherever in them this starts or its recording ends.
+      const out = tail || FADE;
+      const is = (x: number) => Math.max(0, Math.min(1, lead ? (x - up) / lead : 1, (down - x) / out));
+      cross.gain.setValueAtTime(is(start), start);
+      if (lead && start < up + lead) cross.gain.linearRampToValueAtTime(is(up + lead), up + lead);
+      const fall = Math.max(down - out, start, lead ? up + lead : 0);
+      cross.gain.setValueAtTime(is(fall), fall);
+      cross.gain.linearRampToValueAtTime(0, down);
       s.start(start, Math.max(0, start - at(h.from)));
       s.stop(end + 0.01);
-      this.#sources.push({ s, level, h });
+      this.#sources.push({ s, level, h, from: start, full });
     }
   }
   setParts(parts: readonly Part[]): void {
@@ -241,7 +255,8 @@ export class Sound {
   #tick(): void {
     const ctx = this.#ctx;
     if (!ctx || !this.playing || !this.#out) return;
-    if ((ctx.currentTime - this.#zero) * this.#rate >= this.#end) {
+    if (this.now() >= this.#end) {
+      if (this.loop) return this.seek(this.loop[0]);
       this.stop();
       this.at = 0;
       this.#tell();

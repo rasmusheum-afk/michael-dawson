@@ -1,26 +1,35 @@
 # King Ledley
 
-Status: first build, 2026-12-30. Proved by `cargo test -p ledley`, `packages/ledley` and
+Status: first revision, 2026-12-30 (build 2). Proved by `cargo test -p ledley`, `packages/ledley` and
 `apps/ledley` (vitest) and `tests/ledley` (Chromium). Not yet heard on real recordings.
 
 A second application beside Michael Dawson: it builds stems out of hundreds or thousands of
 recordings of the same pieces. MIDI is the reference by which recordings are recognised, lined up,
 sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30, cited here as
-"plan" and "answer N".
+"plan" and "answer N", and his notes on the first build of the same day, cited as "revision".
 
 ## Where it lives
 - `crates/ledley` (engine), `crates/ledley-wasm` (its boundary), `packages/ledley` (session,
-  sorting, plans, engine calls) and `apps/ledley` (window, workers, one-file build, local script).
+  sorting, song time, plans, engine calls) and `apps/ledley` (window, workers, one-file build, local script).
 - It uses Michael Dawson's `dsp-core` and `modules` crates and his WAV and MP3 code as they are.
-  Nothing of Michael Dawson's was changed.
+  Keys and chords come from `@md/project`, cursors and the trackpad's reading from
+  `packages/ui/src/deck`. Nothing of Michael Dawson's was changed.
 - `pnpm build:ledley`, `pnpm serve:ledley` (port 4183), `pnpm e2e:ledley`.
 
 ## Songs
 - A session holds songs, and a song holds parts: MIDI tracks, each a single line, polyphonic,
   chords or percussion (plan 1). The kind is guessed on import and can be changed.
 - Parts lie on one timeline as on the Deck. Notes opens a part on the grammar of the Pitch window
-  (answer 20): move, stretch, velocity, cents, just intonation over a tonic, and glides with Bézier
-  handles. The other parts lie behind as ghosts that fade in and out. A plain synthesizer plays it.
+  (answer 20): move, stretch, cents, just intonation over a tonic, and glides with Bézier
+  handles. "View other parts" fades the others in behind. A plain synthesizer plays it. Velocity
+  decides nothing and is not shown (revision).
+- **Time** (revision): the ruler counts bars or minutes and seconds; tempo, signature, swing of the
+  grid and key; and a lane of chords, typed, dragged, stretched, or read from a part. A typed tempo
+  moves the notes with the bars, so recordings are read again. The magnet follows the signature's
+  own beats: eighths in 7/8.
+- **Moving a MIDI file** (revision): a drag on the timeline moves it by beats, ⇧ only that part, ⌘
+  without the magnet; arrows and a typed start do the same. Recordings, splice lines and takes follow
+  without being read again. The chord lane and the backing track stay.
 
 ## Sort
 - Recordings are read where they are, never copied or changed. WAV and AIFF are read by the workers;
@@ -28,6 +37,9 @@ sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30
 - **Match.** Pitch classes and rises are compared with every part at every place, then read note by
   note: heard or not, early or late, cents off, level. A recording below the fit set in Sort is
   uncategorized (0.50; true matches in the tests lie at 0.62 to 0.97, wrong ones at most 0.46).
+- **Places** (revision): a recording of some of a part's notes lies where it fits best. Where it fits
+  several places, whole bars apart, it is flagged; a click moves it, ⇧-click or Copy to all lays it at
+  more, never over itself. Places count from the part's first note.
 - **Split by notes** (plan 2.3, answer 4): only the upper or lower halves of chords, one stretch of
   the song, or some of the drums. More than 10 % of the part's recordings, and at least two.
 - **Split by name** (plan 2.4, answer 6): a bank in English, Norwegian, Swedish, Danish, German,
@@ -36,11 +48,21 @@ sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30
   audio 50, timing 25 and pitch 25 (percussion: audio 65, timing 35), and the sliders change it.
   Audio is half noise floor, a quarter clipping, a quarter content over 12 kHz that follows the notes.
 - **To check** (answers 3 and 9): too clean a floor, evenly spaced spectral peaks, a near tie between
-  two parts, or another repeat that fits as well. Nothing is left out by itself.
+  two parts, or several places that fit. Shown as a red flag, its reasons under the pointer and on the chosen row
+  (revision). Nothing is left out by itself.
 
 ## Lead
-- A category made a lead opens as one channel. M sets marks; ↑ and ↓ go through tier 1 in the stretch
-  under the playhead; ⌥ ↑ and ⌥ ↓ through the other tiers, tier 2 first (answer 10).
+- A category made a lead opens as one channel over its MIDI (revision). M or a double-click sets a
+  splice line, which is dragged, and removed by a double-click. A click highlights a stretch, ⇧ adds.
+  ↑ and ↓ go through tier 1 in the highlighted stretches, or the one under the playhead; ⌥ ↑ and ⌥ ↓
+  through the other tiers, tier 2 first (answer 10). Highlighted stretches go round.
+- **Loudness** (revision): every take is brought to −23 LUFS within its stretch, by at most 9 dB, from
+  400 ms blocks with the gate of the integrated measure; so takes match each other and their
+  neighbours. The gain set by two fingers, the pill or keys (−24 to +12 dB) comes on top, and the
+  finished lead is held under −1 dBFS.
+- **Crossfades** are 10 ms unless dragged at a line's foot, linear and centred on the line.
+- **Listening** (revision): a backing track, two faders and three EQ bands each. They never reach a
+  stem. The backing track stays where it is on the computer; only its name is in the session.
 - Takes are rendered to the end of step five before they are comped (answer 12). The result is the
   lead composite: the master lead unless another is chosen, with a box of its own in Export.
 
@@ -59,12 +81,16 @@ In order, each with a switch, settings for all, and settings for one category:
 8. **Level** between steps and at the end: −23 LUFS with a soft limiter.
 
 ## Export
-- Categories down, tiers across, master leads beside them, coloured as the parts. Ticked boxes become
-  a stem per category, per box or per song.
+- Every song has its own matrix (revision): categories down, tiers across, master leads beside them.
+  **All ticked boxes become one stem**, without the rest. Split by category and Split by tier make
+  several. Export writes the song shown; Export all songs appears when others have ticks.
+- A master lead that is also one of the ticked files is summed once, in the middle.
 - Every stem is levelled again to its target (−18 LUFS, −1 dBTP), whatever is ticked (answer 16).
 - Stems of a song start at its first sample and are equally long: the last note and four seconds.
-- Mono, or stereo with shares left and right, how far, and a graph. Drawn once for the whole piece
-  (answer 18), evenly within every tier. Master leads stay in the middle.
+- Mono, or stereo with two dials (revision): how many files leave the middle (70 %), and the exponent
+  (0.1; 0.01 to 1, its dial logarithmic) that each file's number from −1 to 1 is raised to: 0.01 is
+  hard left, centre and right, 1 an even spread. Numbers are drawn once for the song (answer 18), in
+  an order that keeps both sides about balanced. Draw again gives others. Master leads stay centred.
 - Uncategorized files make one stem of their own, only levelled (answer 17).
 
 ## Decided on the way
@@ -85,7 +111,9 @@ In order, each with a switch, settings for all, and settings for one category:
 - The Pitch guide moves sound by at most 50 ms, so a long phrase that is far off is only partly tuned.
 - Chords are never retuned, only dipped.
 - Phase never flips polarity.
-- Whole parts cannot be dragged along the timeline, only their notes.
+- A part that was moved has its files rendered again, though only their place changed.
+- Highlighted stretches that do not touch are gone round with what lies between them.
+- A tempo that changes along the song can be read from MIDI and typed as a mean, not drawn.
 - A finished stem cannot be played inside the app.
 - The engine has no golden test yet; adding one needs the owner's word.
 - Nothing has been tried on real recordings. The thresholds for fit, splits and hints come from

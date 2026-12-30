@@ -53,10 +53,11 @@ export interface Loose {
 }
 export interface Sum {
   readonly do: "sum";
+  /** `pan`: the number from −1 to 1 that the set's power says how far out. */
   readonly items: readonly { readonly name: string; readonly pan: number }[];
   /** Zero: as long as the longest. */
   readonly length: number;
-  readonly set: Pick<ExportSet, "format" | "stereo" | "highPass" | "target" | "ceiling">;
+  readonly set: Pick<ExportSet, "format" | "stereo" | "power" | "highPass" | "target" | "ceiling">;
   readonly folder: FileSystemDirectoryHandle;
   readonly name: string;
 }

@@ -774,8 +774,14 @@ pub const MATCH_MOST: f64 = 9.0;
 /// packages/ledley says the same for listening.
 pub fn match_gain(powers: &[f64], from: f64, to: f64, rate: f64) -> f64 {
     let hop = libm::round(0.1 * rate);
-    let a = (libm::ceil(from / hop).max(0.0) as usize).min(powers.len());
-    let b = (libm::floor(to / hop).max(0.0) as usize).min(powers.len()).max((a + 1).min(powers.len()));
+    let mut a = libm::ceil(from / hop).max(0.0) as usize;
+    let mut b = libm::floor(to / hop).max(0.0) as usize;
+    if b <= a {
+        // Too short for a whole block: the one its middle lies in overlaps it most.
+        a = libm::floor((from + to) / 2.0 / hop).max(0.0) as usize;
+        b = a + 1;
+    }
+    let (a, b) = (a.min(powers.len()), b.min(powers.len()));
     let p = &powers[a..b];
     if p.is_empty() {
         return 0.0;
@@ -961,5 +967,12 @@ mod tests {
         eprintln!("{g:.2} {h:.2}");
         assert!((h - g - 7.0).abs() < 0.6);
         assert_eq!(match_gain(&k_powers(&vec![0.0; 48_000], RATE), 0.0, 48_000.0, RATE), 0.0);
+        // A stretch shorter than a block is measured where it is, not in the silence after it.
+        let tone: Vec<f32> = (0..96_000).map(|i| if i < 57_600 { 0.1 * libm::sinf(i as f32 * 0.13) } else { 0.0 }).collect();
+        let p = k_powers(&tone, RATE);
+        let whole = match_gain(&p, 0.0, 1.0 * RATE, RATE);
+        for (from, to) in [(1.11, 1.18), (1.03, 1.09)] {
+            assert!((match_gain(&p, from * RATE, to * RATE, RATE) - whole).abs() < 0.2);
+        }
     }
 }

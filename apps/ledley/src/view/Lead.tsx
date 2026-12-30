@@ -4,16 +4,16 @@
 // down from there with two fingers. The grammar, the cursors and the pill are Michael Dawson's
 // Smart tool's: the zone under the pointer decides the drag.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addMark, beatAt, compOf, FADE, FLAT, GAIN, moveMark, removeMark, sampleAt, setFade, setGains, setSong, setTake, songLength, takesFor, type Category, type Fader, type Stretch } from "@md/ledley";
+import { addMark, compOf, FADE, FLAT, GAIN, moveMark, onBeat, removeMark, setFade, setGains, setSong, setTake, songLength, takesFor, type Category, type Fader, type Stretch } from "@md/ledley";
 import { CURSORS } from "../../../../packages/ui/src/deck/zones.ts";
 import { wheelKind } from "../../../../packages/ui/src/deck/wheel.ts";
 import { PEAK } from "../work/jobs.ts";
 import type { Heard, Mix } from "../work/sound.ts";
 import { reasonOf, type BackingTrack } from "../work/store.ts";
-import { cmd, Dial, drawGrid, hue, Num, placeName, Playhead, Ruler, sound, typing, useCanvas, usePlaying, useStore, useTime, Window } from "./kit.tsx";
+import { cmd, Dial, drawGrid, FlagIcon, hue, Num, placeName, Playhead, Ruler, sound, typing, useCancel, useCanvas, usePlaying, useStay, useStore, useTime, Window } from "./kit.tsx";
 import { ChordLane, Clock } from "./Timeline.tsx";
 
-type Loaded = { readonly from: number; readonly x: Float32Array<ArrayBuffer>; readonly peaks: Float32Array<ArrayBuffer>; readonly powers: Float64Array<ArrayBuffer>; readonly rendered: boolean };
+type Loaded = { readonly from: number; readonly x: Float32Array<ArrayBuffer>; readonly peaks: Float32Array<ArrayBuffer>; readonly powers: Float64Array<ArrayBuffer>; /** What it was read from, and where it lies: any other is read again. */ readonly key: string };
 type Zone = { readonly z: "line" | "fade"; readonly at: number } | { readonly z: "gain" | "stretch"; readonly p: Stretch } | { readonly z: "backing" } | { readonly z: "none" };
 
 /** Heights in pixels: the backing track's lane, the band a gain pill or crossfade is taken in. */
@@ -23,7 +23,7 @@ const HINTS: Record<Zone["z"], string> = {
   none: "",
   stretch: "Click highlights, again lets go, ⇧ adds. ↑ ↓ change the take. Two fingers up or down change its gain. Double-click sets a splice line.",
   line: "Drag the splice line. ⌘ turns the magnet off. Double-click takes it away.",
-  fade: "Drag away from the line for a longer crossfade, toward it for a shorter one. ⌥-click sets 10 ms.",
+  fade: "Drag away from the line for a longer crossfade, toward it for a shorter one, or press . and , ⌥-click sets 10 ms.",
   gain: "Drag up or down to change the gain, with ⌥ finer. ⌥-click sets 0 dB.",
   backing: "Drag to line the backing track up. ⌘ turns the magnet off.",
 };
@@ -66,16 +66,17 @@ export function Lead({ c }: { c: Category }) {
   const loading = useRef(new Set<string>());
   const load = useCallback(async (ids: readonly string[]) => {
     for (const id of new Set(ids)) {
-      const key = st.renders.has(firsts.get(id)!) ? firsts.get(id)! : `raw ${id}`;
+      const a = st.analyses.get(id);
+      const key = st.renders.has(firsts.get(id)!) ? firsts.get(id)! : `raw ${id} ${a ? st.startOf(a) : 0} ${a?.copies ?? ""} ${end}`;
       const had = live.current.loaded.get(id);
-      if (loading.current.has(key) || (had && had.rendered === !key.startsWith("raw"))) continue;
+      if (loading.current.has(key) || (had && had.key === key)) continue;
       loading.current.add(key);
       try {
         const r = await st.listen(c, id);
         setLoaded((m) => {
           const n = new Map(m);
           n.delete(id);
-          n.set(id, r);
+          n.set(id, { ...r, key });
           const use = new Set(live.current.pieces.map((p) => p.file));
           for (const k of n.keys()) if (n.size > 10 && !use.has(k) && k !== id) n.delete(k);
           return n;
@@ -85,7 +86,7 @@ export function Lead({ c }: { c: Category }) {
       }
       loading.current.delete(key);
     }
-  }, [c, firsts, names]);
+  }, [c, firsts, names, end]);
   const version = st.renders.size;
   useEffect(() => void load(kept.map((p) => p.file)), [kept, load, version]);
 
@@ -115,6 +116,8 @@ export function Lead({ c }: { c: Category }) {
       gone = true;
     };
   }, [song.id, backing?.name, st.tracks]);
+  const bedside = useRef<HTMLDivElement>(null);
+  useStay(bedside, backing?.name);
   const bed = track && typeof track === "object" ? track : null;
   const play = (from = sound.now()) => {
     const [a, b] = [high[0]?.from, high[high.length - 1]?.to];
@@ -155,6 +158,18 @@ export function Lead({ c }: { c: Category }) {
     };
   }, []);
 
+  // At the very end of the song playing would stop before the frame above sees it.
+  sound.loop = loop && high.length ? [high[0]!.from, high[high.length - 1]!.to] : null;
+  useEffect(() => () => {
+    sound.loop = null;
+  }, []);
+  const stale = kept.some((p) => st.isOld(p.file));
+
+  /** A crossfade never reaches past the middle of a stretch beside it. */
+  const longest = (at: number) => {
+    const i = kept.findIndex((p) => p.from === at);
+    return Math.min(kept[i]!.to - at, at - kept[i - 1]!.from);
+  };
   const swap = (d: number, others: boolean) => {
     const list = takesFor(c, others);
     if (!list.length) return st.say(others ? "There are no other tiers in this category." : "There are no tier 1 takes.", true);
@@ -199,11 +214,15 @@ export function Lead({ c }: { c: Category }) {
       else if (e.key === "+" || e.key === "=") turn(e.altKey ? 0.1 : 0.5);
       else if (e.key === "-" || e.key === "−") turn(e.altKey ? -0.1 : -0.5);
       else if (e.key === "0") st.edit(setGains(s, c.id, new Map(aim.map((p) => [p.from, 0]))));
-      else if (e.key === "Enter" && !el.closest?.("button, a, [role=slider]")) toggle(here, e.shiftKey);
+      else if (e.key === "Enter" && !el.closest?.("button, a, [role=slider]:not(.ruler)")) toggle(here, e.shiftKey);
       else if (e.key === "Delete" || e.key === "Backspace") {
         const near = nearest();
         if (near === undefined) none();
         else if (st.edit(removeMark(s, c.id, near))) setLit(new Set());
+      } else if (e.code === "Comma" || e.code === "Period") {
+        const p = pieces.find((x) => x.from === nearest());
+        if (!p || !p.from) none();
+        else st.edit(setFade(s, c.id, p.from, Math.min(longest(p.from), p.fadeIn + ((e.code === "Period" ? 1 : -1) * s.rate) / (e.altKey ? 1000 : 100))), `fade${p.from}`);
       } else if (side && e.altKey) {
         const near = nearest();
         if (near === undefined) none();
@@ -226,8 +245,8 @@ export function Lead({ c }: { c: Category }) {
 
   const marks = pieces.slice(1).map((p) => (draft.line?.[0] === p.from ? draft.line[1] : p.from));
   const xOf = (sample: number) => (sample - t.from) / t.per;
-  /** Where in a stretch its gain pill starts: clear of the crossfade. */
-  const pill = (p: Stretch) => Math.max(8, p.fadeIn / 2 / t.per + 6);
+  /** Where in a stretch its gain pill starts: clear of the crossfade, and in view. */
+  const pill = (p: Stretch) => Math.max(6, xOf(p.from) + Math.max(8, p.fadeIn / 2 / t.per + 6));
   const low = backing ? UNDER : 0;
   const ref = useCanvas((g, w, all, col) => {
     const colour = col(`hue-${c.part.hue}`);
@@ -292,7 +311,7 @@ export function Lead({ c }: { c: Category }) {
       g.textBaseline = "middle";
       g.fillText(`${f.tier} · ${names.get(p.file)}${l ? "" : " (reading)"}`, left, 21);
       // The gain pill, where Michael Dawson has it.
-      const at = x0 + pill(p);
+      const at = pill(p) + x0 - xOf(p.from);
       if (x1 - at > 48) {
         g.fillStyle = col("bg");
         g.globalAlpha = 0.85;
@@ -358,14 +377,13 @@ export function Lead({ c }: { c: Category }) {
     if (near !== undefined && Math.abs(xOf(near) - x) <= 6) return { z: "line", at: near };
     const p = pieces.find((q) => x >= xOf(q.from) && x < xOf(q.to));
     if (!p) return { z: "none" };
-    const at = xOf(p.from) + pill(p);
+    const at = pill(p);
     return y > h - BAND && x >= at && x <= at + 44 && xOf(p.to) - at > 48 ? { z: "gain", p } : { z: "stretch", p };
   };
   /** Lines and tracks are drawn to beats and to the notes' starts when near. */
   const magnet = (x: number, off: boolean, notes: boolean) => {
     if (off) return Math.round(x);
-    const beat = Math.round(beatAt(song, x));
-    const near = [sampleAt(song, beat), ...(notes ? c.part.notes.map((n) => n.start) : [])].sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0]!;
+    const near = [onBeat(song, x), ...(notes ? c.part.notes.map((n) => n.start) : [])].sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0]!;
     return Math.round(Math.abs(near - x) / t.per <= 7 ? near : x);
   };
   const drag = useRef<{ readonly zone: Zone; readonly x: number; readonly y: number; readonly list: readonly Stretch[]; readonly at: number; moved: boolean } | null>(null);
@@ -383,14 +401,16 @@ export function Lead({ c }: { c: Category }) {
     const z = d.zone;
     if (z.z === "line") setDraft({ line: [z.at, Math.max(0, magnet(d.at + (x - d.x) * t.per, cmd(e), true))] });
     else if (z.z === "fade") {
-      const i = kept.findIndex((p) => p.from === z.at);
-      const most = Math.min(kept[i]!.to - z.at, z.at - kept[i - 1]!.from);
-      setDraft({ fade: [z.at, Math.round(Math.min(most, Math.max(s.rate / 500, 2 * Math.abs(x - xOf(z.at)) * t.per)))] });
+      setDraft({ fade: [z.at, Math.round(Math.min(longest(z.at), Math.max(s.rate / 500, 2 * Math.abs(x - xOf(z.at)) * t.per)))] });
     } else if (z.z === "gain") {
       const by = (d.y - y) * 0.12 * (e.altKey ? 0.25 : 1);
       setDraft({ gains: new Map([...gains(d.list, by)].map(([k, v]) => [k, Math.abs(v) < 0.5 && !e.altKey ? 0 : v])) });
     } else if (z.z === "backing") setDraft({ backing: magnet(d.at + (x - d.x) * t.per, cmd(e), false) });
   };
+  useCancel(() => !!drag.current, () => {
+    drag.current = null;
+    setDraft({});
+  });
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -419,6 +439,22 @@ export function Lead({ c }: { c: Category }) {
   };
   // Two fingers up or down over a stretch turn it up or down while it plays: one step when they rest.
   const wheel = useRef<{ gains: ReadonlyMap<number, number>; id: ReturnType<typeof setTimeout> } | null>(null);
+  const settle = () => {
+    const w = wheel.current;
+    if (!w) return;
+    clearTimeout(w.id);
+    wheel.current = null;
+    setDraft({});
+    st.edit(setGains(st.s, c.id, w.gains));
+  };
+  // Undone, or the window closed, before the fingers rested: it is an edit all the same.
+  useEffect(() => {
+    st.settle = settle;
+    return () => {
+      settle();
+      st.settle = null;
+    };
+  }, []);
   const roll = useRef<(e: WheelEvent) => void>(() => {});
   roll.current = (e) => {
     if (cmd(e) || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
@@ -434,12 +470,7 @@ export function Lead({ c }: { c: Category }) {
     if (wheel.current) clearTimeout(wheel.current.id);
     wheel.current = {
       gains: next,
-      id: setTimeout(() => {
-        const g = wheel.current?.gains;
-        wheel.current = null;
-        setDraft({});
-        if (g) st.edit(setGains(st.s, c.id, g));
-      }, 260),
+      id: setTimeout(settle, 260),
     };
     setDraft({ gains: next });
   };
@@ -462,6 +493,7 @@ export function Lead({ c }: { c: Category }) {
         <button type="button" className="btn" onClick={fit}>Fit</button>
         <Clock />
         <span className="grow" />
+        {stale && <span className="stale"><FlagIcon /> Out of date: the notes have changed <button type="button" className="btn small" disabled={!!st.task} onClick={() => void st.analyse()}>Read again</button></span>}
         {missing > 0 && <button type="button" className="btn primary" disabled={!!st.task} title="Until then you hear the recordings as they are, at one loudness" onClick={() => void st.renderLead(c)}>{missing === 1 ? "Render the best take" : `Render the ${missing} best takes`}</button>}
       </div>
       <div className="lead-main">
@@ -478,7 +510,8 @@ export function Lead({ c }: { c: Category }) {
               }}
               onDoubleClick={(e) => {
                 const z = zoneAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY);
-                if (z.z === "line") {
+                // At its foot too, right on the line, where the crossfade is dragged.
+                if (z.z === "line" || (z.z === "fade" && Math.abs(xOf(z.at) - e.nativeEvent.offsetX) <= 6)) {
                   if (st.edit(removeMark(s, c.id, z.at))) setLit(new Set());
                 } else if (z.z === "stretch") line(magnet(t.from + e.nativeEvent.offsetX * t.per, cmd(e), true));
               }} />
@@ -488,7 +521,7 @@ export function Lead({ c }: { c: Category }) {
         <aside className="mixer" aria-label="Listening">
           <Strip name="Backing" f={mix.backing} set={(f, k) => put("backing", f, k)} off={!bed} />
           <Strip name="Lead" f={mix.lead} set={(f, k) => put("lead", f, k)} />
-          <div className="bed">
+          <div ref={bedside} className="bed">
             {backing ? (
               <>
                 {typeof track === "string" && <p>{track}</p>}

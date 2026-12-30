@@ -31,6 +31,13 @@ export function piecesOf(s: Session, c: Category): Stretch[] {
   return "comp" in m ? compOf(c, s.categories[c.id], length, s.rate) : [{ from: 0, to: length, file: m.file, gain: 0, fadeIn: 0, fadeOut: 0 }];
 }
 
+/** What was read of a recording steers its pitch and timing, so it is part of its render's name. */
+const readKeys = new WeakMap<Analysis["reads"], string>();
+const readKey = (r: Analysis["reads"]) => {
+  let k = readKeys.get(r);
+  if (!k) readKeys.set(r, (k = keyOf(r)));
+  return k;
+};
 const memo = new WeakMap<Session, { analyses: number; plans: Map<string, CategoryPlan> }>();
 
 export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<string, Analysis>, version: number, c: Category): CategoryPlan {
@@ -55,7 +62,7 @@ export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<s
     const offset = startOf(a, c.part);
     // The reference keeps its own time; everything else follows it.
     const free = rhythm?.id === c.id && own.has(id);
-    const first = `a${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, partKey, early, chain.pitch.modes[tier - 1], free ? "own" : grooveKey, length)}`;
+    const first = `a${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, readKey(a.reads), partKey, early, chain.pitch.modes[tier - 1], free ? "own" : grooveKey, length)}`;
     const base = { do: "render", part: c.part, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [] }, tier, chain, groove: free ? null : groove, length } as const;
     return { id, first, base };
   };

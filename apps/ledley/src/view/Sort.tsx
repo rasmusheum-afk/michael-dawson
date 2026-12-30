@@ -22,10 +22,15 @@ export function Sort() {
     return m;
   }, [categories]);
   const names = useMemo(() => new Map(s.files.map((f) => [f.id, f])), [s.files]);
+  // One whose place was just chosen stays in the list while it is, so that more can be added.
+  const checking = useMemo(() => {
+    const on = new Set(check);
+    return s.files.filter((f) => on.has(f.id) || (st.view.picked.has(f.id) && s.rulings[f.id]?.places && !s.rulings[f.id]?.checked && !s.rulings[f.id]?.out)).map((f) => f.id);
+  }, [check, st.view.picked, s.files, s.rulings]);
   const rows: Row[] = useMemo(() => {
-    const ids = show === "categories" ? (cat?.files ?? []).map((f) => f.id) : show === "check" ? check : show === "loose" ? loose.map((a) => a.id) : out.map((a) => a.id);
+    const ids = show === "categories" ? (cat?.files ?? []).map((f) => f.id) : show === "check" ? checking : show === "loose" ? loose.map((a) => a.id) : out.map((a) => a.id);
     return ids.map((id) => ({ id, s: byId.get(id)?.s ?? null, a: st.analyses.get(id) }));
-  }, [show, cat, check, loose, out, byId]);
+  }, [show, cat, checking, loose, out, byId]);
   const go = (v: typeof show) => st.show({ show: v, picked: new Set() });
   const bad = [...st.bad].filter(([id]) => names.has(id));
   return (
@@ -146,11 +151,11 @@ function Places({ ids }: { ids: readonly string[] }) {
   return (
     <div className="places" role="group" aria-label="Places">
       <span title="Click moves it there. ⇧-click adds a copy there, or takes it away.">Fits {list.length} places</span>
-      {list.map((p) => <button key={p} type="button" className="chip" aria-pressed={on.includes(p)} disabled={!!st.task} title="⇧-click adds a copy here, or takes it away" onClick={(e) => {
+      {list.map((p) => <button key={p} type="button" className="chip" aria-pressed={on.includes(p)} aria-disabled={!!st.task} title="⇧-click adds a copy here, or takes it away" onClick={(e) => {
         const next = e.shiftKey ? (on.includes(p) ? on.filter((x) => x !== p) : [...on, p]) : [p];
         void st.place(new Map([[a.id, next]]), e.shiftKey ? "Copy to a place" : "Move to a place");
       }}>{name(p)}</button>)}
-      <button type="button" className="btn small" disabled={!!st.task} onClick={() => void all()}>{free.length < list.length ? `Copy to ${free.length}, none overlapping` : "Copy to all"}</button>
+      <button type="button" className="btn small" aria-disabled={!!st.task} onClick={() => void all()}>{free.length < list.length ? `Copy to ${free.length}, none overlapping` : "Copy to all"}</button>
     </div>
   );
 }

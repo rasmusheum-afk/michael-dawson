@@ -88,7 +88,17 @@ export class Store {
 
   constructor() {
     this.history = new History(newSession("New session", 48_000, crypto.randomUUID()));
+    // One press of the pointer is one drag: its edits are one step, however long it rests.
+    addEventListener("pointerdown", () => {
+      this.#press++;
+      this.#held = true;
+    }, true);
+    for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => (this.#held = false), true);
   }
+  #press = 0;
+  #held = false;
+  /** Finishes what a gesture has under way, before anything is undone. */
+  settle: (() => void) | null = null;
 
   get s(): Session {
     return this.history.now;
@@ -125,12 +135,13 @@ export class Store {
       return false;
     }
     if (e.session === this.s) return true;
-    this.history.push(e.session, e.name, same);
+    this.history.push(e.session, e.name, same && `${same} ${this.#press}`, this.#held);
     this.#tidy();
     this.save();
     return true;
   }
   undo(redo = false): void {
+    this.settle?.();
     const name = redo ? this.history.redo() : this.history.undo();
     if (name === null) return this.say(`Nothing to ${redo ? "redo" : "undo"}.`, true);
     this.#tidy();
@@ -150,6 +161,7 @@ export class Store {
       void db.putAnalysis(this.s.id, had).catch(() => {});
       this.heard++;
     }
+    this.#recall();
     const v = this.view;
     const song = this.s.songs.some((x) => x.id === v.song) ? v.song : (this.s.songs[this.s.songs.length - 1]?.id ?? null);
     const part = this.s.parts.some((p) => p.id === v.part && p.song === song) ? v.part : null;
@@ -157,6 +169,30 @@ export class Store {
     const category = here.some((c) => c.id === v.category) ? v.category : (here[0]?.id ?? null);
     this.view = { ...v, song, part, category, lead: here.some((c) => c.id === v.lead) ? v.lead : null };
     this.changed();
+  }
+
+  /** Readings that newer ones took the place of, with the notes that were tried: when an undo brings
+   *  those notes back, nothing need be read again. */
+  #past = new Map<string, { readonly a: Analysis; readonly tried: string | undefined }[]>();
+  #seen: readonly Part[] | null = null;
+  #recall(): void {
+    if (this.s.parts === this.#seen) return;
+    this.#seen = this.s.parts;
+    const parts = new Map(this.s.parts.map((p) => [p.id, p]));
+    const now = this.partsKey();
+    for (const [id, list] of this.#past) {
+      const a = this.analyses.get(id);
+      const said = saidOf(this.s.rulings[id]);
+      const good = (x: Analysis, tried: string | undefined) => (x.said ?? "") === said && (x.part ? !this.#old(x, parts) : !said && tried === now);
+      if (!a || good(a, this.#tried.get(id))) continue;
+      const i = list.findIndex((x) => good(x.a, x.tried));
+      if (i < 0) continue;
+      const [had] = list.splice(i, 1, { a, tried: this.#tried.get(id) });
+      this.analyses.set(id, had!.a);
+      if (had!.tried) this.#tried.set(id, had!.tried);
+      void db.putAnalysis(this.s.id, had!.a).catch(() => {});
+      this.heard++;
+    }
   }
 
   // ---- What follows from the session ----
@@ -300,6 +336,7 @@ export class Store {
         newer++;
         files[files.findIndex((x) => x.id === old.id)] = { ...old, size: f.size, modified: f.lastModified };
         this.analyses.delete(old.id);
+        this.#past.delete(old.id);
         this.bad.delete(old.id);
         void db.dropAnalysis(this.s.id, old.id);
         continue;
@@ -415,7 +452,11 @@ export class Store {
   /** Lay recordings at the places given (samples from the part's first note), read there at once. */
   async place(at: ReadonlyMap<string, readonly number[]>, name: string): Promise<void> {
     if (this.task) return this.say("Wait until this run is done, or stop it first.", true);
-    if (this.edit(setPlaces(this.s, at, name))) await this.analyse(false, new Set(at.keys()));
+    const on = new Map([...at.keys()].flatMap((id) => {
+      const p = this.analyses.get(id)?.part;
+      return p ? [[id, p] as const] : [];
+    }));
+    if (this.edit(setPlaces(this.s, at, name, on))) await this.analyse(false, new Set(at.keys()));
   }
 
   async analyse(again = false, only: ReadonlySet<string> | null = null): Promise<void> {
@@ -441,6 +482,7 @@ export class Store {
         const own = had?.said || had?.asked ? had.own : had;
         const a = said ? { ...r, asked: true, said, ...(own ? { own } : {}) } : r;
         if (said) this.#read.set(`${f.id} ${said}`, a);
+        if (had) this.#past.set(f.id, [{ a: had, tried: this.#tried.get(f.id) }, ...(this.#past.get(f.id) ?? [])].slice(0, 4));
         this.analyses.set(f.id, a);
         if (!said) this.#tried.set(f.id, all);
         this.bad.delete(f.id);
@@ -713,6 +755,8 @@ export class Store {
     this.#open.clear();
     this.#tried.clear();
     this.#read.clear();
+    this.#past.clear();
+    this.#seen = null;
     this.bad.clear();
     this.#backing.clear();
     this.reports.clear();

@@ -170,6 +170,11 @@ pub fn finish(l: &mut [f32], mut r: Option<&mut [f32]>, rate: f64, target: f64, 
     Finished { lufs: lufs(l, r.as_deref(), rate), peak, limited }
 }
 
+/// How far out a number from −1 to 1 lands when raised to a power, its side kept.
+pub fn far(u: f64, power: f64) -> f64 {
+    if u == 0.0 { 0.0 } else { libm::copysign(libm::pow(libm::fabs(u).min(1.0), power), u) }
+}
+
 /// Left and right gains for a pan from −1 to 1, equal in power, both 1 / √2 in the middle.
 pub fn pan(p: f64) -> Vec<f64> {
     let a = (p.clamp(-1.0, 1.0) + 1.0) * core::f64::consts::FRAC_PI_4;
@@ -180,6 +185,22 @@ pub fn pan(p: f64) -> Vec<f64> {
 mod tests {
     use super::*;
     use crate::synth::*;
+
+    #[test]
+    fn a_number_lands_as_far_out_as_its_power_says() {
+        assert_eq!((far(0.0, 0.01), far(1.0, 0.1), far(-1.0, 0.1)), (0.0, 1.0, -1.0));
+        assert!((far(-0.5, 1.0) + 0.5).abs() < 1e-12 && far(0.1, 0.01) > 0.97 && (far(-0.25, 0.5) + 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_stretch_turned_far_up_is_held_and_not_cut_off() {
+        let mut x: Vec<f32> = (0..48_000).map(|i| 2.2 * libm::sinf(i as f32 * 0.03)).collect();
+        soft_limit(&mut x, None, RATE, -1.0);
+        let top = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(top <= 0.8914 && top > 0.8, "{top}");
+        // Held by a gain, its top stays round: hardly any sample sits right at the ceiling.
+        assert!(x.iter().filter(|v| v.abs() > 0.999 * top).count() < 48_000 / 20);
+    }
 
     #[test]
     fn a_very_short_file_is_levelled_too() {
