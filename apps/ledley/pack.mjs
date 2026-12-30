@@ -31,7 +31,7 @@ if errorlevel 1 (
 )
 node serve.mjs king-ledley.html 4183 --open
 `.replace(/\n/g, "\r\n"));
-writeFileSync(join(out, "READ ME.txt"), `King Ledley, first build (${build})
+writeFileSync(join(out, "READ ME.txt"), `King Ledley (${build})
 
 1. It needs Node.js, as Michael Dawson does. If he starts on this computer, so does King Ledley. Otherwise install it once from https://nodejs.org (the LTS button).
 2. Mac: double-click "Start King Ledley.command". If macOS says it cannot be opened, right-click it, choose Open, then Open again.
