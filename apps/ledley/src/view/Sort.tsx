@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flagsOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
 import { LEAST_FIT } from "../work/jobs.ts";
+import { count } from "../work/store.ts";
 import { cmd, hue, Name, Slider, sound, usePlaying, useStore } from "./kit.tsx";
 
 const ROW = 30;
@@ -72,7 +73,7 @@ export function Sort() {
         </div>
       ) : !st.analyses.size && !rows.length ? (
         <div className="empty">
-          <p className="big">{s.files.length.toLocaleString("en")} recordings</p>
+          <p className="big">{count(s.files.length, "recording")}</p>
           <p>{s.parts.length ? "Analyse them to find each one's song, part and place, and to sort them into categories and tiers." : "Add the MIDI of the parts in Songs first. Recordings are recognised by it."}</p>
           {s.parts.length ? <button type="button" className="btn primary" disabled={!!st.task} onClick={() => void st.analyse()}>Analyse</button> : <button type="button" className="btn primary" onClick={() => st.show({ room: "songs" })}>Go to Songs</button>}
         </div>
@@ -123,6 +124,8 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
   const [top, setTop] = useState(0);
   const [at, setAt] = useState(0);
   const [on, setOn] = useState<string | null>(null);
+  /** Where a stretch chosen with ⇧ starts. */
+  const anchor = useRef(0);
   const playing = usePlaying();
   const picked = st.view.picked;
   const pick = (p: ReadonlySet<string>) => st.show({ picked: p });
@@ -130,6 +133,7 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
     box.current?.scrollTo(0, 0);
     setTop(0);
     setAt(0);
+    anchor.current = 0;
   }, [cat?.id, st.view.show]);
   const h = box.current?.clientHeight ?? 700;
   const from = Math.max(0, Math.floor(top / ROW) - 8);
@@ -151,20 +155,23 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
     }
   };
   useEffect(() => {
-    const f = () => (sound.playing ? sound.stop() : rows[at] && void play(rows[at].id));
+    // The lead window lies over the table and has the key to itself.
+    const f = () => st.view.lead ? undefined : (sound.playing ? sound.stop() : rows[at] && void play(rows[at].id));
     addEventListener("kl-play", f);
     return () => removeEventListener("kl-play", f);
   });
   const chosen = [...picked].filter((id) => rows.some((r) => r.id === id));
+  const stretch = (i: number) => new Set(rows.slice(Math.min(anchor.current, i), Math.max(anchor.current, i) + 1).map((r) => r.id));
   const choose = (i: number, e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
     const id = rows[i]!.id;
-    if (e.shiftKey) pick(new Set([...picked, ...rows.slice(Math.min(at, i), Math.max(at, i) + 1).map((r) => r.id)]));
+    if (e.shiftKey) pick(stretch(i));
     else if (cmd(e)) {
       const n = new Set(picked);
       if (!n.delete(id)) n.add(id);
       pick(n);
     } else pick(new Set([id]));
-    if (!e.shiftKey) setAt(i);
+    setAt(i);
+    if (!e.shiftKey) anchor.current = i;
   };
   const say = (change: Parameters<typeof rule>[2], name: string) => {
     if (st.edit(rule(s, chosen, change, name))) pick(new Set());
@@ -172,7 +179,7 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
   return (
     <>
       <div className="acts" role="toolbar" aria-label="For the chosen recordings">
-        <span>{chosen.length ? `${chosen.length} chosen` : `${rows.length.toLocaleString("en")} recordings`}</span>
+        <span>{chosen.length ? `${chosen.length} chosen` : count(rows.length, "recording")}</span>
         <select aria-label="Move to part" disabled={!chosen.length} value="" onChange={(e) => {
           const v = e.target.value;
           if (v === "auto") {
@@ -195,8 +202,11 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
           if (d && rows.length) {
             e.preventDefault();
             const i = Math.min(rows.length - 1, Math.max(0, at + d));
-            if (e.shiftKey) pick(new Set([...picked, rows[at]!.id, rows[i]!.id]));
-            else pick(new Set([rows[i]!.id]));
+            if (e.shiftKey) pick(stretch(i));
+            else {
+              pick(new Set([rows[i]!.id]));
+              anchor.current = i;
+            }
             setAt(i);
             const b = box.current!;
             if (i * ROW < b.scrollTop) b.scrollTop = i * ROW;

@@ -227,9 +227,13 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
   return (
     <label className="num">
       <span>{label}</span>
-      <input aria-label={label} inputMode="decimal" value={text} disabled={disabled} placeholder="mixed" onChange={(e) => setText(e.target.value)} onBlur={(e) => take(e.target.value)}
+      <input aria-label={label} inputMode="decimal" value={text} data-clean={text === shown || undefined} disabled={disabled} placeholder="mixed" onChange={(e) => setText(e.target.value)} onBlur={(e) => take(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") take(e.currentTarget.value);
+          if (e.key === "Escape" && text !== shown) {
+            setText(shown);
+            e.stopPropagation();
+          }
           const d = { ArrowUp: 1, ArrowDown: -1 }[e.key];
           if (d) {
             e.preventDefault();
@@ -250,9 +254,9 @@ export function Name({ value, label, onChange, className = "" }: { value: string
     if (text.trim() && text.trim() !== value) onChange(text.trim());
     else setText(value);
   };
-  return <input className={`name ${className}`} aria-label={label} title={value} value={text} onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => {
+  return <input className={`name ${className}`} aria-label={label} title={value} data-clean={text === value || undefined} value={text} onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => {
     if (e.key === "Enter") e.currentTarget.blur();
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && text !== value) {
       setText(value);
       e.stopPropagation();
     }
@@ -263,21 +267,34 @@ export function Switch({ on, label, onChange }: { on: boolean; label: string; on
   return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} title={label} onClick={() => onChange(!on)} />;
 }
 
-/** A floating window: Esc closes it, and focus returns to what opened it. */
+/** The windows open now, the last one on top: Esc closes that one, wherever the focus is. */
+const open: { close: () => void }[] = [];
+export const closeTop = (): boolean => {
+  const w = open[open.length - 1];
+  w?.close();
+  return !!w;
+};
+/** A floating window. Focus returns to what opened it. */
 export function Window({ title, onClose, children, className = "", actions }: { title: string; onClose: () => void; children: ReactNode; className?: string; actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+  const close = useRef(onClose);
+  close.current = onClose;
+  const before = useRef<HTMLElement | null>(null);
+  // Before the page behind is put out of reach, which takes its focus away.
+  useLayoutEffect(() => {
+    before.current = document.activeElement as HTMLElement | null;
     ref.current?.focus();
-    return () => before?.isConnected ? before.focus() : undefined;
+  }, []);
+  useEffect(() => {
+    const me = { close: () => close.current() };
+    open.push(me);
+    return () => {
+      open.splice(open.indexOf(me), 1);
+      if (before.current?.isConnected) before.current.focus();
+    };
   }, []);
   return (
-    <div ref={ref} className={`window glass ${className}`} role="dialog" aria-label={title} tabIndex={-1} onKeyDown={(e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    }}>
+    <div ref={ref} className={`window glass ${className}`} role="dialog" aria-label={title} tabIndex={-1}>
       <header>
         <h2>{title}</h2>
         {actions}

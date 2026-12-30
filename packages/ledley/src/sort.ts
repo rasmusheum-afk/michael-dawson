@@ -28,6 +28,9 @@ export interface Analysis {
   readonly comb: number;
   readonly lufs: number;
   readonly reads: readonly (number | null)[];
+  /** Read on a part the user chose. `own` is what the matching had found, to go back to. */
+  readonly asked?: boolean;
+  readonly own?: Analysis;
 }
 export const PER_NOTE = 6;
 
@@ -299,7 +302,7 @@ export function flagsOf(s: Session, a: Analysis): string[] {
   const out: string[] = [];
   if (a.clean) out.push("Its pauses are quieter than a microphone gives: made with a synthesizer, MIDI or AI?");
   if (a.comb > 0.6) out.push("Evenly spaced peaks in its spectrum, a trace some AI generators leave.");
-  if (a.part !== null && a.next && a.fit - a.next.fit < 0.05 && a.next.fit >= s.strict) out.push(`Fits ${s.parts.find((p) => p.id === a.next!.part)?.label ?? "another part"} almost as well.`);
+  if (a.part !== null && a.next && a.fit - a.next.fit < 0.05 && a.next.fit >= s.strict) out.push(`Fits ${s.parts.find((p) => p.id === a.next!.part)?.label ?? "another part"} ${a.next.fit > a.fit ? "better" : "almost as well"}.`);
   if (a.part !== null && a.rival > 0.97 && Math.abs(a.offset) > 0.5 * s.rate) out.push("Could sit in another repeat of the same passage.");
   return out;
 }

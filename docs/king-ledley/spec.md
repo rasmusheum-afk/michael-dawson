@@ -75,6 +75,8 @@ In order, each with a switch, settings for all, and settings for one category:
   after a change. They are kept as 24-bit mono in the browser's storage and can be freed at any time.
 - Sessions are kept in the browser as you work, and saved to a `.ledley` file on request.
 - A mark, a take, a note and a setting are each one named undo step.
+- An export never writes over a file: the same boxes exported again get a number after the name.
+- A recording sent to another part and back returns to what the matching had found, without being read again.
 - The Coda stands where Michael Dawson has the Dal Segno (answer 19). Background #172254.
 
 ## Gaps

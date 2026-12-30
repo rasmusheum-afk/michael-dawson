@@ -87,10 +87,11 @@ const HEAD = 10;
 const MODES: Record<PitchMode, number> = { dip: 0, wow: 1, pivot: 2 };
 const orNull = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? null : v);
 
-/** For showing only: the engine works out its own. */
-export function lowestHz(p: Part): number {
+/** Where the automatic low cut lies, a semitone below the lowest note. For showing only: the engine
+ *  works out its own. */
+export function lowCutHz(p: Part): number {
   const c = p.notes.reduce((m, n) => Math.min(m, n.key * 100 + n.fine), Infinity);
-  return p.kind === "percussion" || !Number.isFinite(c) ? 20 : 440 * 2 ** ((c - 6900) / 1200);
+  return p.kind === "percussion" || !Number.isFinite(c) ? 20 : 440 * 2 ** ((c - 7000) / 1200);
 }
 
 export class Engine {

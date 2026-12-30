@@ -226,7 +226,7 @@ progress::-webkit-progress-value { background: var(--kl-gold); border-radius: 3p
 .cell:hover { background-color: var(--kl-surface-2); }
 .cell.outlined { border: 1px solid var(--mark); }
 .cell.solid { border: 1px solid var(--mark); box-shadow: inset 0 -4px var(--mark); }
-.cell[aria-checked="true"] { background-color: var(--hue, var(--kl-gold)); color: #11173a; font-weight: 700; }
+.cell[aria-checked="true"] { --mark: #11173a; background-color: var(--hue, var(--kl-gold)); color: #11173a; font-weight: 700; }
 .cell[aria-checked="true"]::before { content: "✓ "; }
 .legend { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--kl-text-2); margin-top: 12px; }
 .key { width: 20px; height: 13px; border-radius: 4px; border: 1px dashed var(--kl-line-2); background-color: var(--kl-surface-1); margin-left: 8px; }
@@ -246,6 +246,8 @@ progress::-webkit-progress-value { background: var(--kl-gold); border-radius: 3p
 .pans figcaption { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--kl-text-2); }
 
 .guide { position: fixed; z-index: 30; right: 16px; bottom: 16px; width: 360px; border-radius: 14px; padding: 16px 18px; display: grid; gap: 9px; }
+.guide.high { bottom: auto; top: 118px; }
+@media (max-width: 1250px) { .cell { width: 54px; } .cell.wide { width: 100%; } .matrix th[scope="row"] button { min-width: 150px; } .export .side { width: 300px; } }
 .guide .dim { color: var(--kl-text-2); font-size: 12px; }
 .toasts { position: fixed; z-index: 40; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: 640px; pointer-events: none; }
 .toasts p { padding: 10px 16px; border-radius: 10px; }

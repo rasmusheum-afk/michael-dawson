@@ -1,7 +1,8 @@
 // Chain: a strip for each category, as on Michael Dawson's Desk, with every step of the processing
 // in order. A step's switch turns it off; its name opens its settings. The first strip sets all.
 import { useState } from "react";
-import { chainOf, followAll, lowestHz, masterOf, setCategory, setChain, STEP_NAMES, STEPS, stepsFor, rhythmOf, type Category, type Chain as Steps, type PitchMode, type Session, type Step } from "@md/ledley";
+import { chainOf, followAll, lowCutHz, masterOf, setCategory, setChain, STEP_NAMES, STEPS, stepsFor, rhythmOf, type Category, type Chain as Steps, type PitchMode, type Session, type Step } from "@md/ledley";
+import { count } from "../work/store.ts";
 import { hue, Num, Slider, Switch, useStore, Window } from "./kit.tsx";
 
 const MODES: Record<PitchMode, string> = { wow: "Auto-wow", pivot: "Pivot", dip: "Auto-dip" };
@@ -16,7 +17,7 @@ const ABOUT: Record<Step, string> = {
 };
 const say = (k: Step, c: Steps, cat: Category | null): string => {
   switch (k) {
-    case "cut": return c.cut.hz !== null ? `below ${Math.round(c.cut.hz)} Hz` : cat ? `below ${Math.round(lowestHz(cat.part))} Hz` : "by lowest note";
+    case "cut": return c.cut.hz !== null ? `below ${Math.round(c.cut.hz)} Hz` : cat ? `below ${Math.round(lowCutHz(cat.part))} Hz` : "by lowest note";
     case "noise": return `−${c.noise.reduction} dB`;
     case "pitch": return cat && cat.part.kind !== "mono" ? `dip ${Math.round(c.pitch.intensity * 100)} %` : `${Math.round(c.pitch.intensity * 100)} %`;
     case "time": return `${Math.round(c.time.strength * 100)} %`;
@@ -97,7 +98,7 @@ function Strip({ c, onOpen }: { c: Category | null; onOpen: (s: Step) => void })
   return (
     <article className={`strip${c ? "" : " all"}`} aria-label={c?.name ?? "All categories"} style={c ? ({ "--hue": hue(c.part.hue) } as React.CSSProperties) : undefined}>
       <h3 title={c?.name}>{c?.name ?? "All categories"}</h3>
-      <p>{c ? `${c.files.length} recordings` : "Settings every strip follows"}</p>
+      <p>{c ? count(c.files.length, "recording") : "Settings every strip follows"}</p>
       <ol>
         {STEPS.map((k, i) => steps.includes(k) ? (
           <li key={k} data-off={!chain[k].on || undefined}>
@@ -137,8 +138,8 @@ function StepWindow({ c, step, onClose }: { c: Category | null; step: Step; onCl
     <Window title={`${STEP_NAMES[step]}: ${c?.name ?? "all categories"}`} className="step" onClose={onClose}>
       <p>{ABOUT[step]}</p>
       {step === "cut" && <>
-        <label className="check"><input type="checkbox" checked={chain.cut.hz === null} onChange={(e) => put("cut", { hz: e.target.checked ? null : Math.round(c ? lowestHz(c.part) : 40) })} /> From the part's lowest note</label>
-        <Num label="Cut below" unit="Hz" min={10} max={2000} value={chain.cut.hz ?? (c ? Math.round(lowestHz(c.part)) : null)} disabled={chain.cut.hz === null} onChange={(hz) => put("cut", { hz })} />
+        <label className="check"><input type="checkbox" checked={chain.cut.hz === null} onChange={(e) => put("cut", { hz: e.target.checked ? null : Math.round(c ? lowCutHz(c.part) : 40) })} /> From the part's lowest note</label>
+        <Num label="Cut below" unit="Hz" min={10} max={2000} value={chain.cut.hz ?? (c ? Math.round(lowCutHz(c.part)) : null)} disabled={chain.cut.hz === null} onChange={(hz) => put("cut", { hz })} />
       </>}
       {step === "noise" && <Slider label="Reduction" value={chain.noise.reduction} min={3} max={40} text={`−${chain.noise.reduction} dB`} onChange={(reduction) => put("noise", { reduction })} />}
       {step === "pitch" && <>

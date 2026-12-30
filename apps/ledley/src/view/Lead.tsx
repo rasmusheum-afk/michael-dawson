@@ -95,7 +95,7 @@ export function Lead({ c }: { c: Category }) {
     const i = list.indexOf(here.file);
     const id = i < 0 ? list[0]! : list[(i + d + list.length) % list.length]!;
     if (id === here.file) return st.say("It is the only take in tier 1. Option and the arrows go through the other tiers.", true);
-    st.edit(setTake(s, c.id, here.from, id, "Swap take"), `take${here.from}`);
+    st.edit(setTake(s, c.id, here.from, id, "Swap take"));
     // The next one along is read ahead, so that stepping through takes does not wait.
     void load([id, list[(list.indexOf(id) + d + list.length) % list.length]!]);
   };
@@ -104,14 +104,22 @@ export function Lead({ c }: { c: Category }) {
     const k = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.ctrlKey) return;
       const at = sound.now();
+      const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+      // The ruler moves the playhead by itself, from beat to beat.
+      if (side && !e.altKey && (e.target as HTMLElement).getAttribute?.("role") === "slider") return;
+      const nearest = () => pieces.slice(1).map((p) => p.from).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
       if (e.key === "ArrowUp" || e.key === "ArrowDown") swap(e.key === "ArrowDown" ? 1 : -1, e.altKey);
       else if (e.code === "KeyM") st.edit(addMark(s, c.id, at));
       else if (e.code === "KeyL") setLoop(!loop);
       else if (e.key === "Delete" || e.key === "Backspace") {
-        const near = pieces.slice(1).map((p) => p.from).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
+        const near = nearest();
         if (near === undefined) st.say("There are no marks yet. M sets one at the playhead.", true);
         else st.edit(removeMark(s, c.id, near));
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      } else if (side && e.altKey) {
+        const near = nearest();
+        if (near === undefined) st.say("There are no marks yet. M sets one at the playhead.", true);
+        else st.edit(moveMark(s, c.id, near, near + (side * s.rate) / 100), "mark");
+      } else if (side) {
         const m = pieces.map((p) => p.from);
         const to = e.key === "ArrowRight" ? m.find((x) => x > at + 10) : [...m].reverse().find((x) => x < at - s.rate / 4);
         if (to !== undefined) sound.seek(to);
@@ -206,7 +214,7 @@ export function Lead({ c }: { c: Category }) {
         <button type="button" className="btn" aria-pressed={loop} onClick={() => setLoop(!loop)}>Loop stretch <kbd>L</kbd></button>
         <button type="button" className="btn" onClick={fit}>Fit</button>
         <span className="grow" />
-        {missing > 0 && <button type="button" className="btn primary" disabled={!!st.task} title="Until then you hear the recordings as they are, at one loudness" onClick={() => void st.renderLead(c)}>Render the {missing} best takes</button>}
+        {missing > 0 && <button type="button" className="btn primary" disabled={!!st.task} title="Until then you hear the recordings as they are, at one loudness" onClick={() => void st.renderLead(c)}>{missing === 1 ? "Render the best take" : `Render the ${missing} best takes`}</button>}
       </div>
       <div className="lead-body">
         <div ref={bind}><Ruler song={song} t={t} /></div>

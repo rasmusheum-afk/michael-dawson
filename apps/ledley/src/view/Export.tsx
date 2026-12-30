@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { pansOf, type Category, type ExportSet } from "@md/ledley";
 import { looseName } from "../work/plan.ts";
-import { size } from "../work/store.ts";
+import { count, size } from "../work/store.ts";
 import { hue, Num, Slider, store, useStore } from "./kit.tsx";
 
 const TIERS = [1, 2, 3, 4, 5, 6] as const;
@@ -46,13 +46,13 @@ export function Export() {
                   <th scope="row"><button type="button" title="Tick the whole row" onClick={() => flip(TIERS.map((t) => [c, t]))}>{i === 0 && <em>{song.name}</em>}{c.name}</button></th>
                   {TIERS.map((t) => {
                     const n = c.files.filter((f) => f.tier === t).length;
-                    return <td key={t}>{n ? <button type="button" role="checkbox" aria-checked={on(c, t)} aria-label={`${c.name}, tier ${t}, ${n} recordings`} data-tier={t} className={`cell ${state(c, t)}`} onClick={() => flip([[c, t]])}>{n}</button> : <span className="none">–</span>}</td>;
+                    return <td key={t}>{n ? <button type="button" role="checkbox" aria-checked={on(c, t)} aria-label={`${c.name}, tier ${t}, ${count(n, "recording")}`} data-tier={t} className={`cell ${state(c, t)}`} onClick={() => flip([[c, t]])}>{n}</button> : <span className="none">–</span>}</td>;
                   })}
-                  <td><button type="button" role="checkbox" aria-checked={!!o.masters[c.id]} aria-label={`${c.name}, master lead`} className={`cell lead ${st.renders.has(st.plan(c).lead) ? "solid" : ""}`} onClick={() => put({ masters: { ...o.masters, [c.id]: !o.masters[c.id] } }, "Tick master lead")}>{s.categories[c.id]?.lead ? "comp" : "1"}</button></td>
+                  <td><button type="button" role="checkbox" aria-checked={!!o.masters[c.id]} aria-label={`${c.name}, master lead`} className={`cell lead ${st.renders.has(st.plan(c).lead) ? "solid" : ""}`} onClick={() => put({ masters: { ...o.masters, [c.id]: !o.masters[c.id] } }, `${o.masters[c.id] ? "Untick" : "Tick"} master lead`)}>{s.categories[c.id]?.lead ? "comp" : "1"}</button></td>
                 </tr>
               ));
             })}
-            {loose.length > 0 && <tr className="first"><th scope="row">Uncategorized</th><td colSpan={7}><button type="button" role="checkbox" aria-checked={o.loose} aria-label={`Uncategorized, ${loose.length} recordings`} className={`cell wide ${loose.every((a) => st.renders.has(looseName(s, a.id))) ? "solid" : ""}`} onClick={() => put({ loose: !o.loose }, "Tick uncategorized")}>{loose.length} {loose.length === 1 ? "recording" : "recordings"}, only levelled and summed from their own starts</button></td></tr>}
+            {loose.length > 0 && <tr className="first"><th scope="row">Uncategorized</th><td colSpan={7}><button type="button" role="checkbox" aria-checked={o.loose} aria-label={`Uncategorized, ${count(loose.length, "recording")}`} className={`cell wide ${loose.every((a) => st.renders.has(looseName(s, a.id))) ? "solid" : ""}`} onClick={() => put({ loose: !o.loose }, `${o.loose ? "Untick" : "Tick"} uncategorized`)}>{loose.length} {loose.length === 1 ? "recording" : "recordings"}, only levelled and summed from their own starts</button></td></tr>}
           </tbody>
         </table>
         <p className="legend"><i className="key solid" /> rendered <i className="key outlined" /> partly <i className="key" /> not yet <i className="key hatched" /> out of date</p>
@@ -72,7 +72,7 @@ export function Export() {
         <div className="tabs" role="group" aria-label="Channels"><button type="button" aria-pressed={!o.stereo} onClick={() => put({ stereo: false }, "Mono stems")}>Mono</button><button type="button" aria-pressed={o.stereo} onClick={() => put({ stereo: true }, "Stereo stems")}>Stereo</button></div>
         {o.stereo && <Pans />}
         <div className="go">
-          <p>{stems.length ? `${stems.length} ${stems.length === 1 ? "stem" : "stems"}. ${need.count ? `${need.count.toLocaleString("en")} recordings to render first, ${size(need.bytes)} kept in the browser.` : "Everything is rendered."}` : "Tick the boxes to sum."}</p>
+          <p>{stems.length ? `${stems.length} ${stems.length === 1 ? "stem" : "stems"}. ${need.count ? `${count(need.count, "recording")} to render first, ${size(need.bytes)} kept in the browser.` : "Everything is rendered."}` : "Tick the boxes to sum."}</p>
           <button type="button" className="btn primary wide" disabled={!!st.task || !stems.length} onClick={() => void st.export()}>Export</button>
           {st.renders.size > 0 && <button type="button" className="btn quiet" disabled={!!st.task} onClick={() => void st.free()}>Free up {size([...st.renders.values()].reduce((a, b) => a + b, 0))} of rendered files</button>}
         </div>

@@ -4,7 +4,7 @@ import { db } from "../work/db.ts";
 import { ROOMS, type Room } from "../work/store.ts";
 import { Chain } from "./Chain.tsx";
 import { Export } from "./Export.tsx";
-import { cmd, Name, typing, useStore, Window } from "./kit.tsx";
+import { closeTop, cmd, Name, typing, useStore, Window } from "./kit.tsx";
 import { Lead } from "./Lead.tsx";
 import { Songs } from "./Songs.tsx";
 import { Sort } from "./Sort.tsx";
@@ -42,7 +42,9 @@ export function App() {
     const f = (e: KeyboardEvent) => {
       if (e.key === "Tab") clicked = null;
       if (cmd(e) && e.key.toLowerCase() === "z") {
-        if (typing(e)) return;
+        // A field being typed in undoes its own typing; one left as it was does not hold the key.
+        const el = e.target as HTMLInputElement;
+        if (typing(e) && el.tagName !== "SELECT" && el.value !== "" && !el.dataset.clean) return;
         e.preventDefault();
         return st.undo(e.shiftKey);
       }
@@ -50,6 +52,7 @@ export function App() {
         e.preventDefault();
         return void st.saveFile();
       }
+      if (e.key === "Escape") return st.view.guide ? st.show({ guide: false }) : void closeTop();
       if (typing(e) || cmd(e)) return;
       const button = (e.target as HTMLElement).closest?.("button, input");
       if (e.key === " " && (!button || button === clicked)) {
@@ -57,10 +60,6 @@ export function App() {
         dispatchEvent(new Event("kl-play"));
       } else if (e.key === "@") st.show({ room: ROOMS[(ROOMS.indexOf(st.view.room) + 1) % ROOMS.length]!, lead: null });
       else if (e.key.toLowerCase() === "h") st.show({ guide: !st.view.guide });
-      else if (e.key === "Escape") {
-        setMenu(false);
-        st.show({ guide: false, lead: null });
-      }
     };
     addEventListener("keydown", f);
     addEventListener("pointerdown", press, true);
@@ -106,7 +105,7 @@ export function App() {
         <button type="button" className="btn quiet" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={() => st.undo(true)}>↻</button>
         <button type="button" className="btn quiet" aria-pressed={view.guide} onClick={() => st.show({ guide: !view.guide })}>Guide <kbd>H</kbd></button>
       </header>
-      <main>
+      <main inert={!!lead}>
         {view.room === "songs" ? <Songs /> : view.room === "sort" ? <Sort /> : view.room === "chain" ? <Chain /> : <Export />}
       </main>
       {lead && <Lead key={lead.id} c={lead} />}
@@ -161,7 +160,7 @@ const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
   lead: ["Lead", [
     "Space plays. M sets a mark at the playhead, and marks can be dragged. Delete removes the nearest one.",
     "↑ and ↓ go through the tier 1 takes in the stretch under the playhead. ⌥ ↑ and ⌥ ↓ go through the other tiers, tier 2 first.",
-    "← and → go from mark to mark. L repeats the stretch.",
+    "← and → go from mark to mark, ⌥ ← and ⌥ → move the nearest mark by 10 ms. With the ruler focused, ← and → go beat by beat. L repeats the stretch.",
     "The result is the category's master lead unless you choose another in Chain, and has its own box in Export.",
   ]],
   chain: ["Chain", [
@@ -172,6 +171,7 @@ const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
   export: ["Export", [
     "Tick any boxes. Each stem is levelled again to the loudness you set, whatever is in it.",
     "All stems of a song start together and are equally long, so they line up when dropped into a mixer at the start.",
+    "Nothing in the folder is written over: a second export of the same boxes gets a 2 after its name.",
     "Recordings already rendered are not rendered again. Changing the chain, the notes or the master lead makes new ones.",
     "Panning is drawn once for the whole song, evenly in every tier. Draw again gives another spread.",
   ]],
@@ -180,10 +180,10 @@ const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
 function Guide({ room }: { room: Room | "lead" }) {
   const [title, text] = TEXT[room];
   return (
-    <aside className="guide glass" aria-label="Guide">
+    <aside className={`guide glass${room === "lead" ? " high" : ""}`} aria-label="Guide">
       <h2>{title}</h2>
       {text.map((t) => <p key={t}>{t}</p>)}
-      <p className="dim">Space plays, @ goes to the next room, ⌘Z undoes, ⌘S saves to a file, H closes this. Ctrl stands for ⌘ and Alt for ⌥ on Windows.</p>
+      <p className="dim">{room !== "chain" && room !== "export" && "Space plays, "}@ goes to the next room, ⌘Z undoes, ⌘S saves to a file, H closes this. Ctrl stands for ⌘ and Alt for ⌥ on Windows.</p>
       <p className="dim">Build {BUILD}</p>
     </aside>
   );

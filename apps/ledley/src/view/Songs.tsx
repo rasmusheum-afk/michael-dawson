@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addSong, changePart, KINDS, KIND_NAMES, removePart, removeSong, renameSong, songLength, type Kind, type Part, type Song } from "@md/ledley";
 import { drawGrid, hue, Name, Playhead, Ruler, sound, useCanvas, usePlaying, useStore, useTime, type Time } from "./kit.tsx";
+import { count } from "../work/store.ts";
 import { Roll } from "./Roll.tsx";
 
 const ROW = 58;
@@ -51,7 +52,7 @@ export function Songs() {
                 st.show({ song: x.id, part: null });
               }}>
                 <b>{x.name}</b>
-                <span>{s.parts.filter((p) => p.song === x.id).length} parts</span>
+                <span>{count(s.parts.filter((p) => p.song === x.id).length, "part")}</span>
               </button>
             </li>
           ))}

@@ -161,11 +161,10 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
     for (const n of sel) {
       const q = glideAt(n, notes);
       if (!q) continue;
-      const near = (s: number, p: number) => Math.hypot(xOf(s) - x, yOf(p, h) - y) < 8;
-      if (near(...q.h1)) return { z: "h1", id: n.id };
-      if (near(...q.h2)) return { z: "h2", id: n.id };
-      if (near(q.s0, q.a)) return { z: "g0", id: n.id };
-      if (near(q.s1, q.b)) return { z: "g1", id: n.id };
+      // The nearest one; the ends win where a short glide has them all together.
+      const [z, d] = ([["g0", q.s0, q.a], ["g1", q.s1, q.b], ["h1", ...q.h1], ["h2", ...q.h2]] as const)
+        .map(([z, s, p]) => [z, Math.hypot(xOf(s) - x, yOf(p, h) - y) + (z[0] === "h" ? 2 : 0)] as const).sort((a, b) => a[1] - b[1])[0]!;
+      if (d < 8) return { z, id: n.id };
     }
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i]!;
@@ -256,7 +255,8 @@ export function Roll({ song, part, others, t, time }: { song: Song; part: Part; 
       sound.seek(t.from + x * t.per);
     }
     setPicked(now);
-    drag.current = { zone, x, y, notes: part.notes, picked: now, copy: e.altKey && zone.z === "body" };
+    // Taking the focus may just have taken in a number typed beside the notes.
+    drag.current = { zone, x, y, notes: st.s.parts.find((p) => p.id === part.id)!.notes, picked: now, copy: e.altKey && zone.z === "body" };
   };
   const up = () => {
     const d = drag.current;

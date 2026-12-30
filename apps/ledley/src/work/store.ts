@@ -48,7 +48,7 @@ type Asking = { queryPermission(o: object): Promise<PermissionState>; requestPer
 const pickers = window as unknown as Picker;
 const cancelled = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 export const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 /** 24-bit mono. */
 const BYTES = 3;
 
@@ -130,6 +130,12 @@ export class Store {
   }
   /** Nothing is shown that is no longer there. */
   #tidy(): void {
+    // A recording no longer sent to a part goes back to what the matching had found.
+    for (const [id, a] of this.analyses) if (a.asked && a.own && typeof this.s.rulings[id]?.part !== "string") {
+      this.analyses.set(id, a.own);
+      void db.putAnalysis(this.s.id, a.own).catch(() => {});
+      this.heard++;
+    }
     const v = this.view;
     const song = this.s.songs.some((x) => x.id === v.song) ? v.song : (this.s.songs[this.s.songs.length - 1]?.id ?? null);
     const part = this.s.parts.some((p) => p.id === v.part && p.song === song) ? v.part : null;
@@ -167,6 +173,7 @@ export class Store {
       if (!a) return true;
       const said = this.s.rulings[f.id]?.part;
       if (said) return a.part !== said || this.#old(a, parts);
+      if (a.asked) return true;
       return a.part !== null ? this.#old(a, parts) : this.#tried.get(f.id) !== this.partsKey();
     });
   }
@@ -320,6 +327,7 @@ export class Store {
     return n === 0;
   }
   async source(id: string): Promise<Source> {
+    if (!this.#open.has(id)) await this.reach([id]);
     const h = this.#open.get(id);
     if (!h) throw new Error("It cannot be reached. Add its folder again.");
     const file = await h.getFile().catch(() => {
@@ -394,9 +402,11 @@ export class Store {
         const said = s.rulings[f.id]?.part ?? null;
         // Known already, only its part's notes were edited: read again on that part.
         const on = said ?? (!again && had?.part && had.fit >= s.strict && parts.some((p) => p.id === had.part) ? had.part : null);
-        const a = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on });
+        const r = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on });
+        const own = had?.asked ? had.own : had;
+        const a = said ? { ...r, asked: true, ...(own ? { own } : {}) } : r;
         this.analyses.set(f.id, a);
-        this.#tried.set(f.id, all);
+        if (!said) this.#tried.set(f.id, all);
         this.bad.delete(f.id);
         await db.putAnalysis(s.id, a);
       }, (f, why) => this.bad.set(f.id, why));
@@ -526,6 +536,12 @@ export class Store {
     const s = this.s;
     const ext = s.out.format === "mp3" ? "mp3" : "wav";
     const made: Made[] = [];
+    // Nothing in the folder is written over: a later export of the same boxes is numbered.
+    const there = new Set<string>();
+    for await (const n of folder.keys()) there.add(n.toLowerCase());
+    let nth = 1;
+    const called = (st: Stem) => `${st.name}${nth > 1 ? ` ${nth}` : ""}.${ext}`;
+    while (stems.some((x) => there.has(called(x).toLowerCase()))) nth++;
     let failed: string[] = [];
     await this.#task("Rendering", need.count + stems.length, async () => {
       await this.#room(need.bytes);
@@ -543,9 +559,9 @@ export class Store {
           const there = items.filter((x) => this.renders.has(x.name));
           try {
             if (!there.length) throw new Error("none of its recordings could be rendered.");
-            const r = await this.pool.run({ do: "sum", items: there, length, set: s.out, folder, name: `${st.name}.${ext}` });
+            const r = await this.pool.run({ do: "sum", items: there, length, set: s.out, folder, name: called(st) });
             if (r.lufs < -100) throw new Error("it is silent.");
-            made.push({ name: `${st.name}.${ext}`, files: there.length, lufs: r.lufs, peak: r.peak, limited: r.limited });
+            made.push({ name: called(st), files: there.length, lufs: r.lufs, peak: r.peak, limited: r.limited });
           } catch (e) {
             lost.push(`${st.name}: ${reasonOf(e)}`);
           }
@@ -582,8 +598,22 @@ export class Store {
     if (last) await this.openKept(last.id);
   }
   save(): void {
+    // Kept at once, so that closing the page loses nothing; the user's file follows a moment later.
+    this.#dirty = true;
+    if (!this.#keeping) void this.#keep();
     clearTimeout(this.#saving);
     this.#saving = setTimeout(() => void this.#write(), 400);
+  }
+  #dirty = false;
+  #keeping = false;
+  async #keep(): Promise<void> {
+    this.#keeping = true;
+    while (this.#dirty) {
+      this.#dirty = false;
+      const s = this.s;
+      await db.putSession(s.id, { text: JSON.stringify(s), name: s.name, at: Date.now() }).catch((e) => this.say(`The session could not be kept: ${reasonOf(e)}`, true));
+    }
+    this.#keeping = false;
   }
   async #write(): Promise<void> {
     const s = this.s;
