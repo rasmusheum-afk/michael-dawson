@@ -77,7 +77,7 @@ In order, each with a switch, settings for all, and settings for one category:
 - A mark, a take, a note and a setting are each one named undo step.
 - An export never writes over a file: the same boxes exported again get a number after the name.
 - A recording sent to another part and back returns to what the matching had found, without being read again.
-- The Coda stands where Michael Dawson has the Dal Segno (answer 19). Background #172254.
+- The Coda stands where Michael Dawson has the Dal Segno (answer 19). Background #1C1D22.
 
 ## Gaps
 - A recording must play at the MIDI's tempo: its place is matched, not its speed. Drift within it is
