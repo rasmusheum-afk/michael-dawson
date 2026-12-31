@@ -40,13 +40,14 @@ self.addEventListener("install", (e) => {
 });
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
-  if (e.request.mode !== "navigate") return;
+  if (e.request.mode !== "navigate" || new URL(e.request.url).pathname === "/start") return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
       const net = await fetch(e.request);
       if (net.ok) {
-        await cache.put("/", net.clone());
+        // Kept while the page is handed over, never before: Chrome stops a page over 2 MB until both are read.
+        e.waitUntil(cache.put("/", net.clone()).catch(() => {}));
         return withIsolation(net);
       }
     } catch {}
@@ -57,6 +58,23 @@ self.addEventListener("fetch", (e) => {
   })());
 });
 `;
+
+/** What --open opens. The worker of builds 1 to 4 waited for its copy first, and Chrome then never shows
+ *  an app over 2 MB. This page is small enough for it, puts this script's worker in its place, and goes on. */
+const START = `<!doctype html><meta charset="utf-8"><title>King Ledley</title><body style="background:#1C1D22;color:#F1F3FB;font:16px system-ui"><script>
+const go = () => location.replace("/");
+(async () => {
+  // Where an old worker kept this page as its copy.
+  if (location.pathname !== "/start") return void (document.body.textContent = "Start King Ledley's script, then open this page again.");
+  const r = await navigator.serviceWorker?.getRegistration();
+  await r?.update();
+  const next = r?.installing ?? r?.waiting;
+  const over = () => ["activated", "redundant"].includes(next.state) && go();
+  if (!next) return go();
+  next.addEventListener("statechange", over);
+  over();
+})().catch(go);
+</script>`;
 
 // The Coda icon: a copy of ICON_SVG in src/brand.ts (brand.test.ts checks they match).
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect x="100" y="100" width="824" height="824" rx="185" fill="#1C1D22"/><g transform="translate(302 218) scale(1.4)" fill="#E0B354" fill-rule="evenodd"><path d="M150 62C214 62 254 126 254 210C254 294 214 358 150 358C86 358 46 294 46 210C46 126 86 62 150 62ZM150 78C112 78 92 136 92 210C92 284 112 342 150 342C188 342 208 284 208 210C208 136 188 78 150 78Z"/><path d="M141 8H159V412H141ZM4 201H296V219H4Z"/></g></svg>`;
@@ -87,6 +105,8 @@ const server = createServer((req, res) => {
       return;
     }
     send(res, 200, "text/html; charset=utf-8", body);
+  } else if (path === "/start") {
+    send(res, 200, "text/html; charset=utf-8", START);
   } else if (path === "/sw.js" && isolated) {
     send(res, 200, "text/javascript; charset=utf-8", SERVICE_WORKER);
   } else if (path === "/manifest.webmanifest") {
@@ -180,6 +200,6 @@ server.on("error", (err) => {
 server.on("listening", () => {
   console.log(`Serving build ${buildOf(file)}. The Guide (H) shows the same build.`);
   console.log(`King Ledley is at http://127.0.0.1:${port}/${isolated ? "" : " (no isolation headers)"}. Open it in Chrome or Edge, then choose Install.`);
-  if (process.argv.includes("--open")) openBrowser(`http://127.0.0.1:${port}/`);
+  if (process.argv.includes("--open")) openBrowser(`http://127.0.0.1:${port}/start`);
 });
 server.listen(port, "127.0.0.1");

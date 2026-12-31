@@ -16,6 +16,9 @@ are cited as "major", and the word on audio quality of the same day as "quality"
   Keys and chords come from `@md/project`, cursors and the trackpad's reading from
   `packages/ui/src/deck`. Nothing of Michael Dawson's was changed.
 - `pnpm build:ledley`, `pnpm serve:ledley` (port 4183), `pnpm e2e:ledley`.
+- The local script's worker keeps a copy of the app for when the script is not running, and answers before that
+  copy is kept: Chromium 159 never shows a page over 2 MB otherwise. The start scripts open `/start`, which
+  puts this worker in the place of one from builds 1 to 4 and goes on to the app.
 
 ## Songs
 - A session holds songs, and a song holds parts: MIDI tracks, each a single line, polyphonic,
