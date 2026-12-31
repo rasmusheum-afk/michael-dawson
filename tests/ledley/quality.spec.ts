@@ -79,6 +79,43 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   await expect(why).toContainText(/Audio 0\.\d\d\s*Clipped −\d+ % About \d+ % of its loud waves have flat tops\./);
   await shot(page, "faults");
 
+  // Its hard cut-off is met by a slope: only that recording's, and only while the step is on.
+  const small = await st(page, `st.s.files.find((x) => x.name === "vox small.wav").id`);
+  /** The level from 9 to 11 kHz of what the chain makes of it, against the whole, in dB. */
+  const under = () => page.evaluate(async (id) => {
+    const st = (window as any).klStore;
+    const f = st.plan(st.sorted.categories.find((c: any) => c.part.label === "Tune")).takes.find((x: any) => x.id === id);
+    await st.pool.run({ ...f.job, source: await st.source(id) });
+    const { x } = await st.pool.run({ do: "load", from: f.out, gain: 1, copies: [], at: 0, length: 0 });
+    const ctx = new OfflineAudioContext(1, x.length, 48_000);
+    const b = ctx.createBuffer(1, x.length, 48_000);
+    b.copyToChannel(x, 0);
+    let node: AudioNode = new AudioBufferSourceNode(ctx, { buffer: b });
+    (node as AudioBufferSourceNode).start();
+    for (let i = 0; i < 4; i++) node = node.connect(new BiquadFilterNode(ctx, { type: "highpass", frequency: 9_500, Q: 0.7 }));
+    node.connect(ctx.destination);
+    const y = (await ctx.startRendering()).getChannelData(0);
+    const p = (v: Float32Array) => v.reduce((s, q) => s + q * q, 0);
+    return { wall: f.job.at.wall as number | null, db: 10 * Math.log10(p(y) / p(x)) };
+  }, small);
+  await room(page, "Chain");
+  const strip = page.getByRole("article", { name: "Tune: Vocals", exact: true });
+  await expect(strip.getByRole("button", { name: /Top roll-off/ })).toContainText("on 3 of 8");
+  await strip.getByRole("button", { name: /Top roll-off/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("3 of 8 recordings end at a wall, from 9.7 to 11.1 kHz.");
+  await shot(page, "roll-off");
+  await page.keyboard.press("Escape");
+  const soft = await under();
+  await page.getByRole("button", { name: "Leads" }).click();
+  await page.getByRole("switch", { name: "Top roll-off for Tune: Vocals, lead" }).click();
+  const hard = await under();
+  expect(soft.wall).toBeGreaterThan(10_500);
+  expect(hard.wall).toBeNull();
+  expect(hard.db - soft.db).toBeGreaterThan(5);
+  await page.keyboard.press("Control+z");
+  expect((await under()).wall).toBe(soft.wall);
+  await room(page, "Sort");
+
   // What an earlier King Ledley read has no faults in it: it is out of date until it is read again.
   await page.evaluate(() => new Promise<void>((done, fail) => {
     const open = indexedDB.open("king-ledley");
@@ -105,9 +142,10 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   await page.reload();
   await expect(page.getByText(/listens for other faults now\. Press Analyse in Sort/)).toBeVisible();
   const n = await st(page, "st.waiting().length");
-  expect(n).toBe(await st(page, "st.analyses.size"));
+  // The broken file was not read at all.
+  expect(n).toBe((await st(page, "st.analyses.size")) + 1);
   await room(page, "Sort");
-  await expect(page.getByRole("option").first()).toContainText("Out of date");
+  await expect(page.getByRole("listbox", { name: "Recordings" }).getByRole("option").first()).toContainText("Out of date");
   await page.getByRole("button", { name: `Analyse ${n}` }).click();
   await expect.poll(() => st(page, "st.task === null && st.waiting().length"), { timeout: 60_000 }).toBe(0);
   expect(await read()).toEqual(got);

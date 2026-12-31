@@ -191,19 +191,20 @@ fn some(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
 
-/// Steps one to five. `s`: low cut (Hz; below zero, by the part), noise reduction (dB), pitch mode (0 Auto-Dip, 1 Auto-Wow,
+/// Steps one to six. `s`: low cut (Hz; below zero, by the part), noise reduction (dB), pitch mode (0 Auto-Dip, 1 Auto-Wow,
 /// 2 Pivot), its intensity and speed, quantize strength and reach (ms), the rider's Leveler, Depth
-/// and Threshold; NaN leaves a step out. `reads` are `ld_read`'s values per note and `groove` pairs
+/// and Threshold, where the file's highs end (Hz) and how far they are let down to it (dB); NaN
+/// leaves a step out. `reads` are `ld_read`'s values per note and `groove` pairs
 /// of song sample and lateness. `out` is `len` samples, the song's length. Gives noise change,
 /// pitch before and after, its shift and dip, phrases moved, furthest (ms), ride's dip, limiting;
 /// 0 values when the part or a setting cannot be read (nothing is written).
 ///
 /// # Safety
-/// `x`, `reads`, `groove`, `s` (10) and `out` hold as many values as said, apart from each other.
+/// `x`, `reads`, `groove`, `s` (12) and `out` hold as many values as said, apart from each other.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ld_first(x: *const f32, n: usize, rate: f64, part: *const f64, np: usize, offset: f64, octave: i32, reads: *const f64, nr: usize, groove: *const f64, ng: usize, s: *const f64, out: *mut f32, len: usize) -> usize {
-    let s = list(s, 10);
+    let s = list(s, 12);
     let Some(p) = Part::read(list(part, np)) else { return give(Vec::new()) };
     let r: Vec<Read> = list(reads, nr).chunks_exact(PER_NOTE).map(|q| Read { inside: q[0] != 0.0, heard: q[1] != 0.0, late: q[2], cents: q[3], level: q[4], ring: q[5] }).collect();
     if r.len() != p.notes.len() {
@@ -221,6 +222,7 @@ pub unsafe extern "C" fn ld_first(x: *const f32, n: usize, rate: f64, part: *con
                 p.lowest_hz() * ledley::exp2(octave.min(0) as f64 - 1.0 / 12.0)
             }
         }),
+        top: some(s[10]).map(|w| (w, s[11].clamp(0.0, 60.0))),
         noise: some(s[1]),
         pitch: some(s[2]).map(|m| (modules_mode(m), s[3].clamp(0.0, 1.0), s[4].clamp(0.0, 1.0))),
         quantize: some(s[5]).map(|q| (q.clamp(0.0, 1.0), s[6].clamp(0.0, 500.0))),
@@ -246,7 +248,7 @@ pub unsafe extern "C" fn ld_lead(x: *const f32, n: usize, rate: f64) {
     HELD.with(|h| h.borrow_mut().lead = Some((v, c)));
 }
 
-/// Steps six and seven in place, toward the lead kept. `s`: bells, deepest cut (dB), glide (ms),
+/// Steps seven and eight in place, toward the lead kept. `s`: bells, deepest cut (dB), glide (ms),
 /// largest nudge (ms); NaN for the first or last leaves its step out. Gives the spread before and
 /// after (dB), the furthest nudge (ms), then centre, Q and mean cut for each bell.
 ///

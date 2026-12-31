@@ -22,7 +22,8 @@ export interface Render {
   readonly part: Part;
   /** The part where it is played once the file was moved to the groove. */
   readonly moved: Part;
-  readonly at: Pick<Analysis, "offset" | "octave" | "reads" | "copies">;
+  /** `wall`: where its highs end, for Top roll-off; null: they do not, or not where it matters. */
+  readonly at: Pick<Analysis, "offset" | "octave" | "reads" | "copies"> & { readonly wall: number | null };
   readonly chain: Chain;
   readonly groove: Float64Array<ArrayBuffer> | null;
   readonly length: number;

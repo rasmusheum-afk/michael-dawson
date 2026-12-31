@@ -221,7 +221,7 @@ describe("plans", () => {
     expect([chainOf(s, c.id, "mono").pitch.mode, chainOf(s, c.id, "mono", "lead").pitch.mode]).toEqual(["pivot", "wow"]);
     const lead = chainOf(s, c.id, "mono", "lead");
     expect([lead.gate.on, lead.shape.on, lead.phase.on, lead.noise.on]).toEqual([false, false, false, true]);
-    expect(stepsFor("mono", "lead")).toEqual(["cut", "noise", "pitch", "time", "ride"]);
+    expect(stepsFor("mono", "lead")).toEqual(["cut", "top", "noise", "pitch", "time", "ride"]);
     const e = setChain(s, null, "lead", "noise", { reduction: 6 }, "Set");
     expect(e.ok && [chainOf(e.session, c.id, "mono", "lead").noise.reduction, chainOf(e.session, c.id, "mono").noise.reduction]).toEqual([6, 18]);
     // Sessions from before had a mode for each tier, and one chain for both.

@@ -26,6 +26,21 @@ describe("plans", () => {
     expect(both.map((p) => p.lead)).toEqual(plans(s).map((p) => p.lead));
   });
 
+  it("let the highs down only of a recording that ends at a wall, and only while the step is on", () => {
+    const wall = (hz: number | null) => new Map([...analyses].map(([k, a]) => [k, { ...a, sound: { clip: 0, mid: null, air: null, top: null, veiled: false, wall: hz, under: -50, crest: 12, breaks: 0 } }]));
+    const at = (x: Session, a: ReadonlyMap<string, Analysis>, v: number) => {
+      const sorted = sortFiles(x, a);
+      return sorted.categories.flatMap((c) => planCategory({ ...x }, sorted, a, v, c)).map((p) => [p.files[0]!, p.takes[0]!]).flat();
+    };
+    const [none, low, high] = [null, 16_000, 19_500].map((hz, i) => at(s, wall(hz), 10 + i));
+    expect(low!.map((f) => f.job.at.wall)).toEqual(low!.map(() => 16_000));
+    expect(high!.map((f) => f.job.at.wall)).toEqual(high!.map(() => null));
+    expect(high!.map((f) => f.out)).toEqual(none!.map((f) => f.out));
+    for (const [i, f] of low!.entries()) expect(f.out).not.toBe(none![i]!.out);
+    const off = { ...s, chain: { top: { on: false } }, leadChain: { top: { on: false } } };
+    expect(at(off, wall(16_000), 13).map((f) => f.job.at.wall)).toEqual(low!.map(() => null));
+  });
+
   it("name a summed file by where its notes are heard, also when it sets the groove itself", () => {
     const [a, b] = plans(s).map((p) => p.category.id) as [string, string];
     const [one, two] = [{ ...s, rhythm: { s1: [a] } }, { ...s, rhythm: { s1: [a, b] } }].map((x) => plans(x)[0]!);

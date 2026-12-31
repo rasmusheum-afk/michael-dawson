@@ -185,7 +185,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         engine.splice(out, h, r.from, r.to, 0, seam, seam);
         engine.free(h);
       }
-      // As every file leaves step five: a stretch turned far up is held, never cut off.
+      // As every file leaves step six: a stretch turned far up is held, never cut off.
       engine.limit(out, rate, -1);
       const bytes = await put(j.out, out);
       engine.free(out);

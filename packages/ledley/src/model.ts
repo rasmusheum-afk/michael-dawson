@@ -142,6 +142,8 @@ export type PitchMode = "wow" | "pivot" | "dip";
 
 export interface Chain {
   readonly cut: { readonly on: boolean; /** null: just under the part's lowest note. */ readonly hz: number | null };
+  /** Only for recordings whose highs end at a wall: how far they are let down to it, in dB. */
+  readonly top: { readonly on: boolean; readonly depth: number };
   readonly noise: { readonly on: boolean; readonly reduction: number };
   readonly pitch: { readonly on: boolean; readonly mode: PitchMode; readonly intensity: number; readonly speed: number };
   readonly time: { readonly on: boolean; readonly strength: number; readonly most: number };
@@ -155,10 +157,10 @@ export interface Chain {
 export type Role = "sum" | "lead";
 export type Step = keyof Chain;
 export type ChainSet = { readonly [K in Step]?: Partial<Chain[K]> };
-export const STEPS: readonly Step[] = ["cut", "noise", "pitch", "time", "ride", "shape", "phase", "gate"];
+export const STEPS: readonly Step[] = ["cut", "top", "noise", "pitch", "time", "ride", "shape", "phase", "gate"];
 /** A lead is what the others are matched to, and it is not summed: it takes these alone. */
-export const LEAD_STEPS: readonly Step[] = ["cut", "noise", "pitch", "time", "ride"];
-export const STEP_NAMES: Record<Step, string> = { cut: "Low cut", noise: "Noise editor", pitch: "Pitch", time: "Quantize", ride: "Smart-rider", shape: "Match lead", phase: "Phase", gate: "Gate" };
+export const LEAD_STEPS: readonly Step[] = ["cut", "top", "noise", "pitch", "time", "ride"];
+export const STEP_NAMES: Record<Step, string> = { cut: "Low cut", top: "Top roll-off", noise: "Noise editor", pitch: "Pitch", time: "Quantize", ride: "Smart-rider", shape: "Match lead", phase: "Phase", gate: "Gate" };
 
 export interface ExportSet {
   /** Ticked tiers by category. */
@@ -213,6 +215,7 @@ export function newSession(name: string, rate = 48_000, id = "session"): Session
 
 const BASE: Chain = {
   cut: { on: true, hz: null },
+  top: { on: true, depth: 24 },
   noise: { on: true, reduction: 18 },
   pitch: { on: true, mode: "pivot", intensity: 0.7, speed: 0.7 },
   time: { on: true, strength: 1, most: 120 },

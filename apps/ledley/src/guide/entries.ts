@@ -151,6 +151,8 @@ export const ENTRIES: Readonly<Record<string, Entry>> = {
   "step-cut": { name: "Low cut", does: "Removes rumble below the lowest note the track has, or below 20 Hz for percussion." },
   "cut-auto": { name: "From the lowest note", does: "On, the cut follows the MIDI's lowest note. Off, you type the frequency." },
   "cut-hz": { name: "Cut below", does: "Everything below this frequency is taken away." },
+  "step-top": { name: "Top roll-off", does: "Lets the highs down in a short slope before the point where a recording's highs end at a wall. Only recordings that have such a wall under 19 kHz are touched." },
+  "top-depth": { name: "Depth", does: "How far the highs are down above the wall. At the wall itself it is about two thirds of that, and half an octave under it a few decibels." },
   "step-noise": { name: "Noise editor", does: "Learns the recording's steady noise from where the part rests, and takes that much out of the whole recording." },
   "noise-amount": { name: "Reduction", does: "How far the noise is turned down. More is cleaner; much more can make a recording sound watery." },
   "step-pitch": { name: "Pitch", does: "Brings each note to the MIDI's pitch, tuning and glides included. Leads auto-wow, summed parts pivot in every tier, and chords are only lowered." },

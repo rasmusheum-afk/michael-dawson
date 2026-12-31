@@ -1,6 +1,6 @@
 // Which renders a set of stems needs, in which order, and under which names. A name is made from
 // everything that decides the sound, so a render is never used after what it was made from changed.
-import { chainOf, compOf, drumClass, FADE, feedOf, GATE_OPENS, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, PER_NOTE, partStart, partValues, promotedOf, promotes, rhythmOf, SEAM, songLength, startOf, playedPart, type Analysis, type Category, type Groove, type Part, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
+import { chainOf, compOf, drumClass, FADE, feedOf, GATE_OPENS, grooveOf, keyOf, LEDLEY_WASM_BASE64, masterOf, PER_NOTE, partStart, partValues, promotedOf, promotes, rhythmOf, SEAM, songLength, startOf, playedPart, wallOf, type Analysis, type Category, type Groove, type Part, type Session, type Sorted, type Stem, type Stretch } from "@md/ledley";
 import type { Item, Piece, Render } from "./jobs.ts";
 
 /** The engine itself: another build of it may sound different, so its renders are its own. */
@@ -131,8 +131,9 @@ export function planCategory(s: Session, sorted: Sorted, analyses: ReadonlyMap<s
     // each take of a comp, which sets it only in its own stretches.
     const free = rhythm?.id === c.id && own.size === 1 && own.has(id);
     const late = lead ? [x.shape, x.phase] : null;
-    const out = `${kind}${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, readKey(a.reads), partKey, x.cut, x.noise, x.pitch, x.time, x.ride, x.gate, late, lead, free ? (x.time.on && kind === "f" ? `own ${grooveKey}` : "own") : grooveKey, length)}`;
-    return { id, out, job: { do: "render", part: c.part, moved: x.time.on ? movedPart : c.part, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [] }, chain: x, groove: free ? null : groove, length, lead, out } };
+    const wall = x.top.on ? wallOf(a) : null;
+    const out = `${kind}${keyOf(ENGINE, f.id, f.path, f.size, f.modified, s.rate, offset, a.octave, a.of, a.copies ?? 0, readKey(a.reads), partKey, x.cut, wall && [wall, x.top], x.noise, x.pitch, x.time, x.ride, x.gate, late, lead, free ? (x.time.on && kind === "f" ? `own ${grooveKey}` : "own") : grooveKey, length)}`;
+    return { id, out, job: { do: "render", part: c.part, moved: x.time.on ? movedPart : c.part, at: { offset, octave: a.octave, reads: a.reads, copies: a.copies ?? [], wall }, chain: x, groove: free ? null : groove, length, lead, out } };
   };
   const takes = c.files.map((f) => plan(f.id, alone, null, "a"));
   const name = new Map(takes.map((p) => [p.id, p.out]));

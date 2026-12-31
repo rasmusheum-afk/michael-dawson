@@ -87,7 +87,7 @@ export const FAQ: readonly Article[] = [
   {
     id: "quality", topic: "Sorting recordings", q: "What makes a good audio score?",
     a: ["Nothing being wrong. Every recording starts at 1 and only loses by its faults, so a quiet, clean take beats a loud, crunchy one. Each fault takes its share of what the others left, so one bad fault is enough to pull a recording far down.", "Clipping is found by flat-topped waves at any level, also in a file that was turned down or made an MP3 afterwards. Fizz is noise and overtones above 9 kHz that come and go with the notes, more than others of its kind have: a distorted guitar's own noise lies lower and counts for nothing. A hard cut-off, noise in the rests and squashed dynamics are measured too, and holes and clicks count the least.", "The most each can take: clipping, fizz and noise 90 %, a cut-off 85 %, squashed dynamics 40 % and drop-outs 25 %. What is usual for the instrument is judged by the other recordings of the part. On percussion fizz is not measured, because cymbals are noise themselves."],
-    tags: ["audio quality", "clipping", "distortion", "crunchy", "digital", "fizz", "noise floor", "hiss", "cutoff", "mp3", "dropout", "crest"], guide: ["col-audio", "col-fault", "faults", "weight-audio"], see: ["tiers"],
+    tags: ["audio quality", "clipping", "distortion", "crunchy", "digital", "fizz", "noise floor", "hiss", "cutoff", "mp3", "dropout", "crest"], guide: ["col-audio", "col-fault", "faults", "weight-audio"], see: ["tiers", "roll-off"],
   },
   {
     id: "flags", topic: "Sorting recordings", q: "Why is a recording flagged?",
@@ -138,12 +138,17 @@ export const FAQ: readonly Article[] = [
   },
   {
     id: "chain", topic: "Processing", q: "What happens to a recording before it is summed?",
-    a: ["It goes through its part's strip in Chain from top to bottom: low cut, noise, pitch, time, Smart-rider for single lines, match to the lead, phase, gate, and level. A switch turns a step off, and its name opens the settings.", "The first strip holds for all. Change something on another strip and only that one differs; a gold dot marks it."],
+    a: ["It goes through its part's strip in Chain from top to bottom: low cut, top roll-off, noise, pitch, time, Smart-rider for single lines, match to the lead, phase, gate, and level. A switch turns a step off, and its name opens the settings.", "The first strip holds for all. Change something on another strip and only that one differs; a gold dot marks it."],
     tags: ["order", "steps", "effects", "processing", "strip"], guide: ["strip-part", "strip-all", "step-level", "follow-all"], see: ["lead-chain", "gate", "pitch"],
   },
   {
+    id: "roll-off", topic: "Processing", q: "What happens to files with a hard cut-off in the highs?",
+    a: ["Small MP3s and many AI generators stop dead at some frequency, often near 16 kHz. Sort finds that wall and takes it off the audio score, and Top roll-off softens it: a short slope lets the highs down before it. Where many files are summed, their edges then no longer pile up at one frequency.", "It works only on the recordings that need it, both summed and as leads. Files whose highs end at 19 kHz or above are left alone. Depth says how far the highs are let down; turn the step off to hear the difference."],
+    tags: ["mp3", "16 khz", "high shelf", "low-pass", "treble", "wall", "cutoff"], guide: ["step-top", "top-depth", "col-fault"], see: ["quality", "chain"],
+  },
+  {
     id: "lead-chain", topic: "Processing", q: "How are leads processed?",
-    a: ["Leads have strips of their own: choose Leads at the top of Chain. They take low cut, noise, pitch, time and Smart-rider. They are what the others are matched to, so they have no match, phase or gate."],
+    a: ["Leads have strips of their own: choose Leads at the top of Chain. They take low cut, top roll-off, noise, pitch, time and Smart-rider. They are what the others are matched to, so they have no match, phase or gate."],
     tags: ["master lead", "chain", "vocal chain"], guide: ["chain-leads", "strip-lead"], see: ["side-chain", "chain"],
   },
   {

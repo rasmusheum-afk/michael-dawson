@@ -1,5 +1,5 @@
-//! The chain every recording runs through, in the owner's order: cut below the lowest note, take
-//! the noise out, correct the pitch, move each phrase into time, ride the level, shape the
+//! The chain every recording runs through, in the owner's order: cut below the lowest note, let the
+//! highs down where they end at a wall, take the noise out, correct the pitch, move each phrase into time, ride the level, shape the
 //! spectrum toward the category's master lead, line up its phase with it. Each step gets and
 //! gives a file as long as the song, and the file is brought to one loudness between steps.
 use crate::detail::Read;
@@ -49,6 +49,18 @@ pub fn low_cut(x: &mut [f32], rate: f64, hz: f64) {
         let c = Coeffs::new(Band { kind: Filter::HighPass, freq: hz.clamp(5.0, 0.4 * rate), q, gain_db: 0.0 }, rate);
         State::default().process(&c, x);
     }
+}
+
+/// A slope before the wall where a file's highs end: three high shelves that only cut, one after the
+/// other. Half an octave under `wall` they take 1 to 5 dB, at it about two thirds of `depth`, and all
+/// of it above, so that what is summed has no edge there.
+pub fn roll_off(x: &mut [f32], rate: f64, wall: f64, depth: f64) {
+    for c in slope(rate, wall, depth) {
+        State::default().process(&c, x);
+    }
+}
+fn slope(rate: f64, wall: f64, depth: f64) -> [Coeffs; 3] {
+    [0.86, 0.94, 1.0].map(|k| Coeffs::new(Band { kind: Filter::HighShelf, freq: (k * wall).clamp(200.0, 0.47 * rate), q: 0.75, gain_db: -depth / 3.0 }, rate))
 }
 
 /// Stretches of the song where only the noise floor is likely to be heard: the part rests, and the
@@ -672,6 +684,8 @@ pub fn phase(x: &[f32], lead: &[f32], rate: f64, part: &Part, most: f64) -> (Vec
 #[derive(Clone, Debug)]
 pub struct First {
     pub low_cut: Option<f64>,
+    /// Where this file's highs end at a wall (Hz), and how far they are let down to it (dB).
+    pub top: Option<(f64, f64)>,
     pub noise: Option<f64>,
     pub pitch: Option<(pitch_guide::Mode, f64, f64)>,
     /// Strength and the most a phrase moves, ms.
@@ -700,7 +714,7 @@ pub struct FirstDone {
     pub limited: f64,
 }
 
-/// Steps one to five, on a recording placed at `offset`: what a lead is comped from, too.
+/// Steps one to six, on a recording placed at `offset`: what a lead is comped from, too.
 pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave: i32, reads: &[Read], groove: &[(f64, f64)], s: &First) -> (Vec<f32>, FirstDone) {
     let mut y = place(x, offset, len, rate);
     // Until the file is moved it keeps its own time, so the notes are taken from where it plays them.
@@ -713,6 +727,9 @@ pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave:
     };
     if let Some(hz) = s.low_cut {
         low_cut(&mut y, rate, hz);
+    }
+    if let Some((wall, depth)) = s.top {
+        roll_off(&mut y, rate, wall, depth);
     }
     even(&mut y);
     if let Some(r) = s.noise {
@@ -743,7 +760,7 @@ pub fn first(x: &[f32], rate: f64, len: usize, part: &Part, offset: f64, octave:
     (y, d)
 }
 
-/// Steps six and seven, toward the category's master lead.
+/// Steps seven and eight, toward the category's master lead.
 pub fn second(x: &[f32], rate: f64, part: &Part, lead: &[f32], heard: &Curve, s: &Second) -> (Vec<f32>, Shaped, f64) {
     let mut y = x.to_vec();
     let mut shaped = Shaped { before: f64::NAN, after: f64::NAN, bells: Vec::new() };
@@ -844,7 +861,7 @@ mod tests {
     use crate::synth::*;
     use pitch_guide::Mode;
 
-    const ALL: First = First { low_cut: Some(80.0), noise: Some(18.0), pitch: Some((Mode::Wow, 0.7, 0.7)), quantize: Some((1.0, 120.0)), ride: Some((0.68, 1.0, 1.0)) };
+    const ALL: First = First { low_cut: Some(80.0), top: None, noise: Some(18.0), pitch: Some((Mode::Wow, 0.7, 0.7)), quantize: Some((1.0, 120.0)), ride: Some((0.68, 1.0, 1.0)) };
 
     fn found(p: &Part, x: &[f32], from: f64) -> (f64, Vec<Read>) {
         read(x, RATE, p, &Found { offset: from * RATE, likeness: 1.0, octave: 0, rival: 0.0 })
@@ -852,6 +869,32 @@ mod tests {
     fn spread(r: &[Read], groove: &[(f64, f64)], p: &Part) -> f64 {
         let v: Vec<f64> = r.iter().zip(&p.notes).filter(|(r, _)| r.heard && r.late.is_finite()).map(|(r, n)| (r.late - groove_at(groove, n.start)) / 48.0).collect();
         libm::sqrt(v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64)
+    }
+
+    #[test]
+    fn a_wall_is_met_by_a_slope() {
+        for wall in [8_000.0, 11_025.0, 16_000.0, 18_900.0] {
+            let s = slope(RATE, wall, 24.0);
+            let at = |k: f64| s.iter().map(|c| 20.0 * c.magnitude(k * wall, RATE).log10()).sum::<f64>();
+            let v: Vec<f64> = (1..=100).map(|i| at(i as f64 / 100.0)).collect();
+            eprintln!("{wall}: {:.1} {:.1} {:.1} {:.1}", v[49], v[69], v[84], v[99]);
+            // It only falls, and only ever cuts.
+            assert!(v.windows(2).all(|w| w[1] <= w[0] + 0.05) && v.iter().all(|d| *d < 0.1));
+            assert!(v[49] > -1.5 && v[69] > -5.5 && v[84] < -4.0 && (-21.0..-13.0).contains(&v[99]));
+        }
+        // In the running filter: nothing is touched an octave below, and the edge itself is far lower.
+        let mut r = dsp_core::signal::Rng::new(4);
+        let noise: Vec<f32> = (0..96_000).map(|_| 0.2 * r.next_f64() as f32).collect();
+        let x = crate::resample::resample(&crate::resample::resample(&noise, RATE, 32_000.0), 32_000.0, RATE);
+        let mut y = x.clone();
+        roll_off(&mut y, RATE, 16_000.0, 24.0);
+        let level = |x: &[f32], a: f64, b: f64| {
+            let mut sp = Spectra::new(4_096);
+            let bin = RATE / sp.size() as f64;
+            crate::db((1..20).map(|i| sp.at(x, i * 4_500)[(a / bin) as usize..(b / bin) as usize].iter().sum::<f64>()).sum())
+        };
+        assert!((level(&x, 200.0, 8_000.0) - level(&y, 200.0, 8_000.0)).abs() < 0.2);
+        assert!(level(&x, 15_000.0, 15_800.0) - level(&y, 15_000.0, 15_800.0) > 11.0);
     }
 
     #[test]
@@ -951,7 +994,7 @@ mod tests {
         let mean = |q: &Part| q.notes.iter().zip(&sung.notes).map(|(a, b)| libm::fabs(a.start - off - b.start) / 48.0).sum::<f64>() / 48.0;
         eprintln!("the MIDI is {:.1} ms from what is sung, its notes as played {:.1} ms", mean(&p), mean(&own));
         assert!(mean(&own) < 0.5 * mean(&p) && late.iter().filter(|l| l.is_finite()).count() > 40);
-        let one = First { low_cut: None, noise: None, pitch: Some((Mode::Wow, 1.0, 0.7)), quantize: None, ride: None };
+        let one = First { low_cut: None, top: None, noise: None, pitch: Some((Mode::Wow, 1.0, 0.7)), quantize: None, ride: None };
         let (_, d) = first(&x, RATE, x.len(), &p, off, 0, &r, &[], &one);
         let mut z = place(&x, off, x.len(), RATE);
         let s = pitch(&mut z, RATE, &p, 0, &r, Mode::Wow, 1.0, 0.7).unwrap();

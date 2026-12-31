@@ -102,28 +102,31 @@ worst is named in Sort, and the line under the table tells all of the chosen one
   is a plain 10 ms cut, and says so.
 - **Listening** (revision): a backing track, two faders and three EQ bands each. They never reach a
   stem, and the backing track holds to neither MIDI nor lines (major). The backing track stays where it is on the computer; only its name is in the session.
-- Takes are rendered to the end of step five before they are comped (answer 12). The result is the
+- Takes are rendered to the end of step six before they are comped (answer 12). The result is the
   lead composite: the lead unless another is chosen, with a box of its own in Export.
 
 ## Chain
 In order, each with a switch, settings for all, and settings for one part:
 1. **Low cut**, a semitone below the part's lowest note; percussion 20 Hz.
-2. **Noise editor**, Michael Dawson's, taught by the recording's own pauses. Skipped without pauses.
-3. **Pitch**, the Pitch guide on single lines: pivot in every tier (major), one mode for all. Chords and polyphony only dip, note by note. Every note is looked for where this recording plays
+2. **Top roll-off** (quality), only on recordings whose highs end at a wall under 19 kHz: three high shelves
+   that only cut lead down to it. Half an octave under the wall they take 1 to 5 dB, at the wall about 15,
+   above it 24 (Depth, 6 to 48).
+3. **Noise editor**, Michael Dawson's, taught by the recording's own pauses. Skipped without pauses.
+4. **Pitch**, the Pitch guide on single lines: pivot in every tier (major), one mode for all. Chords and polyphony only dip, note by note. Every note is looked for where this recording plays
    it, not where the MIDI has it (second revision), and so are the noise editor's pauses.
-4. **Quantize**, phrase by phrase (hits one by one), to where the song's groove has its
-   notes (answer 13, second revision). Steps 6 and 7 find them there. A lead that is one recording
+5. **Quantize**, phrase by phrase (hits one by one), to where the song's groove has its
+   notes (answer 13, second revision). Steps 7 and 8 find them there. A lead that is one recording
    keeps its own time; the takes of a comp follow the comp.
-5. **Smart-rider** on single lines (answer 12).
-6. **Match lead**: 3 to 10 bells that only cut, gliding every 10 ms, toward the Bark
+6. **Smart-rider** on single lines (answer 12).
+7. **Match lead**: 3 to 10 bells that only cut, gliding every 10 ms, toward the Bark
    spectrum of the lead sent to it. The aim is a spread of ±4 dB; freedom from artifacts comes first (answer 14).
-7. **Phase**: each phrase moves up to ±8 ms, percussion ±2 ms (answer 15).
-8. **Gate** (major), after everything that moves the sound: open from each MIDI note, or from where the
+8. **Phase**: each phrase moves up to ±8 ms, percussion ±2 ms (answer 15).
+9. **Gate** (major), after everything that moves the sound: open from each MIDI note, or from where the
    player came in early, to its end; opened over 20 ms before it in an S-shaped curve; falling over
    500 ms into rests of 300 ms or more. Hits ring out.
-9. **Level** between steps and at the end: −23 LUFS with a soft limiter.
+10. **Level** between steps and at the end: −23 LUFS with a soft limiter.
 
-**Leads have their own chains** (major): the same steps one to five, on their own settings, auto-wow as
+**Leads have their own chains** (major): the same steps one to six, on their own settings, auto-wow as
 before, and neither match, phase nor gate. **Side-chain** (major): each part is matched to its own lead,
 another part's, or nobody's. Toward another part's lead only the spectrum is matched, not the phase. Two
 parts may be matched to each other's leads.

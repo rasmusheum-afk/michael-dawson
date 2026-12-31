@@ -2,7 +2,7 @@
 // part, whose recordings are summed, and one for each part's lead. A step's switch turns it off; its
 // name opens its settings. The first strip sets all.
 import { useState } from "react";
-import { chainOf, feedOf, followAll, LEAD_STEPS, lowCutHz, masterOf, setCategory, setChain, setKeyOf, STEP_NAMES, STEPS, stepsFor, type Category, type Chain as Steps, type PitchMode, type Role, type Session, type Step } from "@md/ledley";
+import { chainOf, feedOf, followAll, LEAD_STEPS, lowCutHz, masterOf, ROLL_HZ, setCategory, setChain, setKeyOf, STEP_NAMES, STEPS, stepsFor, wallOf, type Category, type Chain as Steps, type PitchMode, type Role, type Session, type Step } from "@md/ledley";
 import { count } from "../work/store.ts";
 import { hue, Num, Slider, Switch, useStore, Window } from "./kit.tsx";
 import { GrooveLeads } from "./Timeline.tsx";
@@ -10,6 +10,7 @@ import { GrooveLeads } from "./Timeline.tsx";
 const MODES: Record<PitchMode, string> = { wow: "Auto-wow", pivot: "Pivot", dip: "Auto-dip" };
 const ABOUT: Record<Step, string> = {
   cut: "Removes what lies below the part's lowest note, or below 20 Hz for percussion.",
+  top: "Only on recordings whose highs end at a wall, as in a small MP3. A short slope lets them down to it, so that the edges do not pile up where many files are summed. All other recordings are left as they are.",
   noise: "Learns the noise from the pauses in the part and takes it out of the whole recording.",
   pitch: "Follows the MIDI's pitch, with its tuning and glides. Auto-wow turns the pitch smoothly, pivot turns each note around its centre, and auto-dip lowers notes that are off. Summed parts pivot in every tier and leads auto-wow, unless you choose otherwise. Chords only dip.",
   time: "Moves each phrase as one to where the groove has its notes. Hits move one by one.",
@@ -21,6 +22,7 @@ const ABOUT: Record<Step, string> = {
 const say = (k: Step, c: Steps, cat: Category | null): string => {
   switch (k) {
     case "cut": return c.cut.hz !== null ? `below ${Math.round(c.cut.hz)} Hz` : cat ? `below ${Math.round(lowCutHz(cat.part))} Hz` : "by lowest note";
+    case "top": return `−${c.top.depth} dB at hard cut-offs`;
     case "noise": return `−${c.noise.reduction} dB`;
     case "pitch": return cat && cat.part.kind !== "mono" ? `dip ${Math.round(c.pitch.intensity * 100)} %` : `${Math.round(c.pitch.intensity * 100)} %`;
     case "time": return `${Math.round(c.time.strength * 100)} %`;
@@ -67,8 +69,15 @@ export function Chain() {
   );
 }
 
+/** Where the highs of the recordings that need Top roll-off end, in Hz. */
+const wallsOf = (st: ReturnType<typeof useStore>, cats: readonly Category[]): number[] => cats.flatMap((c) => c.files.flatMap((f) => wallOf(st.analyses.get(f.id) ?? {}) ?? []));
+
 /** What a step did on average, from the renders there are. */
 function did(st: ReturnType<typeof useStore>, c: Category, role: Role, step: Step): string | null {
+  if (step === "top") {
+    const n = wallsOf(st, [c]).length;
+    return n ? `on ${n} of ${c.files.length}` : "none needs it";
+  }
   const r = st.plan(c)[role === "lead" ? "takes" : "files"].flatMap((f) => st.reports.get(f.out) ?? []);
   const mean = (f: (x: (typeof r)[number]) => number | null | undefined) => {
     const v = r.map(f).filter((x): x is number => typeof x === "number" && Number.isFinite(x));
@@ -173,6 +182,14 @@ function LeadFoot({ c }: { c: Category }) {
   );
 }
 
+/** Which recordings Top roll-off works on. */
+function Walls({ cats }: { cats: readonly Category[] }) {
+  const st = useStore();
+  const at = wallsOf(st, cats).map((w) => (w / 1000).toFixed(1)).sort((a, b) => +a - +b);
+  const all = cats.reduce((n, c) => n + c.files.length, 0);
+  return <p data-guide="step-top">{!at.length ? `None of the ${count(all, "recording")} here ends at a wall under ${ROLL_HZ / 1000} kHz.` : `${at.length} of ${count(all, "recording")} end at a wall${at[0] === at[at.length - 1] ? `, at ${at[0]} kHz` : `, from ${at[0]} to ${at[at.length - 1]} kHz`}.`}</p>;
+}
+
 function StepWindow({ c, role, step, onClose }: { c: Category | null; role: Role; step: Step; onClose: () => void }) {
   const st = useStore();
   const s: Session = st.s;
@@ -187,6 +204,10 @@ function StepWindow({ c, role, step, onClose }: { c: Category | null; role: Role
       {step === "cut" && <>
         <label className="check" data-guide="cut-auto"><input type="checkbox" checked={chain.cut.hz === null} onChange={(e) => put("cut", { hz: e.target.checked ? null : Math.round(c ? lowCutHz(c.part) : 40) })} /> From the part's lowest note</label>
         <Num guide="cut-hz" label="Cut below" unit="Hz" min={10} max={2000} value={chain.cut.hz ?? (c ? Math.round(lowCutHz(c.part)) : null)} disabled={chain.cut.hz === null} onChange={(hz) => put("cut", { hz })} />
+      </>}
+      {step === "top" && <>
+        <Slider guide="top-depth" label="Depth" value={chain.top.depth} min={6} max={48} text={`−${chain.top.depth} dB`} onChange={(depth) => put("top", { depth })} />
+        <Walls cats={c ? [c] : st.sorted.categories} />
       </>}
       {step === "noise" && <Slider guide="noise-amount" label="Reduction" value={chain.noise.reduction} min={3} max={40} text={`−${chain.noise.reduction} dB`} onChange={(reduction) => put("noise", { reduction })} />}
       {step === "pitch" && <>

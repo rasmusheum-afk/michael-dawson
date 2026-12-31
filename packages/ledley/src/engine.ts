@@ -72,7 +72,7 @@ export interface Measured {
   readonly reads: (number | null)[];
 }
 
-/** What steps one to five did; null where a step did not run or could not. */
+/** What steps one to six did; null where a step did not run or could not. */
 export interface FirstReport {
   readonly noise: number | null;
   readonly before: number | null;
@@ -213,10 +213,11 @@ export class Engine {
     return Math.round(most * 1000) / 1000;
   }
 
-  /** Steps one to five into a file as long as the song. */
-  first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[] }, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
-    const s = new Float64Array(10).fill(NaN);
+  /** Steps one to six into a file as long as the song. */
+  first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[]; readonly wall?: number | null }, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
+    const s = new Float64Array(12).fill(NaN);
     if (c.cut.on) s[0] = c.cut.hz ?? -1;
+    if (c.top.on && a.wall) s.set([a.wall, c.top.depth], 10);
     if (c.noise.on) s[1] = c.noise.reduction;
     if (c.pitch.on) s.set([MODES[c.pitch.mode], c.pitch.intensity, c.pitch.speed], 2);
     // No list at all: this file is the reference, and keeps its own time.
@@ -239,7 +240,7 @@ export class Engine {
     this.#x.ld_lead(x.ptr, x.length, rate);
   }
 
-  /** Steps six and seven in place, toward the lead given to `lead`. */
+  /** Steps seven and eight in place, toward the lead given to `lead`. */
   second(x: Held, rate: number, part: Part, c: Chain): SecondReport {
     const pv = partValues(part, drumClass);
     const s = [c.shape.on ? c.shape.bells : NaN, c.shape.depth, c.shape.glide, c.phase.on ? c.phase.most : NaN];

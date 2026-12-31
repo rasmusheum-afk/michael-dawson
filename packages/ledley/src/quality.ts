@@ -48,6 +48,12 @@ export interface Usual {
   /** The playing over the noise, for one whose rests do not tell. */
   readonly quiet: number;
 }
+/** Highs that end at a wall below this are let down to it by a slope (Top roll-off). Above, only what
+ *  hardly anyone hears is missing. */
+export const ROLL_HZ = 19_000;
+/** Where a recording's highs are let down to, Hz; null: they are left as they are. */
+export const wallOf = (a: { readonly sound?: Sound }): number | null => (a.sound?.wall && a.sound.wall < ROLL_HZ ? a.sound.wall : null);
+
 type Levels = { readonly level: number; readonly floor: number | null; readonly sound?: Sound };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -88,7 +94,7 @@ export function quality(a: Levels, u: Usual): { readonly audio: number; readonly
     const high = Math.max(over(s.air, u.air, -58, -33, -36), over(s.top, u.top, -36, -22, -24));
     add("fizz", high * (1 + 0.5 * over(s.mid, u.mid, -50, -30, -30)), "Fizzy highs", "It has more above 9 kHz than its kind, coming and going with the notes, as distortion leaves it.");
   }
-  if (s.wall !== null) add("cut", clamp((20_200 - s.wall) / 10_200) ** 0.8 * clamp(0.35 + (0.65 * ((s.under ?? -60) + 85)) / 25, 0.35), `Cut off at ${(s.wall / 1000).toFixed(1)} kHz`, "Its highs end at a wall, as in a small MP3 or from an AI generator.");
+  if (s.wall !== null) add("cut", clamp((20_200 - s.wall) / 10_200) ** 0.8 * clamp(0.35 + (0.65 * ((s.under ?? -60) + 85)) / 25, 0.35), `Cut off at ${(s.wall / 1000).toFixed(1)} kHz`, `Its highs end at a wall, as in a small MP3 or from an AI generator.${s.wall < ROLL_HZ ? " Top roll-off, in Chain, softens the edge." : ""}`);
   const quiet = a.floor === null ? u.quiet : a.level - a.floor;
   add("noise", (56 - quiet) / 38, "Noisy rests", a.floor === null ? "It never rests, so its noise is taken to be as in the rest of the part." : `Its rests are only ${Math.round(quiet)} dB quieter than its playing.`);
   if (s.crest !== null && u.crest !== null) add("squash", (u.crest - s.crest - 3) / 6, "Squashed", `Its peaks stand ${s.crest.toFixed(0)} dB over its level. In this part ${u.crest.toFixed(0)} dB is usual.`);
