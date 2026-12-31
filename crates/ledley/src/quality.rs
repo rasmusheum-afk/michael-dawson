@@ -1,6 +1,6 @@
 //! What is wrong with a recording, apart from the playing. Faults are measured, never merits: a loud,
 //! bright or dense file gains nothing by it. The part's notes say where a note is held and where
-//! nobody plays. How much each fault counts is decided in `packages/ledley/src/sort.ts`.
+//! nobody plays. How much each fault counts is decided in `packages/ledley/src/quality.ts`.
 use crate::fft::Spectra;
 use crate::part::{hz, Kind, Part};
 use dsp_core::loudness::{k_filters, KState};
@@ -47,13 +47,15 @@ const TOP_HZ: f64 = 20_300.0;
 /// resampled.
 pub fn clipped(x: &[f32]) -> f64 {
     struct Lobe {
-        height: f64,
+        height: f32,
         /// Samples above 0.6 and 0.9 of it.
-        wide: f64,
-        top: f64,
+        wide: u32,
+        top: u32,
         /// The longest run of equal samples at the top.
-        run: f64,
+        run: u32,
     }
+    // Half waves far under their side's highest say nothing, and an hour of music has many.
+    let most = x.iter().fold([0f32; 2], |[u, d], v| if *v >= 0.0 { [u.max(*v), d] } else { [u, d.max(-*v)] });
     let mut sides: [Vec<Lobe>; 2] = [Vec::new(), Vec::new()];
     let mut a = 0;
     while a < x.len() {
@@ -64,7 +66,7 @@ pub fn clipped(x: &[f32]) -> f64 {
             height = height.max(libm::fabsf(x[b]));
             b += 1;
         }
-        if height > 1e-5 {
+        if height > (0.16 * most[!up as usize]).max(1e-5) {
             let (w, t, same) = (0.6 * height, 0.9 * height, 0.9999 * height);
             let (mut wide, mut top, mut run, mut now) = (0u32, 0u32, 0u32, 0u32);
             for v in &x[a..b] {
@@ -74,24 +76,25 @@ pub fn clipped(x: &[f32]) -> f64 {
                 now = if v >= same { now + 1 } else { 0 };
                 run = run.max(now);
             }
-            sides[!up as usize].push(Lobe { height: height as f64, wide: wide as f64, top: top as f64, run: run as f64 });
+            sides[!up as usize].push(Lobe { height, wide, top, run });
         }
         a = b;
     }
     let read = |s: &[Lobe]| -> (f64, f64) {
-        let peak = s.iter().fold(0.0f64, |m, l| m.max(l.height));
+        let peak = s.iter().fold(0.0f64, |m, l| m.max(l.height as f64));
         if peak <= 0.0 {
             return (0.0, 0.0);
         }
+        let s = || s.iter().map(|l| (l.height as f64, l.wide as f64, l.top as f64, l.run as f64));
         // The height most of the loud waves end at, by the time they take: in 1 % steps.
         const STEPS: usize = 44;
         let mut at = [0.0f64; STEPS];
         let step = |h: f64| (-libm::log(h / peak) * 100.0) as usize;
         let mut high = 0.0;
-        for l in s.iter().filter(|l| l.height > 0.5 * peak) {
-            high += l.wide;
-            if step(l.height) < STEPS {
-                at[step(l.height)] += l.wide;
+        for (height, wide, ..) in s().filter(|l| l.0 > 0.5 * peak) {
+            high += wide;
+            if step(height) < STEPS {
+                at[step(height)] += wide;
             }
         }
         let near = |c: usize| at[c.saturating_sub(2)..(c + 3).min(STEPS)].iter().sum::<f64>();
@@ -99,29 +102,30 @@ pub fn clipped(x: &[f32]) -> f64 {
         let ceiling = peak * libm::exp(-(c as f64 + 0.5) / 100.0);
         let shape = |from: f64, to: f64| {
             let (mut t, mut w) = (0.0, 0.0);
-            for l in s.iter().filter(|l| l.wide >= 6.0 && l.height > from * ceiling && l.height < to * ceiling) {
-                t += l.top;
-                w += l.wide;
+            // Six samples at least, at any rate: fewer show no shape.
+            for (_, wide, top, _) in s().filter(|l| l.1 >= 6.0 && l.0 > from * ceiling && l.0 < to * ceiling) {
+                t += top;
+                w += wide;
             }
             if w > 0.0 { t / w } else { 0.0 }
         };
         let (mut there, mut over, mut flat) = (0.0, 0.0, 0.0);
-        for l in s.iter().filter(|l| l.height > 0.5 * peak) {
-            if l.height >= 1.07 * ceiling {
-                over += l.wide;
-            } else if l.height > 0.94 * ceiling {
-                there += l.wide;
+        for (height, wide, _, run) in s().filter(|l| l.0 > 0.5 * peak) {
+            if height >= 1.07 * ceiling {
+                over += wide;
+            } else if height > 0.94 * ceiling {
+                there += wide;
             }
             // A slow wave's top holds still for a while by itself, longer in a quiet file of 16 bits.
-            let own = libm::acos(1.0 - (1.0 / 32768.0 / l.height).clamp(1e-4, 0.5)) / 0.927;
-            if l.run >= 3.0 && l.run > (0.05 + 2.0 * own) * l.wide && libm::fabs(l.height / peak - 1.0) < 0.002 {
-                flat += l.run;
+            let own = libm::acos(1.0 - (1.0 / 32768.0 / height).clamp(1e-4, 0.5)) / 0.927;
+            if run >= 3.0 && run > (0.05 + 2.0 * own) * wide && libm::fabs(height / peak - 1.0) < 0.002 {
+                flat += run;
             }
         }
         let plain = (shape(0.25, 0.85) + 0.06).max(0.42);
         // A ceiling has next to nothing over it: held notes of one loudness do.
         let lid = (1.0 - 3.0 * over / there.max(1e-9)).max(0.0);
-        let shaped = ((shape(0.94, 1.07) - plain) / (0.9 - plain)).clamp(0.0, 1.0) * there / high * lid;
+        let shaped = ((shape(0.94, 1.07) - plain) / (0.9 - plain).max(0.2)).clamp(0.0, 1.0) * there / high * lid;
         // Held notes of one loudness come close to a ceiling by themselves.
         ((shaped - 0.05).max(flat / high), high)
     };
@@ -188,7 +192,8 @@ pub fn read(x: &[f32], rate: f64, part: Option<(&Part, f64, i32)>) -> Quality {
             *e = 0.0;
         }
     }
-    let loud = crate::quantile(&mut e.clone(), 0.9, 0.0);
+    // Silence round a short take is not a part of it.
+    let loud = crate::quantile(&mut e.iter().copied().filter(|v| *v > 0.0).collect::<Vec<f64>>(), 0.9, 0.0);
     let playing: Vec<usize> = (0..frames).filter(|f| e[*f] > loud * 0.003).collect();
     if playing.is_empty() {
         return q;
@@ -254,6 +259,18 @@ pub fn read(x: &[f32], rate: f64, part: Option<(&Part, f64, i32)>) -> Quality {
     }
     (q.wall, q.under) = wall(&mean, bin);
     q.comb = comb(&dbs, bin);
+    if q.wall.is_finite() {
+        // Where a note starts or ends, all that is in it spreads far.
+        let still = |f: &&usize| (f.saturating_sub(2)..=(**f + 2).min(frames - 1)).all(|g| e[g] > 0.5 * e[**f] && e[g] < 2.0 * e[**f]);
+        let held: Vec<usize> = some.iter().filter(still).copied().collect();
+        let look: Vec<(f64, f64)> = match &at {
+            Some(w) if w.held.len() >= 3 => w.held.iter().map(|h| (0.5 * (h.0 + h.1), h.2)).collect(),
+            _ => (if held.len() >= 8 { held } else { some }).iter().map(|f| ((f * hop + hop / 2) as f64, 0.0)).collect(),
+        };
+        if !cut_there(x, rate, &look, q.wall) {
+            (q.wall, q.under) = (f64::NAN, f64::NAN);
+        }
+    }
     if let (Some(w), Some((p, _, _))) = (&at, part) {
         if p.kind != Kind::Percussion {
             ([q.mid, q.air, q.top], q.veiled) = between(x, rate, w, loud);
@@ -280,23 +297,26 @@ fn wall(mean: &[f64], bin: f64) -> (f64, f64) {
     let (mut best, mut place) = (0.0, f64::NAN);
     let mut f = 3_000.0;
     while f < TOP_HZ {
-        let drop = level(f - 600.0, f - 120.0) - level(f + 120.0, f + 600.0);
-        if drop > best {
-            // Nothing above it may come back.
-            let mut top = f64::MIN;
-            let mut g = f + 120.0;
+        let before = level(f - 600.0, f - 120.0);
+        let drop = before - level(f + 120.0, f + 600.0);
+        // Voices and loudspeakers end steeply by themselves: low down it takes more.
+        if drop > best && drop > 20.0 + 15.0 * ((10_000.0 - f) / 6_000.0).clamp(0.0, 1.0) {
+            // Nothing above it may come back, but for what is next to nothing.
+            let (mut least, mut back, mut g) = (f64::MAX, false, f + 120.0);
             while g + 300.0 <= end {
-                top = top.max(level(g, g + 300.0));
+                let v = level(g, g + 300.0);
+                least = least.min(v);
+                back |= v > least + 8.0 && v > before - 35.0;
                 g += 150.0;
             }
-            if top < level(f - 600.0, f - 120.0) - 0.8 * drop {
+            if !back {
                 best = drop;
                 place = f;
             }
         }
         f += bin;
     }
-    if best < 20.0 {
+    if best == 0.0 {
         return (f64::NAN, f64::NAN);
     }
     // Where the fall begins, from above: 10 dB under what lies before it.
@@ -304,6 +324,30 @@ fn wall(mean: &[f64], bin: f64) -> (f64, f64) {
     let steps = (1_000.0 / bin) as usize;
     place = (0..steps).map(|i| place + 300.0 - i as f64 * bin).find(|g| level(g - 90.0, g + 90.0) > before).unwrap_or(place);
     (place, crate::db(sum[at(place)] - sum[at(place - 1_000.0)]) - crate::db(sum[mean.len()]))
+}
+
+/// Whether something was cut off at a wall. A codec or a filter cuts through what lies between the
+/// partials as well; under the last partial of a clean tone there is as little as over it. `at`:
+/// where to look, and the lowest note there (0 for chords and hits).
+fn cut_there(x: &[f32], rate: f64, at: &[(f64, f64)], wall: f64) -> bool {
+    let mut sp = Spectra::deep(libm::round(170.0 * rate / 1000.0) as usize);
+    let bin = rate / sp.size() as f64;
+    let mut more: Vec<f64> = at
+        .iter()
+        .step_by((at.len() / 160).max(1))
+        .map(|(c, low)| {
+            let p = sp.at(x, libm::round(*c) as i64);
+            let cell = ((if *low > 0.0 { *low } else { 250.0 }) / bin).clamp(8.0, 120.0) as usize;
+            let between = |a: f64, b: f64| {
+                let mut v = p[(a / bin) as usize..((b / bin) as usize).min(p.len())].to_vec();
+                let mut v: Vec<f64> = v.chunks_mut(cell).map(|c| crate::quantile(c, 0.25, 0.0)).collect();
+                crate::db(crate::quantile(&mut v, 0.5, 0.0))
+            };
+            between(wall - 1_600.0, wall - 200.0) - between(wall + 250.0, wall + 1_650.0)
+        })
+        .collect();
+    // A dull or quiet moment has nothing to cut.
+    crate::quantile(&mut more, 0.9, 0.0) > 15.0
 }
 
 /// A comb: narrow peaks over their surroundings at one even spacing, from 4.5 to 16 kHz.
@@ -362,9 +406,11 @@ fn between(x: &[f32], rate: f64, w: &Where, loud: f64) -> ([f64; 3], bool) {
     for b in w.busy.iter().map(|b| (b.0, b.1)).chain([(x.len() as f64, 0.0)]) {
         let mut c = from + long / 2.0;
         while c + long / 2.0 < b.0.min(x.len() as f64) && rest[0].len() < 200 {
-            let (v, _) = valley(&mut sp[0], c, 0.0);
-            for (r, v) in rest.iter_mut().zip(v) {
-                r.push(v);
+            if x[(c - long / 2.0) as usize..(c + long / 2.0) as usize].iter().any(|v| *v != 0.0) {
+                let (v, _) = valley(&mut sp[0], c, 0.0);
+                for (r, v) in rest.iter_mut().zip(v) {
+                    r.push(v);
+                }
             }
             c += long;
         }
@@ -437,7 +483,7 @@ fn breaks(x: &[f32], rate: f64, w: &Where, kind: Kind) -> f64 {
                 let (at, top) = c.iter().enumerate().fold((0, 0f32), |m, (i, v)| if libm::fabsf(*v) > m.1 { (i, libm::fabsf(*v)) } else { m });
                 let mut o: Vec<f64> = c.iter().map(|v| libm::fabs(*v as f64)).collect();
                 let most = crate::quantile(&mut o, 0.95, 0.0);
-                let near = c.iter().enumerate().filter(|(i, v)| i.abs_diff(at) > 8 && libm::fabsf(**v) > 0.3 * top).count();
+                let near = c.iter().enumerate().filter(|(i, v)| i.abs_diff(at) > ms / 6 && libm::fabsf(**v) > 0.3 * top).count();
                 // A click turns back at once; the corner clipping leaves in a slow wave does not.
                 let back = [at.wrapping_sub(1), at + 1].iter().filter_map(|i| c.get(*i)).any(|v| *v * c[at] < 0.0 && libm::fabsf(*v) > 0.35 * top);
                 if back && top as f64 > 12.0 * most && top as f64 > 0.01 * libm::sqrt(usual) && near == 0 {
@@ -540,6 +586,53 @@ mod tests {
         assert!((15_000.0..16_500.0).contains(&a.wall) && (10_000.0..11_300.0).contains(&b.wall));
         assert!(heard(&p, &x).wall.is_nan());
         assert!(heard(&p, &filter(&x, Filter::LowPass, 5_000.0, 0.0)).wall.is_nan());
+    }
+
+    #[test]
+    fn a_gap_between_formants_is_no_wall() {
+        // Spectra drawn from corner to corner, Hz and dB.
+        let found = |c: &[(f64, f64)]| {
+            let at = |f: f64| c.windows(2).find(|w| f <= w[1].0).map(|w| w[0].1 + (w[1].1 - w[0].1) * (f - w[0].0) / (w[1].0 - w[0].0)).unwrap();
+            wall(&(0..1025).map(|i| libm::pow(10.0, 0.1 * at(23.4375 * i as f64))).collect::<Vec<f64>>(), 23.4375).0
+        };
+        // A singer's formants end at 4.2 kHz, and the breath comes back at 7.
+        assert!(found(&[(0.0, -50.0), (4_200.0, -50.0), (4_700.0, -100.0), (6_400.0, -100.0), (6_900.0, -75.0), (8_000.0, -75.0), (12_000.0, -110.0), (24_000.0, -110.0)]).is_nan());
+        // A deep voice sinks into the room's noise at 3.2.
+        assert!(found(&[(0.0, -50.0), (3_000.0, -75.0), (3_400.0, -105.0), (24_000.0, -105.0)]).is_nan());
+        // A telephone cuts there, and an MP3 at 16: what is left above is next to nothing, evenly or not.
+        assert!((3_200.0..3_700.0).contains(&found(&[(0.0, -50.0), (3_400.0, -60.0), (3_600.0, -110.0), (24_000.0, -110.0)])));
+        assert!((15_700.0..16_300.0).contains(&found(&[(0.0, -50.0), (15_900.0, -75.0), (16_100.0, -130.0), (17_000.0, -170.0), (18_500.0, -140.0), (24_000.0, -150.0)])));
+    }
+
+    #[test]
+    fn where_a_clean_tone_ends_is_no_wall() {
+        // Twelve partials, nearly as loud as each other: over the last there is nothing, as over a cut.
+        let p = part(Kind::Mono, (0..30).map(|i| note(i as f64, 0.9, 72.0 + (i % 3) as f64)).collect());
+        let x = play(&p, &Take { noise_db: -100.0, dull: 0.3, ..Take::default() });
+        assert!(heard(&p, &x).wall.is_nan() && read(&x, RATE, None).wall.is_nan());
+        // The same with a breath in it, cut at the same place.
+        let mut r = dsp_core::signal::Rng::new(5);
+        let y: Vec<f32> = x.iter().map(|v| v + 0.003 * r.next_f64() as f32).collect();
+        assert!(heard(&p, &y).wall.is_nan());
+        let y = resample(&resample(&y, RATE, 14_500.0), 14_500.0, RATE);
+        eprintln!("{}", heard(&p, &y).wall);
+        assert!((6_500.0..7_400.0).contains(&heard(&p, &y).wall));
+    }
+
+    #[test]
+    fn silence_round_a_take_changes_nothing() {
+        let p = tune();
+        let x = play(&p, &Take { noise_db: -50.0, ..Take::default() });
+        let mut long = vec![0.0f32; 40 * 48_000];
+        long.extend_from_slice(&x);
+        long.resize(20 * x.len(), 0.0);
+        let (a, b) = (heard(&p, &x), read(&long, RATE, Some((&p, -40.0 * RATE, 0))));
+        eprintln!("{a:?}\n{b:?}");
+        for (a, b) in [(a.level, b.level), (a.floor, b.floor), (a.crest, b.crest), (a.mid, b.mid), (a.air, b.air), (a.top, b.top)] {
+            assert!((a - b).abs() < 0.5, "{a} {b}");
+        }
+        assert_eq!((a.veiled, a.clean, a.breaks), (b.veiled, b.clean, b.breaks));
+        assert!((read(&x, RATE, None).level - read(&long, RATE, None).level).abs() < 0.5);
     }
 
     #[test]

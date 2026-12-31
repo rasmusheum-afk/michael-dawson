@@ -68,20 +68,22 @@ worst is named in Sort, and the line under the table tells all of the chosen one
 
 | Fault | How it is found | Takes at most |
 | --- | --- | --- |
-| Clipped | Waves whose tops are flat at one ceiling, in each channel before mixing. Also when the file was turned down, equalized or made an MP3 later. A limiter's peaks end at one height too, but keep their shape. | 90 % |
+| Clipped | Waves whose tops are flat at one ceiling, in each channel before mixing and at the file's own sample rate, compressed files too. Also when the file was turned down, equalized or made an MP3 later. A limiter's peaks end at one height too, but keep their shape. | 90 % |
 | Fizzy highs | Noise between the harmonics of held notes, and all there is, from 9 to 15.5 kHz, against the sound below 5 kHz. Noise from 5 to 9 kHz only adds to it, so distorted guitars are left alone (quality). What the rests hold is taken off. | 90 % |
 | Noisy rests | The steady floor where the part rests, K-weighted, under the playing: none from 56 dB, all at 18. What still falls 200 ms on is a tail, not a floor. | 90 % |
-| Cut off at … kHz | A fall of 20 dB or more within a few hundred hertz with nothing above it, under 20.2 kHz. Less where there is hardly anything under it. | 85 % |
+| Cut off at … kHz | A fall of 20 dB or more within a few hundred hertz, under 20.2 kHz, after which nothing comes back. Below 10 kHz it takes more, 35 dB at 4, for voices and loudspeakers end steeply by themselves. What lies between the harmonics must be cut there too, by 15 dB: over the last harmonic of a whistle, an organ or a bell there is simply nothing. Less where there is hardly anything under it. | 85 % |
 | Squashed | Peaks over level, more than 3 dB less than the part's median. | 40 % |
 | Drop-outs | Holes and clicks inside held notes, by the minute. Least, for they drown in a sum (quality). | 25 % |
 
 - Fizz is judged among the part's own recordings, because a violin's bow and a singer's breath are noise as
   well: free up to 9 dB over the cleaner ones, more where they differ much by nature, 22 dB at most.
 - A part that never rests hides its floor: the part's median stands in for it.
-- Weighed on clean recordings of 17 real instruments, each with 39 kinds of damage; 22 singers with 13; and
-  576 stems of 144 finished songs. No clean one counted as clipped, but a saxophone by 0.01 of 1. Two
-  things that are told poorly: fizz on a voice, unless it is strong, since singers differ by 20 dB
-  themselves; and fizz on percussion, which is not measured, since cymbals are noise.
+- Weighed on clean recordings of 17 real instruments, each with 39 kinds of damage; 22 singers with 13;
+  576 stems of 144 finished songs; and 48 made-up tones with nothing between their harmonics. No clean one
+  counted as clipped, but a saxophone by 0.01 of 1. No instrument and no tone counted as cut off; the singers
+  and songs did, rightly, for their files end at 17 kHz. Two things that are told poorly: fizz on a voice,
+  unless it is strong, since singers differ by 20 dB themselves; and fizz on percussion, which is not
+  measured, since cymbals are noise.
 - Recordings read by an earlier version are out of date until Analyse is pressed.
 
 ## Splicer
@@ -109,7 +111,7 @@ worst is named in Sort, and the line under the table tells all of the chosen one
 In order, each with a switch, settings for all, and settings for one part:
 1. **Low cut**, a semitone below the part's lowest note; percussion 20 Hz.
 2. **Top roll-off** (quality), only on recordings whose highs end at a wall under 19 kHz: three high shelves
-   that only cut lead down to it. Half an octave under the wall they take 1 to 5 dB, at the wall about 15,
+   that only cut lead down to it. Half an octave under the wall they take 2 to 6 dB, at the wall about 15,
    above it 24 (Depth, 6 to 48).
 3. **Noise editor**, Michael Dawson's, taught by the recording's own pauses. Skipped without pauses.
 4. **Pitch**, the Pitch guide on single lines: pivot in every tier (major), one mode for all. Chords and polyphony only dip, note by note. Every note is looked for where this recording plays

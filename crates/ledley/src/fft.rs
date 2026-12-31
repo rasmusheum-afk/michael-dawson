@@ -69,9 +69,17 @@ impl Spectra {
     }
     /// The same with `more` times as many bins.
     pub fn padded(len: usize, more: usize) -> Spectra {
+        Spectra::through(len, more, |a| 0.5 - 0.5 * libm::cos(a))
+    }
+    /// Through Blackman and Harris's window, in which a tone spreads twice as wide at its foot and
+    /// beyond that lies 92 dB under its peak: for what is between loud tones.
+    pub fn deep(len: usize) -> Spectra {
+        Spectra::through(len, 1, |a| 0.35875 - 0.48829 * libm::cos(a) + 0.14128 * libm::cos(2.0 * a) - 0.01168 * libm::cos(3.0 * a))
+    }
+    fn through(len: usize, more: usize, shape: impl Fn(f64) -> f64) -> Spectra {
         let fft = Fft::new(len.next_power_of_two() * more);
         let n = fft.n;
-        let win: Vec<f64> = (0..len).map(|i| 0.5 - 0.5 * libm::cos(2.0 * PI * (i as f64 + 0.5) / len as f64)).collect();
+        let win: Vec<f64> = (0..len).map(|i| shape(2.0 * PI * (i as f64 + 0.5) / len as f64)).collect();
         let sum: f64 = win.iter().sum();
         Spectra { win: win.iter().map(|w| 2.0 * w / sum).collect(), re: vec![0.0; n], im: vec![0.0; n], power: vec![0.0; n / 2 + 1], fft }
     }

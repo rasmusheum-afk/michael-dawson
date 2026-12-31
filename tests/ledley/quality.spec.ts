@@ -7,8 +7,8 @@ const shot = (page: Page, name: string) => (process.env.SHOTS ? page.screenshot(
 const st = (page: Page, f: string) => page.evaluate(`(() => { const st = window.klStore; return ${f}; })()`) as Promise<any>;
 const room = (page: Page, name: string) => page.getByRole("navigation", { name: "Rooms" }).getByRole("button", { name }).click();
 
-/** "Vokal 1" with a singer's breath and softer highs, copies of it with one thing wrong each, and one
- *  that is only turned down. */
+/** "Vokal 1" with a singer's breath and softer highs, copies of it with one thing wrong each, one
+ *  that is only turned down, and one at 44.1 kHz as a WAV and as a FLAC file. */
 async function hurt(): Promise<void> {
   const rec = await (await navigator.storage.getDirectory()).getDirectoryHandle("Recordings");
   const from = await (await (await rec.getFileHandle("Vokal 1.wav")).getFile()).arrayBuffer();
@@ -35,12 +35,42 @@ async function hurt(): Promise<void> {
     ["vox small", low(x)],
     ["vox dropping", x.map((v, i) => (i % 24_000 < 600 ? 0 : v))],
   ];
-  for (const [name, v] of made) {
-    const w = await (await rec.getFileHandle(`${name}.wav`, { create: true })).createWritable();
-    await w.write(new Uint8Array(from, 0, 44));
-    await w.write(Int16Array.from(v, (s) => Math.round(s)));
+  const save = async (name: string, ...parts: (Uint8Array<ArrayBuffer> | Int16Array<ArrayBuffer>)[]) => {
+    const w = await (await rec.getFileHandle(name, { create: true })).createWritable();
+    for (const p of parts) await w.write(p);
     await w.close();
+  };
+  for (const [name, v] of made) await save(`${name}.wav`, new Uint8Array(from, 0, 44), Int16Array.from(v, (s) => Math.round(s)));
+
+  const BLOCK = 4096;
+  const slow = Int16Array.from({ length: Math.floor((x.length * 0.91875) / BLOCK) * BLOCK }, (_, i) => {
+    const at = i / 0.91875;
+    const a = Math.floor(at);
+    return Math.round(Math.max(-5000, Math.min(5000, 3 * (x[a]! + (at - a) * ((x[a + 1] ?? 0) - x[a]!)))));
+  });
+  const head = new DataView(from.slice(0, 44));
+  head.setUint32(4, 36 + slow.byteLength, true);
+  head.setUint32(24, 44_100, true);
+  head.setUint32(28, 88_200, true);
+  head.setUint32(40, slow.byteLength, true);
+  await save("vox flat.wav", new Uint8Array(head.buffer), slow);
+  // The plainest FLAC there is: every block as it is, with the format's two check sums.
+  const sum = (b: Uint8Array, bits: number, poly: number) => b.reduce((c, v) => {
+    c ^= v << (bits - 8);
+    for (let k = 0; k < 8; k++) c = ((c << 1) ^ (c >> (bits - 1) & 1 ? poly : 0)) & (2 ** bits - 1);
+    return c;
+  }, 0);
+  const n = slow.length;
+  const flac = [new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x80, 0, 0, 34, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0x0a, 0xc4, 0x40, 0xf0, n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255, ...new Array(16).fill(0)])];
+  for (let b = 0; b < n / BLOCK; b++) {
+    const top = [0xff, 0xf8, 0xc9, 0x08, ...(b < 128 ? [b] : [0xc0 | b >> 6, 0x80 | b & 63])];
+    const f = new Uint8Array(top.length + 2 + 2 * BLOCK + 2);
+    f.set([...top, sum(new Uint8Array(top), 8, 0x07), 2]);
+    for (let i = 0; i < BLOCK; i++) new DataView(f.buffer).setInt16(top.length + 2 + 2 * i, slow[b * BLOCK + i]!);
+    new DataView(f.buffer).setUint16(f.length - 2, sum(f.subarray(0, f.length - 2), 16, 0x8005));
+    flac.push(f);
   }
+  await save("vox flat.flac", ...flac);
 }
 
 test("a damaged take is ranked under the one it was made of, and says why", async ({ page }) => {
@@ -68,6 +98,11 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   // A drop-out counts, but the least.
   expect(got["vox dropping.wav"].audio).toBeLessThan(0.95 * good);
   expect(got["vox dropping.wav"].audio).toBeGreaterThan(got["vox clipped.wav"].audio);
+
+  // A file the browser decodes is read at its own rate, to the same numbers as a WAV of the same samples.
+  const flat = await st(page, `["wav", "flac"].map((e) => { const a = st.analyses.get(st.s.files.find((f) => f.name === "vox flat." + e).id); return [a.sound, a.part, a.offset, a.seconds]; })`);
+  expect(flat[1]).toEqual(flat[0]);
+  expect(flat[0][0].clip).toBeGreaterThan(0.2);
 
   // The table names the fault, and the line under it says everything about the chosen one.
   await st(page, `st.show({ show: "categories", category: st.sorted.categories.find((c) => c.part.label === "Tune").id })`);
@@ -100,9 +135,9 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   }, small);
   await room(page, "Chain");
   const strip = page.getByRole("article", { name: "Tune: Vocals", exact: true });
-  await expect(strip.getByRole("button", { name: /Top roll-off/ })).toContainText("on 3 of 8");
+  await expect(strip.getByRole("button", { name: /Top roll-off/ })).toContainText("on 1 of 10");
   await strip.getByRole("button", { name: /Top roll-off/ }).click();
-  await expect(page.getByRole("dialog")).toContainText("3 of 8 recordings end at a wall, from 9.7 to 11.1 kHz.");
+  await expect(page.getByRole("dialog")).toContainText(/1 of 10 recordings ends at a wall, at 1[01]\.\d kHz\./);
   await shot(page, "roll-off");
   await page.keyboard.press("Escape");
   const soft = await under();

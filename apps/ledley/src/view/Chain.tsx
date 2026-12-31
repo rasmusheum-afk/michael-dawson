@@ -187,7 +187,7 @@ function Walls({ cats }: { cats: readonly Category[] }) {
   const st = useStore();
   const at = wallsOf(st, cats).map((w) => (w / 1000).toFixed(1)).sort((a, b) => +a - +b);
   const all = cats.reduce((n, c) => n + c.files.length, 0);
-  return <p data-guide="step-top">{!at.length ? `None of the ${count(all, "recording")} here ends at a wall under ${ROLL_HZ / 1000} kHz.` : `${at.length} of ${count(all, "recording")} end at a wall${at[0] === at[at.length - 1] ? `, at ${at[0]} kHz` : `, from ${at[0]} to ${at[at.length - 1]} kHz`}.`}</p>;
+  return <p data-guide="step-top">{!at.length ? `None of the ${count(all, "recording")} here ends at a wall under ${ROLL_HZ / 1000} kHz.` : `${at.length} of ${count(all, "recording")} ${at.length === 1 ? "ends" : "end"} at a wall${at[0] === at[at.length - 1] ? `, at ${at[0]} kHz` : `, from ${at[0]} to ${at[at.length - 1]} kHz`}.`}</p>;
 }
 
 function StepWindow({ c, role, step, onClose }: { c: Category | null; role: Role; step: Step; onClose: () => void }) {

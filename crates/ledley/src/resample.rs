@@ -2,43 +2,101 @@
 use core::f64::consts::PI;
 
 const LOBES: f64 = 32.0;
+/// Between two rates without a short common measure, the places between samples are read from this
+/// many, straight lines between them.
+const FINE: u64 = 1024;
 
 pub fn length(n: usize, from: f64, to: f64) -> usize {
     libm::round(n as f64 * to / from) as usize
 }
 
+/// How many different places between two samples there are, when they are few, and how far apart.
+fn steps(from: f64, to: f64) -> Option<(u64, u64)> {
+    let (a, b) = (from as u64, to as u64);
+    if a as f64 != from || b as f64 != to {
+        return None;
+    }
+    let (mut p, mut q) = (a, b);
+    while q != 0 {
+        (p, q) = (q, p % q);
+    }
+    (b / p <= FINE).then_some((b / p, a / p))
+}
+
+#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
     if from == to {
         return x.to_vec();
     }
-    let ratio = to / from;
-    let cut = ratio.min(1.0) * 0.96;
-    let half = libm::ceil(LOBES / cut) as i64;
-    // The kernel is read from a fine table, straight lines between its values.
-    let per = 512usize;
-    let table: Vec<f64> = (0..=(half as usize + 1) * per)
-        .map(|i| {
-            let t = i as f64 / per as f64;
-            if t >= half as f64 {
-                return 0.0;
+    let cut = (to / from).min(1.0) * 0.96;
+    let half = 4 * libm::ceil(LOBES / cut / 4.0) as usize;
+    let exact = steps(from, to);
+    let rows = exact.map_or(FINE, |e| e.0);
+    let weight = |t: f64| {
+        let u = PI * t / half as f64;
+        let s = if t == 0.0 { cut } else { libm::sin(PI * t * cut) / (PI * t) };
+        if libm::fabs(t) >= half as f64 { 0.0 } else { s * (0.42 + 0.5 * libm::cos(u) + 0.08 * libm::cos(2.0 * u)) }
+    };
+    // Row `k`: what the 2 `half` samples round a place count, `k` steps after the one in the middle.
+    let table: Vec<f32> = (0..=rows).flat_map(|k| (0..2 * half).map(move |j| (j as f64 - (half - 1) as f64) - k as f64 / rows as f64)).map(|t| weight(t) as f32).collect();
+    let mut y = vec![0.0f32; half - 1];
+    y.extend_from_slice(x);
+    y.resize(y.len() + half + 1, 0.0);
+    let mut out = vec![0.0f32; length(x.len(), from, to)];
+    for (i, o) in out.iter_mut().enumerate() {
+        let (at, row, part) = match exact {
+            Some((up, down)) => (i as u64 * down / up, i as u64 * down % up, 0.0),
+            None => {
+                let p = i as f64 * from / to;
+                let (c, k) = (libm::floor(p), (p - libm::floor(p)) * FINE as f64);
+                (c as u64, k as u64, (k - libm::floor(k)) as f32)
             }
-            let s = if i == 0 { cut } else { libm::sin(PI * t * cut) / (PI * t) };
-            let u = PI * t / half as f64;
-            s * (0.42 + 0.5 * libm::cos(u) + 0.08 * libm::cos(2.0 * u))
-        })
-        .collect();
-    let n = x.len() as i64;
-    (0..length(x.len(), from, to))
-        .map(|i| {
-            let p = i as f64 / ratio;
-            let c = libm::floor(p) as i64;
-            let mut s = 0.0;
-            for j in (c - half + 1).max(0)..=(c + half).min(n - 1) {
-                let u = libm::fabs(j as f64 - p) * per as f64;
-                let k = u as usize;
-                s += x[j as usize] as f64 * (table[k] + (table[k + 1] - table[k]) * (u - k as f64));
+        };
+        let near = &y[at as usize..][..2 * half];
+        let read = |row: u64| {
+            // Eight sums side by side, always added in this order.
+            let mut s = [0.0f32; 8];
+            for (x, w) in near.chunks_exact(8).zip(table[row as usize * 2 * half..][..2 * half].chunks_exact(8)) {
+                for k in 0..8 {
+                    s[k] += x[k] * w[k];
+                }
             }
-            s as f32
-        })
-        .collect()
+            ((s[0] + s[4]) + (s[1] + s[5])) + ((s[2] + s[6]) + (s[3] + s[7]))
+        };
+        let v = read(row);
+        *o = if part > 0.0 { v + part * (read(row + 1) - v) } else { v };
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(hz: f64, rate: f64, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (0.5 * libm::sin(2.0 * PI * hz * i as f64 / rate)) as f32).collect()
+    }
+    /// The loudest difference, dB, away from the ends.
+    fn apart(a: &[f32], b: &[f32]) -> f64 {
+        20.0 * libm::log10(a[300..a.len() - 300].iter().zip(&b[300..]).map(|(a, b)| libm::fabs((*a - *b) as f64)).fold(1e-12, f64::max))
+    }
+
+    #[test]
+    fn a_tone_comes_out_as_that_tone_at_every_rate() {
+        for (from, to) in [(44_100.0, 48_000.0), (22_050.0, 48_000.0), (96_000.0, 48_000.0), (48_000.0, 16_000.0), (44_099.0, 48_000.0), (48_000.0, 44_100.5)] {
+            for hz in [97.0, 1_000.0, 0.43 * f64::min(from, to)] {
+                let y = resample(&tone(hz, from, 9_600), from, to);
+                assert_eq!(y.len(), length(9_600, from, to));
+                assert!(apart(&y, &tone(hz, to, y.len())) < -80.0, "{hz} Hz from {from} to {to}: {}", apart(&y, &tone(hz, to, y.len())));
+            }
+        }
+    }
+
+    #[test]
+    fn what_the_lower_rate_cannot_hold_is_gone() {
+        let y = resample(&tone(9_000.0, 48_000.0, 48_000), 48_000.0, 16_000.0);
+        assert!(apart(&y, &vec![0.0; y.len()]) < -80.0);
+        assert!(resample(&[], 44_100.0, 48_000.0).is_empty());
+        assert_eq!(resample(&[0.5], 44_100.0, 48_000.0).len(), 1);
+    }
 }

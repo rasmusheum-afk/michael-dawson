@@ -7,7 +7,7 @@ import { db, type Handles } from "./db.ts";
 import { PEAK, type Join, type Load, type Piece, type Source } from "./jobs.ts";
 import { grooveFor, itemsOf, looseName, notesKey, partKey, piecesOf, planCategory, type CategoryPlan, type FilePlan } from "./plan.ts";
 import { Pool } from "./pool.ts";
-import { AUDIO, PLAIN } from "./readAudio.ts";
+import { AUDIO, PLAIN, rateOf } from "./readAudio.ts";
 import { drop, kept } from "./renders.ts";
 
 export interface Task {
@@ -426,7 +426,9 @@ export class Store {
     });
     if (PLAIN.test(file.name)) return { file };
     try {
-      const b = await new OfflineAudioContext(1, 1, this.s.rate).decodeAudioData(await file.arrayBuffer());
+      // At its own rate: flat tops are seen only before that is changed, which the engine does as finely.
+      const bytes = await file.arrayBuffer();
+      const b = await new OfflineAudioContext(1, 1, rateOf(bytes) ?? this.s.rate).decodeAudioData(bytes);
       return { audio: { rate: b.sampleRate, channels: Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c).slice()) } };
     } catch {
       throw new Error("The browser cannot read this file.");
