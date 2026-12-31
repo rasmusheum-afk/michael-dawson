@@ -6,10 +6,12 @@ Read at the start of every session; update at the end. Keep it short.
 
 
 ## King Ledley (second application)
-Second major revision, 2026-12-31 (build 4): `docs/king-ledley/spec.md`. It lives in `crates/ledley`,
+The audio score by faults, Top roll-off and "Potential AI voice", 2026-12-31 (build 5), after the second
+major revision (build 4): `docs/king-ledley/spec.md`. It lives in `crates/ledley`,
 `crates/ledley-wasm`, `packages/ledley` and `apps/ledley`, and changes nothing of Michael Dawson's.
 `pnpm build:ledley`, `pnpm serve:ledley`, `pnpm e2e:ledley`. Waiting for the owner's first try on real
-recordings (`docs/to-try.md`), which decides the thresholds for fit, splits and hints.
+recordings (`docs/to-try.md`), which decides the thresholds for fit, splits and hints, and how much each
+fault takes. The networks behind the AI flag are taught by `crates/ledley/voice/teach.py`.
 
 ## Done
 - Repository layout, pnpm workspace, Cargo workspace.

@@ -15,6 +15,8 @@ export interface Analyse {
   readonly places: readonly number[] | null;
   /** The parts its name speaks for: they win where another fits hardly better. */
   readonly named: readonly string[];
+  /** Its folder and name. */
+  readonly path: string;
 }
 export interface Render {
   readonly do: "render";

@@ -1,5 +1,5 @@
 // Sort: which recording belongs to which part, how good it is, and what needs a look.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { apart, flagsOf, placesOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
 import { LEAST_FIT } from "../work/jobs.ts";
 import { count } from "../work/store.ts";
@@ -122,20 +122,31 @@ function CategoryHead({ c }: { c: Category }) {
 
 const Bar = ({ k, v }: { k: string; v: number | null | undefined }) => (v === null || v === undefined ? <span className="none" data-guide={`col-${k}`}>–</span> : <span className="meter" data-guide={`col-${k}`} style={{ "--v": v } as React.CSSProperties}>{v.toFixed(2)}</span>);
 
-/** What takes most off a recording's audio score, when it is enough to hear. */
+/** A fault that takes less can hardly be heard. */
+const HEARD = 0.05;
+/** What takes most off a recording's audio score. */
 const Worst = ({ s }: { s: Scored | null }) => {
-  const f = (s?.faults ?? []).filter((x) => x.cost >= 0.05);
+  const f = (s?.faults ?? []).filter((x) => x.cost >= HEARD);
   return <span className="worst" data-guide="col-fault" title={f.map((x) => `${x.name}, −${Math.round(x.cost * 100)} %: ${x.why}`).join("\n") || undefined}>{f[0]?.name}{f.length > 1 && <b> +{f.length - 1}</b>}</span>;
 };
 
-/** Under the table: everything that was taken off the chosen recording's audio score, and why. */
-function Faults({ r }: { r: Row | undefined }) {
+/** Under the table, always two lines high: everything that was taken off the chosen recording's audio
+ *  score, and why; then why it is flagged, and its whole name. */
+function Faults({ r, path }: { r: Row | undefined; path: string | undefined }) {
+  const st = useStore();
   const f = r?.s?.faults ?? [];
+  const flags = r?.a && !st.isOld(r.id) && !st.s.rulings[r.id]?.checked ? flagsOf(st.s, r.a) : [];
   return (
     <div className="faults" data-guide="faults" role="group" aria-label="What is wrong with the chosen recording">
-      {!r?.s ? <span>Choose a recording of a part to see what is wrong with its sound.</span>
-        : !f.length ? <span>Audio {r.s.audio.toFixed(2)}: nothing wrong was found.</span>
-        : <><span>Audio {r.s.audio.toFixed(2)}</span>{f.map((x, i) => <span key={x.fault} title={x.why}><b>{x.name}</b> −{Math.round(x.cost * 100)} %{i === 0 && <em> {x.why}</em>}</span>)}</>}
+      <p>
+        {!r?.s ? <span className="long">{r ? "Only the sound of recordings in a part is judged." : "Choose a recording of a part to see what is wrong with its sound."}</span>
+          : !f.length ? <span>Audio {r.s.audio.toFixed(2)}: nothing wrong was found.</span>
+          : <><span>Audio {r.s.audio.toFixed(2)}</span>{f.map((x, i) => <Fragment key={x.fault}><span title={x.why}><b>{x.name}</b> −{Math.round(x.cost * 100)} %{" "}</span><em className={i ? "unseen" : "long"}>{x.why} </em></Fragment>)}</>}
+      </p>
+      <p>
+        {flags.map((x) => <Fragment key={x.label}><span><FlagIcon /> <b>{x.label}</b>{" "}</span><em className="long">{x.why} </em></Fragment>)}
+        {path && <span className="long path">{path}</span>}
+      </p>
     </div>
   );
 }
@@ -285,25 +296,32 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
             const flags = r.a ? flagsOf(s, r.a) : [];
             const checked = s.rulings[r.id]?.checked;
             const old = st.isOld(r.id);
+            const start = r.a?.part ? `${(st.startOf(r.a) / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–";
+            const worst = (r.s?.faults ?? []).filter((x) => x.cost >= HEARD);
             return (
-              <div key={r.id} id={`r-${r.id}`} role="option" aria-selected={picked.has(r.id)} className={`tr${old ? " hatched" : ""}${i === at ? " at" : ""}`} style={{ top: i * ROW, height: ROW }} onClick={(e) => choose(i, e)} onDoubleClick={() => void play(r.id)}>
+              <div key={r.id} id={`r-${r.id}`} role="option" aria-selected={picked.has(r.id)} aria-label={[
+                f.name, !cat && where(r.id)?.name, r.s ? `tier ${r.s.tier}` : "in no tier",
+                ...(["score", "audio", "timing", "pitch"] as const).map((k) => typeof r.s?.[k] === "number" && `${k} ${r.s[k].toFixed(2)}`),
+                worst[0] && `worst fault: ${worst[0].name}${worst.length > 1 ? ` and ${worst.length - 1} more` : ""}`, r.a && `fit ${r.a.fit.toFixed(2)}`, r.a?.part && `starts at ${start}`,
+                old ? "out of date" : flags.length > 0 && (checked ? "checked" : `to check: ${flags.map((x) => x.label).join(", ")}`),
+              ].filter(Boolean).join(", ")} className={`tr${old ? " hatched" : ""}${i === at ? " at" : ""}`} style={{ top: i * ROW, height: ROW }} onClick={(e) => choose(i, e)} onDoubleClick={() => void play(r.id)}>
                 <button type="button" tabIndex={-1} className="play" data-guide="row-play" aria-label={`Play ${f.name}`} onClick={(e) => {
                   e.stopPropagation();
                   setAt(i);
                   void play(r.id);
                 }}>{playing && on === r.id ? "■" : "▶"}</button>
                 <span className="tier" data-guide="col-tier" data-tier={r.s?.tier}>{r.s?.tier ?? "–"}</span>
-                <span className="file" data-guide="col-name" title={f.path}>{f.name}{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
+                <span className="file" data-guide="col-name" title={f.path}><span>{f.name}</span>{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
                 <Bar k="score" v={r.s?.score} /><Bar k="audio" v={r.s?.audio} /><Worst s={r.s} /><Bar k="timing" v={r.s?.timing} /><Bar k="pitch" v={r.s?.pitch} />
                 <span className="n" data-guide="col-fit">{r.a ? r.a.fit.toFixed(2) : "–"}</span>
-                <span className="n" data-guide="col-start">{r.a?.part ? `${(st.startOf(r.a) / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}{r.a?.copies && <b title={`Laid at ${r.a.copies.length + 1} places`}> ×{r.a.copies.length + 1}</b>}</span>
+                <span className="n" data-guide="col-start">{start}{r.a?.copies && <b title={`Laid at ${r.a.copies.length + 1} places`}> ×{r.a.copies.length + 1}</b>}</span>
                 <span className="flags" data-guide="col-check">{old ? "Out of date" : flags.length > 0 && (checked ? "Checked" : <span className="flag" role="img" aria-label={`To check: ${flags.map((x) => x.label).join(", ")}`} title={flags.map((x) => `${x.label}: ${x.why}`).join("\n")}><FlagIcon />{flags.length > 1 && flags.length}{(i === at || picked.has(r.id)) && <em>{flags.map((x) => x.label).join(", ")}</em>}</span>)}</span>
               </div>
             );
           })}
         </div>
       </div>
-      <Faults r={chosen.length === 1 ? rows.find((r) => r.id === chosen[0]) : undefined} />
+      <Faults r={chosen.length === 1 ? rows.find((r) => r.id === chosen[0]) : undefined} path={chosen.length === 1 ? names.get(chosen[0]!)?.path : undefined} />
     </>
   );
 }

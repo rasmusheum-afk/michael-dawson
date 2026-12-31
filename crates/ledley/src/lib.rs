@@ -17,6 +17,7 @@ pub mod quality;
 pub mod resample;
 #[cfg(test)]
 pub mod synth;
+pub mod voice;
 
 pub use libm::exp2;
 pub use modules::pitch_guide::Mode;

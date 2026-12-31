@@ -4,6 +4,7 @@ import type { Chain, Magic, Part, PitchMode } from "./model.ts";
 import { drumClass } from "./midi.ts";
 import { partValues } from "./plan.ts";
 import type { Sound } from "./quality.ts";
+import type { Voice } from "./sort.ts";
 
 interface Exports {
   readonly memory: WebAssembly.Memory;
@@ -23,6 +24,7 @@ interface Exports {
   ld_read(x: number, n: number, rate: number, k: number, offset: number, octave: number): number;
   ld_quality(x: number, n: number, rate: number): number;
   ld_clipped(x: number, n: number): number;
+  ld_voice(x: number, n: number, rate: number): number;
   ld_first(x: number, n: number, rate: number, part: number, np: number, offset: number, octave: number, reads: number, nr: number, groove: number, ng: number, s: number, out: number, len: number): number;
   ld_lead(x: number, n: number, rate: number): void;
   ld_second(x: number, n: number, rate: number, part: number, np: number, s: number): number;
@@ -162,6 +164,12 @@ export class Engine {
     this.#x.ld_resample(x.ptr, n, from, to, y.ptr);
     this.free(x);
     return y;
+  }
+
+  /** How sure two networks are that a machine sings: above zero for yes, below for no. Null: nothing to hear. */
+  voice(x: Held, rate: number): Voice | null {
+    const v = this.#out(this.#x.ld_voice(x.ptr, x.length, rate));
+    return v.length ? { nisqa: Math.round(v[0]! * 100) / 100, dnsmos: Math.round(v[1]! * 100) / 100 } : null;
   }
 
   setParts(parts: readonly Part[], rate: number): void {

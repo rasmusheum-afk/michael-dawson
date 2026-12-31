@@ -1,18 +1,18 @@
 # King Ledley
 
 Status: audio quality scored by its faults, 2026-12-31 (build 5). Proved by `cargo test -p ledley`, `packages/ledley` and
-`apps/ledley` (vitest) and `tests/ledley` (Chromium). The owner has not yet heard it on his recordings.
+`apps/ledley` (vitest) and `tests/ledley` (Chromium). The owner has not yet heard it on real recordings.
 
 A second application beside Michael Dawson: it builds stems out of hundreds or thousands of
 recordings of the same pieces. MIDI is the reference by which recordings are recognised, lined up,
 sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30, cited here as
-"plan" and "answer N", and his notes on the first build of the same day, cited as "revision". Notes of 2026-12-31
-are cited as "major", and his word on audio quality of the same day as "quality".
+"plan" and "answer N", and the notes on the first build of the same day, cited as "revision". Notes of 2026-12-31
+are cited as "major", and the word on audio quality of the same day as "quality".
 
 ## Where it lives
 - `crates/ledley` (engine), `crates/ledley-wasm` (its boundary), `packages/ledley` (session,
   sorting, song time, plans, engine calls) and `apps/ledley` (window, workers, one-file build, local script).
-- It uses Michael Dawson's `dsp-core` and `modules` crates and his WAV and MP3 code as they are.
+- It uses Michael Dawson's `dsp-core` and `modules` crates and its WAV and MP3 code as they are.
   Keys and chords come from `@md/project`, cursors and the trackpad's reading from
   `packages/ui/src/deck`. Nothing of Michael Dawson's was changed.
 - `pnpm build:ledley`, `pnpm serve:ledley` (port 4183), `pnpm e2e:ledley`.
@@ -57,9 +57,10 @@ are cited as "major", and his word on audio quality of the same day as "quality"
   French and Spanish with abbreviations, compounds and misspellings. Small groups join their family.
 - **Tiers** (plan 2.5, answers 7 and 8): 5, 10, 15, 15, 15 and 40 % within each part. The score is
   audio 50, timing 25 and pitch 25 (percussion: audio 65, timing 35), and the sliders change it.
-- **To check** (answers 3 and 9): too clean a floor, evenly spaced spectral peaks, a near tie between
-  two parts, or several places that fit. Shown as a red flag, its reasons under the pointer and on the chosen row
-  (revision). Nothing is left out by itself.
+- **To check** (answers 3 and 9): too clean a floor, evenly spaced spectral peaks, a potential AI voice
+  (quality), a near tie between two parts, or several places that fit. Shown as a red flag, its reasons
+  under the pointer and on the chosen row (revision), and in full under the table. Nothing is left out by
+  itself.
 
 ## Audio quality
 Faults are scored, never merits (quality): loud, bright and dense earn nothing. The score starts at 1 and
@@ -154,8 +155,12 @@ parts may be matched to each other's leads.
 - Files without a part make one stem of their own, only levelled (answer 17).
 
 ## Decided on the way
-- **AI detection is left out** (answer 3). Published detectors were tested on full mixes, not stems,
-  and their authors advise a human check. Only the two hints above remain.
+- **Potential AI voice** (quality; answer 3 had left it out) is a flag and touches no score. NISQA-TTS and
+  DNSMOS listen to files named as voices, or on tracks named so. Neither was made for this, and their own
+  scores tell nothing about singers, so both were taught further on real and made singing. The flag goes
+  up when their mean passes a threshold, and never for a file whose highs end below 6 kHz: real singers
+  through a telephone fooled them. `crates/ledley/voice/README.md` tells how they were taught, how often
+  they are right, and that NISQA's part may not be used commercially.
 - One sample rate, 48 kHz. Recordings are read as a mono sum.
 - Renders are named by everything that shapes them, engine included, so an old one is never used
   after a change. They are kept as 24-bit mono in the browser's storage and can be freed at any time.
@@ -192,5 +197,8 @@ parts may be matched to each other's leads.
 - Highlighted stretches that do not touch are gone round with what lies between them.
 - A tempo that changes along the song can be read from MIDI and typed as a mean, not drawn.
 - The engine has no golden test yet; adding one needs the owner's word.
+- Potential AI voice misses two in three AI voices of kinds it never met, some kinds nearly always, and
+  flags one real singer in twenty. Suno and Udio are untried. The owner's own recordings, once marked as
+  the one or the other, could teach it more (`crates/ledley/voice/teach.py`).
 - Nothing has been tried on real recordings. The thresholds for fit, splits and hints come from
   generated ones and are the first thing to adjust.

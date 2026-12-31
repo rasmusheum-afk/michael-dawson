@@ -1,5 +1,5 @@
-// The folder the owner unzips and starts: the built file, the local script, two starters and a
-// READ ME. Usage: node apps/ledley/pack.mjs <folder>
+// The folder the owner unzips and starts: the built file, the local script, two starters, a READ ME
+// and the licences of the two networks inside. Usage: node apps/ledley/pack.mjs <folder>
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ const out = join(process.argv[2] ?? ".", "King-Ledley");
 mkdirSync(out, { recursive: true });
 copyFileSync(join(here, "dist/king-ledley.html"), join(out, "king-ledley.html"));
 copyFileSync(join(here, "serve.mjs"), join(out, "serve.mjs"));
+copyFileSync(join(here, "../../crates/ledley/voice/LICENCES.txt"), join(out, "LICENCES.txt"));
 const build = /name="md-build" content="([^"]*)"/.exec(readFileSync(join(out, "king-ledley.html"), "utf8"))?.[1] ?? "unknown";
 writeFileSync(join(out, "Start King Ledley.command"), `#!/bin/bash
 # Double-click to start King Ledley on a Mac. Keep this window open while you use it.
@@ -40,5 +41,6 @@ writeFileSync(join(out, "READ ME.txt"), `King Ledley (${build})
 4. Chrome opens http://127.0.0.1:4183/. If another browser opens, copy that address into Chrome or Edge.
 5. Michael Dawson can run at the same time. The two share nothing.
 6. Press H in any room for what it does and its keys.
+7. The flag "Potential AI voice" uses NISQA, which may not be used commercially. LICENCES.txt says more.
 `);
 console.log(out);

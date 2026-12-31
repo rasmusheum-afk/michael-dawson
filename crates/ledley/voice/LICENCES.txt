@@ -1,0 +1,37 @@
+King Ledley's flag "Potential AI voice" comes from two networks made by others. Both were taught further, on sung
+recordings, and given a new last layer; their numbers are kept in 16 bits. They come as they are, without any warranty.
+
+
+NISQA-TTS 1.0, by Gabriel Mittag and Sebastian Möller, Technische Universität Berlin
+https://github.com/gabrielmittag/NISQA
+
+"Deep Learning Based Assessment of Synthetic Speech Naturalness", Interspeech 2020.
+Its weights are under the Creative Commons licence Attribution-NonCommercial-ShareAlike 4.0 International
+(https://creativecommons.org/licenses/by-nc-sa/4.0/), and so are the changed ones in King Ledley: share and change
+them with this notice and under the same licence, but not for commercial purposes.
+
+
+DNSMOS P.808 (model_v8.onnx in the package speechmos 0.0.1.1), by Microsoft
+https://github.com/microsoft/DNS-Challenge, https://pypi.org/project/speechmos
+
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

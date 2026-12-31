@@ -1,4 +1,4 @@
-import { Engine, FADE, READING, SEAM, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
+import { Engine, FADE, READING, SEAM, sings, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
 import { encodeMp3 } from "../../../web/src/workers/mp3.ts";
 import { LEAST_FIT, NEAR_FIT, PEAK, type FromWorker, type Job, type Join, type Piece, type Results, type Source, type ToWorker } from "./jobs.ts";
 import { readPlain, wavFile, type Audio } from "./readAudio.ts";
@@ -108,6 +108,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       const said = fits.find((f) => f.fit >= fits[0]!.fit - NEAR_FIT && j.named.includes(parts[f.part]!.id));
       const best = k >= 0 ? fits.find((f) => f.part === k) : (said ?? fits[0]);
       const on = best && (k >= 0 || best.fit >= LEAST_FIT) ? best : null;
+      const voice = sings(j.path, on ? parts[on.part]!.label : "") ? engine.voice(x, rate) : null;
       const places = on ? engine.places(on, rate) : [];
       const origin = on ? (parts[on.part]!.notes[0]?.start ?? 0) : 0;
       let copies: number[] = [];
@@ -131,7 +132,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         id: j.id, part: on ? parts[on.part]!.id : null, ...(on ? { of: keys[on.part]! } : {}), offset: on ? m.offset : 0, octave: on?.octave ?? 0, fit: best?.fit ?? 0, rival: on?.rival ?? 0,
         ...(on ? { origin, places, span } : {}), ...(copies.length ? { copies } : {}),
         next: other ? { part: parts[other.part]!.id, fit: other.fit } : null,
-        seconds, level: m.level, floor: m.floor, sound: { clip, ...m.sound }, by: READING, clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
+        seconds, level: m.level, floor: m.floor, sound: { clip, ...m.sound }, by: READING, ...(voice ? { voice } : {}), clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
       };
     }
     case "render": {

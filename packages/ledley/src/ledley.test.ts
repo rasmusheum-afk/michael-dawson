@@ -3,7 +3,7 @@ import { beatAt, byBeats, fromPlayed, onBeat, played, quantize, sampleAt, snap, 
 import { type Edit, addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setChain, setFade, setGains, setKeyOf, setMagic, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
-import { instrumentOf, namesakes, slips, wordsOf } from "./names.ts";
+import { instrumentOf, namesakes, sings, slips, wordsOf } from "./names.ts";
 import { grooveOf, playedPart, playedSong, rhythmOf, writtenNotes } from "./groove.ts";
 import { compOf, feedOf, masterOf, panAt, pansOf, promotedOf, promotes, stemsOf, takesFor } from "./plan.ts";
 import { flagsOf, PER_NOTE, sortFiles, tierOf, type Analysis } from "./sort.ts";
@@ -47,6 +47,14 @@ describe("names", () => {
     expect(namesakes("trekkspill 1.mp3", tracks)).toEqual(["Accordion"]);
     expect(namesakes("Violin 3.mp3", tracks)).toEqual(["Cello"]);
     expect(namesakes("Audio 1_07.wav", tracks)).toEqual([]);
+  });
+
+  it("say whether a recording is a voice, the file's own before its track's", () => {
+    expect(sings("Lead vox 2.wav", "Violin")).toBe(true);
+    expect(sings("Kor/take 3.wav", "")).toBe(true);
+    expect(sings("Audio 1_07.wav", "Vocals")).toBe(true);
+    expect(sings("violin 2.wav", "Vocals")).toBe(false);
+    expect(sings("Audio 1_07.wav", "Lead")).toBe(false);
   });
 });
 
@@ -128,6 +136,15 @@ describe("categories", () => {
     expect(r.loose.map((x) => x.id)).toEqual(["f1"]);
     expect(flagsOf(s, a.get("f2")!)).toHaveLength(1);
     expect(sortFiles({ ...s, rulings: { f1: { part: "p1" }, f2: { out: true } } }, a).categories[0]!.files.map((f) => f.id).sort()).toEqual(["f0", "f1"]);
+  });
+
+  it("flag a voice in which both networks together hear a machine", () => {
+    const s = session([chords], ["vox"]);
+    const flags = (more: Partial<Analysis>) => flagsOf(s, analysis("f0", chords, () => true, more)).map((f) => f.label);
+    expect(flags({ voice: { nisqa: 4, dnsmos: 1 } })).toEqual(["Potential AI voice"]);
+    // One of them alone, both a little, a singer through a telephone, and what nobody sings.
+    const phone = { ...analysis("f0", null, () => false).sound!, wall: 4_000 };
+    for (const none of [{ voice: { nisqa: 3, dnsmos: -3 } }, { voice: { nisqa: 0.2, dnsmos: 0.3 } }, { voice: { nisqa: 4, dnsmos: 1 }, sound: phone }, {}]) expect(flags(none)).toEqual([]);
   });
 });
 

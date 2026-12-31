@@ -107,12 +107,22 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   // The table names the fault, and the line under it says everything about the chosen one.
   await st(page, `st.show({ show: "categories", category: st.sorted.categories.find((c) => c.part.label === "Tune").id })`);
   const row = page.getByRole("option").filter({ hasText: "vox clipped.wav" });
+  await expect(row).toHaveAccessibleName(/^vox clipped\.wav, tier \d, score 0\.\d\d, audio 0\.\d\d, .*worst fault: Clipped/);
   await expect(row).toContainText("Clipped");
   const why = page.getByRole("group", { name: "What is wrong with the chosen recording" });
   await expect(why).toContainText("Choose a recording");
   await row.click();
   await expect(why).toContainText(/Audio 0\.\d\d\s*Clipped −\d+ % About \d+ % of its loud waves have flat tops\./);
   await shot(page, "faults");
+
+  // The made-up singers are machines, and both networks hear it. The other instruments are not asked about.
+  const sung = page.getByRole("option").filter({ hasText: "Vokal 1.wav" });
+  await expect(sung.getByRole("img", { name: "To check: Potential AI voice" })).toBeVisible();
+  await sung.click();
+  await expect(sung).toContainText("Potential AI voice");
+  await expect(why).toContainText(/Potential AI voice Two networks, NISQA and DNSMOS, hear a machine in it\..*Recordings\/Vokal 1\.wav/);
+  await shot(page, "ai-voice");
+  expect(await st(page, `st.s.files.filter((f) => st.analyses.has(f.id) && !st.analyses.get(f.id).voice).map((f) => f.name).sort()`)).toEqual(["drumkit 1.wav", "gitar 1.wav", "rain.wav"]);
 
   // Its hard cut-off is met by a slope: only that recording's, and only while the step is on.
   const small = await st(page, `st.s.files.find((x) => x.name === "vox small.wav").id`);
@@ -142,6 +152,8 @@ test("a damaged take is ranked under the one it was made of, and says why", asyn
   await page.keyboard.press("Escape");
   const soft = await under();
   await page.getByRole("button", { name: "Leads" }).click();
+  // The lead is another recording, with nothing cut from it.
+  await expect(page.getByRole("article", { name: "Tune: Vocals, lead" }).getByRole("button", { name: /Top roll-off/ })).toContainText("none needs it");
   await page.getByRole("switch", { name: "Top roll-off for Tune: Vocals, lead" }).click();
   const hard = await under();
   expect(soft.wall).toBeGreaterThan(10_500);

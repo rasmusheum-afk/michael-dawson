@@ -8,7 +8,7 @@ use ledley::matching::{Found, Heard, Reference};
 use ledley::part::{Kind, Part};
 use dsp_core::mxf::Steps;
 use ledley::join::{Ask, Joined};
-use ledley::{detail, feat, gate, join, limit, quality, resample};
+use ledley::{detail, feat, gate, join, limit, quality, resample, voice};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -187,6 +187,16 @@ fn head(x: &[f32], rate: f64, off: f64, q: quality::Quality) -> Vec<f64> {
 #[no_mangle]
 pub unsafe extern "C" fn ld_clipped(x: *const f32, n: usize) -> f64 {
     quality::clipped(list(x, n))
+}
+
+/// How sure NISQA's network and DNSMOS's are that a machine sings (`voice::machine`); 0 values when
+/// there is nothing to hear.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_voice(x: *const f32, n: usize, rate: f64) -> usize {
+    give(voice::machine(list(x, n), rate).map_or_else(Vec::new, |(a, b)| vec![a, b]))
 }
 
 fn some(v: f64) -> Option<f64> {

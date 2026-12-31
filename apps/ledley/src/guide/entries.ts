@@ -96,12 +96,12 @@ export const ENTRIES: Readonly<Record<string, Entry>> = {
   "col-score": { name: "Score", does: "Audio, timing and pitch together, as the sliders weigh them. 1 is best." },
   "col-audio": { name: "Audio", does: "How sound the recording is, from 1 down to 0. Only faults count, and one bad fault pulls it far down. A loud or bright recording gains nothing." },
   "col-fault": { name: "Worst fault", does: "What takes most off the audio score. +2 means that two more were found. Choose the recording to read them all under the table." },
-  "faults": { name: "What is wrong with it", does: "Everything that was taken off the chosen recording's audio score, the worst first, and how much each fault took of what the others left." },
+  "faults": { name: "What is wrong with it", does: "Everything that was taken off the chosen recording's audio score, the worst first, and how much each fault took of what the others left. Under that, why it is flagged, and where the file lies." },
   "col-timing": { name: "Timing", does: "How close its notes start to where the MIDI has them, once its own steady lead or lag is taken away." },
   "col-pitch": { name: "Pitch", does: "How close its notes are to the MIDI's pitch. Percussion has none." },
   "col-fit": { name: "Fit", does: "How sure it is that the recording plays this track. It says nothing of how good it is." },
   "col-start": { name: "Starts at", does: "Where the file's first sample lies in the song. ×3 means that it is laid at three places." },
-  "col-check": { name: "To check", does: "A red flag and its reason, for recordings that need your ears. Point at the flag to read more. Out of date means that the notes changed since it was read." },
+  "col-check": { name: "To check", does: "A red flag and its reason, for recordings that need your ears. Point at the flag to read more. Potential AI voice is a guess, and often wrong. Out of date means that the notes changed since it was read." },
 
   // ---- The splicer ----
   splicer: { name: "The splicer", does: "Puts one lead together from this part's takes: set splice lines, and choose what plays between them.", tip: "Two fingers scroll, ⌘ and two fingers zoom in time, ⌥ and two fingers in height, ⇧ and two fingers turn the stretch under the pointer up or down." },

@@ -91,8 +91,13 @@ export const FAQ: readonly Article[] = [
   },
   {
     id: "flags", topic: "Sorting recordings", q: "Why is a recording flagged?",
-    a: ["A flag asks for your ears, and nothing else: the recording is still used. Too clean means that every one of its pauses is quieter than a microphone gives. AI trace? means that its spectrum has evenly spaced peaks. Near tie means that it fits another track about as well. Several places means that it could lie in more than one spot.", "Listen, then press Checked, keep, or Leave out."],
-    tags: ["red", "warning", "check", "noise floor", "ai", "too clean"], guide: ["show-check", "col-check", "checked", "leave-out"], see: ["places"],
+    a: ["A flag asks for your ears, and nothing else: the recording is still used. Too clean means that every one of its pauses is quieter than a microphone gives. AI trace? means that its spectrum has evenly spaced peaks. Potential AI voice means that two networks hear a machine sing. Near tie means that it fits another track about as well. Several places means that it could lie in more than one spot.", "Listen, then press Checked, keep, or Leave out."],
+    tags: ["red", "warning", "check", "noise floor", "ai", "too clean"], guide: ["show-check", "col-check", "checked", "leave-out"], see: ["ai-voice", "places"],
+  },
+  {
+    id: "ai-voice", topic: "Sorting recordings", q: "How far can I trust Potential AI voice?",
+    a: ["Not far. Take it as a reason to listen, never as proof. Two networks, NISQA and DNSMOS, listen to each recording that is named as a voice, or lies on a track that is. They were made to judge speech, and taught further on singers, real ones and ones made by machines.", "Tried on AI voices of kinds they had never heard, they flagged a third of them, and a fifth once the voice was produced like a record. One kind slipped through nearly always. Of real singers they flagged one in twenty, and more where the way of singing was new to them.", "Suno and Udio have not been tried. A recording whose highs end below 6 kHz, as through a telephone, is not judged. The flag changes no score, and NISQA's part may not be used commercially."],
+    tags: ["ai", "suno", "udio", "deepfake", "clone", "rvc", "synthetic", "fake", "generated", "nisqa", "dnsmos"], guide: ["col-check"], see: ["flags"],
   },
   {
     id: "places", topic: "Sorting recordings", q: "What about loops and riffs that fit in several places?",

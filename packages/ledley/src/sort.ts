@@ -8,6 +8,11 @@ import { placesOf } from "./timeline.ts";
 import { partStart, type Part, type Ruling, type Session, type Weights } from "./model.ts";
 import { quality, usualOf, type Found, type Sound, type Usual } from "./quality.ts";
 
+/** How sure NISQA's network and DNSMOS's are that a machine sings: above zero for yes, below for no. */
+export interface Voice {
+  readonly nisqa: number;
+  readonly dnsmos: number;
+}
 /** What was measured on one recording, kept beside the session. `reads` holds six values a note. */
 export interface Analysis {
   readonly id: string;
@@ -35,6 +40,8 @@ export interface Analysis {
   /** What is wrong with it, and which way of measuring it that is (`READING`). */
   readonly sound?: Sound;
   readonly by?: number;
+  /** What two networks make of a voice; none for other sounds. */
+  readonly voice?: Voice;
   readonly clean: boolean;
   readonly comb: number;
   readonly lufs: number;
@@ -319,11 +326,20 @@ export interface Flag {
   readonly why: string;
 }
 
+/** From where on what the two networks say, taken together, raises the flag. */
+const MACHINE = 1;
+/** NISQA's network and DNSMOS's together: above `MACHINE`, a machine may be singing. */
+export const machineOf = (v: Voice): number => (v.nisqa + v.dnsmos) / 2;
+/** A real singer whose highs end lower than this, as in a telephone, fools both: no flag then. Hz. */
+const DULL_HZ = 6_000;
+const machine = (a: Analysis): boolean => !!a.voice && !(a.sound?.wall && a.sound.wall < DULL_HZ) && machineOf(a.voice) > MACHINE;
+
 /** Why a recording should be looked at by hand: a word or two, and the reason. */
 export function flagsOf(s: Session, a: Analysis): Flag[] {
   const out: Flag[] = [];
   if (a.clean) out.push({ label: "Too clean", why: "Its pauses are quieter than a microphone gives: made with a synthesizer, MIDI or AI?" });
   if (a.comb > 0.6) out.push({ label: "AI trace?", why: "Evenly spaced peaks in its spectrum, a trace some AI generators leave." });
+  if (machine(a)) out.push({ label: "Potential AI voice", why: "Two networks, NISQA and DNSMOS, hear a machine in it. They are often wrong: trust your own ears." });
   if (a.part !== null && a.next && a.fit - a.next.fit < 0.05 && a.next.fit >= s.strict) out.push({ label: "Near tie", why: `Fits ${s.parts.find((p) => p.id === a.next!.part)?.label ?? "another part"} ${a.next.fit > a.fit ? "better" : "almost as well"}.` });
   const places = s.rulings[a.id]?.places ? 1 : placesOf(s, a).length;
   if (places > 1) out.push({ label: "Several places", why: `Fits ${places} places equally well. Choose one, or copy it to several.` });

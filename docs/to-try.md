@@ -2,6 +2,10 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, the new audio score:** unzip `king-ledley-5.zip`; the session from before opens as it was; press Analyse once.
+  1. In Sort, choose a part you know, and turn Timing and Pitch above the table down to 0, so that the tiers go by audio alone. Play the first five and the last five, and read under the table what each lost points for. **Listen for:** a recording that hurts your ears in tier 1, and a distorted guitar or a bright cymbal that is called fizzy.
+  2. In Chain, turn Top roll-off on and off while a stem of MP3s previews, and move its Depth. **Listen for:** whether the highs of the sum sit better, and whether anything gets dull.
+  3. Under To check, look at Potential AI voice. **Tell me** of recordings that you know are AI or real: they can teach the networks more.
 - **King Ledley, second major revision:** unzip `king-ledley-4.zip` and `king-ledley-test-bundle.zip`. The bundle's README has the steps and a list of what is wrong with every recording.
   1. Add the MIDI of both songs, then the Recordings folder, and Analyse. Compare the parts and tiers with the README.
   2. Open the splicer for the lead vocal, add the backing track, splice, and drag both while it plays. **Listen for:** a Magic crossfade in a long note against the plain 10 ms.

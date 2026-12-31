@@ -33,7 +33,8 @@ test("a recording of some of the notes goes where it fits, once or copied", asyn
   expect(Math.abs((await of<number>("tune bit.wav", "st.startOf(a)")) / 48_000 - 9.6)).toBeLessThan(0.05);
   expect(await of("tune bit.wav", "a.places.length")).toBe(1);
   expect(await of<number>("drum loop.wav", "a.places.length")).toBeGreaterThanOrEqual(7);
-  await expect(page.getByRole("button", { name: /To check/ })).toContainText("1");
+  // The loop, and two made-up singers, who pass for machines.
+  await expect(page.getByRole("button", { name: /To check/ })).toContainText("3");
   await page.getByRole("button", { name: /To check/ }).click();
   const row = page.getByRole("option").filter({ hasText: "drum loop.wav" });
   await expect(row.getByRole("img", { name: "To check: Several places" })).toBeVisible();

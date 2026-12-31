@@ -506,7 +506,7 @@ export class Store {
         const said = saidOf(ruling);
         // Known already, only its part's notes were edited: read again on that part.
         const on = ruling?.part ?? (ruling?.places && had?.part ? had.part : null) ?? (!again && had?.part && had.fit >= s.strict && parts.some((p) => p.id === had.part) ? had.part : null);
-        const r = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on, places: ruling?.places ?? null, named: namesakes(f.path, parts) });
+        const r = await this.pool.run({ do: "analyse", id: f.id, source: await this.source(f.id), on, places: ruling?.places ?? null, named: namesakes(f.path, parts), path: f.path });
         const own = had?.said || had?.asked ? had.own : had;
         const a = said ? { ...r, asked: true, said, ...(own ? { own } : {}) } : r;
         if (said) this.#read.set(`${f.id} ${said}`, a);

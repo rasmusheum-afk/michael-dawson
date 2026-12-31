@@ -113,6 +113,9 @@ export function instrumentOf(path: string): Instrument | null {
   return got;
 }
 
+/** Whether a recording is sung or spoken, by its own name, or failing that by its track's. */
+export const sings = (path: string, track: string): boolean => (instrumentOf(path) ?? instrumentOf(track))?.family === "voice";
+
 /** The tracks a file's name speaks for: those of its instrument, or failing that of its family. */
 export function namesakes(path: string, tracks: readonly { readonly id: string; readonly label: string }[]): string[] {
   const i = instrumentOf(path);
