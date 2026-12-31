@@ -9,6 +9,9 @@ export const ALLOWED = {
   features: ["@md/project", "@md/engine-wasm"],
   graph: ["@md/project", "@md/engine-wasm"],
   audio: ["@md/project", "@md/graph"],
+  // King Ledley's session, sorting and engine calls; its engine is its own crate. Chords and keys are
+  // read as in Michael Dawson.
+  ledley: ["@md/project"],
   ui: ["@md/project", "@md/features", "@md/graph", "@md/audio", "@md/engine-wasm"],
 };
 
@@ -18,6 +21,7 @@ export const EXTERNAL = {
   features: [],
   graph: [],
   audio: [],
+  ledley: [],
   ui: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"],
 };
 

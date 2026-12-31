@@ -19,6 +19,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledley"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "libm",
+ "modules",
+]
+
+[[package]]
+name = "ledley-wasm"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "ledley",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

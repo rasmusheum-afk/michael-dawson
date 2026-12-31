@@ -1,0 +1,11 @@
+[package]
+name = "ledley"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "King Ledley's engine: matching recordings to MIDI parts, measuring them, and the chain that turns them into stems. Uses Michael Dawson's modules."
+
+[dependencies]
+dsp-core = { path = "../dsp-core" }
+modules = { path = "../modules" }
+libm = "0.2.16"

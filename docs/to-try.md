@@ -2,6 +2,33 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, the new audio score:** unzip `king-ledley-5.zip`; the session from before opens as it was; press Analyse once.
+  1. In Sort, choose a part you know, and turn Timing and Pitch above the table down to 0, so that the tiers go by audio alone. Play the first five and the last five, and read under the table what each lost points for. **Listen for:** a recording that hurts your ears in tier 1, and a distorted guitar or a bright cymbal that is called fizzy.
+  2. In Chain, turn Top roll-off on and off while a stem of MP3s previews, and move its Depth. **Listen for:** whether the highs of the sum sit better, and whether anything gets dull.
+  3. Under To check, look at Potential AI voice. **Tell me** of recordings that you know are AI or real: they can teach the networks more.
+- **King Ledley, second major revision:** unzip `king-ledley-4.zip` and `king-ledley-test-bundle.zip`. The bundle's README has the steps and a list of what is wrong with every recording.
+  1. Add the MIDI of both songs, then the Recordings folder, and Analyse. Compare the parts and tiers with the README.
+  2. Open the splicer for the lead vocal, add the backing track, splice, and drag both while it plays. **Listen for:** a Magic crossfade in a long note against the plain 10 ms.
+  3. In Chain, send the lead vocal to the backing vocals under Leads. **Listen for:** whether the match helps or thins them.
+  4. In Export, preview the lead vocal's part with and without "Cut what the lead uses". **Listen for:** the gate in the rests of a noisy part, and whether notes' tails fall too fast (Chain, Gate).
+  5. Press H and point at things.
+- **King Ledley, quantize and groove:** unzip `king-ledley-3.zip`; the session from before opens as it was; press Analyse all again once.
+  **Try:** a swung song with straight MIDI: type its swing, choose the Grid, press Q, then Analyse, and play the MIDI over the backing track. Choose drums as first groove lead and bass as second, in a song where the drums rest. **Listen:** whether the MIDI and the metre follow the players in the drums' rests, and whether pitch correction still jumps early or late on fast lines.
+- **King Ledley, first revision:** unzip `king-ledley-2.zip`; the session from before opens as it was; press Analyse all again once, so that partial recordings are placed.
+  1. In Songs, drag a part a few beats and back, type a tempo, and type chords on the lane.
+  2. In Sort, open To check: does a loop or a partial take lie where it belongs? Copy one to more places.
+  3. In a lead, add a backing track, set two splice lines and go through takes while it plays. **Listen
+     for:** whether takes come out equally loud to your ears, and whether two fingers turn them up the
+     right way and at the right speed.
+  4. In Export, tick a few boxes and write one stem in stereo at exponent 0.01, 0.1 and 1.
+- **King Ledley, first build:** with one song you know, its MIDI and 20 to 50 recordings.
+  1. In Songs, add the MIDI. Check each part's kind, then play it.
+  2. In Sort, add the folder and press Analyse. Are the categories right? Is anything uncategorized
+     that belongs, or placed where it does not? Does tier 1 sound better than tier 6?
+  3. Make a lead of one category and comp it. Listen to the joins.
+  4. In Export, tick tiers 1 and 2 of everything and export. Listen for phasing, pumping and lisping,
+     then turn steps off one by one in Chain and export again to find where it comes from.
+
 - **Revision 12: the Smart-rider as clip gain.** Open: unzip `michael-dawson-revision-12.zip` and start it as before. **Try:** a new Smart-rider on a vocal; turn Leveler from 0 to 100 % while it plays; then drag, add (click the line) and remove (right-click) points; click a dip in the lower lane and move all of it; turn Depth afterwards and see your points stay; X for the original. A Smart-rider from revision 11 opens with Leveler at 0: turn it up. **Listen for:** whether 68 % is the right place to start, and whether the dips still sit right after the Leveler. **Works if** the first pass saves you most of the work, and the rest is quick to fix.
 - **Revision 11: the fitted Smart-rider.** Open: unzip `michael-dawson-revision-11.zip` and start it as before. **Try:** a new Smart-rider on a 48 kHz vocal you also open in your Vocal-Rider page: the same dips; the four chains; 1 and 2 while it plays; Depth and Threshold; zoom in, L, then X, S, D and M on what is wrong; Save with rider beside the page's file. **Listen for:** whether No chain is right in a mix that already has an EQ and a Compressor, and how it does on another singer. **Works if** the dips are the page's, and a flag is heard at once.
 
