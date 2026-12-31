@@ -69,14 +69,16 @@ export function Chain() {
   );
 }
 
-/** Where the highs of the recordings that need Top roll-off end, in Hz. */
-const wallsOf = (st: ReturnType<typeof useStore>, cats: readonly Category[]): number[] => cats.flatMap((c) => c.files.flatMap((f) => wallOf(st.analyses.get(f.id) ?? {}) ?? []));
+/** The recordings a strip works on: all of a part's, or those its lead is made of. */
+const usedBy = (st: ReturnType<typeof useStore>, c: Category, role: Role) => (role === "lead" ? st.plan(c).leads : c.files);
+/** Where the highs of those that need Top roll-off end, in Hz. */
+const wallsOf = (st: ReturnType<typeof useStore>, cats: readonly Category[], role: Role): number[] => cats.flatMap((c) => usedBy(st, c, role).flatMap((f) => wallOf(st.analyses.get(f.id) ?? {}) ?? []));
 
 /** What a step did on average, from the renders there are. */
 function did(st: ReturnType<typeof useStore>, c: Category, role: Role, step: Step): string | null {
   if (step === "top") {
-    const n = wallsOf(st, [c]).length;
-    return n ? `on ${n} of ${c.files.length}` : "none needs it";
+    const n = wallsOf(st, [c], role).length;
+    return n ? `on ${n} of ${usedBy(st, c, role).length}` : "none needs it";
   }
   const r = st.plan(c)[role === "lead" ? "takes" : "files"].flatMap((f) => st.reports.get(f.out) ?? []);
   const mean = (f: (x: (typeof r)[number]) => number | null | undefined) => {
@@ -183,11 +185,12 @@ function LeadFoot({ c }: { c: Category }) {
 }
 
 /** Which recordings Top roll-off works on. */
-function Walls({ cats }: { cats: readonly Category[] }) {
+function Walls({ cats, role }: { cats: readonly Category[]; role: Role }) {
   const st = useStore();
-  const at = wallsOf(st, cats).map((w) => (w / 1000).toFixed(1)).sort((a, b) => +a - +b);
-  const all = cats.reduce((n, c) => n + c.files.length, 0);
-  return <p data-guide="step-top">{!at.length ? `None of the ${count(all, "recording")} here ends at a wall under ${ROLL_HZ / 1000} kHz.` : `${at.length} of ${count(all, "recording")} ${at.length === 1 ? "ends" : "end"} at a wall${at[0] === at[at.length - 1] ? `, at ${at[0]} kHz` : `, from ${at[0]} to ${at[at.length - 1]} kHz`}.`}</p>;
+  const at = wallsOf(st, cats, role).map((w) => (w / 1000).toFixed(1)).sort((a, b) => +a - +b);
+  const all = cats.reduce((n, c) => n + usedBy(st, c, role).length, 0);
+  const under = `at a wall under ${ROLL_HZ / 1000} kHz.`;
+  return <p data-guide="step-top">{!all ? "No recording is in a part yet." : !at.length ? (all === 1 ? `The one recording here does not end ${under}` : `None of the ${count(all, "recording")} here ends ${under}`) : `${at.length} of ${count(all, "recording")} ${at.length === 1 ? "ends" : "end"} at a wall${at[0] === at[at.length - 1] ? `, at ${at[0]} kHz` : `, from ${at[0]} to ${at[at.length - 1]} kHz`}.`}</p>;
 }
 
 function StepWindow({ c, role, step, onClose }: { c: Category | null; role: Role; step: Step; onClose: () => void }) {
@@ -207,7 +210,7 @@ function StepWindow({ c, role, step, onClose }: { c: Category | null; role: Role
       </>}
       {step === "top" && <>
         <Slider guide="top-depth" label="Depth" value={chain.top.depth} min={6} max={48} text={`−${chain.top.depth} dB`} onChange={(depth) => put("top", { depth })} />
-        <Walls cats={c ? [c] : st.sorted.categories} />
+        <Walls cats={c ? [c] : st.sorted.categories} role={role} />
       </>}
       {step === "noise" && <Slider guide="noise-amount" label="Reduction" value={chain.noise.reduction} min={3} max={40} text={`−${chain.noise.reduction} dB`} onChange={(reduction) => put("noise", { reduction })} />}
       {step === "pitch" && <>

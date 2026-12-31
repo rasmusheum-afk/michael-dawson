@@ -23,10 +23,17 @@ fn steps(from: f64, to: f64) -> Option<(u64, u64)> {
     (b / p <= FINE).then_some((b / p, a / p))
 }
 
-#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
+    let mut out = vec![0.0; length(x.len(), from, to)];
+    resample_to(x, from, to, &mut out);
+    out
+}
+
+/// The same into `out`, which holds `length` samples: a long file is then held only twice.
+#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
+pub fn resample_to(x: &[f32], from: f64, to: f64, out: &mut [f32]) {
     if from == to {
-        return x.to_vec();
+        return out.copy_from_slice(x);
     }
     let cut = (to / from).min(1.0) * 0.96;
     let half = 4 * libm::ceil(LOBES / cut / 4.0) as usize;
@@ -39,10 +46,7 @@ pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
     };
     // Row `k`: what the 2 `half` samples round a place count, `k` steps after the one in the middle.
     let table: Vec<f32> = (0..=rows).flat_map(|k| (0..2 * half).map(move |j| (j as f64 - (half - 1) as f64) - k as f64 / rows as f64)).map(|t| weight(t) as f32).collect();
-    let mut y = vec![0.0f32; half - 1];
-    y.extend_from_slice(x);
-    y.resize(y.len() + half + 1, 0.0);
-    let mut out = vec![0.0f32; length(x.len(), from, to)];
+    let mut ends = vec![0.0f32; 2 * half];
     for (i, o) in out.iter_mut().enumerate() {
         let (at, row, part) = match exact {
             Some((up, down)) => (i as u64 * down / up, i as u64 * down % up, 0.0),
@@ -52,7 +56,16 @@ pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
                 (c as u64, k as u64, (k - libm::floor(k)) as f32)
             }
         };
-        let near = &y[at as usize..][..2 * half];
+        let first = at as i64 - (half as i64 - 1);
+        let near = if first >= 0 && first as usize + 2 * half <= x.len() {
+            &x[first as usize..][..2 * half]
+        } else {
+            // Before the first sample and after the last there is silence.
+            for (k, e) in (first..).zip(ends.iter_mut()) {
+                *e = if k < 0 { 0.0 } else { x.get(k as usize).copied().unwrap_or(0.0) };
+            }
+            &ends[..]
+        };
         let read = |row: u64| {
             // Eight sums side by side, always added in this order.
             let mut s = [0.0f32; 8];
@@ -66,7 +79,6 @@ pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
         let v = read(row);
         *o = if part > 0.0 { v + part * (read(row + 1) - v) } else { v };
     }
-    out
 }
 
 #[cfg(test)]

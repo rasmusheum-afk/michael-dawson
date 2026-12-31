@@ -76,8 +76,10 @@ pub extern "C" fn ld_resampled(n: usize, from: f64, to: f64) -> usize {
 /// `x` holds `n` samples and `out` holds `ld_resampled(n, from, to)`.
 #[no_mangle]
 pub unsafe extern "C" fn ld_resample(x: *const f32, n: usize, from: f64, to: f64, out: *mut f32) {
-    let y = resample::resample(list(x, n), from, to);
-    std::slice::from_raw_parts_mut(out, y.len()).copy_from_slice(&y);
+    let m = resample::length(n, from, to);
+    if m > 0 {
+        resample::resample_to(list(x, n), from, to, std::slice::from_raw_parts_mut(out, m));
+    }
 }
 
 /// Forget every part, then add them one by one. `ld_part` returns 1, or 0 for one it cannot read.

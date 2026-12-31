@@ -23,7 +23,7 @@ export interface Sound {
   readonly breaks: number;
 }
 /** Which way of measuring this is. Recordings read in another way are out of date. */
-export const READING = 5;
+export const READING = 6;
 
 export type Fault = "clip" | "fizz" | "cut" | "noise" | "squash" | "breaks";
 export interface Found {

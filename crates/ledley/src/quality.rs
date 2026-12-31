@@ -263,10 +263,9 @@ pub fn read(x: &[f32], rate: f64, part: Option<(&Part, f64, i32)>) -> Quality {
         // Where a note starts or ends, all that is in it spreads far.
         let still = |f: &&usize| (f.saturating_sub(2)..=(**f + 2).min(frames - 1)).all(|g| e[g] > 0.5 * e[**f] && e[g] < 2.0 * e[**f]);
         let held: Vec<usize> = some.iter().filter(still).copied().collect();
-        let look: Vec<(f64, f64)> = match &at {
-            Some(w) if w.held.len() >= 3 => w.held.iter().map(|h| (0.5 * (h.0 + h.1), h.2)).collect(),
-            _ => (if held.len() >= 8 { held } else { some }).iter().map(|f| ((f * hop + hop / 2) as f64, 0.0)).collect(),
-        };
+        // A take may hold only a phrase of its part.
+        let notes: Vec<(f64, f64)> = at.iter().flat_map(|w| &w.held).filter(|h| h.0 >= 0.0 && h.1 <= x.len() as f64).map(|h| (0.5 * (h.0 + h.1), h.2)).collect();
+        let look = if notes.len() >= 3 { notes } else { (if held.len() >= 8 { held } else { some }).iter().map(|f| ((f * hop + hop / 2) as f64, 0.0)).collect() };
         if !cut_there(x, rate, &look, q.wall) {
             (q.wall, q.under) = (f64::NAN, f64::NAN);
         }
@@ -296,7 +295,8 @@ fn wall(mean: &[f64], bin: f64) -> (f64, f64) {
     let end = (0.5 * bin * 2.0 * (mean.len() - 1) as f64).min(22_000.0);
     let (mut best, mut place) = (0.0, f64::NAN);
     let mut f = 3_000.0;
-    while f < TOP_HZ {
+    // Above a wall there must be room to see that nothing is there.
+    while f < TOP_HZ.min(bin * (mean.len() - 1) as f64 - 2_000.0) {
         let before = level(f - 600.0, f - 120.0);
         let drop = before - level(f + 120.0, f + 600.0);
         // Voices and loudspeakers end steeply by themselves: low down it takes more.
@@ -586,6 +586,16 @@ mod tests {
         assert!((15_000.0..16_500.0).contains(&a.wall) && (10_000.0..11_300.0).contains(&b.wall));
         assert!(heard(&p, &x).wall.is_nan());
         assert!(heard(&p, &filter(&x, Filter::LowPass, 5_000.0, 0.0)).wall.is_nan());
+        // A phrase of a part that goes on for long after it.
+        let mut long = p.clone();
+        for i in 1..20 {
+            long.notes.extend(p.notes.iter().map(|n| crate::part::PNote { start: n.start + (i * x.len()) as f64, ..*n }));
+        }
+        assert!((15_000.0..16_500.0).contains(&heard(&long, &resample(&resample(&x, RATE, 32_000.0), 32_000.0, RATE)).wall));
+        // A session at a low rate has no room over a wall there.
+        for r in [8_000.0, 16_000.0, 22_050.0, 24_000.0] {
+            assert!(read(&resample(&resample(&x, RATE, 0.95 * r), 0.95 * r, r), r, None).wall.is_nan());
+        }
     }
 
     #[test]
