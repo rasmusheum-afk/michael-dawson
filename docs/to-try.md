@@ -2,6 +2,12 @@
 
 What the owner should listen to or try next. Newest first.
 
+- **King Ledley, second major revision:** unzip `king-ledley-4.zip` and `king-ledley-test-bundle.zip`. The bundle's README has the steps and a list of what is wrong with every recording.
+  1. Add the MIDI of both songs, then the Recordings folder, and Analyse. Compare the parts and tiers with the README.
+  2. Open the splicer for the lead vocal, add the backing track, splice, and drag both while it plays. **Listen for:** a Magic crossfade in a long note against the plain 10 ms.
+  3. In Chain, send the lead vocal to the backing vocals under Leads. **Listen for:** whether the match helps or thins them.
+  4. In Export, preview the lead vocal's part with and without "Cut what the lead uses". **Listen for:** the gate in the rests of a noisy part, and whether notes' tails fall too fast (Chain, Gate).
+  5. Press H and point at things.
 - **King Ledley, quantize and groove:** unzip `king-ledley-3.zip`; the session from before opens as it was; press Analyse all again once.
   **Try:** a swung song with straight MIDI: type its swing, choose the Grid, press Q, then Analyse, and play the MIDI over the backing track. Choose drums as first groove lead and bass as second, in a song where the drums rest. **Listen:** whether the MIDI and the metre follow the players in the drums' rests, and whether pitch correction still jumps early or late on fast lines.
 - **King Ledley, first revision:** unzip `king-ledley-2.zip`; the session from before opens as it was; press Analyse all again once, so that partial recordings are placed.

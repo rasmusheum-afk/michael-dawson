@@ -104,7 +104,7 @@ function onMarks(set: CategorySet, f: (at: number) => number): CategorySet {
   if (!set.marks && !set.takes && !set.gains) return set;
   return {
     ...set, ...(set.marks ? { marks: set.marks.map(f) } : {}), ...(set.takes ? { takes: keyed(set.takes)! } : {}),
-    ...(set.gains ? { gains: keyed(set.gains)! } : {}), ...(set.fades ? { fades: keyed(set.fades)! } : {}),
+    ...(set.gains ? { gains: keyed(set.gains)! } : {}), ...(set.fades ? { fades: keyed(set.fades)! } : {}), ...(set.magic ? { magic: keyed(set.magic)! } : {}),
   };
 }
 const inParts = (id: string, parts: ReadonlySet<string>) => parts.has(id.slice(0, id.indexOf("|")));

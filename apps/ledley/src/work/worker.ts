@@ -1,6 +1,6 @@
-import { Engine, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
+import { Engine, FADE, SEAM, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
 import { encodeMp3 } from "../../../web/src/workers/mp3.ts";
-import { LEAST_FIT, PEAK, type FromWorker, type Job, type Results, type Source, type ToWorker } from "./jobs.ts";
+import { LEAST_FIT, NEAR_FIT, PEAK, type FromWorker, type Job, type Join, type Piece, type Results, type Source, type ToWorker } from "./jobs.ts";
 import { readPlain, wavFile } from "./readAudio.ts";
 import { fetchRender, keep } from "./renders.ts";
 
@@ -48,6 +48,48 @@ async function lay(name: string, length = 0): Promise<Held> {
 }
 const put = (name: string, x: Held) => keep(name, engine.read(x));
 
+/** The Magic crossfades between these stretches, one after the other: a take that was slid into phase
+ *  stays slid until its end. */
+async function joinsOf(pieces: readonly Piece[], length: number): Promise<Map<number, Join>> {
+  const out = new Map<number, Join>();
+  const held = new Map<string, { x: Held; powers: Float64Array }>();
+  const get = async (name: string) => {
+    let h = held.get(name);
+    if (!h) {
+      const x = await lay(name, length);
+      held.set(name, (h = { x, powers: engine.powers(x, rate) }));
+    }
+    return h;
+  };
+  let read = 0;
+  try {
+    for (let i = 1; i < pieces.length; i++) {
+      const [a, b] = [pieces[i - 1]!, pieces[i]!];
+      const before = read;
+      read = 0;
+      if (!b.magic) continue;
+      const half = Math.round(b.fadeIn / 2);
+      const [from, to] = [Math.max(0, b.from - half), Math.min(length, b.from + half)];
+      if (a.name === b.name && before === 0) {
+        out.set(b.from, { ok: false, reason: "Both sides are the same take: there is nothing to cross over.", from, to });
+        continue;
+      }
+      const [p, q] = [await get(a.name), await get(b.name)];
+      const gains = [engine.match(p.powers, a.from, a.to, rate) + a.gain, engine.match(q.powers, b.from, b.to, rate) + b.gain] as const;
+      const r = engine.join(p.x, q.x, rate, { from, to, line: b.from, gains, read: before, margin: Math.round(SEAM * rate) }, b.magic);
+      if (r.ok) read = r.shift;
+      out.set(b.from, { ...r, from, to });
+      for (const [name, h] of held) if (name !== b.name) {
+        engine.free(h.x);
+        held.delete(name);
+      }
+    }
+  } finally {
+    for (const h of held.values()) engine.free(h.x);
+  }
+  return out;
+}
+
 async function run<K extends Job["do"]>(job: Extract<Job, { do: K }>): Promise<Results[K]>;
 async function run(j: Job): Promise<Results[Job["do"]]> {
   switch (j.do) {
@@ -55,7 +97,9 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       let x = await take(j.source);
       const fits = engine.find(x, parts.length, rate);
       const k = j.on === null ? -1 : parts.findIndex((p) => p.id === j.on);
-      const best = k >= 0 ? fits.find((f) => f.part === k) : fits[0];
+      // Two tracks with the same chords fit the same recording: then its name decides.
+      const said = fits.find((f) => f.fit >= fits[0]!.fit - NEAR_FIT && j.named.includes(parts[f.part]!.id));
+      const best = k >= 0 ? fits.find((f) => f.part === k) : (said ?? fits[0]);
       const on = best && (k >= 0 || best.fit >= LEAST_FIT) ? best : null;
       const places = on ? engine.places(on, rate) : [];
       const origin = on ? (parts[on.part]!.notes[0]?.start ?? 0) : 0;
@@ -84,47 +128,61 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       };
     }
     case "render": {
-      let x: Held;
-      let first = null;
-      if (j.first && j.have) x = await lay(j.first, j.length);
-      else {
-        const raw = spread(await take(j.source), j.at.copies);
-        const r = engine.first(raw, rate, j.part, j.at, j.tier, j.chain, j.groove, j.length);
-        engine.free(raw);
-        x = r.out;
-        first = r.report;
-      }
-      let bytes = 0;
-      if (j.first && !j.have) bytes += await put(j.first, x);
+      const raw = spread(await take(j.source), j.at.copies);
+      const { out: x, report: first } = engine.first(raw, rate, j.part, j.at, j.chain, j.groove, j.length);
+      engine.free(raw);
       let second = null;
-      if (j.out) {
-        if (j.lead) {
-          if (lead !== j.lead) {
-            const l = await lay(j.lead, j.length);
-            engine.lead(l, rate);
-            engine.free(l);
-            lead = j.lead;
-          }
-          second = engine.second(x, rate, j.moved, j.chain);
+      if (j.lead) {
+        if (lead !== j.lead) {
+          const l = await lay(j.lead, j.length);
+          engine.lead(l, rate);
+          engine.free(l);
+          lead = j.lead;
         }
-        bytes += await put(j.out, x);
+        second = engine.second(x, rate, j.moved, j.chain);
       }
+      // Last, so that nothing after it can bring back what it shut out.
+      if (j.chain.gate.on) engine.gate(x, rate, j.moved, j.at.octave, j.chain);
+      const bytes = await put(j.out, x);
       engine.free(x);
       return { first, second, bytes };
     }
+    case "joins":
+      return joinsOf(j.pieces, j.length);
     case "comp": {
+      const joins = await joinsOf(j.pieces, j.length);
       const out = engine.hold(j.length);
+      const seam = 2 * Math.round(SEAM * rate);
+      const [short, plain] = [Math.round(FADE * rate), [] as string[]];
       for (const name of new Set(j.pieces.map((p) => p.name))) {
         const x = await lay(name, j.length);
         const powers = engine.powers(x, rate);
-        for (const p of j.pieces) if (p.name === name) engine.splice(out, x, p.from, p.to, engine.match(powers, p.from, p.to, rate) + p.gain, p.fadeIn, p.fadeOut);
+        j.pieces.forEach((p, i) => {
+          if (p.name !== name) return;
+          const next = j.pieces[i + 1];
+          const [a, b] = [joins.get(p.from), next && joins.get(next.from)];
+          const gain = engine.match(powers, p.from, p.to, rate) + p.gain;
+          engine.splice(out, x, a?.ok ? a.to : p.from, b?.ok ? b.from : p.to, gain, a ? (a.ok ? seam : short) : p.fadeIn, b ? (b.ok ? seam : short) : p.fadeOut, a?.ok ? a.shift : 0);
+        });
         engine.free(x);
+      }
+      for (const [at, r] of joins) {
+        if (!r.ok) {
+          plain.push(`${(at / rate).toFixed(2)} s: ${r.reason}`);
+          continue;
+        }
+        const x = new Float32Array(j.length);
+        const from = r.from - seam / 2;
+        for (let i = Math.max(0, -from); i < r.x.length && from + i < j.length; i++) x[from + i] = r.x[i]!;
+        const h = engine.hold(x);
+        engine.splice(out, h, r.from, r.to, 0, seam, seam);
+        engine.free(h);
       }
       // As every file leaves step five: a stretch turned far up is held, never cut off.
       engine.limit(out, rate, -1);
       const bytes = await put(j.out, out);
       engine.free(out);
-      return { bytes };
+      return { bytes, plain };
     }
     case "loose": {
       const x = await take(j.source);
@@ -146,6 +204,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
       const r = j.set.stereo ? engine.hold(length) : null;
       for (const i of j.items) {
         const x = await lay(i.name, length);
+        for (const [from, to] of i.cuts) engine.carve(x, from, to, FADE * rate);
         if (j.set.highPass) engine.lowCut(x, rate, j.set.highPass);
         if (r) {
           const [a, b] = engine.pan(i.pan, j.set.power);
@@ -155,6 +214,11 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         engine.free(x);
       }
       const read = engine.finish(l, r, rate, j.set.target, j.set.ceiling);
+      if (!j.to) {
+        const sound = [engine.read(l), ...(r ? [engine.read(r)] : [])];
+        engine.free(l, r);
+        return { ...read, seconds: length / rate, sound };
+      }
       const f = j.set.format;
       let file: Blob;
       if (f === "mp3") file = new Blob([await encodeMp3(engine.read(l), r && engine.read(r), rate)], { type: "audio/mpeg" });
@@ -169,10 +233,10 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         file = wavFile(new Uint8Array(v.buffer), 32, r ? 2 : 1, rate);
       } else file = wavFile(engine.pcm(l, r, f === "wav16" ? 16 : 24, 1), f === "wav16" ? 16 : 24, r ? 2 : 1, rate);
       engine.free(l, r);
-      const w = await (await j.folder.getFileHandle(j.name, { create: true })).createWritable();
+      const w = await (await j.to.folder.getFileHandle(j.to.name, { create: true })).createWritable();
       await w.write(file);
       await w.close();
-      return { ...read, seconds: length / rate };
+      return { ...read, seconds: length / rate, sound: null };
     }
     case "load": {
       let from = 0;
@@ -217,7 +281,8 @@ scope.onmessage = async (e) => {
     let stale = false;
     try {
       const value = await run(m.job as Extract<Job, { do: "load" }>);
-      scope.postMessage({ n: m.n, ok: true, value }, m.job.do === "load" ? [value.x.buffer, value.peaks.buffer] : []);
+      const sum = value as unknown as Results["sum"];
+      scope.postMessage({ n: m.n, ok: true, value }, m.job.do === "load" ? [value.x.buffer, value.peaks.buffer] : m.job.do === "sum" ? (sum.sound ?? []).map((x) => x.buffer) : []);
     } catch (err) {
       // A stopped engine is replaced, so the next recording is not lost with this one.
       const trap = err instanceof WebAssembly.RuntimeError || err instanceof RangeError;

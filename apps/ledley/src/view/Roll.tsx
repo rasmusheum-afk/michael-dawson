@@ -341,22 +341,22 @@ export function Roll({ song, written, part, others, groove, chosen, t, time }: {
   return (
     <section className="roll" aria-label={`Notes of ${part.label}`} onKeyDown={key} style={{ "--hue": `var(--kl-hue-${part.hue})` } as React.CSSProperties}>
       <div className="tools" style={{ width: KEYS_W }}>
-        <h3>{part.label}</h3>
-        <p className="count" aria-live="polite">{sel.length ? (one ? `${keyName(one.key)}, ${(one.start / rate).toFixed(2)} s` : `${sel.length} notes chosen`) : `${part.notes.length} notes`}</p>
+        <h3 data-guide="notes">{part.label}</h3>
+        <p className="count" data-guide="note-count" aria-live="polite">{sel.length ? (one ? `${keyName(one.key)}, ${(one.start / rate).toFixed(2)} s` : `${sel.length} notes chosen`) : `${part.notes.length} notes`}</p>
         <div className="pair">
-          <Num label="Cents" value={same((n) => n.fine)} min={-99} max={99} digits={1} disabled={!sel.length || part.kind === "percussion"} onChange={(v) => each((n) => ({ ...n, fine: Math.round(v * 10) / 10 }), "Fine-tune")} />
-          <Num label="Part starts at, s" value={partStart(part) / rate} min={0} max={36_000} digits={3} step={0.1} disabled={!part.notes.length} onChange={(v) => st.edit(moveMidi(st.s, part.id, v * rate - partStart(part)))} />
+          <Num guide="cents" label="Cents" value={same((n) => n.fine)} min={-99} max={99} digits={1} disabled={!sel.length || part.kind === "percussion"} onChange={(v) => each((n) => ({ ...n, fine: Math.round(v * 10) / 10 }), "Fine-tune")} />
+          <Num guide="track-start" label="Track starts at, s" value={partStart(part) / rate} min={0} max={36_000} digits={3} step={0.1} disabled={!part.notes.length} onChange={(v) => st.edit(moveMidi(st.s, part.id, v * rate - partStart(part)))} />
         </div>
         {glides && (
           <div className="row">
-            <button type="button" className="btn small" disabled={!one || (!one.glide && !nextOf(part.notes, one.id, rate))} onClick={() => {
+            <button type="button" className="btn small" data-guide="glide" disabled={!one || (!one.glide && !nextOf(part.notes, one.id, rate))} onClick={() => {
               if (!one) return;
               if (one.glide) return void put(part.notes.map((n) => (n.id === one.id ? { ...n, glide: null } : n)), "Remove glide");
               const r = withGlide(part.notes, one.id, 120, rate);
               if (typeof r === "string") st.say(r, true);
               else put(r, "Add glide");
             }}>{one?.glide ? "Remove glide" : "Glide to next"}</button>
-            {one?.glide && <Num label="Glide length, ms" value={Math.round((one.glide.length / rate) * 1000)} min={10} max={2000} step={5} onChange={(v) => {
+            {one?.glide && <Num guide="glide-length" label="Glide length, ms" value={Math.round((one.glide.length / rate) * 1000)} min={10} max={2000} step={5} onChange={(v) => {
               const r = withGlide(part.notes, one.id, v, rate);
               if (typeof r === "string") st.say(r, true);
               else put(r, "Set glide length");
@@ -365,15 +365,15 @@ export function Roll({ song, written, part, others, groove, chosen, t, time }: {
         )}
         {part.kind !== "percussion" && (
           <div className="row">
-            <select aria-label="Tonic for just intonation" value={tonic} onChange={(e) => setTonic(Number(e.target.value))}>{NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
-            <button type="button" className="btn small" title="Tune the chosen notes, or all, to pure ratios over this tonic" onClick={() => put(tuned(part.notes, tonic, picked), `Just intonation in ${NAMES[tonic]}`)}>Just</button>
-            <button type="button" className="btn small" title="Back to equal temperament" onClick={() => put(tuned(part.notes, null, picked), "Equal temperament")}>Equal</button>
+            <select data-guide="just" aria-label="Tonic for just intonation" value={tonic} onChange={(e) => setTonic(Number(e.target.value))}>{NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
+            <button type="button" className="btn small" data-guide="just" title="Tune the chosen notes, or all, to pure ratios over this tonic" onClick={() => put(tuned(part.notes, tonic, picked), `Just intonation in ${NAMES[tonic]}`)}>Just</button>
+            <button type="button" className="btn small" data-guide="equal" title="Back to equal temperament" onClick={() => put(tuned(part.notes, null, picked), "Equal temperament")}>Equal</button>
           </div>
         )}
-        <Slider label="View other parts" value={ghost} min={0} max={1} step={0.01} text={`${Math.round(ghost * 100)} %`} onChange={setGhost} />
+        <Slider guide="ghosts" label="View other tracks" value={ghost} min={0} max={1} step={0.01} text={`${Math.round(ghost * 100)} %`} onChange={setGhost} />
       </div>
       <div className="roll-canvas">
-        <canvas ref={ref} tabIndex={0} role="application" aria-label={`${part.notes.length} notes. Command and arrows go from note to note, arrows move it, Option and up or down fine-tunes it, Enter adds one, Delete removes it.`} data-testid="roll"
+        <canvas ref={ref} tabIndex={0} data-guide="roll" role="application" aria-label={`${part.notes.length} notes. Command and arrows go from note to note, arrows move it, Option and up or down fine-tunes it, Enter adds one, Delete removes it.`} data-testid="roll"
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; chosen.current = picked; setDraft(null); setBox(null); }}
           onDoubleClick={(e) => zoneAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY).z === "empty" && add(e.nativeEvent.offsetX, e.nativeEvent.offsetY, cmd(e))} />
         <Playhead t={t} />

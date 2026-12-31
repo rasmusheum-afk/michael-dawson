@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { beatAt, byBeats, fromPlayed, onBeat, played, quantize, sampleAt, snap, swingOf, setMeter, setTempo, tempoOf, typeChords } from "./timeline.ts";
-import { type Edit, addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setFade, setGains, setTake, tuned, withGlide } from "./edit.ts";
+import { type Edit, addMark, addMidi, addSong, changePart, History, moveMark, removeMark, setChain, setFade, setGains, setKeyOf, setMagic, setTake, tuned, withGlide } from "./edit.ts";
 import { drumClass, guessKind, readMidi } from "./midi.ts";
 import { chainOf, newSession, readSession, stepsFor, type Note, type Part, type Session } from "./model.ts";
-import { instrumentOf, slips, wordsOf } from "./names.ts";
+import { instrumentOf, namesakes, slips, wordsOf } from "./names.ts";
 import { grooveOf, playedPart, playedSong, rhythmOf, writtenNotes } from "./groove.ts";
-import { compOf, masterOf, panAt, pansOf, stemsOf, takesFor } from "./plan.ts";
+import { compOf, feedOf, masterOf, panAt, pansOf, promotedOf, promotes, stemsOf, takesFor } from "./plan.ts";
 import { flagsOf, PER_NOTE, sortFiles, tierOf, type Analysis } from "./sort.ts";
 
 const RATE = 48_000;
@@ -39,6 +39,14 @@ describe("names", () => {
     expect(say("Violins/take 3.wav")).toBe("violin");
     expect(wordsOf("LeadVocal_02 (Å).wav")).toEqual(["lead", "vocal", "a"]);
     expect(slips("voacl", "vocal", 1)).toBe(1);
+  });
+
+  it("speak for the tracks of their instrument, or of its family", () => {
+    const tracks = ["Piano", "Accordion", "Cello"].map((label) => ({ id: label, label }));
+    expect(namesakes("vals piano 2.mp3", tracks)).toEqual(["Piano"]);
+    expect(namesakes("trekkspill 1.mp3", tracks)).toEqual(["Accordion"]);
+    expect(namesakes("Violin 3.mp3", tracks)).toEqual(["Cello"]);
+    expect(namesakes("Audio 1_07.wav", tracks)).toEqual([]);
   });
 });
 
@@ -194,7 +202,7 @@ describe("plans", () => {
     expect(make({}).map((x) => [x.name, x.from.map((f) => f.files.length)])).toEqual([["One - Drums Drum kits, Tune - mix", [6, 2]]]);
     expect(make({ masters: { [d.id]: true } })[0]!.masters).toEqual([d.id]);
     expect(make({ byCategory: true }).map((x) => x.name)).toEqual(["One - Drums Drum kits - tier 1+2", "One - Tune - tier 1"]);
-    expect(make({ byTier: true, masters: { [d.id]: true } }).map((x) => x.name)).toEqual(["One - Drums Drum kits, Tune - tier 1", "One - Drums Drum kits - tier 2", "One - Tune - master lead"]);
+    expect(make({ byTier: true, masters: { [d.id]: true } }).map((x) => x.name)).toEqual(["One - Drums Drum kits, Tune - tier 1", "One - Drums Drum kits - tier 2", "One - Tune - lead"]);
     expect(make({ byTier: true, byCategory: true })).toHaveLength(3);
     expect(make({}, "another")).toHaveLength(0);
     // Sessions from before keep their boxes and how many files were panned.
@@ -207,6 +215,78 @@ describe("plans", () => {
     expect(stepsFor("poly")).not.toContain("ride");
     expect(chainOf(s, c.id, "percussion").phase.most).toBe(2);
     expect(chainOf({ ...s, categories: { [c.id]: { chain: { phase: { most: 5 } } } } }, c.id, "percussion").phase.most).toBe(5);
+  });
+
+  it("give leads a chain of their own, and every tier of a summed part one pitch mode", () => {
+    expect([chainOf(s, c.id, "mono").pitch.mode, chainOf(s, c.id, "mono", "lead").pitch.mode]).toEqual(["pivot", "wow"]);
+    const lead = chainOf(s, c.id, "mono", "lead");
+    expect([lead.gate.on, lead.shape.on, lead.phase.on, lead.noise.on]).toEqual([false, false, false, true]);
+    expect(stepsFor("mono", "lead")).toEqual(["cut", "noise", "pitch", "time", "ride"]);
+    const e = setChain(s, null, "lead", "noise", { reduction: 6 }, "Set");
+    expect(e.ok && [chainOf(e.session, c.id, "mono", "lead").noise.reduction, chainOf(e.session, c.id, "mono").noise.reduction]).toEqual([6, 18]);
+    // Sessions from before had a mode for each tier, and one chain for both.
+    const { leadChain: _, ...old } = { ...s, chain: { pitch: { modes: ["dip"], intensity: 0.4 }, shape: { on: false } }, categories: { [c.id]: { chain: { noise: { reduction: 9 } } } } };
+    const now = readSession(JSON.stringify(old)) as Session;
+    expect(now.leadChain).toEqual({ pitch: { intensity: 0.4 } });
+    expect(chainOf(now, c.id, "mono").pitch).toEqual({ on: true, mode: "pivot", intensity: 0.4, speed: 0.7 });
+    expect([chainOf(now, c.id, "mono", "lead").noise.reduction, chainOf(now, c.id, "mono").shape.on]).toEqual([9, false]);
+    expect(readSession(JSON.stringify(now))).toEqual(now);
+  });
+
+  it("send a lead to the parts that are told so", () => {
+    const d: typeof c = { ...c, id: "p2|all|kit", name: "Tune" };
+    const go = (e: Edit) => (e.ok ? e.session : s);
+    expect(feedOf(s, d, [c, d])).toBe(d);
+    const t = go(setKeyOf(s, d.id, c.id, "Send"));
+    expect(feedOf(t, d, [c, d])).toBe(c);
+    // One that is gone gives way to its own; none is none.
+    expect(feedOf(t, d, [d])).toBe(d);
+    expect(feedOf(go(setKeyOf(t, d.id, null, "None")), d, [c, d])).toBeNull();
+    expect(go(setKeyOf(t, d.id, undefined, "Own")).categories[d.id]).toEqual({});
+  });
+
+  it("leave something of a take between two Magic crossfades", () => {
+    const m = { pitch: true, phase: true, blend: true, cap: 5 };
+    const [a, b, end] = [48_000, 72_001, 200_000];
+    const p = compOf(c, { marks: [a, b], magic: { [a]: m, [b]: m }, fades: { [a]: 24_001, [b]: 24_001 } }, end);
+    expect(p[1]!.to - p[1]!.from - p[1]!.fadeIn / 2 - p[1]!.fadeOut / 2).toBeGreaterThanOrEqual(192);
+    expect(p[1]!.fadeIn).toBe(p[0]!.fadeOut);
+    expect(p[1]!.fadeIn % 2).toBe(0);
+  });
+
+  it("take out of a part what its lead uses, only when there is a lead", () => {
+    expect(promotes(s, c)).toBe(false);
+    expect(promotes({ ...s, out: { ...s.out, masters: { [c.id]: true } } }, c)).toBe(true);
+    const comp: Session = { ...s, categories: { [c.id]: { lead: true, master: { comp: true } } } };
+    expect(promotes(comp, c)).toBe(true);
+    expect(promotes({ ...comp, out: { ...comp.out, promote: false } }, c)).toBe(false);
+    const x = (from: number, to: number, file: string) => ({ from, to, file });
+    expect([...promotedOf([x(0, 10, "a"), x(10, 20, "a"), x(20, 30, "b"), x(30, 40, "a")])]).toEqual([["a", [[0, 20], [30, 40]]], ["b", [[20, 30]]]]);
+  });
+
+  it("call stems what the user calls them, whatever is ticked", () => {
+    const make = (tiers: readonly number[], names: Record<string, string>) => stemsOf({ ...s, out: { ...s.out, byTier: true, tiers: { [c.id]: tiers }, names } }, { categories: [c], loose: [], out: [] });
+    const key = make([1], {})[0]!.key;
+    expect(make([1, 2], { [key]: " My / kit " }).map((x) => x.name)).toEqual(["My kit", "One - Drums Drum kits - tier 2"]);
+    expect(make([1], { [key]: "" })[0]!.name).toBe("One - Drums Drum kits - tier 1");
+    expect(make([1, 2], { [key]: "Kit", [make([2], {})[0]!.key]: "kit" }).map((x) => x.name)).toEqual(["Kit", "kit (2)"]);
+    // Nor does the number make a name that is taken.
+    const [two, three] = [make([2], {})[0]!.key, make([3], {})[0]!.key];
+    expect(make([1, 2, 3], { [key]: "Same (2)", [two]: "Same", [three]: "Same" }).map((x) => x.name)).toEqual(["Same (2)", "Same", "Same (3)"]);
+  });
+
+  it("keep a Magic crossfade on its line", () => {
+    const go = (e: Edit) => {
+      if (!e.ok) throw new Error(e.reason);
+      return e.session;
+    };
+    let t = go(addMark(s, c.id, 100_000));
+    t = go(setMagic(t, c.id, 100_000, {}, 33_600));
+    t = go(setMagic(t, c.id, 100_000, { phase: false }));
+    t = go(moveMark(t, c.id, 100_000, 90_000));
+    expect(compOf(c, t.categories[c.id], 200_000)[1]).toMatchObject({ from: 90_000, fadeIn: 33_600, magic: { pitch: true, phase: false, blend: true, cap: 5 } });
+    expect(compOf(c, go(setMagic(t, c.id, 90_000, null)).categories[c.id], 200_000)[1]).toEqual({ from: 90_000, to: 200_000, file: "f0", gain: 0, fadeIn: 480, fadeOut: 0 });
+    expect(setMagic(t, c.id, 5, {})).toMatchObject({ ok: false });
   });
 });
 
@@ -242,9 +322,9 @@ describe("MIDI and edits", () => {
     expect(g[0]).toMatchObject({ glide: { length: 4800, offset: -2400 } });
     expect(withGlide([note(1, 0, 1, 60)], 1, 100, RATE)).toContain("no next note");
     expect(changePart(h.now, p.id, { notes: [{ ...p.notes[0]!, start: -5 }] }, "Move")).toMatchObject({ ok: false });
-    expect(h.undo()).toBe("Add 2 parts");
+    expect(h.undo()).toBe("Add 2 tracks");
     expect(h.now.parts).toHaveLength(0);
-    expect(h.redo()).toBe("Add 2 parts");
+    expect(h.redo()).toBe("Add 2 tracks");
     expect(readSession(JSON.stringify(h.now))).toEqual(h.now);
     expect(readSession("{")).toContain("damaged");
   });

@@ -23,7 +23,7 @@ interface What {
   readonly heard?: readonly Heard[];
   readonly parts?: readonly Part[];
   readonly backing?: Backing | null;
-  /** Faders and EQ, for the lead window. */
+  /** Faders and EQ, for the splicer and the preview. */
   readonly mix?: Mix;
 }
 const times = (db: number) => (db <= -60 ? 0 : 10 ** (db / 20));
@@ -106,6 +106,7 @@ export class Sound {
 
   play(what: What, at: number, end: number, rate: number): void {
     this.stop();
+    if (this.#ctx?.state === "closed") this.#ctx = null;
     const ctx = (this.#ctx ??= new AudioContext());
     void ctx.resume();
     this.#out = ctx.createGain();
@@ -134,10 +135,28 @@ export class Sound {
     if (!ctx || !b || !this.#strips) return;
     const s = ctx.createBufferSource();
     s.buffer = b.buffer;
-    s.connect(this.#strips.backing.in);
     const start = Math.max(this.#zero + b.at / this.#rate, ctx.currentTime + 0.02);
     const into = Math.max(0, start - this.#zero - b.at / this.#rate);
-    if (into < b.buffer.duration) s.start(start, into);
+    if (into >= b.buffer.duration) return;
+    const level = ctx.createGain();
+    s.connect(level).connect(this.#strips.backing.in);
+    level.gain.setValueAtTime(0, start);
+    level.gain.linearRampToValueAtTime(1, start + FADE);
+    s.start(start, into);
+    this.#bed = { s, level };
+  }
+  #bed: { readonly s: AudioBufferSourceNode; readonly level: GainNode } | null = null;
+  /** The backing track was chosen, moved or taken away: nothing else stops for it. */
+  under(b: Backing | null): void {
+    if (b?.buffer === this.#backing?.buffer && b?.at === this.#backing?.at) return;
+    this.#backing = b;
+    if (!this.playing || !this.#ctx) return;
+    const t = this.#ctx.currentTime;
+    this.#bed?.level.gain.cancelScheduledValues(0);
+    this.#bed?.level.gain.setTargetAtTime(0, t, FADE / 3);
+    this.#bed?.s.stop(t + 4 * FADE);
+    this.#bed = null;
+    this.#under();
   }
   /** The faders and their EQ, at once. */
   mix(m: Mix): void {
@@ -230,6 +249,7 @@ export class Sound {
       setTimeout(() => o.disconnect(), 120);
     }
     this.#sources = [];
+    this.#bed = null;
     this.#tell();
   }
   seek(at: number): void {

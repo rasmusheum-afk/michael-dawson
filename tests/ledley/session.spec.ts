@@ -37,7 +37,7 @@ test("notes are edited by hand, heard, and undone", async ({ page }) => {
   await page.getByLabel("Cents").press("Enter");
   expect((await tune())[0]!.fine).toBe(-20);
   await expect(page.getByLabel("Velocity")).toHaveCount(0);
-  await expect(page.getByRole("slider", { name: "View other parts" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "View other tracks" })).toBeVisible();
   await shot(page, "songs");
   // Drag the second note's body four sixteenths on, and an octave is left alone.
   const box = (await roll.boundingBox())!;
@@ -73,7 +73,7 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
   await page.getByRole("button", { name: "Add folder" }).first().click();
   await expect(page.getByText("24 recordings", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Analyse 24" }).click();
-  await expect(page.getByText(/categories, 1 uncategorized/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/parts, 1 without a part/)).toBeVisible({ timeout: 90_000 });
   const cats = await page.evaluate(() => (window as any).klStore.sorted.categories.map((c: any) => [c.name, c.files.length]));
   expect(cats).toEqual([["Tune", 8], ["Chords", 6], ["upper notes", 3], ["Drums", 5]].map(([n, k]) => [expect.stringContaining(n as string), k]));
   await expect(page.getByText("1 could not be read", { exact: true })).toBeVisible();
@@ -88,8 +88,8 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
 
   // A lead: marks and takes by keys.
   await page.getByRole("button", { name: "Make a lead" }).click();
-  await page.getByRole("button", { name: /Render the/ }).click();
-  await expect(page.getByRole("button", { name: /Render the/ })).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Render lead" }).click();
+  await expect(page.getByRole("button", { name: "Render lead" })).toHaveCount(0, { timeout: 60_000 });
   const lead = page.getByTestId("lead");
   const box = (await lead.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.4, box.y + 150);
@@ -123,8 +123,8 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
   await rooms(page).getByRole("button", { name: "Export" }).click();
   await page.getByRole("button", { name: "Tier 1", exact: true }).click();
   await page.getByRole("button", { name: "Tier 6", exact: true }).click();
-  await page.getByRole("checkbox", { name: /^Tune.*master lead/ }).click();
-  await page.getByRole("checkbox", { name: /Uncategorized/ }).click();
+  await page.getByRole("checkbox", { name: /^Tune.*lead/ }).click();
+  await page.getByRole("checkbox", { name: /Without a part/ }).click();
   await page.getByRole("button", { name: "Stereo" }).click();
   await page.getByRole("button", { name: "Export", exact: true }).last().click();
   await expect(page.getByText(/2 stems written/)).toBeVisible({ timeout: 90_000 });
@@ -134,7 +134,7 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
   for (const f of files) {
     const r = await page.evaluate(stem, f);
     expect([r.channels, r.rate], f).toEqual([2, 48_000]);
-    if (!f.startsWith("Uncat")) expect(r.frames, f).toBe(await page.evaluate(() => (window as any).klStore.plan((window as any).klStore.sorted.categories[0]).length));
+    if (!f.startsWith("Without")) expect(r.frames, f).toBe(await page.evaluate(() => (window as any).klStore.plan((window as any).klStore.sorted.categories[0]).length));
   }
   const made = await page.evaluate(() => (window as any).klStore.made as { name: string; lufs: number; peak: number }[]);
   for (const m of made) {
@@ -142,10 +142,10 @@ test("recordings become categories, tiers, a lead composite and stems", async ({
     expect(m.peak, m.name).toBeLessThan(-0.9);
   }
   // The same boxes, split, need nothing rendered again.
-  await page.getByRole("checkbox", { name: "Split by category" }).click();
+  await page.getByRole("checkbox", { name: "Split by part" }).click();
   await expect(page.getByRole("list", { name: "Stems to write" }).getByRole("listitem")).toHaveCount(5);
   await page.getByRole("checkbox", { name: "Split by tier" }).click();
-  await expect(page.getByRole("list", { name: "Stems to write" }).getByText("and 4 more")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Stems to write" }).getByRole("listitem")).toHaveCount(10);
   // Everything is kept: other boxes need only what is new, and the same ones nothing.
   await expect(page.getByText("Everything is rendered.")).toBeVisible();
   await page.reload();

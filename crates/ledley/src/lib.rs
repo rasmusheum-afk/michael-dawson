@@ -1,5 +1,5 @@
 //! King Ledley's engine (docs/king-ledley/spec.md). Hundreds or thousands of recordings are matched
-//! to MIDI parts, measured, and run through one chain so that each category can be summed to a stem.
+//! to MIDI parts, measured, and run through one chain so that each part can be summed to a stem.
 //! Every position is an integer sample of the session's rate; every window is in milliseconds; all
 //! maths is libm's, so the same files give the same stems. Recordings are read as a mono sum.
 #![forbid(unsafe_code)]
@@ -8,6 +8,8 @@ pub mod chain;
 pub mod detail;
 pub mod feat;
 pub mod fft;
+pub mod gate;
+pub mod join;
 pub mod limit;
 pub mod matching;
 pub mod part;

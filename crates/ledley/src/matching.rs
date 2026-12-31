@@ -384,8 +384,9 @@ impl Reference {
     pub fn fit(&self, h: &Feat, f: &Found, rate: f64) -> (f64, f64, f64) {
         let (like, heard, explained, notes) = self.check(h, f, rate);
         let own = if self.part.kind == Kind::Percussion { 1.0 - 0.6 * h.tonal } else { 0.4 + 0.6 * h.tonal };
-        // A few notes are found by chance in any part.
-        let sure = (0.55 + 0.45 * notes / 14.0).min(1.0);
+        // A few notes are found by chance in any part,
+        // and one or two say nothing at all: a hum that starts is a hit too.
+        let sure = (0.55 + 0.45 * notes / 14.0).min(1.0) * (0.25 * (1.0 + notes)).min(1.0);
         ((0.45 * like + 0.25 * heard + 0.3 * explained) * own * sure, heard, explained)
     }
 }
@@ -497,6 +498,14 @@ mod tests {
             eprintln!("part {i}: {:?}", at.iter().map(|p| (p.found.offset / RATE, p.fit, p.explained)).collect::<Vec<_>>());
             assert_eq!(at.len(), 1, "part {i}");
         }
+    }
+
+    #[test]
+    fn a_steady_tone_is_no_drum_kit() {
+        let mut refs: Vec<Reference> = song(60.0, 0).iter().map(|p| Reference::new(p.clone(), RATE)).collect();
+        let hum: Vec<f32> = (0..(20.0 * RATE) as usize).map(|i| if i < 4000 { 0.0 } else { (0.9 * libm::sin(i as f64 * 0.012)) as f32 }).collect();
+        let (_, got) = name(&mut refs, &hum);
+        assert!(got[0].1 < 0.5, "{} {}", got[0].0, got[0].1);
     }
 
     #[test]

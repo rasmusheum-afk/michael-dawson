@@ -8,7 +8,7 @@ import { cmd, FlagIcon, Num, useCancel, useStore, type Time } from "./kit.tsx";
 export function Clock() {
   const st = useStore();
   return (
-    <div className="tabs" role="group" aria-label="The ruler counts">
+    <div className="tabs" role="group" data-guide="clock" aria-label="The ruler counts">
       <button type="button" aria-pressed={st.view.clock === "bars"} onClick={() => st.show({ clock: "bars" })}>Bars</button>
       <button type="button" aria-pressed={st.view.clock === "time"} onClick={() => st.show({ clock: "time" })}>Time</button>
     </div>
@@ -16,11 +16,11 @@ export function Clock() {
 }
 
 /** A field that is read when left, and put back when it cannot be. */
-function Text({ label, value, list, width, onChange }: { label: string; value: string; list?: string; width: number; onChange: (v: string) => boolean }) {
+function Text({ label, value, list, width, onChange, guide }: { guide: string; label: string; value: string; list?: string; width: number; onChange: (v: string) => boolean }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
-    <label className="num"><span>{label}</span>
+    <label className="num" data-guide={guide}><span>{label}</span>
       <input aria-label={label} list={list} style={{ width }} value={text} data-clean={text === value || undefined} onChange={(e) => setText(e.target.value)}
         onBlur={() => text !== value && !onChange(text) && setText(value)}
         onKeyDown={(e) => {
@@ -44,18 +44,18 @@ export function TimeSettings({ song, parts, onQuantize, what }: { song: Song; pa
     <div className="bar timebar" role="group" aria-label="Time">
       <Clock />
       <span title={`${steady ? "" : "The tempo changes along the song; this is its mean. "}The notes keep their places in the bars when it changes, so recordings are read again.`}>
-        <Num label={steady ? "Tempo" : "Mean tempo"} value={bpm} min={20} max={400} digits={2} step={1} onChange={(v) => st.edit(setTempo(st.s, song.id, v))} />
+        <Num guide="tempo" label={steady ? "Tempo" : "Mean tempo"} value={bpm} min={20} max={400} digits={2} step={1} onChange={(v) => st.edit(setTempo(st.s, song.id, v))} />
       </span>
-      <Text label="Signature" width={48} value={`${m.beats}/${m.unit}`} onChange={(v) => {
+      <Text guide="signature" label="Signature" width={48} value={`${m.beats}/${m.unit}`} onChange={(v) => {
         const [a, b] = v.split("/").map(Number);
         return st.edit(setMeter(st.s, song.id, { beats: a ?? 0, unit: b ?? 0 }));
       }} />
-      <Num label="Swing" unit="%" value={Math.round((song.swing ?? 0.5) * 100)} min={50} max={75} onChange={(v) => st.edit(setSwing(st.s, song.id, v / 100))} />
-      <label className="num"><span>Grid</span>
+      <Num guide="swing" label="Swing" unit="%" value={Math.round((song.swing ?? 0.5) * 100)} min={50} max={75} onChange={(v) => st.edit(setSwing(st.s, song.id, v / 100))} />
+      <label className="num" data-guide="grid"><span>Grid</span>
         <select aria-label="Grid" value={st.view.grid} onChange={(e) => st.show({ grid: Number(e.target.value) })}>{GRIDS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
       </label>
-      <button type="button" className="btn small" title={`Moves the chosen notes, or all of ${what}, to the grid as it swings. ⇧Q goes halfway.`} onClick={(e) => onQuantize(e.shiftKey ? 0.5 : 1)}>Quantize <kbd>Q</kbd></button>
-      <Text label="Key" width={92} list="kl-keys" value={song.key ?? ""} onChange={(v) => {
+      <button type="button" className="btn small" data-guide="quantize" title={`Moves the chosen notes, or all of ${what}, to the grid as it swings. ⇧Q goes halfway.`} onClick={(e) => onQuantize(e.shiftKey ? 0.5 : 1)}>Quantize <kbd>Q</kbd></button>
+      <Text guide="key" label="Key" width={92} list="kl-keys" value={song.key ?? ""} onChange={(v) => {
         const key = v.trim() ? (KEY_NAMES.find((k) => k.toLowerCase() === v.trim().toLowerCase()) ?? parseKey(v)) : null;
         if (v.trim() && !key) {
           st.say(`“${v}” is not a key. Type one such as Am or E♭ major.`, true);
@@ -64,10 +64,10 @@ export function TimeSettings({ song, parts, onQuantize, what }: { song: Song; pa
         return st.edit(setKey(st.s, song.id, key));
       }} />
       <datalist id="kl-keys">{KEY_NAMES.map((k) => <option key={k} value={k} />)}</datalist>
-      <label className="num"><span>Chords</span>
+      <label className="num" data-guide="chords-from"><span>Chords</span>
         <select aria-label="Read the chords from" value="" disabled={!tonal.length} onChange={(e) => st.edit(chordsFrom(s, song.id, e.target.value === "all" ? tonal : tonal.filter((p) => p.id === e.target.value)))}>
           <option value="" disabled>Read from…</option>
-          {tonal.length > 1 && <option value="all">All parts</option>}
+          {tonal.length > 1 && <option value="all">All tracks</option>}
           {tonal.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
       </label>
@@ -100,23 +100,23 @@ export function GrooveLeads({ song }: { song: Song }) {
   });
   const furthest = groove.reduce((m, v, i) => (i % 2 ? Math.max(m, Math.abs(v)) : m), 0);
   return (
-    <div ref={row} className="bar timebar groove" role="group" aria-label="Groove">
+    <div ref={row} className="bar timebar groove" data-guide="groove" role="group" aria-label="Groove">
       <span title="The grid, the MIDI and every recording follow how these are played. Where the first is silent for more than a beat, the next one tells the time.">Groove follows</span>
       {leads.map((c, i) => (
         <span key={c.id} className="leadchip">
-          <button type="button" className="lead" data-lead={c.id} aria-disabled={i === 0 || undefined} aria-label={`${c.name}, lead ${i + 1}${i ? ": move it one earlier" : ""}`} title={`${c.name}. ${i ? "Click moves it one earlier" : own ? "The first lead" : "Chosen by itself: the largest percussion category"}`} onClick={() => {
+          <button type="button" className="lead" data-guide="groove-lead" data-lead={c.id} aria-disabled={i === 0 || undefined} aria-label={`${c.name}, lead ${i + 1}${i ? ": move it one earlier" : ""}`} title={`${c.name}. ${i ? "Click moves it one earlier" : own ? "The first lead" : "Chosen by itself: the largest percussion part"}`} onClick={() => {
             if (!i) return;
             focus.current = c.id;
             put(ids.map((x, k) => (k === i - 1 ? ids[i]! : k === i ? ids[i - 1]! : x)), "Reorder groove leads");
           }}><b>{i + 1}</b> {c.name}</button>
-          <button type="button" className="x" aria-label={`Leave ${c.name} out of the groove`} onClick={() => {
+          <button type="button" className="x" data-guide="groove-remove" aria-label={`Leave ${c.name} out of the groove`} onClick={() => {
             focus.current = ids[i + 1] ?? ids[i - 1] ?? "";
             put(ids.filter((x) => x !== c.id), "Remove groove lead");
           }}>×</button>
         </span>
       ))}
       {!leads.length && <span className="leadchip none">the MIDI's own time</span>}
-      <select aria-label="Add a groove lead" value="" onChange={(e) => {
+      <select data-guide="groove-add" aria-label="Add a groove lead" value="" onChange={(e) => {
         const v = e.target.value;
         if (v === "midi") put([], "Keep the MIDI's own time");
         else if (v === "auto") put(null, "Let the groove leads be chosen");
@@ -189,7 +189,7 @@ export function ChordLane({ song, groove = STRAIGHT, t, still = false, ask }: { 
     setTyping(null);
   };
   return (
-    <div ref={lane} className="chords" role="group" aria-label="Chords" title={still ? undefined : "Double-click to type chords, such as C Am | F G7: one to a bar"}
+    <div ref={lane} className="chords" data-guide="chords" role="group" aria-label="Chords" title={still ? undefined : "Double-click to type chords, such as C Am | F G7: one to a bar"}
       onDoubleClick={(e) => {
         if (still || e.target !== e.currentTarget) return;
         setTyping({ id: null, at: onBeat(song, fromPlayed(groove, t.from + e.nativeEvent.offsetX * t.per)), text: "" });

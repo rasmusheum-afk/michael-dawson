@@ -1,6 +1,6 @@
 // King Ledley's engine in WebAssembly, with plain calls over its boundary (crates/ledley-wasm). One
 // instance belongs to one worker.
-import type { Chain, Part, PitchMode } from "./model.ts";
+import type { Chain, Magic, Part, PitchMode } from "./model.ts";
 import { drumClass } from "./midi.ts";
 import { partValues } from "./plan.ts";
 
@@ -25,7 +25,10 @@ interface Exports {
   ld_lead(x: number, n: number, rate: number): void;
   ld_second(x: number, n: number, rate: number, part: number, np: number, s: number): number;
   ld_places(k: number, rate: number, offset: number, octave: number): number;
-  ld_splice(out: number, x: number, n: number, from: number, to: number, gain: number, fadeIn: number, fadeOut: number): void;
+  ld_splice(out: number, x: number, n: number, from: number, to: number, gain: number, fadeIn: number, fadeOut: number, read: number): void;
+  ld_gate(x: number, n: number, rate: number, part: number, np: number, octave: number, opens: number, shuts: number, rest: number): number;
+  ld_carve(x: number, n: number, from: number, to: number, ramp: number): void;
+  ld_join(a: number, b: number, n: number, rate: number, from: number, to: number, line: number, gainA: number, gainB: number, cap: number, steps: number, read: number, margin: number, out: number): number;
   ld_powers(x: number, n: number, rate: number): number;
   ld_match(p: number, n: number, from: number, to: number, rate: number): number;
   ld_add(out: number, x: number, n: number, gain: number): void;
@@ -86,6 +89,17 @@ export interface SecondReport {
   readonly nudged: number | null;
   readonly bells: readonly { readonly hz: number; readonly q: number; readonly cut: number }[];
 }
+
+/** What a Magic crossfade came to. */
+export type Joined =
+  | { readonly ok: true; readonly x: Float32Array<ArrayBuffer>; /** How far the later take slid, in samples. */ readonly shift: number; /** 0 to 1. */ readonly alike: number; /** How far apart they were, and are after it, in cents. */ readonly cents: number; readonly left: number; /** Degrees. */ readonly phase: number; readonly capped: boolean }
+  | { readonly ok: false; readonly reason: string };
+const pitchName = (hz: number) => {
+  const k = Math.round(69 + 12 * Math.log2(hz / 440));
+  return `${["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((k % 12) + 12) % 12]}${Math.floor(k / 12) - 1}`;
+};
+/** The gate opens this long before a note (the owner's 20 ms). */
+export const GATE_OPENS = 20;
 
 const HEAD = 10;
 const MODES: Record<PitchMode, number> = { dip: 0, wow: 1, pivot: 2 };
@@ -153,7 +167,7 @@ export class Engine {
     this.#x.ld_parts_clear();
     for (const p of parts) {
       const v = partValues(p, drumClass);
-      if (this.#with([v], (at) => this.#x.ld_part(at, v.length, rate)) === 0) throw new Error(`The part ${p.label} could not be read.`);
+      if (this.#with([v], (at) => this.#x.ld_part(at, v.length, rate)) === 0) throw new Error(`The track ${p.label} could not be read.`);
     }
   }
 
@@ -186,11 +200,11 @@ export class Engine {
   }
 
   /** Steps one to five into a file as long as the song. */
-  first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[] }, tier: number, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
+  first(x: Held, rate: number, part: Part, a: { readonly offset: number; readonly octave: number; readonly reads: readonly (number | null)[] }, c: Chain, groove: Float64Array | null, length: number): { out: Held; report: FirstReport } {
     const s = new Float64Array(10).fill(NaN);
     if (c.cut.on) s[0] = c.cut.hz ?? -1;
     if (c.noise.on) s[1] = c.noise.reduction;
-    if (c.pitch.on) s.set([MODES[c.pitch.modes[tier - 1] ?? "dip"], c.pitch.intensity, c.pitch.speed], 2);
+    if (c.pitch.on) s.set([MODES[c.pitch.mode], c.pitch.intensity, c.pitch.speed], 2);
     // No list at all: this file is the reference, and keeps its own time.
     if (c.time.on && groove) s.set([c.time.strength, c.time.most], 5);
     if (c.ride.on) s.set([c.ride.level, c.ride.depth, c.ride.threshold], 7);
@@ -201,7 +215,7 @@ export class Engine {
     const n = this.#with([pv, reads, g, s], (p, r, gr, st) => this.#x.ld_first(x.ptr, x.length, rate, p, pv.length, a.offset, a.octave, r, reads.length, gr, g.length, st, out.ptr, length));
     if (n === 0) {
       this.free(out);
-      throw new Error("The part changed after this recording was read. Analyse it again.");
+      throw new Error("Its notes changed after this recording was read. Analyse it again.");
     }
     const v = this.#out(n);
     return { out, report: { noise: orNull(v[0]), before: orNull(v[1]), after: orNull(v[2]), shift: orNull(v[3]), dip: orNull(v[4]), moved: orNull(v[5]), furthest: orNull(v[6]), ride: orNull(v[7]), limited: orNull(v[8]) } };
@@ -216,16 +230,42 @@ export class Engine {
     const pv = partValues(part, drumClass);
     const s = [c.shape.on ? c.shape.bells : NaN, c.shape.depth, c.shape.glide, c.phase.on ? c.phase.most : NaN];
     const n = this.#with([pv, s], (p, st) => this.#x.ld_second(x.ptr, x.length, rate, p, pv.length, st));
-    if (n === 0) throw new Error("There is no master lead to match it to.");
+    if (n === 0) throw new Error("There is no lead to match it to.");
     const v = this.#out(n);
     const bells = [];
     for (let i = 3; i + 2 < v.length; i += 3) bells.push({ hz: v[i]!, q: v[i + 1]!, cut: v[i + 2]! });
     return { before: orNull(v[0]), after: orNull(v[1]), nudged: orNull(v[2]), bells };
   }
 
-  /** One stretch into a lead: gain in dB, and the crossfades at its ends in samples. */
-  splice(out: Held, x: Held, from: number, to: number, gain: number, fadeIn: number, fadeOut: number): void {
-    this.#x.ld_splice(out.ptr, x.ptr, Math.min(out.length, x.length), from, to, gain, fadeIn, fadeOut);
+  /** Shut out what lies between the notes, in place, on a file lying on the song. */
+  gate(x: Held, rate: number, part: Part, octave: number, c: Chain): void {
+    const pv = partValues(part, drumClass);
+    this.#with([pv], (p) => this.#x.ld_gate(x.ptr, x.length, rate, p, pv.length, octave, GATE_OPENS, c.gate.fall, c.gate.rest));
+  }
+  /** Silence between two samples, with a ramp of `ramp` samples centred on each. */
+  carve(x: Held, from: number, to: number, ramp: number): void {
+    this.#x.ld_carve(x.ptr, x.length, from, to, ramp);
+  }
+
+  /** One stretch into a lead: gain in dB, the crossfades at its ends in samples, and how much further
+   *  into the take it is read. */
+  splice(out: Held, x: Held, from: number, to: number, gain: number, fadeIn: number, fadeOut: number, read = 0): void {
+    this.#x.ld_splice(out.ptr, x.ptr, Math.min(out.length, x.length), from, to, gain, fadeIn, fadeOut, read);
+  }
+  /** Two takes joined by a Magic crossfade between `from` and `to`, or why they cannot be. The sound
+   *  has `margin` samples more at each end, where one take is alone. */
+  join(a: Held, b: Held, rate: number, q: { readonly from: number; readonly to: number; readonly line: number; readonly gains: readonly [number, number]; readonly read: number; readonly margin: number }, m: Magic): Joined {
+    const out = this.hold(q.to - q.from + 2 * q.margin);
+    const n = this.#x.ld_join(a.ptr, b.ptr, Math.min(a.length, b.length), rate, q.from, q.to, q.line, q.gains[0], q.gains[1], Math.round((m.cap / 1000) * rate), (m.pitch ? 1 : 0) + (m.phase ? 2 : 0) + (m.blend ? 4 : 0), q.read, q.margin, out.ptr);
+    const v = this.#out(n);
+    const x = v[0] === 0 ? this.read(out) : null;
+    this.free(out);
+    if (x) return { ok: true, x, shift: v[1]!, alike: v[2]!, cents: v[3]!, left: v[4]!, phase: v[5]!, capped: v[6] === 1 };
+    if (v[0] === 1) {
+      const names = (f: Float64Array) => [...new Set([...f].slice(0, 3).map((hz) => pitchName(hz)))].join(", ") || "no steady note";
+      return { ok: false, reason: `The two takes have no note in common here: ${names(v.subarray(2, 2 + v[1]!))} against ${names(v.subarray(2 + v[1]!))}. Move the line to a note both hold, or use a plain crossfade.` };
+    }
+    return { ok: false, reason: v[0] === 2 ? "There is no steady low note here to follow in both takes. Move the line to a held note, or use a plain crossfade." : "A note starts everywhere the two takes could be locked together. Move the line into a held note, or use a plain crossfade." };
   }
   /** The K-weighted power of every 100 ms, for `match`. */
   powers(x: Held, rate: number): Float64Array<ArrayBuffer> {

@@ -7,7 +7,7 @@ import type { Part, Session, Song } from "./model.ts";
 import type { Stretch } from "./plan.ts";
 import { beatAt, fromPlayed, played, type Groove, type Timed } from "./timeline.ts";
 
-/** The categories whose master leads set the groove, the first one first: the user's, else the
+/** The categories whose leads set the groove, the first one first: the user's, else the
  *  largest percussion one that plays everything, else any percussion. None: the MIDI's own time. */
 export function rhythmOf(s: Session, song: string, cats: Sorted["categories"]): readonly Category[] {
   const here = cats.filter((c) => c.song === song);
@@ -86,7 +86,7 @@ function fill(g: readonly Point[], next: readonly Point[]): Point[] {
   return [...g, ...free.map((p) => ({ ...p, late: p.late - d }))].sort((a, b) => a.at - b.at);
 }
 
-/** One lead track: its part, what its master lead is made of, and its recordings' readings. */
+/** One lead track: its part, what its lead is made of, and its recordings' readings. */
 export interface LeadTrack {
   readonly part: Part;
   readonly pieces: readonly Pick<Stretch, "from" | "to" | "file">[];

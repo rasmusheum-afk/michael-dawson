@@ -113,6 +113,14 @@ export function instrumentOf(path: string): Instrument | null {
   return got;
 }
 
+/** The tracks a file's name speaks for: those of its instrument, or failing that of its family. */
+export function namesakes(path: string, tracks: readonly { readonly id: string; readonly label: string }[]): string[] {
+  const i = instrumentOf(path);
+  if (!i) return [];
+  const same = tracks.filter((t) => instrumentOf(t.label)?.id === i.id);
+  return (same.length ? same : tracks.filter((t) => instrumentOf(t.label)?.family === i.family)).map((t) => t.id);
+}
+
 function readName(name: string): Instrument | null {
   const w = wordsOf(name);
   let best: { inst: Instrument; score: number } | null = null;

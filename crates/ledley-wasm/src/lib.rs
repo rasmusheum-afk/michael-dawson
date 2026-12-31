@@ -6,7 +6,9 @@ use ledley::chain::{self, First, Second};
 use ledley::detail::Read;
 use ledley::matching::{Found, Heard, Reference};
 use ledley::part::{Kind, Part};
-use ledley::{detail, feat, limit, quality, resample};
+use dsp_core::mxf::Steps;
+use ledley::join::{Ask, Joined};
+use ledley::{detail, feat, gate, join, limit, quality, resample};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -260,14 +262,65 @@ pub unsafe extern "C" fn ld_second(x: *mut f32, n: usize, rate: f64, part: *cons
 }
 
 /// Add one stretch of a file to a lead being put together: `gain` in dB, and the crossfades at its
-/// ends in samples.
+/// ends in samples; `read` is how much further into the file it is read.
 ///
 /// # Safety
 /// `out` and `x` hold `n` samples each.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ld_splice(out: *mut f32, x: *const f32, n: usize, from: usize, to: usize, gain: f64, fade_in: f64, fade_out: f64) {
-    chain::splice(std::slice::from_raw_parts_mut(out, n), list(x, n), &chain::Piece { from, to, gain, fade_in, fade_out });
+pub unsafe extern "C" fn ld_splice(out: *mut f32, x: *const f32, n: usize, from: usize, to: usize, gain: f64, fade_in: f64, fade_out: f64, read: f64) {
+    chain::splice(std::slice::from_raw_parts_mut(out, n), list(x, n), &chain::Piece { from, to, gain, fade_in, fade_out, read: read as i64 });
+}
+
+/// Gate a file lying on the song by its part, in place: how long it opens before a note, how long it
+/// falls after one and the shortest rest it falls in, in ms. Returns 1, or 0 for a part it cannot
+/// read.
+///
+/// # Safety
+/// `x` holds `n` samples and `part` `np` values.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ld_gate(x: *mut f32, n: usize, rate: f64, part: *const f64, np: usize, octave: i32, opens: f64, shuts: f64, rest: f64) -> u32 {
+    let Some(p) = Part::read(list(part, np)) else { return 0 };
+    gate::gate(std::slice::from_raw_parts_mut(x, n), rate, &p, octave, gate::Gate { opens, shuts, rest });
+    1
+}
+
+/// Silence between two samples, with a ramp of `ramp` samples centred on each.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_carve(x: *mut f32, n: usize, from: f64, to: f64, ramp: f64) {
+    gate::carve(std::slice::from_raw_parts_mut(x, n), from, to, ramp);
+}
+
+/// A Magic crossfade of two takes lying on the same samples, into `out`: `to - from` samples, with
+/// `margin` more of each take alone on its side.
+/// `steps`: 1 pitch, 2 phase, 4 blend. `read` is how far the first take was slid before. Gives a
+/// code (0 joined, 1 no note in common, 2 nothing steady to follow, 3 a note starts everywhere),
+/// then, joined: slide, coherence, cents, cents left, phase left (degrees), hit the cap, reference
+/// (Hz), lock region from and to; with no note in common: how many partials the first chord has,
+/// then each side's frequencies.
+///
+/// # Safety
+/// The gains are in dB. `a` and `b` hold `n` samples; `out` holds `to - from + 2 * margin`, with `from <= line <= to <= n`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ld_join(a: *const f32, b: *const f32, n: usize, rate: f64, from: usize, to: usize, line: usize, gain_a: f64, gain_b: f64, cap: f64, steps: u32, read: f64, margin: usize, out: *mut f32) -> usize {
+    if from >= to || line < from || line > to || to > n {
+        return give(vec![2.0]);
+    }
+    let q = Ask { from, to, line, gains: (gain_a, gain_b), cap: cap as i64, steps: Steps { pitch: steps & 1 != 0, phase: steps & 2 != 0, blend: steps & 4 != 0 }, read: read as i64, margin };
+    give(match join::join(list(a, n), list(b, n), rate, &q) {
+        Joined::Apart(p, q) => [1.0, p.len() as f64].into_iter().chain(p.iter().chain(&q).map(|v| v.f)).collect(),
+        Joined::Unsteady => vec![2.0],
+        Joined::Busy => vec![3.0],
+        Joined::Done { x, r, cents, reference } => {
+            std::slice::from_raw_parts_mut(out, x.len()).copy_from_slice(&x);
+            vec![0.0, r.shift as f64, r.coherence, cents, r.residual_cents, r.phase_deg, r.hit_cap as u8 as f64, reference, r.l0 as f64, r.l1 as f64]
+        }
+    })
 }
 
 /// The K-weighted power of every 100 ms, from which any stretch's loudness is read.

@@ -34,7 +34,11 @@ export function useCancel(busy: () => boolean, cancel: () => void): void {
     return () => removeEventListener("keydown", k, true);
   }, []);
 }
-/** When what had the focus is gone, the first control beside it has it, not the page. */
+let keyed = false;
+addEventListener("keydown", () => (keyed = true), true);
+addEventListener("pointerdown", () => (keyed = false), true);
+/** When what had the focus is gone, the first control beside it has it, not the page. After a click
+ *  nothing takes it: Space and the letters then go on meaning what they mean in the room. */
 export function useStay(ref: RefObject<HTMLElement | null>, on: unknown): void {
   const inside = useRef(false);
   useEffect(() => {
@@ -43,7 +47,7 @@ export function useStay(ref: RefObject<HTMLElement | null>, on: unknown): void {
     return () => removeEventListener("focusin", f);
   }, [ref]);
   useLayoutEffect(() => {
-    if (inside.current && document.activeElement === document.body) ref.current?.querySelector<HTMLElement>("button:not(:disabled), input")?.focus();
+    if (keyed && inside.current && document.activeElement === document.body) ref.current?.querySelector<HTMLElement>("button:not(:disabled), input")?.focus();
   }, [on, ref]);
 }
 
@@ -89,7 +93,7 @@ export interface Time {
   readonly per: number;
 }
 /** The time axis: ⌘ and the wheel zoom at the pointer, the wheel sideways (or ⇧) moves. */
-export function useTime(end: number, key: unknown): { t: Time; set: (t: Time) => void; bind: (el: HTMLElement | null) => void; listen: (el: HTMLElement) => () => void; fit: () => void } {
+export function useTime(end: number, key: unknown): { t: Time; set: (t: Time) => void; bind: (el: HTMLElement | null) => void; listen: (el: HTMLElement) => () => void; fit: () => void; zoom: (by: number, clientX: number) => void } {
   const [t, setT] = useState<Time>({ from: 0, per: 1000 });
   const el = useRef<HTMLElement | null>(null);
   const live = useRef({ t, end });
@@ -101,20 +105,24 @@ export function useTime(end: number, key: unknown): { t: Time; set: (t: Time) =>
     setT({ per, from: Math.min(Math.max(0, n.from), Math.max(0, live.current.end - per * w)) });
   }, []);
   const fit = useCallback(() => set({ from: 0, per: Infinity }), [set]);
+  /** In (below zero) or out round the pointer, by as much as a wheel turned. */
+  const zoom = useCallback((by: number, clientX: number) => {
+    const { t } = live.current;
+    const x = clientX - el.current!.getBoundingClientRect().left;
+    const most = Math.max(20, live.current.end / el.current!.clientWidth);
+    const p = Math.min(Math.max(20, t.per * Math.exp(Math.max(-60, Math.min(60, by)) * 0.006)), most);
+    set({ per: p, from: t.from + x * (t.per - p) });
+  }, [set]);
   const wheel = useCallback((e: WheelEvent) => {
     const { t } = live.current;
-    const x = e.clientX - el.current!.getBoundingClientRect().left;
     if (cmd(e)) {
       e.preventDefault();
-      const per = t.per * Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.006);
-      const most = Math.max(20, live.current.end / el.current!.clientWidth);
-      const p = Math.min(Math.max(20, per), most);
-      set({ per: p, from: t.from + x * (t.per - p) });
+      zoom(e.deltaY, e.clientX);
     } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
       e.preventDefault();
       set({ ...t, from: t.from + (e.deltaX || e.deltaY) * t.per });
     }
-  }, [set]);
+  }, [set, zoom]);
   const listen = useCallback((n: HTMLElement) => {
     n.addEventListener("wheel", wheel, { passive: false });
     return () => n.removeEventListener("wheel", wheel);
@@ -134,7 +142,7 @@ export function useTime(end: number, key: unknown): { t: Time; set: (t: Time) =>
     before.current = end;
     if (whole) fit();
   }, [end, fit]);
-  return { t, set, bind, listen, fit };
+  return { t, set, bind, listen, fit, zoom };
 }
 
 /** The playhead: a line moved without drawing anything else again. */
@@ -240,7 +248,7 @@ export function Ruler({ song, t }: { song: Timed; t: Time }) {
   const time = st.view.clock === "time";
   const ref = useCanvas((g, w, h, c) => (time ? drawClock(g, t, w, h, st.s.rate, c) : drawGrid(g, song, t, w, h, c, true)), [song, t, time, st.s.rate]);
   return (
-    <canvas ref={ref} className="ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuenow={Math.round(sound.at)} tabIndex={0}
+    <canvas ref={ref} className="ruler" data-guide="ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuenow={Math.round(sound.at)} tabIndex={0}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         sound.seek(t.from + e.nativeEvent.offsetX * t.per);
@@ -259,9 +267,9 @@ export function Ruler({ song, t }: { song: Timed; t: Time }) {
 
 // ---- Controls ----
 
-export function Slider({ label, value, min, max, step = 1, text, onChange, disabled = false, title }: { label: string; value: number; min: number; max: number; step?: number; text: string; onChange: (v: number) => void; disabled?: boolean; title?: string }) {
+export function Slider({ label, value, min, max, step = 1, text, onChange, disabled = false, title, guide }: { label: string; value: number; min: number; max: number; step?: number; text: string; onChange: (v: number) => void; disabled?: boolean; title?: string; guide?: string }) {
   return (
-    <label className="slider" title={title}>
+    <label className="slider" title={title} data-guide={guide}>
       <span>{label}</span>
       <output>{text}</output>
       <input type="range" aria-label={label} aria-valuetext={text} min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} style={{ "--at": `${((value - min) / (max - min)) * 100}%` } as React.CSSProperties} />
@@ -270,7 +278,7 @@ export function Slider({ label, value, min, max, step = 1, text, onChange, disab
 }
 
 /** A dial: dragged up and down (⌥ for finer), by keys, and back to `rest` by a double-click. */
-export function Dial({ label, value, min, max, step, text, rest, onChange, small = false }: { label: string; value: number; min: number; max: number; step: number; text: string; rest: number; onChange: (v: number) => void; small?: boolean }) {
+export function Dial({ label, value, min, max, step, text, rest, onChange, small = false, guide }: { label: string; value: number; min: number; max: number; step: number; text: string; rest: number; onChange: (v: number) => void; small?: boolean; guide?: string }) {
   const drag = useRef<{ y: number; v: number } | null>(null);
   const put = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
   const at = (value - min) / (max - min);
@@ -278,7 +286,7 @@ export function Dial({ label, value, min, max, step, text, rest, onChange, small
   const p = (deg: number, r: number) => `${20 + r * Math.sin((deg * Math.PI) / 180)} ${20 - r * Math.cos((deg * Math.PI) / 180)}`;
   const arc = (a: number, b: number) => `M${p(Math.min(a, b), 16)}A16 16 0 ${Math.abs(b - a) > 180 ? 1 : 0} 1 ${p(Math.max(a, b), 16)}`;
   return (
-    <div className={`dial${small ? " small" : ""}`}>
+    <div className={`dial${small ? " small" : ""}`} data-guide={guide}>
       <div role="slider" tabIndex={0} aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={text} title="Drag up or down. ⌥ is finer, a double-click sets it back."
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -309,7 +317,7 @@ export function Dial({ label, value, min, max, step, text, rest, onChange, small
 }
 
 /** A number that is typed: taken when left or on Enter, put back when it is none. */
-export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", onChange, disabled = false }: { label: string; value: number | null; min: number; max: number; step?: number; digits?: number; unit?: string; onChange: (v: number) => boolean | void; disabled?: boolean }) {
+export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", onChange, disabled = false, guide }: { label: string; value: number | null; min: number; max: number; step?: number; digits?: number; unit?: string; onChange: (v: number) => boolean | void; disabled?: boolean; guide?: string }) {
   const shown = value === null ? "" : value.toFixed(digits);
   const [text, setText] = useState(shown);
   useEffect(() => setText(shown), [shown]);
@@ -322,7 +330,7 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
     if ((value === null || n.toFixed(digits) !== shown) && onChange(n) === false) setText(shown);
   };
   return (
-    <label className="num">
+    <label className="num" data-guide={guide}>
       <span>{label}</span>
       <input aria-label={label} inputMode="decimal" value={text} data-clean={text === shown || undefined} disabled={disabled} placeholder="mixed" onChange={(e) => setText(e.target.value)} onBlur={(e) => take(e.target.value)}
         onKeyDown={(e) => {
@@ -331,6 +339,12 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
           if (e.key === "Escape" && text !== shown) {
             setText(shown);
             e.stopPropagation();
+          }
+          // No number has a space in it: it plays, as everywhere else.
+          if (e.key === " ") {
+            e.preventDefault();
+            e.currentTarget.blur();
+            dispatchEvent(new Event("kl-play"));
           }
           const d = { ArrowUp: 1, ArrowDown: -1 }[e.key];
           if (d) {
@@ -344,15 +358,16 @@ export function Num({ label, value, min, max, step = 1, digits = 0, unit = "", o
   );
 }
 
-/** A name edited in place. */
-export function Name({ value, label, onChange, className = "" }: { value: string; label: string; onChange: (v: string) => void; className?: string }) {
+/** A name edited in place. `empty`: clearing it means something, such as the name it had by itself. */
+export function Name({ value, label, onChange, className = "", guide, empty = false }: { value: string; label: string; onChange: (v: string) => void; className?: string; guide?: string; empty?: boolean }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const take = () => {
-    if (text.trim() && text.trim() !== value) onChange(text.trim());
-    else setText(value);
+    // What was typed can come to another name, or to the same one: it shows what it is called now.
+    setText(value);
+    if ((text.trim() || empty) && text.trim() !== value) onChange(text.trim());
   };
-  return <input className={`name ${className}`} aria-label={label} title={value} data-clean={text === value || undefined} value={text} onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => {
+  return <input data-guide={guide} className={`name ${className}`} aria-label={label} title={value} data-clean={text === value || undefined} value={text} onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => {
     if (e.key === "Enter") e.currentTarget.blur();
     if (e.key === "Escape" && text !== value) {
       setText(value);
@@ -361,8 +376,8 @@ export function Name({ value, label, onChange, className = "" }: { value: string
   }} />;
 }
 
-export function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
-  return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} title={label} onClick={() => onChange(!on)} />;
+export function Switch({ on, label, onChange, guide }: { guide?: string; on: boolean; label: string; onChange: (v: boolean) => void }) {
+  return <button type="button" role="switch" data-guide={guide} className="switch" aria-checked={on} aria-label={label} title={label} onClick={() => onChange(!on)} />;
 }
 
 /** The windows open now, the last one on top: Esc closes that one, wherever the focus is. */
@@ -373,7 +388,7 @@ export const closeTop = (): boolean => {
   return !!w;
 };
 /** A floating window. Focus returns to what opened it. */
-export function Window({ title, onClose, children, className = "", actions }: { title: string; onClose: () => void; children: ReactNode; className?: string; actions?: ReactNode }) {
+export function Window({ title, onClose, children, className = "", actions, guide }: { title: string; guide?: string; onClose: () => void; children: ReactNode; className?: string; actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -392,11 +407,11 @@ export function Window({ title, onClose, children, className = "", actions }: { 
     };
   }, []);
   return (
-    <div ref={ref} className={`window glass ${className}`} role="dialog" aria-label={title} tabIndex={-1}>
+    <div ref={ref} className={`window glass ${className}`} role="dialog" aria-label={title} tabIndex={-1} data-guide={guide}>
       <header>
         <h2>{title}</h2>
         {actions}
-        <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
+        <button type="button" className="close" data-guide="window-close" aria-label="Close" onClick={onClose}>×</button>
       </header>
       {children}
     </div>

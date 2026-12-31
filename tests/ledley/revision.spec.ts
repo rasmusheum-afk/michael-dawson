@@ -22,7 +22,7 @@ async function analyse(page: Page): Promise<void> {
   await rooms(page).getByRole("button", { name: "Sort" }).click();
   await page.getByRole("button", { name: "Add folder" }).first().click();
   await page.getByRole("button", { name: /^Analyse \d+$/ }).click();
-  await expect(page.getByText(/categories, 1 uncategorized/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/parts, 1 without a part/)).toBeVisible({ timeout: 90_000 });
 }
 
 test("a recording of some of the notes goes where it fits, once or copied", async ({ page }) => {
@@ -131,7 +131,7 @@ test("a song has its own time, and its MIDI moves with everything on it", async 
   const at = await st<number>(page, vox);
   await rooms(page).getByRole("button", { name: "Songs" }).click();
   await page.getByRole("button", { name: "Edit the notes of Tune" }).click();
-  await page.getByLabel("Part starts at, s").fill("3");
+  await page.getByLabel("Track starts at, s").fill("3");
   await page.keyboard.press("Enter");
   expect(await st<number>(page, vox)).toBe(at + 3 * 48_000 - was[0]!);
   expect(await st(page, "st.waiting().length")).toBe(0);
@@ -143,14 +143,14 @@ test("a lead is spliced, highlighted, matched and listened to over a backing tra
   const errors = await open(page);
   await analyse(page);
   await page.getByRole("button", { name: "Make a lead" }).click();
-  await page.getByRole("button", { name: /Render the/ }).click();
-  await expect(page.getByRole("button", { name: /Render the/ })).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Render lead" }).click();
+  await expect(page.getByRole("button", { name: "Render lead" })).toHaveCount(0, { timeout: 60_000 });
   const cat = "st.s.categories[st.view.lead]";
   const lead = page.getByTestId("lead");
   await page.getByRole("button", { name: "Add backing track" }).click();
   await expect(page.getByLabel("Starts at, s")).toBeVisible();
   const box = (await lead.boundingBox())!;
-  const [w, h] = [box.width, box.height - 60];
+  const [w, h] = [box.width, box.height];
   const px = (x: number, y: number) => [box.x + w * x, box.y + y] as const;
   const drag = async (a: readonly [number, number], dx: number, dy: number) => {
     await page.mouse.move(...a);
@@ -178,12 +178,19 @@ test("a lead is spliced, highlighted, matched and listened to over a backing tra
   // The pill, two fingers, and keys.
   await page.mouse.click(...px(0.45, 120));
   const mid = (a! / (await st<number>(page, "st.plan(st.sorted.categories[0]).length"))) * w;
+  await page.waitForTimeout(300);
   await drag([box.x + mid + 28, box.y + h - 17], 0, -25);
   expect(await st(page, `${cat}.gains[${a}]`)).toBeCloseTo(3, 1);
   const steps = await st<number>(page, "st.history.steps.length");
   await page.keyboard.press("Space");
   await page.mouse.move(...px(0.45, 120));
+  // Without Shift two fingers only move the view.
   for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 7);
+  await page.waitForTimeout(400);
+  expect(await st(page, "st.history.steps.length")).toBe(steps);
+  await page.keyboard.down("Shift");
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 7);
+  await page.keyboard.up("Shift");
   await expect.poll(() => st(page, "st.history.steps.length")).toBe(steps + 1);
   expect(await st(page, "sound.playing")).toBe(true);
   expect(Math.abs((await st<number>(page, `${cat}.gains[${a}]`)) - 3)).toBeGreaterThan(1);
@@ -208,7 +215,8 @@ test("a lead is spliced, highlighted, matched and listened to over a backing tra
   // The takes are matched: with their gains, every stretch is equally loud.
   await expect(page.getByTestId("gain")).toContainText("matched");
   // The track's own lane, the faders and their dials.
-  await drag(px(0.5, h + 30), 60, 0);
+  const under = (await page.getByTestId("backing").boundingBox())!;
+  await drag([under.x + under.width / 2, under.y + 20], 60, 0);
   expect(await st<number>(page, "st.s.songs[0].backing.at")).toBeGreaterThan(10_000);
   await page.getByRole("slider", { name: "Backing level" }).fill("-12");
   const dial = page.getByRole("group", { name: "Lead", exact: true }).getByRole("slider", { name: "High" });
@@ -220,8 +228,8 @@ test("a lead is spliced, highlighted, matched and listened to over a backing tra
   await page.reload();
   await page.waitForTimeout(2100);
   await rooms(page).getByRole("button", { name: "Sort" }).click();
-  await page.getByRole("button", { name: "Open lead" }).click();
-  await expect(page.getByRole("group", { name: "Backing", exact: true })).not.toHaveAttribute("data-off", "true");
+  await page.getByRole("button", { name: "Open splicer" }).click();
+  await expect(page.getByRole("group", { name: "Backing", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -251,14 +259,14 @@ test("each song has its boxes, and files are panned by how many and how far", as
   await expect(page.getByRole("list", { name: "Stems to write" }).getByRole("listitem")).toHaveCount(1);
   await song.getByRole("button", { name: "Second" }).click();
   expect(await rows.count()).toBeLessThan(n);
-  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(page.locator(".matrix").getByRole("checkbox", { checked: true })).toHaveCount(0);
   await page.getByRole("checkbox", { name: /tier 1/ }).first().click();
   // Stereo: the two dials, and what they do.
   await page.getByRole("button", { name: "Stereo" }).click();
   await page.getByRole("slider", { name: "Panned" }).focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("PageUp");
   expect(await st(page, "st.s.out.share")).toBe(100);
-  const wide = page.getByRole("slider", { name: "Exponent" });
+  const wide = page.getByRole("slider", { name: "Variation" });
   const at = (await wide.boundingBox())!;
   await page.mouse.move(at.x + 20, at.y + 20);
   await page.mouse.down();

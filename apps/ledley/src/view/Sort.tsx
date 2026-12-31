@@ -1,4 +1,4 @@
-// Sort: which recording belongs to which category, how good it is, and what needs a look.
+// Sort: which recording belongs to which part, how good it is, and what needs a look.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apart, flagsOf, placesOf, rule, setCategory, songLength, unrule, weightsOf, type Analysis, type Category, type Scored } from "@md/ledley";
 import { LEAST_FIT } from "../work/jobs.ts";
@@ -35,16 +35,16 @@ export function Sort() {
   const bad = [...st.bad].filter(([id]) => names.has(id));
   return (
     <div className="sort">
-      <aside className="side" aria-label="Categories">
+      <aside className="side" aria-label="Parts">
         <div className="row">
-          <button type="button" className="btn" onClick={() => void st.addFolder()}>Add folder</button>
-          <button type="button" className="btn" onClick={() => void st.addFiles()}>Add files</button>
+          <button type="button" className="btn" data-guide="add-folder" onClick={() => void st.addFolder()}>Add folder</button>
+          <button type="button" className="btn" data-guide="add-files" onClick={() => void st.addFiles()}>Add files</button>
         </div>
-        <button type="button" className={`btn wide${waiting ? " primary" : ""}`} disabled={!!st.task} onClick={(e) => void st.analyse(e.shiftKey || !waiting)} title="⇧ reads every recording again">{waiting ? `Analyse ${waiting.toLocaleString("en")}` : "Analyse all again"}</button>
-        <Slider label="How well a recording must fit" value={s.strict} min={LEAST_FIT} max={0.8} step={0.01} text={s.strict.toFixed(2)} onChange={(v) => st.edit({ ok: true, session: { ...s, strict: v }, name: "Set how well recordings must fit" }, "strict")} />
+        <button type="button" data-guide="analyse" className={`btn wide${waiting ? " primary" : ""}`} disabled={!!st.task} onClick={(e) => void st.analyse(e.shiftKey || !waiting)} title="⇧ reads every recording again">{waiting ? `Analyse ${waiting.toLocaleString("en")}` : "Analyse all again"}</button>
+        <Slider guide="strict" label="How well a recording must fit" value={s.strict} min={LEAST_FIT} max={0.8} step={0.01} text={s.strict.toFixed(2)} onChange={(v) => st.edit({ ok: true, session: { ...s, strict: v }, name: "Set how well recordings must fit" }, "strict")} />
         <div className="tabs" role="group" aria-label="Show">
-          {([["check", "To check", check.length], ["loose", "Uncategorized", loose.length], ["out", "Left out", out.length]] as const).map(([k, n, c]) => (
-            <button key={k} type="button" aria-pressed={show === k} onClick={() => go(show === k ? "categories" : k)}>{n}<b>{k === "check" && c > 0 && <FlagIcon />}{c}</b></button>
+          {([["check", "To check", check.length], ["loose", "Without a part", loose.length], ["out", "Left out", out.length]] as const).map(([k, n, c]) => (
+            <button key={k} type="button" data-guide={`show-${k}`} aria-pressed={show === k} onClick={() => go(show === k ? "categories" : k)}>{n}<b>{k === "check" && c > 0 && <FlagIcon />}{c}</b></button>
           ))}
         </div>
         <div className="cats">
@@ -52,11 +52,11 @@ export function Sort() {
             const here = categories.filter((c) => c.song === song.id);
             return here.length > 0 && (
               <section key={song.id}>
-                <h3>{song.name}</h3>
+                <h3 data-guide="song-title">{song.name}</h3>
                 <ul className="list">
                   {here.map((c) => (
                     <li key={c.id} aria-current={c.id === cat?.id} style={{ "--hue": hue(c.part.hue) } as React.CSSProperties}>
-                      <button type="button" onClick={() => st.show({ show: "categories", category: c.id, picked: new Set() })}>
+                      <button type="button" data-guide="part-item" onClick={() => st.show({ show: "categories", category: c.id, picked: new Set() })}>
                         <b>{c.name}</b>
                         <span>{c.files.length}</span>
                         <TierBar files={c.files} />
@@ -68,23 +68,23 @@ export function Sort() {
             );
           })}
         </div>
-        {bad.length > 0 && <details className="bad"><summary>{bad.length} could not be read</summary><ul>{bad.slice(0, 200).map(([id, why]) => <li key={id}><b>{names.get(id)!.name}</b> {why}</li>)}</ul></details>}
+        {bad.length > 0 && <details className="bad" data-guide="unread"><summary>{bad.length} could not be read</summary><ul>{bad.slice(0, 200).map(([id, why]) => <li key={id}><b>{names.get(id)!.name}</b> {why}</li>)}</ul></details>}
       </aside>
       {!s.files.length ? (
-        <div className="empty">
+        <div className="empty" data-guide="add-folder">
           <p className="big">Add the recordings</p>
           <p>Drop a folder here, however many files are in it. Nothing is copied or changed: King Ledley reads the files where they are.</p>
           <button type="button" className="btn primary" onClick={() => void st.addFolder()}>Add folder</button>
         </div>
       ) : !st.analyses.size && !rows.length ? (
-        <div className="empty">
+        <div className="empty" data-guide="analyse">
           <p className="big">{count(s.files.length, "recording")}</p>
-          <p>{s.parts.length ? "Analyse them to find each one's song, part and place, and to sort them into categories and tiers." : "Add the MIDI of the parts in Songs first. Recordings are recognised by it."}</p>
+          <p>{s.parts.length ? "Analyse them to find each one's song, part and place, and to sort them into parts and tiers." : "Add the MIDI in Songs first. Recordings are recognised by it."}</p>
           {s.parts.length ? <button type="button" className="btn primary" disabled={!!st.task} onClick={() => void st.analyse()}>Analyse</button> : <button type="button" className="btn primary" onClick={() => st.show({ room: "songs" })}>Go to Songs</button>}
         </div>
       ) : (
         <div className="stage">
-          {cat ? <CategoryHead c={cat} /> : <div className="bar"><h2 className="big">{show === "check" ? "To check" : show === "loose" ? "Uncategorized" : show === "out" ? "Left out" : "No categories yet"}</h2></div>}
+          {cat ? <CategoryHead c={cat} /> : <div className="bar"><h2 className="big" data-guide={`show-${show === "categories" ? "check" : show}`}>{show === "check" ? "To check" : show === "loose" ? "Without a part" : show === "out" ? "Left out" : "No parts yet"}</h2></div>}
           <Table rows={rows} names={names} cat={cat} where={(id) => byId.get(id)?.c ?? null} />
         </div>
       )}
@@ -104,23 +104,23 @@ function CategoryHead({ c }: { c: Category }) {
   const set = (k: keyof typeof w, v: number) => st.edit(setCategory(st.s, c.id, { weights: { ...w, [k]: v } }, "Set weights"), `w${k}${c.id}`);
   return (
     <div className="bar" style={{ "--hue": hue(c.part.hue) } as React.CSSProperties}>
-      <Name className="big" value={c.name} label="Category name" onChange={(v) => st.edit(setCategory(st.s, c.id, { name: v }, "Rename category"))} />
-      <button type="button" className="btn" aria-pressed={lead} title="Comp this category's best takes into a lead composite" onClick={() => {
+      <Name className="big" value={c.name} guide="part-name" label="Part name" onChange={(v) => st.edit(setCategory(st.s, c.id, { name: v }, "Rename part"))} />
+      <button type="button" className="btn" data-guide="make-lead" aria-pressed={lead} title="Put a lead together from this part's recordings" onClick={() => {
         if (!lead && !st.edit(setCategory(st.s, c.id, { lead: true, master: { comp: true } }, "Make a lead"))) return;
         st.show({ lead: c.id });
-      }}>{lead ? "Open lead" : "Make a lead"}</button>
-      {lead && <button type="button" className="btn quiet" onClick={() => st.edit(setCategory(st.s, c.id, { lead: false, master: null }, "Not a lead"))}>Not a lead</button>}
+      }}>{lead ? "Open splicer" : "Make a lead"}</button>
+      {lead && <button type="button" className="btn quiet" data-guide="not-lead" onClick={() => st.edit(setCategory(st.s, c.id, { lead: false, master: null }, "Not a lead"))}>Not a lead</button>}
       <span className="grow" />
-      <div className="weights" role="group" aria-label="What counts in the score">
-        <Slider label="Audio" value={w.audio} min={0} max={1} step={0.05} text={`${Math.round(w.audio * 100)}`} onChange={(v) => set("audio", v)} />
-        <Slider label="Timing" value={w.timing} min={0} max={1} step={0.05} text={`${Math.round(w.timing * 100)}`} onChange={(v) => set("timing", v)} />
-        {c.part.kind !== "percussion" && <Slider label="Pitch" value={w.pitch} min={0} max={1} step={0.05} text={`${Math.round(w.pitch * 100)}`} onChange={(v) => set("pitch", v)} />}
+      <div className="weights" role="group" data-guide="weights" aria-label="What counts in the score">
+        <Slider guide="weight-audio" label="Audio" value={w.audio} min={0} max={1} step={0.05} text={`${Math.round(w.audio * 100)}`} onChange={(v) => set("audio", v)} />
+        <Slider guide="weight-timing" label="Timing" value={w.timing} min={0} max={1} step={0.05} text={`${Math.round(w.timing * 100)}`} onChange={(v) => set("timing", v)} />
+        {c.part.kind !== "percussion" && <Slider guide="weight-pitch" label="Pitch" value={w.pitch} min={0} max={1} step={0.05} text={`${Math.round(w.pitch * 100)}`} onChange={(v) => set("pitch", v)} />}
       </div>
     </div>
   );
 }
 
-const Bar = ({ v }: { v: number | null | undefined }) => (v === null || v === undefined ? <span className="none">–</span> : <span className="meter" style={{ "--v": v } as React.CSSProperties}>{v.toFixed(2)}</span>);
+const Bar = ({ k, v }: { k: string; v: number | null | undefined }) => (v === null || v === undefined ? <span className="none" data-guide={`col-${k}`}>–</span> : <span className="meter" data-guide={`col-${k}`} style={{ "--v": v } as React.CSSProperties}>{v.toFixed(2)}</span>);
 
 /** For recordings that fit several places of their part: which one, or a copy at each. */
 function Places({ ids }: { ids: readonly string[] }) {
@@ -135,7 +135,7 @@ function Places({ ids }: { ids: readonly string[] }) {
   const all = () => st.place(new Map(many.map((x) => [x.a.id, x.all])), "Copy to every place");
   const one = ids.length === 1 ? many[0]! : null;
   if (!one) return (
-    <div className="places" role="group" aria-label="Places">
+    <div className="places" data-guide="places" role="group" aria-label="Places">
       <span>{count(many.length, "chosen recording")} {many.length === 1 ? "fits" : "fit"} several places</span>
       <button type="button" className="btn small" onClick={() => void all()}>Copy to every place</button>
       <button type="button" className="btn small" onClick={() => void st.place(new Map(many.map((x) => [x.a.id, [x.at[0]!]])), "Best place only")}>Best place only</button>
@@ -149,7 +149,7 @@ function Places({ ids }: { ids: readonly string[] }) {
   // Its first sound, rather than the silence a recording may begin with, names the bar.
   const name = (p: number) => placeName(song, Math.max(0, p + st.startOf(a) - on[0]! + (st.quiet(a) ?? 0)), s.rate, "bars");
   return (
-    <div className="places" role="group" aria-label="Places">
+    <div className="places" data-guide="places" role="group" aria-label="Places">
       <span title="Click moves it there. ⇧-click adds a copy there, or takes it away.">Fits {list.length} places</span>
       {list.map((p) => <button key={p} type="button" className="chip" aria-pressed={on.includes(p)} aria-disabled={!!st.task} title="⇧-click adds a copy here, or takes it away" onClick={(e) => {
         const next = e.shiftKey ? (on.includes(p) ? on.filter((x) => x !== p) : [...on, p]) : [p];
@@ -222,25 +222,25 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
   return (
     <>
       <div className="acts" role="toolbar" aria-label="For the chosen recordings">
-        <span>{chosen.length ? `${chosen.length} chosen` : count(rows.length, "recording")}</span>
-        <select aria-label="Move to part" disabled={!chosen.length} value="" onChange={(e) => {
+        <span data-guide="table">{chosen.length ? `${chosen.length} chosen` : count(rows.length, "recording")}</span>
+        <select data-guide="move-to" aria-label="Move to part" disabled={!chosen.length} value="" onChange={(e) => {
           const v = e.target.value;
           if (v === "auto") {
             if (st.edit(unrule(s, chosen))) pick(new Set());
-          } else say({ part: v === "none" ? null : v }, v === "none" ? "Uncategorize" : "Move to another part");
+          } else say({ part: v === "none" ? null : v }, v === "none" ? "Take out of its part" : "Move to another part");
         }}>
           <option value="" disabled>Move to…</option>
           {s.songs.map((x) => <optgroup key={x.id} label={x.name}>{s.parts.filter((p) => p.song === x.id).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}
-          <option value="none">Uncategorized</option>
+          <option value="none">No part</option>
           <option value="auto">Where it fits best</option>
         </select>
-        {st.view.show === "out" ? <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ out: false }, "Bring back")}>Bring back</button>
-          : <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ out: true }, "Leave out")}>Leave out</button>}
-        <button type="button" className="btn small" disabled={!chosen.length} onClick={() => say({ checked: true }, "Keep as checked")}>Checked, keep</button>
+        {st.view.show === "out" ? <button type="button" className="btn small" data-guide="bring-back" disabled={!chosen.length} onClick={() => say({ out: false }, "Bring back")}>Bring back</button>
+          : <button type="button" className="btn small" data-guide="leave-out" disabled={!chosen.length} onClick={() => say({ out: true }, "Leave out")}>Leave out</button>}
+        <button type="button" className="btn small" data-guide="checked" disabled={!chosen.length} onClick={() => say({ checked: true }, "Keep as checked")}>Checked, keep</button>
       </div>
       <Places ids={chosen} />
-      <div className="thead" aria-hidden="true"><span /><span>Tier</span><span>Recording</span><span>Score</span><span>Audio</span><span>Timing</span><span>Pitch</span><span>Fit</span><span>Starts at</span><span><FlagIcon /></span></div>
-      <div ref={box} className="table" role="listbox" aria-multiselectable="true" aria-label="Recordings" tabIndex={0} aria-activedescendant={rows[at] ? `r-${rows[at].id}` : undefined} onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      <div className="thead" aria-hidden="true"><span /><span data-guide="col-tier">Tier</span><span data-guide="col-name">Recording</span><span data-guide="col-score">Score</span><span data-guide="col-audio">Audio</span><span data-guide="col-timing">Timing</span><span data-guide="col-pitch">Pitch</span><span data-guide="col-fit">Fit</span><span data-guide="col-start">Starts at</span><span data-guide="col-check">To check</span></div>
+      <div ref={box} className="table" data-guide="table" role="listbox" aria-multiselectable="true" aria-label="Recordings" tabIndex={0} aria-activedescendant={rows[at] ? `r-${rows[at].id}` : undefined} onScroll={(e) => setTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
           const d = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
           if (d && rows.length) {
@@ -269,17 +269,17 @@ function Table({ rows, names, cat, where }: { rows: readonly Row[]; names: Reado
             const old = st.isOld(r.id);
             return (
               <div key={r.id} id={`r-${r.id}`} role="option" aria-selected={picked.has(r.id)} className={`tr${old ? " hatched" : ""}${i === at ? " at" : ""}`} style={{ top: i * ROW, height: ROW }} onClick={(e) => choose(i, e)} onDoubleClick={() => void play(r.id)}>
-                <button type="button" tabIndex={-1} className="play" aria-label={`Play ${f.name}`} onClick={(e) => {
+                <button type="button" tabIndex={-1} className="play" data-guide="row-play" aria-label={`Play ${f.name}`} onClick={(e) => {
                   e.stopPropagation();
                   setAt(i);
                   void play(r.id);
                 }}>{playing && on === r.id ? "■" : "▶"}</button>
-                <span className="tier" data-tier={r.s?.tier}>{r.s?.tier ?? "–"}</span>
-                <span className="file" title={f.path}>{f.name}{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
-                <Bar v={r.s?.score} /><Bar v={r.s?.audio} /><Bar v={r.s?.timing} /><Bar v={r.s?.pitch} />
-                <span className="n">{r.a ? r.a.fit.toFixed(2) : "–"}</span>
-                <span className="n">{r.a?.part ? `${(st.startOf(r.a) / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}{r.a?.copies && <b title={`Laid at ${r.a.copies.length + 1} places`}> ×{r.a.copies.length + 1}</b>}</span>
-                <span className="flags">{old ? "Out of date" : flags.length > 0 && (checked ? "Checked" : <span className="flag" role="img" aria-label={`To check: ${flags.map((x) => x.label).join(", ")}`} title={flags.map((x) => `${x.label}: ${x.why}`).join("\n")}><FlagIcon />{flags.length > 1 && flags.length}{(i === at || picked.has(r.id)) && <em>{flags.map((x) => x.label).join(", ")}</em>}</span>)}</span>
+                <span className="tier" data-guide="col-tier" data-tier={r.s?.tier}>{r.s?.tier ?? "–"}</span>
+                <span className="file" data-guide="col-name" title={f.path}>{f.name}{!cat && where(r.id) && <em> {where(r.id)!.name}</em>}</span>
+                <Bar k="score" v={r.s?.score} /><Bar k="audio" v={r.s?.audio} /><Bar k="timing" v={r.s?.timing} /><Bar k="pitch" v={r.s?.pitch} />
+                <span className="n" data-guide="col-fit">{r.a ? r.a.fit.toFixed(2) : "–"}</span>
+                <span className="n" data-guide="col-start">{r.a?.part ? `${(st.startOf(r.a) / s.rate).toFixed(2).replace(/^-0\.00$/, "0.00").replace("-", "−")} s` : "–"}{r.a?.copies && <b title={`Laid at ${r.a.copies.length + 1} places`}> ×{r.a.copies.length + 1}</b>}</span>
+                <span className="flags" data-guide="col-check">{old ? "Out of date" : flags.length > 0 && (checked ? "Checked" : <span className="flag" role="img" aria-label={`To check: ${flags.map((x) => x.label).join(", ")}`} title={flags.map((x) => `${x.label}: ${x.why}`).join("\n")}><FlagIcon />{flags.length > 1 && flags.length}{(i === at || picked.has(r.id)) && <em>{flags.map((x) => x.label).join(", ")}</em>}</span>)}</span>
               </div>
             );
           })}

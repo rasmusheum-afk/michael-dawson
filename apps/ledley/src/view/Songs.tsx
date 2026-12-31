@@ -1,5 +1,5 @@
 // Songs: every piece's MIDI on one timeline, as on Michael Dawson's Deck, and the notes of the
-// chosen part below, where tuning and glides are set by hand.
+// chosen track below, where tuning and glides are set by hand.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { playedPart, playedSong, quantize, addSong, byBeats, changePart, KINDS, KIND_NAMES, moveMidi, partStart, removePart, removeSong, renameSong, songLength, together, type Groove, type Kind, type Part, type Song, type Timed } from "@md/ledley";
 import { cmd, drawGrid, hue, Name, Playhead, Ruler, sound, useCancel, useCanvas, usePlaying, typing, useStore, useTime, type Time } from "./kit.tsx";
@@ -68,22 +68,22 @@ export function Songs() {
   return (
     <div className="songs">
       <aside className="side" aria-label="Songs">
-        <h2>Songs</h2>
+        <h2 data-guide="songs">Songs</h2>
         <ul className="list">
           {s.songs.map((x) => (
             <li key={x.id} aria-current={x.id === song?.id}>
-              <button type="button" onClick={() => {
+              <button type="button" data-guide="song-item" onClick={() => {
                 sound.stop();
                 sound.seek(0);
                 st.show({ song: x.id, part: null });
               }}>
                 <b>{x.name}</b>
-                <span>{count(s.parts.filter((p) => p.song === x.id).length, "part")}</span>
+                <span>{count(s.parts.filter((p) => p.song === x.id).length, "track")}</span>
               </button>
             </li>
           ))}
         </ul>
-        <form onSubmit={(e) => {
+        <form data-guide="new-song" onSubmit={(e) => {
           e.preventDefault();
           const id = `s${s.next}`;
           if (st.edit(addSong(s, name))) {
@@ -96,41 +96,41 @@ export function Songs() {
         </form>
       </aside>
       {!song ? (
-        <div className="empty">
+        <div className="empty" data-guide="add-midi">
           <p className="big">Start with the MIDI</p>
-          <p>Drop MIDI files here, or add a song first. Every track becomes a part, and recordings are recognised, sorted and lined up by the parts.</p>
-          <button type="button" className="btn primary" onClick={() => void pickMidi()}>Add MIDI</button>
+          <p>Drop MIDI files here, or add a song first. Recordings are recognised, sorted and lined up by its tracks.</p>
+          <button type="button" className="btn primary" data-guide="add-midi" onClick={() => void pickMidi()}>Add MIDI</button>
         </div>
       ) : (
         <div className="stage">
           <div className="bar">
-            <Name value={song.name} label="Song name" className="big" onChange={(v) => st.edit(renameSong(s, song.id, v))} />
-            <button type="button" className="btn" aria-pressed={playing} onClick={play}>{playing ? "Stop" : "Play MIDI"} <kbd>Space</kbd></button>
-            <button type="button" className="btn" onClick={() => void pickMidi()}>Add MIDI</button>
-            <button type="button" className="btn" onClick={time.fit}>Fit</button>
+            <Name guide="song-name" value={song.name} label="Song name" className="big" onChange={(v) => st.edit(renameSong(s, song.id, v))} />
+            <button type="button" className="btn" data-guide="play-midi" aria-pressed={playing} onClick={play}>{playing ? "Stop" : "Play MIDI"} <kbd>Space</kbd></button>
+            <button type="button" className="btn" data-guide="add-midi" onClick={() => void pickMidi()}>Add MIDI</button>
+            <button type="button" className="btn" data-guide="fit" onClick={time.fit}>Fit</button>
             <span className="grow" />
-            <button type="button" className="btn quiet" onClick={() => st.edit(removeSong(s, song.id))}>Remove song</button>
+            <button type="button" className="btn quiet" data-guide="remove-song" onClick={() => st.edit(removeSong(s, song.id))}>Remove song</button>
           </div>
-          <TimeSettings song={song} parts={parts} onQuantize={q} what={chosen ? chosen.label : "every part"} />
+          <TimeSettings song={song} parts={parts} onQuantize={q} what={chosen ? chosen.label : "every track"} />
           <GrooveLeads song={song} />
           <div className="deck" style={{ flex: chosen ? `0 1 ${52 + ROW * Math.min(parts.length, 4)}px` : 1 }}>
             <div className="deck-head"><span /><div ref={time.bind}><Ruler song={timed!} t={time.t} /></div></div>
-            <div className="deck-head"><span className="lane-name">Chords<button type="button" className="mini" aria-label="Type chords at the playhead" title="Type chords at the playhead" onClick={() => setAsk({ n: ask.n + 1, at: sound.now() })}>+</button></span><ChordLane key={song.id} song={song} groove={groove} t={time.t} ask={ask} /></div>
+            <div className="deck-head"><span className="lane-name" data-guide="chords">Chords<button type="button" className="mini" aria-label="Type chords at the playhead" title="Type chords at the playhead" onClick={() => setAsk({ n: ask.n + 1, at: sound.now() })}>+</button></span><ChordLane key={song.id} song={song} groove={groove} t={time.t} ask={ask} /></div>
             <div className="deck-rows">
               <div className="heads">
                 {parts.map((p) => (
                   <div key={p.id} className="head" style={{ "--hue": hue(p.hue), height: ROW } as React.CSSProperties} aria-current={p.id === chosen?.id}>
                     <div>
-                      <Name value={p.label} label={`Label of ${p.label}`} onChange={(v) => st.edit(changePart(s, p.id, { label: v }, "Rename part"))} />
-                      <button type="button" className="mini" aria-pressed={quiet.has(p.id)} aria-label={`Mute ${p.label}`} title="Mute" onClick={() => setQuiet(flip(quiet, p.id))}>M</button>
-                      <button type="button" className="mini" aria-pressed={solo.has(p.id)} aria-label={`Solo ${p.label}`} title="Solo" onClick={() => setSolo(flip(solo, p.id))}>S</button>
+                      <Name guide="track-name" value={p.label} label={`Label of ${p.label}`} onChange={(v) => st.edit(changePart(s, p.id, { label: v }, "Rename track"))} />
+                      <button type="button" className="mini" data-guide="mute" aria-pressed={quiet.has(p.id)} aria-label={`Mute ${p.label}`} title="Mute" onClick={() => setQuiet(flip(quiet, p.id))}>M</button>
+                      <button type="button" className="mini" data-guide="solo" aria-pressed={solo.has(p.id)} aria-label={`Solo ${p.label}`} title="Solo" onClick={() => setSolo(flip(solo, p.id))}>S</button>
                     </div>
                     <div>
-                      <select aria-label={`Kind of ${p.label}`} value={p.kind} onChange={(e) => st.edit(changePart(s, p.id, { kind: e.target.value as Kind }, "Change kind"))}>
+                      <select data-guide="kind" aria-label={`Kind of ${p.label}`} value={p.kind} onChange={(e) => st.edit(changePart(s, p.id, { kind: e.target.value as Kind }, "Change kind"))}>
                         {KINDS.map((k) => <option key={k} value={k}>{KIND_NAMES[k]}</option>)}
                       </select>
-                      <button type="button" className="mini wide" aria-label={`Edit the notes of ${p.label}`} aria-pressed={p.id === chosen?.id} onClick={() => st.show({ part: p.id === chosen?.id ? null : p.id })}>Notes</button>
-                      <button type="button" className="mini" aria-label={`Remove ${p.label}`} title="Remove" onClick={() => st.edit(removePart(s, p.id))}>×</button>
+                      <button type="button" className="mini wide" data-guide="notes" aria-label={`Edit the notes of ${p.label}`} aria-pressed={p.id === chosen?.id} onClick={() => st.show({ part: p.id === chosen?.id ? null : p.id })}>Notes</button>
+                      <button type="button" className="mini" data-guide="remove-track" aria-label={`Remove ${p.label}`} title="Remove" onClick={() => st.edit(removePart(s, p.id))}>×</button>
                     </div>
                   </div>
                 ))}
@@ -138,7 +138,7 @@ export function Songs() {
               <Lanes song={song} timed={timed!} shown={shown} parts={parts} t={time.t} listen={time.listen} chosen={chosen?.id ?? null} />
               {parts.length > 0 && <div className="over"><Playhead t={time.t} /></div>}
             </div>
-            {!parts.length && <p className="hint">No parts yet. Drop MIDI files here: each track becomes a part.</p>}
+            {!parts.length && <p className="hint" data-guide="add-midi">No tracks yet. Drop MIDI files here.</p>}
           </div>
           {chosen && <Roll key={chosen.id} song={timed!} written={chosen} part={shown.find((p) => p.id === chosen.id)!} others={shown} groove={groove} chosen={picked} t={time.t} time={time} />}
         </div>
@@ -220,9 +220,9 @@ function Lanes({ song, timed, shown, parts, t, listen, chosen }: { song: Song; /
     e.preventDefault();
     e.stopPropagation();
   };
-  return <canvas ref={ref} className="lanes" style={{ height: Math.max(1, parts.length * ROW) }} tabIndex={parts.length ? 0 : -1} role="application" data-testid="lanes"
-    aria-label="Parts on the timeline. Up and down choose one, left and right move its MIDI file by a beat, with Option by a millisecond, with Shift only this part."
-    title="Drag to move the MIDI file. ⇧ moves only this part, ⌘ turns the magnet off."
+  return <canvas ref={ref} className="lanes" data-guide="lanes" style={{ height: Math.max(1, parts.length * ROW) }} tabIndex={parts.length ? 0 : -1} role="application" data-testid="lanes"
+    aria-label="Tracks on the timeline. Up and down choose one, left and right move its MIDI file by a beat, with Option by a millisecond, with Shift only this track."
+    title="Drag to move the MIDI file. ⇧ moves only this track, ⌘ turns the magnet off."
     onKeyDown={nudge}
     onPointerDown={(e) => {
       if (e.button !== 0) return;

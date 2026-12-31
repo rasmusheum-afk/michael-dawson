@@ -813,6 +813,8 @@ pub struct Piece {
     pub gain: f64,
     pub fade_in: f64,
     pub fade_out: f64,
+    /// How much further into the file it is read: a take a Magic crossfade slid into phase.
+    pub read: i64,
 }
 
 /// One stretch of a lead put together from several files. Two takes of one passage are lined up and
@@ -827,7 +829,10 @@ pub fn splice(out: &mut [f32], file: &[f32], p: &Piece) {
     for i in lo.max(0)..hi.min(n) {
         let up = if a <= 0 { 1.0 } else { ((i - lo) as f64 + 0.5) / (2 * hi_a) as f64 };
         let down = if b >= n { 1.0 } else { ((hi - i) as f64 - 0.5) / (2 * hi_b) as f64 };
-        out[i as usize] += (file[i as usize] as f64 * g * up.min(1.0) * down.min(1.0)) as f32;
+        let j = i + p.read;
+        if j >= 0 && (j as usize) < file.len() {
+            out[i as usize] += (file[j as usize] as f64 * g * up.min(1.0) * down.min(1.0)) as f32;
+        }
     }
 }
 
@@ -986,7 +991,7 @@ mod tests {
         let x: Vec<f32> = vec![0.5; 48_000];
         let mut y = vec![0f32; 48_000];
         for (a, b) in [(0, 10_000), (10_000, 31_000), (31_000, 48_000)] {
-            splice(&mut y, &x, &Piece { from: a, to: b, gain: 0.0, fade_in: if a == 10_000 { 480.0 } else { 9_600.0 }, fade_out: if b == 10_000 { 480.0 } else { 9_600.0 } });
+            splice(&mut y, &x, &Piece { from: a, to: b, gain: 0.0, fade_in: if a == 10_000 { 480.0 } else { 9_600.0 }, fade_out: if b == 10_000 { 480.0 } else { 9_600.0 }, read: 0 });
         }
         assert!(y.iter().all(|v| (v - 0.5).abs() < 1e-6));
     }

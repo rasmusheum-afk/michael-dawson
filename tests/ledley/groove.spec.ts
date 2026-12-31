@@ -62,7 +62,7 @@ test("the grid, the MIDI and pitch correction follow the lead tracks", async ({ 
   await rooms(page).getByRole("button", { name: "Sort" }).click();
   await page.getByRole("button", { name: "Add folder" }).first().click();
   await page.getByRole("button", { name: /^Analyse \d+$/ }).click();
-  await expect(page.getByText(/categories, 1 uncategorized/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/parts, 1 without a part/)).toBeVisible({ timeout: 90_000 });
   await rooms(page).getByRole("button", { name: "Songs" }).click();
   const leads = page.getByRole("group", { name: "Groove" });
   await expect(leads.getByRole("button", { name: /^Drums.*, lead 1$/ })).toBeVisible();
@@ -112,8 +112,8 @@ test("the grid, the MIDI and pitch correction follow the lead tracks", async ({ 
   await rooms(page).getByRole("button", { name: "Sort" }).click();
   await page.getByRole("button", { name: "Make a lead" }).click();
   await shot(page, "groove-lead");
-  await page.getByRole("button", { name: /Render the/ }).click();
-  await expect(page.getByRole("button", { name: /Render the/ })).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Render lead" }).click();
+  await expect(page.getByRole("button", { name: "Render lead" })).toHaveCount(0, { timeout: 60_000 });
 
   // Quantized, the notes are others: the recordings say so, and undo brings them back as read.
   await rooms(page).getByRole("button", { name: "Songs" }).click();

@@ -20,7 +20,7 @@ async function analyse(page: Page): Promise<void> {
   await room(page, "Sort");
   await page.getByRole("button", { name: "Add folder" }).first().click();
   await page.getByRole("button", { name: /^Analyse \d+$/ }).click();
-  await expect(page.getByText(/categories, 1 uncategorized/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/parts, 1 without a part/)).toBeVisible({ timeout: 90_000 });
 }
 async function pull(page: Page, x: number, y: number, dx: number, dy = 0, last?: () => Promise<void>): Promise<void> {
   await page.mouse.move(x, y);
@@ -150,8 +150,10 @@ test("a lead goes round its last stretch, and undo takes the newest change", asy
   // Undone before the fingers rest: the gain goes, not what was done before it.
   await page.mouse.move(box.x + w * 0.98, box.y + 120);
   const n = await steps(page);
+  await page.keyboard.down("Shift");
   await page.mouse.wheel(0, 7);
   await page.mouse.wheel(0, 7);
+  await page.keyboard.up("Shift");
   await page.keyboard.press("Control+z");
   await page.waitForTimeout(400);
   expect(await steps(page)).toBe(n);

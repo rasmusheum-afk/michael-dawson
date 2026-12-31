@@ -15,7 +15,7 @@ pub struct Quality {
     pub air: f64,
     /// How well it follows the sound below: 0 to 1.
     pub follows: f64,
-    /// The pauses are digital silence, or quieter than any microphone.
+    /// Every pause is digital silence, or quieter than any microphone.
     pub clean: bool,
     /// Evenly spaced peaks in the long-term spectrum, 0 to 1: a trace some music generators leave.
     pub comb: f64,
@@ -90,7 +90,9 @@ pub fn read(x: &[f32], rate: f64, part: Option<(&Part, f64, i32, &[Read])>) -> Q
     let mut quiet: Vec<f64> = (0..frames).filter(|f| e[*f] > 0.0 && rest(*f)).map(|f| e[f]).collect();
     // A part that never rests hides its noise: the floor is then not known.
     q.floor = if quiet.len() < 6 { f64::NAN } else { crate::db(crate::quantile(&mut quiet, 0.1, 0.0)) };
-    q.clean = q.level - q.floor > TOO_CLEAN_DB || dead * hop > (0.5 * rate) as usize;
+    // Silence put in where a file was cut, padded or gated says nothing by itself: only a file with
+    // no other pause than that was never near a microphone.
+    q.clean = q.level - q.floor > TOO_CLEAN_DB || (dead * hop > (0.5 * rate) as usize && quiet.len() < 6);
     // Air, over what is there in the quietest frames.
     let mut lowest: Vec<f64> = air.iter().copied().filter(|v| *v > 0.0).collect();
     let base = crate::quantile(&mut lowest, 0.1, 1e-16).max(1e-13);

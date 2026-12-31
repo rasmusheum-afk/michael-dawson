@@ -1,7 +1,7 @@
 // Edits to a session: each gives a new one, and the name its undo step carries. An edit that cannot
 // be made says why and changes nothing.
 import { guessKind, type MidiFile } from "./midi.ts";
-import { partStart, songLength, type CategorySet, type Chain, type ChainSet, type Kind, type Note, type Part, type Ruling, type Session, type Step } from "./model.ts";
+import { partStart, songLength, MAGIC, type CategorySet, type Chain, type ChainSet, type Kind, type Magic, type Note, type Part, type Role, type Ruling, type Session, type Step } from "./model.ts";
 
 export type Edit = { readonly ok: true; readonly session: Session; readonly name: string } | { readonly ok: false; readonly reason: string };
 export const done = (session: Session, name: string): Edit => ({ ok: true, session, name });
@@ -62,11 +62,11 @@ export function addMidi(s: Session, song: string, file: MidiFile, fileName: stri
   const first = !s.parts.some((p) => p.song === song);
   const end = Math.max(0, ...file.tracks.flatMap((t) => t.notes.map((n) => n.off)));
   const songs = s.songs.map((x) => (x.id === song && (first || (x.beats[x.beats.length - 1] ?? 0) < at(end)) ? { ...x, beats: file.beats.map(at), perBar: file.perBar, meter: file.meter } : x));
-  return done({ ...s, next, songs, parts: [...s.parts, ...parts] }, `Add ${parts.length === 1 ? parts[0]!.label : `${parts.length} parts`}`);
+  return done({ ...s, next, songs, parts: [...s.parts, ...parts] }, `Add ${parts.length === 1 ? parts[0]!.label : `${parts.length} tracks`}`);
 }
 
 export function changePart(s: Session, id: string, change: { readonly label?: string; readonly kind?: Kind; readonly notes?: readonly Note[] }, name: string): Edit {
-  if (change.label !== undefined && !change.label.trim()) return refuse("A part needs a label.");
+  if (change.label !== undefined && !change.label.trim()) return refuse("A track needs a label.");
   const sorted = change.notes && [...change.notes].sort((a, b) => a.start - b.start || a.key - b.key);
   if (sorted?.some((n) => !(n.length >= 1) || n.start < 0 || !Number.isSafeInteger(n.start) || !Number.isSafeInteger(n.length) || n.key < 0 || n.key > 127)) return refuse("That note would fall outside the song or the keyboard.");
   // Chosen places count from the first note: when only that one changes, they stay where they are.
@@ -77,7 +77,7 @@ export function changePart(s: Session, id: string, change: { readonly label?: st
 }
 
 export function removePart(s: Session, id: string): Edit {
-  return done(clean({ ...s, parts: s.parts.filter((p) => p.id !== id) }, new Set([id])), `Remove ${s.parts.find((p) => p.id === id)?.label ?? "part"}`);
+  return done(clean({ ...s, parts: s.parts.filter((p) => p.id !== id) }, new Set([id])), `Remove ${s.parts.find((p) => p.id === id)?.label ?? "track"}`);
 }
 
 export function rule(s: Session, files: readonly string[], change: Ruling, name: string): Edit {
@@ -117,10 +117,18 @@ export function setCategory(s: Session, id: string, change: CategorySet, name: s
   return done({ ...s, categories: { ...s.categories, [id]: { ...s.categories[id], ...change } } }, name);
 }
 
-/** Set one value of a step, for one category or (null) for all that have not set their own. */
-export function setChain<K extends Step>(s: Session, category: string | null, step: K, change: Partial<Chain[K]>, name: string): Edit {
+/** Set one value of a step of the parts' chains or of the leads', for one category or (null) for all
+ *  that have not set their own. */
+export function setChain<K extends Step>(s: Session, category: string | null, role: Role, step: K, change: Partial<Chain[K]>, name: string): Edit {
+  const which = role === "lead" ? "leadChain" : "chain";
   const put = (c: ChainSet | undefined): ChainSet => ({ ...c, [step]: { ...c?.[step], ...change } });
-  return category === null ? done({ ...s, chain: put(s.chain) }, name) : setCategory(s, category, { chain: put(s.categories[category]?.chain) }, name);
+  return category === null ? done({ ...s, [which]: put(s[which]) }, name) : setCategory(s, category, { [which]: put(s.categories[category]?.[which]) }, name);
+}
+
+/** Send a lead to a category's side-chain: the category's own (undefined), another's, or none. */
+export function setKeyOf(s: Session, id: string, lead: string | null | undefined, name: string): Edit {
+  const { key: _, ...rest } = s.categories[id] ?? {};
+  return done({ ...s, categories: { ...s.categories, [id]: lead === undefined || lead === id ? rest : { ...rest, key: lead } } }, name);
 }
 
 // ---- Tuning ----
@@ -186,7 +194,7 @@ export class History {
 
 // ---- The lead comp ----
 
-const lead = (s: Session, id: string) => ({ marks: s.categories[id]?.marks ?? [], takes: s.categories[id]?.takes ?? {}, gains: s.categories[id]?.gains ?? {}, fades: s.categories[id]?.fades ?? {} });
+const lead = (s: Session, id: string) => ({ marks: s.categories[id]?.marks ?? [], takes: s.categories[id]?.takes ?? {}, gains: s.categories[id]?.gains ?? {}, fades: s.categories[id]?.fades ?? {}, magic: s.categories[id]?.magic ?? {} });
 /** The mark a stretch starts at: 0 before the first. */
 const startOf = (marks: readonly number[], at: number) => marks.reduce((m, x) => (x <= at && x > m ? x : m), 0);
 const moved = <T,>(r: Readonly<Record<string, T>>, from: number, to: number | null): Record<string, T> => {
@@ -214,18 +222,18 @@ export function addMark(s: Session, id: string, at: number): Edit {
 }
 
 export function moveMark(s: Session, id: string, from: number, to: number): Edit {
-  const { marks, takes, gains, fades } = lead(s, id);
+  const { marks, takes, gains, fades, magic } = lead(s, id);
   const m = Math.round(to);
   const others = marks.filter((x) => x !== from);
   const [before, after] = [Math.max(0, ...others.filter((x) => x < from)), Math.min(endOf(s, id), ...others.filter((x) => x > from))];
   if (m < before + ROOM * s.rate || m > after - ROOM * s.rate) return refuse("A splice line stays between its neighbours.");
-  return setCategory(s, id, { marks: [...others, m].sort((a, b) => a - b), takes: moved(takes, from, m), gains: moved(gains, from, m), fades: moved(fades, from, m) }, "Move splice line");
+  return setCategory(s, id, { marks: [...others, m].sort((a, b) => a - b), takes: moved(takes, from, m), gains: moved(gains, from, m), fades: moved(fades, from, m), magic: moved(magic, from, m) }, "Move splice line");
 }
 
 export function removeMark(s: Session, id: string, at: number): Edit {
-  const { marks, takes, gains, fades } = lead(s, id);
+  const { marks, takes, gains, fades, magic } = lead(s, id);
   if (!marks.includes(at)) return refuse("There is no splice line there.");
-  return setCategory(s, id, { marks: marks.filter((x) => x !== at), takes: moved(takes, at, null), gains: moved(gains, at, null), fades: moved(fades, at, null) }, "Remove splice line");
+  return setCategory(s, id, { marks: marks.filter((x) => x !== at), takes: moved(takes, at, null), gains: moved(gains, at, null), fades: moved(fades, at, null), magic: moved(magic, at, null) }, "Remove splice line");
 }
 
 /** The take of the stretches holding these samples. */
@@ -250,10 +258,21 @@ export function setFade(s: Session, id: string, at: number, length: number): Edi
   return setCategory(s, id, { fades: { ...fades, [String(at)]: Math.max(Math.round(s.rate / 500), Math.round(length)) } }, "Set crossfade");
 }
 
+/** Make the crossfade over a splice line a Magic one of `length` samples, change its steps, or (null)
+ *  make it the plain short one again. */
+export function setMagic(s: Session, id: string, at: number, change: Partial<Magic> | null, length = 0): Edit {
+  const { marks, fades, magic } = lead(s, id);
+  if (!marks.includes(at)) return refuse("There is no splice line there.");
+  const k = String(at);
+  if (!change) return setCategory(s, id, { magic: moved(magic, at, null), fades: moved(fades, at, null) }, "Plain crossfade");
+  return setCategory(s, id, { magic: { ...magic, [k]: { ...(magic[k] ?? MAGIC), ...change } }, ...(length ? { fades: { ...fades, [k]: Math.round(length) } } : {}) }, magic[k] ? "Set Magic crossfade" : "Magic crossfade");
+}
+
 /** Give a step of one category back to the settings for all. */
-export function followAll(s: Session, category: string, step: Step): Edit {
-  const { [step]: _, ...rest } = s.categories[category]?.chain ?? {};
-  return setCategory(s, category, { chain: rest }, "Follow the settings for all");
+export function followAll(s: Session, category: string, role: Role, step: Step): Edit {
+  const which = role === "lead" ? "leadChain" : "chain";
+  const { [step]: _, ...rest } = s.categories[category]?.[which] ?? {};
+  return setCategory(s, category, { [which]: rest }, "Follow the settings for all");
 }
 
 // ---- Glides ----

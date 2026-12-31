@@ -6,7 +6,7 @@ Read at the start of every session; update at the end. Keep it short.
 
 
 ## King Ledley (second application)
-Quantize and groove, 2026-12-30 (build 3, after the first revision): `docs/king-ledley/spec.md`. It lives in `crates/ledley`,
+Second major revision, 2026-12-31 (build 4): `docs/king-ledley/spec.md`. It lives in `crates/ledley`,
 `crates/ledley-wasm`, `packages/ledley` and `apps/ledley`, and changes nothing of Michael Dawson's.
 `pnpm build:ledley`, `pnpm serve:ledley`, `pnpm e2e:ledley`. Waiting for the owner's first try on real
 recordings (`docs/to-try.md`), which decides the thresholds for fit, splits and hints.

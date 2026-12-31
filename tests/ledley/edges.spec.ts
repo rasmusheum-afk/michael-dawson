@@ -63,7 +63,7 @@ test("keys do one thing each in Sort and Lead", async ({ page }) => {
   await rooms(page).getByRole("button", { name: "Sort" }).click();
   await page.getByRole("button", { name: "Add folder" }).first().click();
   await page.getByRole("button", { name: "Analyse 24" }).click();
-  await expect(page.getByText(/categories, 1 uncategorized/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/parts, 1 without a part/)).toBeVisible({ timeout: 90_000 });
   const table = page.getByRole("listbox", { name: "Recordings" });
   const names = () => st<string[]>(page, "st.sorted.categories.map((c) => c.files.map((f) => f.id).sort().join())");
 
@@ -129,14 +129,17 @@ test("keys do one thing each in Sort and Lead", async ({ page }) => {
 
   // Escape closes what lies on top, one at a time.
   await page.keyboard.press("h");
-  await expect(page.getByRole("complementary", { name: "Guide" })).toBeVisible();
+  await expect(page.getByRole("note", { name: "Guide card" })).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lead-guide.png` });
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("complementary", { name: "Guide" })).toHaveCount(0);
+  await expect(page.getByRole("note", { name: "Guide card" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove line" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Remove line" })).toHaveCount(0);
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open lead" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Open splicer" })).toBeFocused();
 
   // A step window closes by Escape also when the button in it has gone.
   await rooms(page).getByRole("button", { name: "Chain" }).click();
@@ -148,7 +151,7 @@ test("keys do one thing each in Sort and Lead", async ({ page }) => {
 
   // Exported twice, nothing is written over.
   await rooms(page).getByRole("button", { name: "Export" }).click();
-  await page.getByRole("checkbox", { name: /Uncategorized/ }).click();
+  await page.getByRole("checkbox", { name: /Without a part/ }).click();
   // The reload took the stand-in for the folder picker along.
   await page.evaluate(async () => {
     const out = await (await navigator.storage.getDirectory()).getDirectoryHandle("Stems");
@@ -159,7 +162,7 @@ test("keys do one thing each in Sort and Lead", async ({ page }) => {
     await expect.poll(() => page.evaluate(stems).then((f) => f.length), { timeout: 60_000 }).toBe(k);
     await expect.poll(() => st(page, "st.task")).toBe(null);
   }
-  expect((await page.evaluate(stems)).sort()).toEqual(["Uncategorized 2.wav", "Uncategorized.wav"]);
+  expect((await page.evaluate(stems)).sort()).toEqual(["Without a part 2.wav", "Without a part.wav"]);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/export-solid.png` });
   expect(errors).toEqual([]);
 });

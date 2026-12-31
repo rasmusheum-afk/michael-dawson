@@ -4,6 +4,7 @@ import { db } from "../work/db.ts";
 import { ROOMS, type Room } from "../work/store.ts";
 import { Chain } from "./Chain.tsx";
 import { Export } from "./Export.tsx";
+import { Faq, Guide, Shortcuts } from "../guide/Guide.tsx";
 import { closeTop, cmd, Name, typing, useStore, Window } from "./kit.tsx";
 import { Lead } from "./Lead.tsx";
 import { Songs } from "./Songs.tsx";
@@ -52,14 +53,21 @@ export function App() {
         e.preventDefault();
         return void st.saveFile();
       }
-      if (e.key === "Escape") return st.view.guide ? st.show({ guide: false }) : void closeTop();
+      // The cards lie over everything, so they go first; the answers and the keys are windows of their own.
+      if (e.key === "Escape") return st.view.guide === "cards" || !closeTop() ? st.show({ guide: "" }) : undefined;
       if (typing(e) || cmd(e)) return;
       const button = (e.target as HTMLElement).closest?.("button, input");
       if (e.key === " " && (!button || button === clicked)) {
         e.preventDefault();
         dispatchEvent(new Event("kl-play"));
       } else if (e.key === "@") st.show({ room: ROOMS[(ROOMS.indexOf(st.view.room) + 1) % ROOMS.length]!, lead: null });
-      else if (e.key.toLowerCase() === "h") st.show({ guide: !st.view.guide });
+      else if (e.key === "?") st.show({ guide: st.view.guide === "keys" ? "" : "keys" });
+      else if (e.key.toLowerCase() === "h") {
+        // The search that opens would have the letter typed into it.
+        e.preventDefault();
+        const want = e.shiftKey ? "faq" : "cards";
+        st.show({ guide: st.view.guide === want || (!e.shiftKey && st.view.guide) ? "" : want });
+      }
     };
     addEventListener("keydown", f);
     addEventListener("pointerdown", press, true);
@@ -87,32 +95,34 @@ export function App() {
       void Promise.all(items).then((h) => st.addHandles(h.filter((x) => x !== null)));
     }}>
       <Opening />
-      <header className="top">
+      <header className="top" data-guide="app">
         <Coda size={24} />
         <h1>King Ledley</h1>
-        <Name value={st.s.name} label="Session name" onChange={(name) => st.edit({ ok: true, name: "Rename session", session: { ...st.s, name } })} />
-        <button type="button" className="btn quiet" aria-expanded={menu} onClick={() => setMenu(!menu)}>Session</button>
-        <nav aria-label="Rooms">{ROOMS.map((r) => <button key={r} type="button" aria-current={view.room === r ? "page" : undefined} onClick={() => st.show({ room: r, lead: null })}>{ROOM_NAMES[r]}</button>)}</nav>
+        <Name guide="session-name" value={st.s.name} label="Session name" onChange={(name) => st.edit({ ok: true, name: "Rename session", session: { ...st.s, name } })} />
+        <button type="button" className="btn quiet" data-guide="sessions" aria-expanded={menu} onClick={() => setMenu(!menu)}>Session</button>
+        <nav aria-label="Rooms" data-guide="rooms">{ROOMS.map((r) => <button key={r} type="button" aria-current={view.room === r ? "page" : undefined} onClick={() => st.show({ room: r, lead: null })}>{ROOM_NAMES[r]}</button>)}</nav>
         <span className="grow" />
         {task && (
-          <div className="task" role="status">
+          <div className="task" role="status" data-guide="task">
             <progress aria-label={task.name} value={task.done} max={Math.max(1, task.total)} />
             <span>{task.name} {task.done.toLocaleString("en")} of {task.total.toLocaleString("en")}{eta !== null && !task.stopping && `, ${left(eta)}`}</span>
             <button type="button" className="btn small" disabled={task.stopping} onClick={() => st.stop()}>{task.stopping ? "Stopping" : "Stop"}</button>
           </div>
         )}
-        <button type="button" className="btn quiet" aria-label="Undo" title="Undo (⌘Z)" onClick={() => st.undo()}>↺</button>
-        <button type="button" className="btn quiet" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={() => st.undo(true)}>↻</button>
-        <button type="button" className="btn quiet" aria-pressed={view.guide} onClick={() => st.show({ guide: !view.guide })}>Guide <kbd>H</kbd></button>
+        <button type="button" className="btn quiet" data-guide="undo" aria-label="Undo" title="Undo (⌘Z)" onClick={() => st.undo()}>↺</button>
+        <button type="button" className="btn quiet" data-guide="redo" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={() => st.undo(true)}>↻</button>
+        <button type="button" className="btn quiet" data-guide="guide" aria-pressed={!!view.guide} onClick={() => st.show({ guide: view.guide ? "" : "cards" })}>Guide <kbd>H</kbd></button>
       </header>
-      <main inert={!!lead}>
+      <main inert={!!lead || view.guide === "faq" || view.guide === "keys"}>
         {view.room === "songs" ? <Songs /> : view.room === "sort" ? <Sort /> : view.room === "chain" ? <Chain /> : <Export />}
       </main>
       {lead && <Lead key={lead.id} c={lead} />}
       {menu && <Sessions onClose={() => setMenu(false)} />}
-      {view.guide && <Guide room={lead ? "lead" : view.room} />}
+      {view.guide === "cards" && <Guide />}
+      {view.guide === "faq" && <Faq build={BUILD} />}
+      {view.guide === "keys" && <Shortcuts />}
       {drop && <div className="drop" aria-hidden="true"><p>Drop recordings, folders or MIDI files</p></div>}
-      <div className="toasts" role="status" aria-live="polite">{toast && <p key={toast.at} className={`glass${toast.refusal ? " refused" : ""}`}>{toast.text}</p>}</div>
+      <div className="toasts" data-guide="message" role="status" aria-live="polite">{toast && <p key={toast.at} className={`glass${toast.refusal ? " refused" : ""}`}>{toast.text}</p>}</div>
     </div>
   );
 }
@@ -131,68 +141,14 @@ function Sessions({ onClose }: { onClose: () => void }) {
     void f();
   };
   return (
-    <Window title="Sessions" className="sessions" onClose={onClose}>
+    <Window title="Sessions" className="sessions" guide="sessions" onClose={onClose}>
       <p>Everything is kept in this browser as you work. Save to a file to move it or back it up.</p>
       <div className="row">
-        <button type="button" className="btn" onClick={() => go(() => st.create())}>New</button>
-        <button type="button" className="btn" onClick={() => go(() => st.openFile())}>Open file</button>
-        <button type="button" className="btn" onClick={() => go(() => st.saveFile())}>Save to file</button>
+        <button type="button" className="btn" data-guide="session-new" onClick={() => go(() => st.create())}>New</button>
+        <button type="button" className="btn" data-guide="session-open" onClick={() => go(() => st.openFile())}>Open file</button>
+        <button type="button" className="btn" data-guide="session-save" onClick={() => go(() => st.saveFile())}>Save to file</button>
       </div>
-      <ul className="list">{list.map((x) => <li key={x.id} aria-current={x.id === st.s.id}><button type="button" onClick={() => go(() => st.openKept(x.id))}><b>{x.name}</b><span>{new Date(x.at).toLocaleString()}</span></button></li>)}</ul>
+      <ul className="list">{list.map((x) => <li key={x.id} aria-current={x.id === st.s.id}><button type="button" data-guide="session-item" onClick={() => go(() => st.openKept(x.id))}><b>{x.name}</b><span>{new Date(x.at).toLocaleString()}</span></button></li>)}</ul>
     </Window>
-  );
-}
-
-const TEXT: Record<Room | "lead", readonly [string, readonly string[]]> = {
-  songs: ["Songs", [
-    "A song is a piece, and its parts are its MIDI tracks. Each part's kind decides how recordings of it are read: a single line, polyphonic, chords, or percussion.",
-    "Notes opens a part. Drag a note to move it, and its ends to stretch it. ⇧ adds to the choice, ⌥ copies, ⌘ turns the grid off. Double-click adds a note.",
-    "Drag a part sideways to move its whole MIDI file by beats. ⇧ moves only that part, ⌘ turns the magnet off, and Part starts at takes a time. Recordings follow without being read again.",
-    "Time sets what the ruler counts, the tempo, the signature, the swing of the grid and the key. A typed tempo moves the notes with the bars.",
-    "Q moves the chosen notes to the grid as it swings; with none chosen, all of the part whose notes are open, or of every part. ⇧Q goes halfway. Straight notes swing when the grid does.",
-    "Groove follows says whose playing the grid, the MIDI and every recording go with. Where the first lead is silent for more than a beat, the next one tells the time. The notes stay as written; they are shown, played and used where the groove has them.",
-    "Double-click the chord lane, or press its +, to type chords, one to a bar. Drag them or their ends, type over one, or read them all from a part.",
-    "Cents and the ratios of Just tune the part. Pitch correction later follows exactly these notes, with their glides.",
-    "⌥ ↑ and ⌥ ↓ fine-tune by a cent. ⌘ ← and ⌘ → go from note to note. ⌘ and the wheel zoom.",
-  ]],
-  sort: ["Sort", [
-    "Analyse finds each recording's song, part and place by comparing it with the MIDI. It has to play at the MIDI's tempo.",
-    "A part splits when more than a tenth of its recordings play only its upper or lower notes, one stretch of the song, or some of the drums, or carry another instrument's name.",
-    "Tiers rank within a category: the best 5 % are tier 1, then 10, 15, 15, 15 and 40 %. The sliders set what counts.",
-    "To check lists what needs your ears, such as pauses quieter than a microphone gives. Nothing is ever left out by itself.",
-    "↑ and ↓ choose, Space plays. Move to… sends the chosen ones to another part.",
-  ]],
-  lead: ["Lead", [
-    "Space plays. M or a double-click sets a splice line; drag it, or double-click it to take it away. Drag at its foot for the crossfade.",
-    "Click a stretch to highlight it, ⇧ adds more, Enter does the same under the playhead. Highlighted ones go round until L. ↑ and ↓ go through the tier 1 takes there, ⌥ ↑ and ⌥ ↓ through the other tiers, tier 2 first.",
-    "Every take is brought to one loudness within its stretch, so takes and neighbours match. Two fingers up or down over it, its pill, or + and − change the gain from there. 0 sets it back.",
-    "← and → go from line to line, ⌥ ← and ⌥ → move the nearest one by 10 ms, Delete removes it, . and , make its crossfade longer and shorter. With the ruler focused, ← and → go beat by beat.",
-    "The backing track, the faders and their EQ are for listening only. Drag the track or type its start to line it up.",
-    "The result is the category's master lead unless you choose another in Chain, and has its own box in Export.",
-  ]],
-  chain: ["Chain", [
-    "Each strip is a category, and its steps run from top to bottom. The switch turns a step off, its name opens its settings.",
-    "The first strip sets all categories. A gold dot marks a step with settings of its own.",
-    "Every recording is shaped and lined up toward the master lead. Which one that is, you choose at the foot of the strip.",
-  ]],
-  export: ["Export", [
-    "Tick any boxes: together they become one stem, without the rest. Split by category or by tier makes several. Each is levelled again to the loudness you set.",
-    "Every song has its own boxes; choose it above them. Export all songs appears when others have ticks too.",
-    "All stems of a song start together and are equally long, so they line up when dropped into a mixer at the start.",
-    "Nothing in the folder is written over: a second export of the same boxes gets a 2 after its name.",
-    "Recordings already rendered are not rendered again. Changing the chain, the notes or the master lead makes new ones.",
-    "Panned sets how many files leave the middle. Each gets a number from −1 to 1, and the exponent says how far out it goes: at 1 they spread evenly, at 0.01 they sit hard left or right. Draw again gives another spread.",
-  ]],
-};
-
-function Guide({ room }: { room: Room | "lead" }) {
-  const [title, text] = TEXT[room];
-  return (
-    <aside className={`guide glass${room === "lead" ? " high" : ""}`} aria-label="Guide">
-      <h2>{title}</h2>
-      {text.map((t) => <p key={t}>{t}</p>)}
-      <p className="dim">{room !== "chain" && room !== "export" && "Space plays, "}@ goes to the next room, ⌘Z undoes, ⌘S saves to a file, H closes this. Ctrl stands for ⌘ and Alt for ⌥ on Windows.</p>
-      <p className="dim">Build {BUILD}</p>
-    </aside>
   );
 }
