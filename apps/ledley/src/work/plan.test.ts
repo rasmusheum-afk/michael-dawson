@@ -6,7 +6,7 @@ const RATE = 48_000;
 const part = (id: string, kind: Part["kind"], key: number): Part => ({ id, song: "s1", label: id, kind, hue: 0, notes: Array.from({ length: 8 }, (_, i): Note => ({ id: i + key * 100, start: i * RATE, length: RATE / 2, key, fine: 0, velocity: 0.8 })) });
 const [kit, bass] = [part("Kit", "percussion", 36), part("Bass", "mono", 40)];
 const read = (id: string, p: Part, late: (i: number) => number, heard: (i: number) => boolean = () => true): Analysis => ({
-  id, part: p.id, of: partKey(p), offset: 0, octave: 0, fit: 0.9, rival: 0, next: null, seconds: 10, level: -20, floor: -70, clips: 0, air: 25, follows: 0.9, clean: false, comb: 0, lufs: -20,
+  id, part: p.id, of: partKey(p), offset: 0, octave: 0, fit: 0.9, rival: 0, next: null, seconds: 10, level: -20, floor: -70, clean: false, comb: 0, lufs: -20,
   reads: p.notes.flatMap((_, i) => (heard(i) ? [1, 1, late(i), 0, -20, 100] : [1, 0, null, null, -90, 0])),
 });
 const s: Session = { ...newSession("T"), songs: [{ id: "s1", name: "One", beats: Array.from({ length: 33 }, (_, i) => (i * RATE) / 2), perBar: 4 }], parts: [kit, bass], files: ["kit.wav", "bass.wav"].map((n, i) => ({ id: `f${i}`, path: n, name: n, size: 1, modified: 1 })) };

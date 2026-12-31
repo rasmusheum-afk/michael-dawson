@@ -15,7 +15,7 @@ const part = (id: string, kind: Part["kind"], notes: Note[], label = id): Part =
 /** An analysis whose notes are heard as `heard` says. */
 function analysis(id: string, p: Part | null, heard: (n: Note, i: number) => boolean, more: Partial<Analysis> = {}, late = 0, cents = 0): Analysis {
   return {
-    id, part: p?.id ?? null, offset: 0, octave: 0, fit: p ? 0.9 : 0.2, rival: 0, next: null, seconds: 60, level: -20, floor: -70, clips: 0, air: 25, follows: 0.9, clean: false, comb: 0, lufs: -20,
+    id, part: p?.id ?? null, offset: 0, octave: 0, fit: p ? 0.9 : 0.2, rival: 0, next: null, seconds: 60, level: -20, floor: -76, sound: { clip: 0, mid: -60, air: -70, top: -65, veiled: false, wall: null, under: null, crest: 13, breaks: 0 }, clean: false, comb: 0, lufs: -20,
     reads: p ? p.notes.flatMap((n, i) => (heard(n, i) ? [1, 1, late, cents, -20, 100] : [1, 0, null, null, -90, 0])) : [], ...more,
   };
 }

@@ -1,7 +1,7 @@
-import { Engine, FADE, SEAM, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
+import { Engine, FADE, READING, SEAM, spanOf, WORKING_LUFS, type Held, type Part } from "@md/ledley";
 import { encodeMp3 } from "../../../web/src/workers/mp3.ts";
 import { LEAST_FIT, NEAR_FIT, PEAK, type FromWorker, type Job, type Join, type Piece, type Results, type Source, type ToWorker } from "./jobs.ts";
-import { readPlain, wavFile } from "./readAudio.ts";
+import { readPlain, wavFile, type Audio } from "./readAudio.ts";
 import { fetchRender, keep } from "./renders.ts";
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker, t?: Transferable[]): void };
@@ -19,13 +19,17 @@ function renew(): void {
   lead = "";
 }
 
-async function take(s: Source): Promise<Held> {
+async function open(s: Source): Promise<Audio> {
   const a = "audio" in s ? s.audio : readPlain(await s.file.arrayBuffer(), s.file.name);
   if (!a.channels[0]?.length) throw new Error("It is empty.");
   for (const c of a.channels) {
     const i = c.findIndex((v) => !Number.isFinite(v));
     if (i >= 0) throw new Error(`It is damaged ${(i / a.rate).toFixed(2)} s in: a sample there is not a number.`);
   }
+  return a;
+}
+async function take(s: Source): Promise<Held> {
+  const a = await open(s);
   return engine.take(a.channels, a.rate, rate);
 }
 
@@ -94,7 +98,10 @@ async function run<K extends Job["do"]>(job: Extract<Job, { do: K }>): Promise<R
 async function run(j: Job): Promise<Results[Job["do"]]> {
   switch (j.do) {
     case "analyse": {
-      let x = await take(j.source);
+      const file = await open(j.source);
+      // Before its channels are mixed and its rate changed: both bend what was cut flat.
+      const clip = engine.clipped(file.channels);
+      let x = engine.take(file.channels, file.rate, rate);
       const fits = engine.find(x, parts.length, rate);
       const k = j.on === null ? -1 : parts.findIndex((p) => p.id === j.on);
       // Two tracks with the same chords fit the same recording: then its name decides.
@@ -124,7 +131,7 @@ async function run(j: Job): Promise<Results[Job["do"]]> {
         id: j.id, part: on ? parts[on.part]!.id : null, ...(on ? { of: keys[on.part]! } : {}), offset: on ? m.offset : 0, octave: on?.octave ?? 0, fit: best?.fit ?? 0, rival: on?.rival ?? 0,
         ...(on ? { origin, places, span } : {}), ...(copies.length ? { copies } : {}),
         next: other ? { part: parts[other.part]!.id, fit: other.fit } : null,
-        seconds, level: m.level, floor: m.floor, clips: m.clips, air: m.air, follows: m.follows, clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
+        seconds, level: m.level, floor: m.floor, sound: { clip, ...m.sound }, by: READING, clean: m.clean, comb: m.comb, lufs: m.lufs, reads: on ? m.reads : [],
       };
     }
     case "render": {

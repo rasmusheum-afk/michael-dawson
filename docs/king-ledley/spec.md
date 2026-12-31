@@ -1,13 +1,13 @@
 # King Ledley
 
-Status: second major revision, 2026-12-31 (build 4). Proved by `cargo test -p ledley`, `packages/ledley` and
-`apps/ledley` (vitest) and `tests/ledley` (Chromium). Not yet heard on real recordings.
+Status: audio quality scored by its faults, 2026-12-31 (build 5). Proved by `cargo test -p ledley`, `packages/ledley` and
+`apps/ledley` (vitest) and `tests/ledley` (Chromium). The owner has not yet heard it on his recordings.
 
 A second application beside Michael Dawson: it builds stems out of hundreds or thousands of
 recordings of the same pieces. MIDI is the reference by which recordings are recognised, lined up,
 sorted, processed and summed. Source: the owner's plan and answers of 2026-12-30, cited here as
 "plan" and "answer N", and his notes on the first build of the same day, cited as "revision". Notes of 2026-12-31
-are cited as "major".
+are cited as "major", and his word on audio quality of the same day as "quality".
 
 ## Where it lives
 - `crates/ledley` (engine), `crates/ledley-wasm` (its boundary), `packages/ledley` (session,
@@ -57,10 +57,32 @@ are cited as "major".
   French and Spanish with abbreviations, compounds and misspellings. Small groups join their family.
 - **Tiers** (plan 2.5, answers 7 and 8): 5, 10, 15, 15, 15 and 40 % within each part. The score is
   audio 50, timing 25 and pitch 25 (percussion: audio 65, timing 35), and the sliders change it.
-  Audio is half noise floor, a quarter clipping, a quarter content over 12 kHz that follows the notes.
 - **To check** (answers 3 and 9): too clean a floor, evenly spaced spectral peaks, a near tie between
   two parts, or several places that fit. Shown as a red flag, its reasons under the pointer and on the chosen row
   (revision). Nothing is left out by itself.
+
+## Audio quality
+Faults are scored, never merits (quality): loud, bright and dense earn nothing. The score starts at 1 and
+each fault takes its share of what the others left, so one bad fault pulls a file far down. The
+worst is named in Sort, and the line under the table tells all of the chosen one, with what each took.
+
+| Fault | How it is found | Takes at most |
+| --- | --- | --- |
+| Clipped | Waves whose tops are flat at one ceiling, in each channel before mixing. Also when the file was turned down, equalized or made an MP3 later. A limiter's peaks end at one height too, but keep their shape. | 90 % |
+| Fizzy highs | Noise between the harmonics of held notes, and all there is, from 9 to 15.5 kHz, against the sound below 5 kHz. Noise from 5 to 9 kHz only adds to it, so distorted guitars are left alone (quality). What the rests hold is taken off. | 90 % |
+| Noisy rests | The steady floor where the part rests, K-weighted, under the playing: none from 56 dB, all at 18. What still falls 200 ms on is a tail, not a floor. | 90 % |
+| Cut off at … kHz | A fall of 20 dB or more within a few hundred hertz with nothing above it, under 20.2 kHz. Less where there is hardly anything under it. | 85 % |
+| Squashed | Peaks over level, more than 3 dB less than the part's median. | 40 % |
+| Drop-outs | Holes and clicks inside held notes, by the minute. Least, for they drown in a sum (quality). | 25 % |
+
+- Fizz is judged among the part's own recordings, because a violin's bow and a singer's breath are noise as
+  well: free up to 9 dB over the cleaner ones, more where they differ much by nature, 22 dB at most.
+- A part that never rests hides its floor: the part's median stands in for it.
+- Weighed on clean recordings of 17 real instruments, each with 39 kinds of damage; 22 singers with 13; and
+  576 stems of 144 finished songs. No clean one counted as clipped, but a saxophone by 0.01 of 1. Two
+  things that are told poorly: fizz on a voice, unless it is strong, since singers differ by 20 dB
+  themselves; and fizz on percussion, which is not measured, since cymbals are noise.
+- Recordings read by an earlier version are out of date until Analyse is pressed.
 
 ## Splicer
 - **Two fingers scroll the view, both ways** (major). ⌘ zooms in time, ⌥ in height, ⇧ is gain. A mouse

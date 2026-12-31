@@ -1,7 +1,7 @@
 // The open session and everything done with it: importing, analysing, rendering, exporting, saving.
 // The page reads it through `useStore`; every change bumps `version`.
 import {
-  addMidi, flagsOf, partStart, saidOf, setPlaces, setSong, startOf, History, keyOf, newSession, pansOf, PER_NOTE, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Groove, type Part, type SecondReport, type Session, type Sorted, type Stem, namesakes,
+  addMidi, flagsOf, partStart, saidOf, setPlaces, setSong, startOf, History, keyOf, newSession, pansOf, PER_NOTE, READING, readMidi, readSession, sortFiles, stemsOf, type Analysis, type AudioRef, type Category, type Edit, type FirstReport, type Groove, type Part, type SecondReport, type Session, type Sorted, type Stem, namesakes,
 } from "@md/ledley";
 import { db, type Handles } from "./db.ts";
 import { PEAK, type Join, type Load, type Piece, type Source } from "./jobs.ts";
@@ -235,7 +235,7 @@ export class Store {
       const said = saidOf(this.s.rulings[f.id]);
       if ((a.said ?? "") !== said) return true;
       if (said) return !a.part || this.#old(a, parts);
-      return a.part !== null ? this.#old(a, parts) : this.#tried.get(f.id) !== this.partsKey();
+      return a.part !== null ? this.#old(a, parts) : a.by !== READING || this.#tried.get(f.id) !== this.partsKey();
     });
   }
   /** What was read at the user's word, by recording and word, so that undo and redo need no reading. */
@@ -243,12 +243,13 @@ export class Store {
   #tried = new Map<string, string>();
   #old(a: Analysis, parts: ReadonlyMap<string, Part>): boolean {
     const p = parts.get(a.part!);
-    return !p || a.of !== this.keyOfPart(p) || a.reads.length !== p.notes.length * PER_NOTE;
+    return !p || a.by !== READING || a.of !== this.keyOfPart(p) || a.reads.length !== p.notes.length * PER_NOTE;
   }
-  /** Notes changed since this recording was read: what is shown of it is out of date. */
+  /** Notes changed since this recording was read, or the way of measuring: what is shown of it is out
+   *  of date. */
   isOld(id: string): boolean {
     const a = this.analyses.get(id);
-    return !!a?.part && this.#old(a, new Map(this.s.parts.map((p) => [p.id, p])));
+    return !!a && (a.part ? this.#old(a, new Map(this.s.parts.map((p) => [p.id, p]))) : a.by !== READING);
   }
   /** Song sample a recording starts on now. */
   startOf(a: Analysis): number {
@@ -281,7 +282,7 @@ export class Store {
   #stale(cats: readonly Category[], files: readonly string[]): boolean {
     const want = new Set(files);
     if (!cats.some((c) => this.grooveOld(c.song)) && !this.waiting().some((f) => this.analyses.has(f.id) && want.has(f.id))) return false;
-    this.say("Some recordings were read before their notes changed. Press Analyse in Sort first.", true);
+    this.say("Some recordings are out of date: their notes changed, or King Ledley listens in a new way. Press Analyse in Sort first.", true);
     return true;
   }
   plan(c: Category): CategoryPlan {
@@ -853,6 +854,8 @@ export class Store {
     this.view = { ...this.view, song: null, part: null, category: null, lead: null, picked: new Set(), show: "categories" };
     this.#tidy();
     this.save();
+    const past = [...this.analyses.values()].filter((a) => a.by !== READING).length;
+    if (past) this.say(`King Ledley listens for other faults now. Press Analyse in Sort to score ${past === 1 ? "1 recording" : `${past.toLocaleString("en")} recordings`} anew.`);
   }
   async openKept(id: string): Promise<void> {
     if (this.task) return this.say("Wait until this run is done, or stop it first.", true);

@@ -6,6 +6,7 @@ import { drumClass, DRUM_NAMES } from "./midi.ts";
 import { FAMILIES, instrumentOf } from "./names.ts";
 import { placesOf } from "./timeline.ts";
 import { partStart, type Part, type Ruling, type Session, type Weights } from "./model.ts";
+import { quality, usualOf, type Found, type Sound, type Usual } from "./quality.ts";
 
 /** What was measured on one recording, kept beside the session. `reads` holds six values a note. */
 export interface Analysis {
@@ -31,9 +32,9 @@ export interface Analysis {
   readonly seconds: number;
   readonly level: number;
   readonly floor: number | null;
-  readonly clips: number;
-  readonly air: number;
-  readonly follows: number;
+  /** What is wrong with it, and which way of measuring it that is (`READING`). */
+  readonly sound?: Sound;
+  readonly by?: number;
   readonly clean: boolean;
   readonly comb: number;
   readonly lufs: number;
@@ -57,6 +58,8 @@ export interface Scored {
   readonly audio: number;
   readonly timing: number;
   readonly pitch: number | null;
+  /** What was taken off the audio score for, the worst first. */
+  readonly faults: readonly Found[];
   /** 1 to 6. */
   readonly tier: number;
 }
@@ -83,15 +86,14 @@ export function weightsOf(s: Session, category: string, part: Part): Weights {
 /** The tier of the recording ranked `i` (from 0) of `n`: the best is always tier 1. */
 export const tierOf = (i: number, n: number): number => TIER_ENDS.findIndex((e) => (i / n) * 100 < e) + 1;
 
-const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const mean = (v: readonly number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 function median(v: readonly number[]): number | null {
   const s = [...v].sort((a, b) => a - b);
   return s.length ? s[s.length >> 1]! : null;
 }
 
-/** The three measures of one recording, 0 to 1 each; `floorDb` stands in where its own is not known. */
-export function measures(a: Analysis, part: Part, rate: number, usual: number): { audio: number; timing: number; pitch: number | null } {
+/** The three measures of one recording, 0 to 1 each, among recordings of which `usual` is usual. */
+export function measures(a: Analysis, part: Part, rate: number, usual: Usual): { audio: number; faults: readonly Found[]; timing: number; pitch: number | null } {
   const late: number[] = [];
   const cents: number[] = [];
   for (let i = 0; i < a.reads.length; i += PER_NOTE) {
@@ -100,11 +102,9 @@ export function measures(a: Analysis, part: Part, rate: number, usual: number): 
     if (l !== null && l !== undefined) late.push(Math.abs(l) / (rate / 1000));
     if (c !== null && c !== undefined) cents.push(Math.abs(c));
   }
-  const quiet = clamp(((a.floor === null ? usual : a.level - a.floor) - 15) / 50);
-  const audio = 0.5 * quiet + 0.25 * Math.exp(-a.clips / 20) + 0.25 * clamp(a.air / 30) * (0.4 + 0.6 * clamp(a.follows));
   const l = mean(late);
   const c = mean(cents);
-  return { audio, timing: l === null ? 0 : 1 / (1 + (l / 25) ** 2), pitch: part.kind === "percussion" ? null : c === null ? 0 : 1 / (1 + (c / 30) ** 2) };
+  return { ...quality(a, usual), timing: l === null ? 0 : 1 / (1 + (l / 25) ** 2), pitch: part.kind === "percussion" ? null : c === null ? 0 : 1 / (1 + (c / 30) ** 2) };
 }
 
 // ---- Which notes a recording plays ----
@@ -304,7 +304,7 @@ export function sortFiles(s: Session, analyses: ReadonlyMap<string, Analysis>): 
 
 function rank(s: Session, id: string, part: Part, files: readonly Analysis[]): Scored[] {
   const w = weightsOf(s, id, part);
-  const usual = median(files.flatMap((a) => (a.floor === null ? [] : [a.level - a.floor]))) ?? 45;
+  const usual = usualOf(files);
   const total = w.audio + w.timing + (part.kind === "percussion" ? 0 : w.pitch) || 1;
   const v = files.map((a) => {
     const m = measures(a, part, s.rate, usual);

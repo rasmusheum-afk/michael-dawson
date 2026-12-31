@@ -138,12 +138,13 @@ pub extern "C" fn ld_places(k: usize, rate: f64, offset: f64, octave: i32) -> us
 }
 
 /// Values `ld_read` gives before its notes, and for each note.
-pub const HEAD: usize = 10;
+pub const HEAD: usize = 15;
 pub const PER_NOTE: usize = 6;
 
 /// A recording placed on part `k`, read note by note: offset, level, floor (NaN where the part
-/// never rests), clips a minute, air, follows, clean, comb, peak, LUFS; then for each note inside
-/// (1 or 0), heard, late (samples), cents, level, ring.
+/// never rests), clean, comb, peak, LUFS, and what is wrong with it: mid, air, top, veiled, wall,
+/// under, crest, breaks (`Quality`); then for each note inside (1 or 0), heard, late (samples),
+/// cents, level, ring.
 ///
 /// # Safety
 /// `x` holds `n` samples at the session's rate.
@@ -154,7 +155,7 @@ pub unsafe extern "C" fn ld_read(x: *const f32, n: usize, rate: f64, k: usize, o
         let h = h.borrow();
         let Some(r) = h.refs.get(k) else { return Vec::new() };
         let (off, notes) = detail::read(x, rate, &r.part, &Found { offset, likeness: 1.0, octave, rival: 0.0 });
-        let mut v = head(x, rate, off, quality::read(x, rate, Some((&r.part, off, octave, &notes))));
+        let mut v = head(x, rate, off, quality::read(x, rate, Some((&r.part, off, octave))));
         for q in &notes {
             v.extend([q.inside as u8 as f64, q.heard as u8 as f64, q.late, q.cents, q.level, q.ring]);
         }
@@ -174,7 +175,16 @@ pub unsafe extern "C" fn ld_quality(x: *const f32, n: usize, rate: f64) -> usize
 }
 
 fn head(x: &[f32], rate: f64, off: f64, q: quality::Quality) -> Vec<f64> {
-    vec![off, q.level, q.floor, q.clips, q.air, q.follows, q.clean as u8 as f64, q.comb, q.peak, limit::lufs(x, None, rate)]
+    vec![off, q.level, q.floor, q.clean as u8 as f64, q.comb, q.peak, limit::lufs(x, None, rate), q.mid, q.air, q.top, q.veiled as u8 as f64, q.wall, q.under, q.crest, q.breaks]
+}
+
+/// How flat the tops of one channel's waves are, 0 to 1, as its file has them.
+///
+/// # Safety
+/// `x` holds `n` samples.
+#[no_mangle]
+pub unsafe extern "C" fn ld_clipped(x: *const f32, n: usize) -> f64 {
+    quality::clipped(list(x, n))
 }
 
 fn some(v: f64) -> Option<f64> {

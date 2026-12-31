@@ -81,8 +81,13 @@ export const FAQ: readonly Article[] = [
   },
   {
     id: "tiers", topic: "Sorting recordings", q: "How are the tiers decided?",
-    a: ["Each recording gets three marks from 0 to 1: audio for how clean it sounds, timing for how its notes lie against the MIDI, and pitch for how well it is in tune. The sliders above the table say how much each counts, and together they make the score.", "In each part the best 5 % become tier 1, then 10, 15, 15, 15 and 40 %. A small part always has at least one in tier 1."],
-    tags: ["rank", "score", "quality", "best", "percent"], guide: ["col-tier", "col-score", "weights"], see: ["words"],
+    a: ["Each recording gets three marks from 0 to 1: audio for how sound it is, timing for how its notes lie against the MIDI, and pitch for how well it is in tune. The sliders above the table say how much each counts, and together they make the score.", "In each part the best 5 % become tier 1, then 10, 15, 15, 15 and 40 %. A small part always has at least one in tier 1."],
+    tags: ["rank", "score", "best", "percent"], guide: ["col-tier", "col-score", "weights"], see: ["words", "quality"],
+  },
+  {
+    id: "quality", topic: "Sorting recordings", q: "What makes a good audio score?",
+    a: ["Nothing being wrong. Every recording starts at 1 and only loses by its faults, so a quiet, clean take beats a loud, crunchy one. Each fault takes its share of what the others left, so one bad fault is enough to pull a recording far down.", "Clipping is found by flat-topped waves at any level, also in a file that was turned down or made an MP3 afterwards. Fizz is noise and overtones above 9 kHz that come and go with the notes, more than others of its kind have: a distorted guitar's own noise lies lower and counts for nothing. A hard cut-off, noise in the rests and squashed dynamics are measured too, and holes and clicks count the least.", "The most each can take: clipping, fizz and noise 90 %, a cut-off 85 %, squashed dynamics 40 % and drop-outs 25 %. What is usual for the instrument is judged by the other recordings of the part. On percussion fizz is not measured, because cymbals are noise themselves."],
+    tags: ["audio quality", "clipping", "distortion", "crunchy", "digital", "fizz", "noise floor", "hiss", "cutoff", "mp3", "dropout", "crest"], guide: ["col-audio", "col-fault", "faults", "weight-audio"], see: ["tiers"],
   },
   {
     id: "flags", topic: "Sorting recordings", q: "Why is a recording flagged?",

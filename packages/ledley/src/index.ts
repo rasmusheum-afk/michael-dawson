@@ -2,6 +2,7 @@
 export * from "./model.ts";
 export * from "./midi.ts";
 export * from "./names.ts";
+export * from "./quality.ts";
 export * from "./sort.ts";
 export * from "./plan.ts";
 export * from "./engine.ts";

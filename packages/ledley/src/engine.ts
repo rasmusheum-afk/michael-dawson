@@ -3,6 +3,7 @@
 import type { Chain, Magic, Part, PitchMode } from "./model.ts";
 import { drumClass } from "./midi.ts";
 import { partValues } from "./plan.ts";
+import type { Sound } from "./quality.ts";
 
 interface Exports {
   readonly memory: WebAssembly.Memory;
@@ -21,6 +22,7 @@ interface Exports {
   ld_find(k: number, rate: number): number;
   ld_read(x: number, n: number, rate: number, k: number, offset: number, octave: number): number;
   ld_quality(x: number, n: number, rate: number): number;
+  ld_clipped(x: number, n: number): number;
   ld_first(x: number, n: number, rate: number, part: number, np: number, offset: number, octave: number, reads: number, nr: number, groove: number, ng: number, s: number, out: number, len: number): number;
   ld_lead(x: number, n: number, rate: number): void;
   ld_second(x: number, n: number, rate: number, part: number, np: number, s: number): number;
@@ -61,13 +63,12 @@ export interface Measured {
   readonly offset: number;
   readonly level: number;
   readonly floor: number | null;
-  readonly clips: number;
-  readonly air: number;
-  readonly follows: number;
   readonly clean: boolean;
   readonly comb: number;
   readonly peak: number;
   readonly lufs: number;
+  /** What is wrong with it, but for its flat tops: those are read in each channel (`clipped`). */
+  readonly sound: Omit<Sound, "clip">;
   readonly reads: (number | null)[];
 }
 
@@ -101,7 +102,7 @@ const pitchName = (hz: number) => {
 /** The gate opens this long before a note (the owner's 20 ms). */
 export const GATE_OPENS = 20;
 
-const HEAD = 10;
+const HEAD = 15;
 const MODES: Record<PitchMode, number> = { dip: 0, wow: 1, pivot: 2 };
 const orNull = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? null : v);
 
@@ -196,7 +197,20 @@ export class Engine {
     const v = this.#out(n);
     // Kept as text beside the session, so nothing finer than it means.
     const reads = Array.from(v.subarray(HEAD), (q) => (Number.isFinite(q) ? Math.round(q * 10) / 10 : null));
-    return { offset: v[0]!, level: v[1]!, floor: orNull(v[2]), clips: v[3]!, air: v[4]!, follows: v[5]!, clean: v[6] === 1, comb: v[7]!, peak: v[8]!, lufs: v[9]!, reads };
+    const tenth = (q: number | undefined) => (orNull(q) === null ? null : Math.round(q! * 10) / 10);
+    const sound = { mid: tenth(v[7]), air: tenth(v[8]), top: tenth(v[9]), veiled: v[10] === 1, wall: orNull(v[11]) && Math.round(v[11]!), under: tenth(v[12]), crest: tenth(v[13]), breaks: tenth(v[14])! };
+    return { offset: v[0]!, level: v[1]!, floor: orNull(v[2]), clean: v[3] === 1, comb: v[4]!, peak: v[5]!, lufs: v[6]!, sound, reads };
+  }
+
+  /** How flat the tops of a recording's waves are, 0 to 1: of its worst channel, as the file has it. */
+  clipped(channels: readonly Samples[]): number {
+    let most = 0;
+    for (const c of channels) {
+      const x = this.hold(c);
+      most = Math.max(most, this.#x.ld_clipped(x.ptr, x.length));
+      this.free(x);
+    }
+    return Math.round(most * 1000) / 1000;
   }
 
   /** Steps one to five into a file as long as the song. */
